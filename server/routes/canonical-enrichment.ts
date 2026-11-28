@@ -1,6 +1,6 @@
 import {
   CanonicalReleaseError, describeCanonicalRelease, executeCanonicalRelease, previewCanonicalRelease,
-  resolveCanonicalHold, revokeCanonicalRelease, writeReleasePolicy, type HoldResolution,
+  resolveCanonicalHold, retryHighLevelBlockedFirstTouches, revokeCanonicalRelease, writeReleasePolicy, type HoldResolution,
 } from "../services/sfp-canonical-release";
 import { LaunchInventoryDeadlineError, readLaunchInventoryProgress, readSfpLaunchInventory } from "../services/sfp-launch-inventory";
 import type { Express } from "express";
@@ -251,6 +251,26 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
       } as any, "release");
       res.json({ replayed: result.replayed, release: result.release, committed: true, audit });
     } catch (error) { releaseError(res, error); }
+  });
+  app.post("/api/canonical-enrichment/release/retry-unsent", isDashboardUser, requireRole("admin"), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const input = z.object({
+      releaseId: z.string().uuid(),
+      enrollmentIds: z.array(z.number().int().positive().max(2147483647)).min(1).max(5000),
+    }).strict().safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: "Choose unsent recipients from a release." });
+    try {
+      const result = await retryHighLevelBlockedFirstTouches(input.data.releaseId, input.data.enrollmentIds);
+      const audit = await auditCommittedEffect({
+        action: "sfp_canonical_unsent_retried", entityType: "sfp_canonical_release",
+        entityKey: result.releaseId, userId: actor(req), details: { enrollmentIds: result.enrollmentIds },
+      }, "retry unsent");
+      res.json({ ...result, committed: true, audit });
+    } catch (error) {
+      if (error instanceof CanonicalReleaseError) return releaseError(res, error);
+      logReadFailure("retry unsent", error, Date.now());
+      res.status(503).json({ message: "Retry could not be confirmed. Refresh the release status before trying again." });
+    }
   });
   app.post("/api/canonical-enrichment/release/revoke", isDashboardUser, requireRole("admin"), async (req, res) => {
     try {

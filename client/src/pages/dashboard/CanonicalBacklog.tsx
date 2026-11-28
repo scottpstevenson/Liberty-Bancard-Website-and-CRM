@@ -267,6 +267,7 @@ interface ReleaseRecordView {
 interface ReleaseStatus {
   releases: ReleaseRecordView[]; latest: ReleaseRecordView | null; admissionOpen: boolean; live: boolean;
   sequenceReleasePending?: boolean;
+  retryableFirstTouches?: number[];
   journeys: Record<string, number>; holds: Record<string, number>;
   heldEnrollments: Array<{ id: number; hold: string; holdAt: string | null }>;
   policy: { maxRecipientsPerRelease: number; maxAdmissionWindowHours: number; journeyDays: number };
@@ -344,6 +345,18 @@ function ReleasePanel() {
     onSuccess: () => { refresh(); toast({ title: "Sending approved" }); },
     onError: fail,
   });
+  const retryUnsent = useMutation({
+    mutationFn: async (request: { releaseId: string; enrollmentIds: number[] }) =>
+      (await apiRequest("POST", "/api/canonical-enrichment/release/retry-unsent", request)).json(),
+    onSuccess: (result: { enrollmentIds: number[] }) => {
+      refresh();
+      toast({ title: `${n(result.enrollmentIds.length)} unsent emails queued`, description: auditNote(result).trim() || undefined });
+    },
+    onError: (error: Error) => {
+      refresh();
+      toast({ title: "Retry could not be confirmed", description: error.message, variant: "destructive" });
+    },
+  });
   const resolveMutation = useMutation({
     mutationFn: async (v: { id: number; resolution: string }) =>
       (await apiRequest("POST", `/api/canonical-enrichment/release/enrollments/${v.id}/resolve`, { resolution: v.resolution })).json(),
@@ -365,6 +378,7 @@ function ReleasePanel() {
   const mailboxCapacity = cap?.identityLimit === null ? "account cap only"
     : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)}` : "";
   const latest = status?.latest ?? null;
+  const retryableFirstTouches = status?.retryableFirstTouches ?? [];
   return (
     <div className="mt-3 rounded-xl border border-border/70 bg-card p-4" data-testid="release-panel">
       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Operator release</p>
@@ -417,6 +431,17 @@ function ReleasePanel() {
               <p className="text-sm text-muted-foreground">The released emails are waiting for approval to send.</p>
               <Button size="sm" variant="outline" disabled={approveSequenceMutation.isPending || revokeMutation.isPending}
                 onClick={() => approveSequenceMutation.mutate()}>Start sending</Button>
+            </div>
+          )}
+          {latest && retryableFirstTouches.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">
+                {n(retryableFirstTouches.length)} approved emails stopped before a send was attempted.
+              </p>
+              <Button size="sm" variant="outline" disabled={retryUnsent.isPending || revokeMutation.isPending || statusFetching}
+                onClick={() => retryUnsent.mutate({ releaseId: latest.releaseId, enrollmentIds: retryableFirstTouches })}>
+                Retry {n(retryableFirstTouches.length)} unsent emails
+              </Button>
             </div>
           )}
           {status.heldEnrollments.length > 0 && (

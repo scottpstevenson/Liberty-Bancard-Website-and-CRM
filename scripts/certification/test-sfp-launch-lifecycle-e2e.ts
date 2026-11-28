@@ -54,6 +54,8 @@ process.env.SMTP_HOST = "127.0.0.1"; process.env.SMTP_PORT = String((smtp.addres
 process.env.SMTP_USER = "cert"; process.env.SMTP_PASS = "cert";
 const coldSmtp = await startSfpColdSmtpFixture(smtp);
 process.env.APP_URL = "https://liberty.example.test";
+process.env.GHL_API_KEY = "certification-placeholder";
+process.env.GHL_LOCATION_ID = "certification-placeholder";
 process.env.UNSUBSCRIBE_TOKEN_SECRET ||= "cert-unsubscribe-secret-0123456789abcdef";
 
 const { pool } = await import("../../server/db");
@@ -210,6 +212,7 @@ async function qualified() { return inventory.listQualifiedPrimaryRecipients(); 
 
 try {
   await openPause();
+  await storage.setSystemSetting("ghlSyncControl", { enabled: false, permissionsEnabled: true });
   await storage.setSystemSetting("emailChannelPaused", false);
   await storage.setSystemSetting("coldEmailChannelPaused", false);
   await storage.setSystemSetting("compliance_mailing_address", "100 Test Way, Miami, FL 33130");
@@ -247,8 +250,34 @@ try {
   const primaryB = chosen.enrollmentId;
   const emailOf = async (id: number) => (await one("SELECT c.email FROM sequence_enrollments e JOIN contacts c ON c.id=e.contact_id WHERE e.id=$1", [id])).email.toLowerCase();
   const emailA = await emailOf(primaryA), emailB = await emailOf(primaryB);
+  await pool.query("UPDATE sequence_enrollments SET status='paused', updated_at=NOW() WHERE id=$1", [primaryB]);
+  await pool.query(
+    `INSERT INTO audit_logs(action, entity_type, entity_id, details)
+     SELECT 'sequence_direct_send_blocked', 'contact', e.contact_id, jsonb_build_object('sequenceId',e.sequence_id,'reason',$2::text)
+     FROM sequence_enrollments e WHERE e.id=$1`,
+    [primaryB, release.HIGHLEVEL_CONTACT_REQUIRED_REASON],
+  );
   await tick();
-  check(sentTo(emailA) === 1 && sentTo(emailB) === 1, "Touch 1 is delivered once to each released primary recipient");
+  check(sentTo(emailA) === 1 && sentTo(emailB) === 0, "The released email uses SMTP with HighLevel configured and sync disabled");
+  check((await release.describeCanonicalRelease()).retryableFirstTouches.join() === String(primaryB),
+    "The retry list contains only the matching HighLevel pre-send block");
+  await assert.rejects(release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryA, primaryB]),
+    (error: any) => error.code === "RETRY_SELECTION_CHANGED"); checks++;
+  check((await enr(primaryB)).status === "paused", "Including a sent enrollment leaves the unsent member paused");
+  await pool.query("UPDATE sequence_enrollments SET paused_at=NOW() WHERE id=$1", [primaryB]);
+  await assert.rejects(release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryB]),
+    (error: any) => error.code === "RETRY_SELECTION_CHANGED"); checks++;
+  await pool.query("UPDATE sequence_enrollments SET paused_at=NULL WHERE id=$1", [primaryB]);
+  await assert.rejects(release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryB], new Date(first.release.admissionClosesAt)),
+    (error: any) => error.code === "RELEASE_CLOSED"); checks++;
+  const retry = await release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryB]);
+  check(retry.enrollmentIds.join() === String(primaryB) &&
+    (await enr(primaryB)).metadata.canonicalRelease.releaseId === first.release.releaseId,
+    "Recovery requeues only the requested unsent enrollment under its original release");
+  await tick();
+  check(sentTo(emailA) === 1 && sentTo(emailB) === 1, "Recovery sends only the missing first touch");
+  await assert.rejects(release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryB]),
+    (error: any) => error.code === "RETRY_SELECTION_CHANGED"); checks++;
   const afterFirst = await enr(primaryA);
   const gap1 = (new Date(afterFirst.next_action_at).getTime() - Date.now()) / DAY;
   check(Number(afterFirst.current_step) === 1 && gap1 > 2.9 && gap1 < 3.1, "Touch 2 is due 3 days after the actual first send");
