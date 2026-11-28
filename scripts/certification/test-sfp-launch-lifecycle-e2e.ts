@@ -640,6 +640,27 @@ try {
   check((await release.previewCanonicalRelease(100)).size === 2, "With a 2/day sender the same policy admits only two");
   await reset();
 
+  // A production-style shared package has no program ID in its sequence trigger.
+  await pool.query("UPDATE follow_up_sequences SET trigger_config=trigger_config - 'canonicalProgramId' WHERE id=$1", [seq.sequenceId]);
+  const packaged = await recipient("shared", seq);
+  const other = await recipient("other", seq);
+  const exactIds = [packaged.enrollmentId];
+  const exactPreview = await release.previewCanonicalRelease(1, undefined, { includeReview: true, enrollmentIds: exactIds, expiresInHours: 24 });
+  await release.executeCanonicalRelease({ requestedLimit: 1, enrollmentIds: exactIds, snapshotHash: exactPreview.snapshotHash,
+    commandKey: "shared-package", expiresInHours: 24, actorId: "admin:cert" });
+  const sharedSequence = { id: seq.sequenceId, triggerConfig: {} };
+  const releasedShared = await enr(packaged.enrollmentId);
+  const boundShared = { id: releasedShared.id, currentStep: releasedShared.current_step, metadata: releasedShared.metadata };
+  check((await release.evaluateCanonicalAuthority(boundShared, sharedSequence, { verifyFacts: true })).admitted,
+    "The released package uses the program pinned by its owned preparation");
+  check(!(await release.evaluateCanonicalAuthority(boundShared, { ...sharedSequence, id: seq.sequenceId + 1 })).admitted,
+    "A real release marker cannot authorize a different package sequence");
+  await tick();
+  check(sentTo(packaged.email) === 1 && sentTo(other.email) === 0,
+    "The regular worker sends the exact released shared package through SMTP and leaves the other recipient held");
+  check((await enr(other.enrollmentId)).status === "paused", "The live selection fence preserves unlisted enrollments");
+  await reset();
+
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No provider or external network call was attempted");
   console.log(`PASS SFP launch lifecycle (${checks} checks)`);
 } finally {

@@ -174,14 +174,13 @@ const BINDING_END_REASON: Record<string, string> = {
  */
 export async function evaluateCanonicalAuthority(
   enrollment: { id: number; status?: string | null; currentStep?: number | null; metadata?: unknown },
-  sequence: { retiredAt?: unknown; triggerConfig?: unknown },
+  sequence: { id?: number; retiredAt?: unknown; triggerConfig?: unknown },
   opts: { verifyFacts?: boolean; now?: Date } = {},
 ): Promise<CanonicalAuthority> {
   const now = opts.now ?? new Date();
   try {
     if (sequence.retiredAt) return DENY("SEQUENCE_RETIRED", null);
     const trigger = (sequence.triggerConfig && typeof sequence.triggerConfig === "object" ? sequence.triggerConfig : {}) as Record<string, unknown>;
-    if (typeof trigger.canonicalProgramId !== "string" || !trigger.canonicalProgramId) return DENY("NOT_CANONICAL_SEQUENCE", null);
     const meta = (enrollment.metadata && typeof enrollment.metadata === "object" ? enrollment.metadata : {}) as Record<string, any>;
     const marker = meta.canonicalRelease;
     if (!marker || typeof marker.releaseId !== "string" || typeof meta.canonicalPreparationId !== "string") return DENY("NO_RELEASE_MARKER", null);
@@ -190,6 +189,25 @@ export async function evaluateCanonicalAuthority(
     const release = control.releases.find(r => r.releaseId === marker.releaseId);
     if (!release) return DENY("RELEASE_NOT_FOUND", marker.releaseId);
     if (!release.enrollmentIds.includes(enrollment.id)) return DENY("NOT_IN_RELEASE", marker.releaseId);
+    if (typeof trigger.canonicalProgramId !== "string" || !trigger.canonicalProgramId) {
+      // A published package can serve multiple programs. Its released preparation pins the program and
+      // package version, while an older single-program sequence has a trigger-level program ID.
+      const binding = marker.binding as RecipientBinding | undefined;
+      if (!sequence.id || binding?.sequenceId !== sequence.id || !binding.packageVersionId ||
+          !binding.contentHash || !binding.programId || meta.canonicalPreparationId !== binding.intentId) {
+        return DENY("NOT_CANONICAL_SEQUENCE", release.releaseId);
+      }
+      const owned = await pool.query(
+        `SELECT 1 FROM cr04_enrollment_intents i
+          JOIN sequence_enrollments e ON e.id=i.enrollment_id AND e.sequence_id=i.sequence_id
+            AND e.contact_id=i.contact_id AND e.metadata->>'canonicalPreparationId'=i.id::text
+          JOIN sfp_campaign_package_versions pkg ON pkg.sequence_id=i.sequence_id
+            AND pkg.id::text=i.preparation_snapshot->>'packageVersionId'
+          WHERE e.id=$1 AND i.id::text=$2 AND i.sequence_id=$3 AND i.program_id::text=$4
+            AND pkg.id::text=$5 AND pkg.content_hash=$6`,
+        [enrollment.id, binding.intentId, sequence.id, binding.programId, binding.packageVersionId, binding.contentHash]);
+      if (owned.rowCount !== 1) return DENY("NOT_CANONICAL_SEQUENCE", release.releaseId);
+    }
     if (release.revokedAt) return DENY("RELEASE_REVOKED", release.releaseId, "end", "revoked");
     if (!(ms(release.journeyExpiresAt) > now.getTime())) return DENY("JOURNEY_EXPIRED", release.releaseId, "end", "journey_expired");
     const step = Number(enrollment.currentStep ?? 0);
@@ -223,7 +241,7 @@ export async function evaluateCanonicalAuthority(
 /** Boolean form for callers that only need "may this enrollment be processed at all" (claim boundary). */
 export async function isCanonicalReleaseAdmitted(
   enrollment: { id: number; status?: string | null; currentStep?: number | null; metadata?: unknown },
-  sequence: { retiredAt?: unknown; triggerConfig?: unknown },
+  sequence: { id?: number; retiredAt?: unknown; triggerConfig?: unknown },
 ): Promise<boolean> {
   return (await evaluateCanonicalAuthority(enrollment, sequence)).admitted;
 }
