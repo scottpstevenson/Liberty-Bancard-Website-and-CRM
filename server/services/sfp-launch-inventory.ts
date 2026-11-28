@@ -658,9 +658,9 @@ export async function listQualifiedPrimaryRecipients(
  * gate before that policy check.
  */
 export async function selectPrimaryRecipients(
-  opts: { limit?: number; accept?: (row: { sequenceId: number }) => Promise<boolean> | boolean } = {},
+  opts: { limit?: number; enrollmentIds?: ReadonlySet<number>; accept?: (row: { sequenceId: number }) => Promise<boolean> | boolean } = {},
 ): Promise<{ chosen: QualifiedReadyHeldRecipient[]; primaryCandidates: number }> {
-  const lazy = opts.limit !== undefined || opts.accept !== undefined;
+  const lazy = opts.limit !== undefined || opts.enrollmentIds !== undefined || opts.accept !== undefined;
   const { results } = await evaluateLaunchRows({ deferPolicy: lazy });
   const inFlight = rows(await db.execute(sql`
     SELECT i.business_id, i.normalized_email_hash AS email_hash
@@ -683,6 +683,7 @@ export async function selectPrimaryRecipients(
   }
   for (const r of candidates) {
     if (opts.limit !== undefined && chosen.length >= opts.limit) break;
+    if (opts.enrollmentIds && !opts.enrollmentIds.has(r.enrollmentId!)) continue;
     if (businesses.has(r.businessId) || addresses.has(r.emailHash)) continue;
     if (opts.accept) {
       if (!accepted.has(r.sequenceId!)) accepted.set(r.sequenceId!, await opts.accept({ sequenceId: r.sequenceId! }));

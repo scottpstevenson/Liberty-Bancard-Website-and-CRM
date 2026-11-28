@@ -30,6 +30,7 @@ import { preparedFactsCurrentSql } from "./canonical-recipient-preparation";
 import { readSenderCapacity, type SenderCapacity } from "./sfp-sender-capacity";
 
 import { readReleaseReviewRecipients, type ReleaseReviewRecipient } from "./sfp-release-review";
+import { EXACT_RELEASE_JOURNEY_DAYS, EXACT_RELEASE_MAX_RECIPIENTS, MAX_ENROLLMENT_ID } from "@shared/sfp-launch-inventory";
 
 export const CANONICAL_RELEASE_CONTROL_KEY = "sfp_canonical_release_control";
 export const CANONICAL_RELEASE_POLICY_KEY = "sfp_canonical_release_policy";
@@ -267,6 +268,7 @@ export interface CanonicalReleasePreview {
   recipients: Array<Pick<QualifiedReadyHeldRecipient, "enrollmentId" | "businessId" | "county" | "vertical" | "sequenceId" | "kind" | "currentStep">
     & { bindingHash: string }>;
   reviewRecipients?: ReleaseReviewRecipient[];
+  exactRelease?: { enrollmentIds: number[]; expiresInHours: number; journeyDays: number };
   policy: CanonicalReleasePolicy;
   capacity: SenderCapacity | null;
   releases: ReleaseRecord[];
@@ -299,13 +301,47 @@ async function scheduleDays(sequenceId: number): Promise<number> {
   return Number(r.rows[0]?.d ?? 0) + Math.ceil(Number(r.rows[0]?.h ?? 0) / 24);
 }
 
-async function selectForRelease(requestedLimit: number, deps?: CanonicalReleaseDeps) {
-  const policy = await readReleasePolicy();
+function exactReleaseRequest(requestedLimit: number, enrollmentIds: unknown, expiresInHours: number,
+  policy: CanonicalReleasePolicy): CanonicalReleasePreview["exactRelease"] {
+  if (enrollmentIds === undefined) return undefined;
+  if (!Array.isArray(enrollmentIds) || enrollmentIds.length !== requestedLimit || enrollmentIds.length < 1 ||
+      enrollmentIds.length > EXACT_RELEASE_MAX_RECIPIENTS || new Set(enrollmentIds).size !== enrollmentIds.length ||
+      enrollmentIds.some(id => !Number.isInteger(id) || id < 1 || id > MAX_ENROLLMENT_ID)) {
+    throw new CanonicalReleaseError("RELEASE_IDS_INVALID", 400,
+      `Provide 1–${EXACT_RELEASE_MAX_RECIPIENTS} unique enrollment IDs and a matching recipient count.`);
+  }
+  validateAdmissionHours(expiresInHours, policy);
+  return { enrollmentIds: [...enrollmentIds].sort((a, b) => a - b), expiresInHours, journeyDays: EXACT_RELEASE_JOURNEY_DAYS };
+}
+
+function validateAdmissionHours(hours: number, policy: CanonicalReleasePolicy) {
+  if (!Number.isInteger(hours) || hours < 1 || hours > policy.maxAdmissionWindowHours) {
+    throw new CanonicalReleaseError("RELEASE_EXPIRY_INVALID", 400, `expiresInHours must be 1-${policy.maxAdmissionWindowHours}`);
+  }
+}
+
+async function validateJourney(chosen: QualifiedReadyHeldRecipient[], journeyDays: number, admissionHours = 0) {
+  for (const sequenceId of new Set(chosen.map(c => c.sequenceId))) {
+    const need = (await scheduleDays(sequenceId)) + Math.ceil(admissionHours / 24) + 1;
+    if (journeyDays < need) {
+      throw new CanonicalReleaseError("JOURNEY_POLICY_TOO_SHORT", 409, `The journey period (${journeyDays} days) must cover ${need} days.`);
+    }
+  }
+}
+
+async function selectForRelease(requestedLimit: number, policy: CanonicalReleasePolicy, deps?: CanonicalReleaseDeps,
+  exact?: CanonicalReleasePreview["exactRelease"]) {
   if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > policy.maxRecipientsPerRelease) {
     throw new CanonicalReleaseError("RELEASE_LIMIT_INVALID", 400, `limit must be 1-${policy.maxRecipientsPerRelease}`);
   }
   const capacityDetail = deps ? null : await readSenderCapacity();
   const capacity = deps ? await deps.capacity() : capacityDetail!.remaining;
+  const enrollmentIds = exact && new Set(exact.enrollmentIds);
+  if (exact && requestedLimit > capacity) {
+    throw new CanonicalReleaseError("RELEASE_EXACT_CAPACITY", 409, "Sender capacity cannot cover every requested recipient today.");
+  }
+  let qualified: number;
+  let chosen: QualifiedReadyHeldRecipient[];
   if (deps) {
     const allQualified = await deps.listQualified();
     // A sequence with no launch-ready steps must never be released: the worker would otherwise
@@ -314,37 +350,51 @@ async function selectForRelease(requestedLimit: number, deps?: CanonicalReleaseD
     for (const sequenceId of new Set(allQualified.map(r => r.sequenceId))) {
       readyBySequence.set(sequenceId, await sequenceHasLaunchReadyContent(sequenceId));
     }
-    const qualified = allQualified.filter(r => readyBySequence.get(r.sequenceId) === true);
-    const size = Math.min(requestedLimit, capacity, qualified.length);
-    return { policy, qualified: qualified.length, capacity, capacityDetail, chosen: qualified.slice(0, size) };
+    const ready = allQualified.filter(r => readyBySequence.get(r.sequenceId) === true);
+    qualified = ready.length;
+    chosen = ready.filter(r => !enrollmentIds || enrollmentIds.has(r.enrollmentId)).slice(0, Math.min(requestedLimit, capacity));
+  } else {
+    const picked = await selectPrimaryRecipients({
+      limit: Math.min(requestedLimit, capacity), enrollmentIds,
+      accept: r => sequenceHasLaunchReadyContent(r.sequenceId),
+    });
+    qualified = picked.primaryCandidates;
+    chosen = picked.chosen;
   }
-  // Production path: the shared contact policy is evaluated only for the recipients considered for this release
-  // (in order), so preview and execute cost follows the release size, not the whole prepared population.
-  // A sequence with no launch-ready content is skipped here (once per distinct sequence).
-  const picked = await selectPrimaryRecipients({
-    limit: Math.min(requestedLimit, capacity),
-    accept: r => sequenceHasLaunchReadyContent(r.sequenceId),
-  });
-  return { policy, qualified: picked.primaryCandidates, capacity, capacityDetail, chosen: picked.chosen };
+  if (exact && chosen.length !== requestedLimit) {
+    const selected = new Set(chosen.map(r => r.enrollmentId));
+    const missing = exact.enrollmentIds.filter(id => !selected.has(id));
+    throw new CanonicalReleaseError("RELEASE_EXACT_UNAVAILABLE", 409,
+      `These enrollments could not be selected: ${missing.join(", ")}. Review their eligibility before releasing.`);
+  }
+  return { qualified, capacity, capacityDetail, chosen };
 }
 
-const snapshotOf = (chosen: QualifiedReadyHeldRecipient[], requestedLimit: number) =>
-  sha({ items: chosen.map(c => [c.enrollmentId, c.intentId, c.sequenceId, c.kind, c.currentStep, c.bindingHash]), requestedLimit });
+const snapshotOf = (chosen: QualifiedReadyHeldRecipient[], requestedLimit: number, exactRelease?: CanonicalReleasePreview["exactRelease"]) =>
+  sha({ items: chosen.map(c => [c.enrollmentId, c.intentId, c.sequenceId, c.kind, c.currentStep, c.bindingHash]), requestedLimit, exactRelease });
 
 export async function previewCanonicalRelease(
-  requestedLimit: number, deps?: CanonicalReleaseDeps, options?: { includeReview: boolean },
+  requestedLimit: number, deps?: CanonicalReleaseDeps,
+  options?: { includeReview: boolean; enrollmentIds?: unknown; expiresInHours?: number },
 ): Promise<CanonicalReleasePreview> {
-  const [{ policy, qualified, capacity, capacityDetail, chosen }, control] = await Promise.all([selectForRelease(requestedLimit, deps), readCanonicalReleaseControl()]);
+  const policy = await readReleasePolicy();
+  const exact = exactReleaseRequest(requestedLimit, options?.enrollmentIds, options?.expiresInHours ?? NaN, policy);
+  const [{ qualified, capacity, capacityDetail, chosen }, control] = await Promise.all([
+    selectForRelease(requestedLimit, policy, deps, exact), readCanonicalReleaseControl(),
+  ]);
+  if (exact) await validateJourney(chosen, exact.journeyDays, exact.expiresInHours);
   return {
-    snapshotHash: snapshotOf(chosen, requestedLimit), size: chosen.length, requestedLimit, dailyCapacityRemaining: capacity,
+    snapshotHash: snapshotOf(chosen, requestedLimit, exact), size: chosen.length, requestedLimit, dailyCapacityRemaining: capacity,
     qualifiedPrimaryRecipients: qualified, continuations: chosen.filter(c => c.kind === "continuation").length,
     recipients: chosen.map(c => ({ enrollmentId: c.enrollmentId, businessId: c.businessId, county: c.county, vertical: c.vertical,
       sequenceId: c.sequenceId, kind: c.kind, currentStep: c.currentStep, bindingHash: c.bindingHash })),
     ...(options?.includeReview ? { reviewRecipients: await readReleaseReviewRecipients(chosen) } : {}),
+    ...(exact ? { exactRelease: exact } : {}),
     policy, capacity: capacityDetail, releases: control.releases,
     notes: [
       "Primary candidates pass every recorded-fact check. Consent, hygiene and send policy is re-run for the selected recipients, here and again at execution and at every send.",
-      "Size is the smaller of the requested limit, the administrator policy limit, actual capacity of the selected sender today and qualified recipients.",
+      exact ? "Every listed enrollment must qualify and fit today's sender capacity. This release admits the complete list."
+        : "Size is the smaller of the requested limit, the administrator policy limit, actual capacity of the selected sender today and qualified recipients.",
       "Releasing does not lift the outbound pause. A released recipient still needs every ordinary send check to pass.",
       "Each recipient is bound to its exact address, business, sequence and package content; the binding is rechecked at execution and at every send.",
       "The snapshot hash changes if any selected recipient, its binding, its sequence or the limit changes.",
@@ -355,29 +405,27 @@ export async function previewCanonicalRelease(
 // ── Execute ──────────────────────────────────────────────────────────────────
 export async function executeCanonicalRelease(input: {
   requestedLimit: number; snapshotHash: string; commandKey: string; expiresInHours: number; actorId: string;
-  deps?: CanonicalReleaseDeps; now?: Date;
+  enrollmentIds?: unknown; deps?: CanonicalReleaseDeps; now?: Date;
 }): Promise<{ replayed: boolean; release: ReleaseRecord; control: CanonicalReleaseControl }> {
   const now = input.now ?? new Date();
   const policy = await readReleasePolicy();
   if (!input.commandKey || input.commandKey.length > 200) throw new CanonicalReleaseError("COMMAND_KEY_REQUIRED", 400);
-  if (!Number.isInteger(input.expiresInHours) || input.expiresInHours < 1 || input.expiresInHours > policy.maxAdmissionWindowHours) {
-    throw new CanonicalReleaseError("RELEASE_EXPIRY_INVALID", 400, `expiresInHours must be 1-${policy.maxAdmissionWindowHours}`);
-  }
+  const exact = exactReleaseRequest(input.requestedLimit, input.enrollmentIds, input.expiresInHours, policy);
+  if (!exact) validateAdmissionHours(input.expiresInHours, policy);
   const commandKeyHash = sha(input.commandKey);
   const existing = await readCanonicalReleaseControl();
   const replay = existing.releases.find(r => r.commandKeyHash === commandKeyHash);
-  if (replay) return { replayed: true, release: replay, control: existing };
-
-  const { chosen } = await selectForRelease(input.requestedLimit, input.deps);
-  if (chosen.length === 0) throw new CanonicalReleaseError("NOTHING_TO_RELEASE", 409);
-  if (snapshotOf(chosen, input.requestedLimit) !== input.snapshotHash) throw new CanonicalReleaseError("RELEASE_SNAPSHOT_DRIFT", 409);
-  // The journey deadline must cover the approved schedule for every chosen sequence.
-  for (const sequenceId of new Set(chosen.map(c => c.sequenceId))) {
-    const need = (await scheduleDays(sequenceId)) + 1;
-    if (policy.journeyDays < need) {
-      throw new CanonicalReleaseError("JOURNEY_POLICY_TOO_SHORT", 409, `The journey period (${policy.journeyDays} days) is shorter than the approved schedule (${need} days).`);
-    }
+  if (replay) {
+    if (exact && replay.snapshotHash !== input.snapshotHash) throw new CanonicalReleaseError("RELEASE_SNAPSHOT_DRIFT", 409);
+    return { replayed: true, release: replay, control: existing };
   }
+
+  const { chosen } = await selectForRelease(input.requestedLimit, policy, input.deps, exact);
+  if (chosen.length === 0) throw new CanonicalReleaseError("NOTHING_TO_RELEASE", 409);
+  if (snapshotOf(chosen, input.requestedLimit, exact) !== input.snapshotHash) throw new CanonicalReleaseError("RELEASE_SNAPSHOT_DRIFT", 409);
+  // The journey deadline must cover the approved schedule for every chosen sequence.
+  const journeyDays = exact?.journeyDays ?? policy.journeyDays;
+  await validateJourney(chosen, journeyDays, exact?.expiresInHours);
 
   const client = await pool.connect();
   try {
@@ -386,13 +434,17 @@ export async function executeCanonicalRelease(input: {
     const locked = await client.query(`SELECT value FROM system_settings WHERE key=$1 FOR UPDATE`, [CANONICAL_RELEASE_CONTROL_KEY]);
     const current = parseControl(locked.rows[0]?.value);
     const replayed = current.releases.find(r => r.commandKeyHash === commandKeyHash);
-    if (replayed) { await client.query("COMMIT"); return { replayed: true, release: replayed, control: current }; }
+    if (replayed) {
+      if (exact && replayed.snapshotHash !== input.snapshotHash) throw new CanonicalReleaseError("RELEASE_SNAPSHOT_DRIFT", 409);
+      await client.query("COMMIT");
+      return { replayed: true, release: replayed, control: current };
+    }
     if (current.releases.some(r => admissionOpen(r, now))) throw new CanonicalReleaseError("ACTIVE_RELEASE_EXISTS", 409);
 
     const releaseId = randomUUID();
     const releasedAt = now.toISOString();
     const admissionClosesAt = new Date(now.getTime() + input.expiresInHours * 3_600_000).toISOString();
-    const journeyExpiresAt = new Date(now.getTime() + policy.journeyDays * 86_400_000).toISOString();
+    const journeyExpiresAt = new Date(now.getTime() + journeyDays * 86_400_000).toISOString();
     for (const recipient of chosen) {
       // Recheck the exact approved facts while holding the contact/intent rows, so a change between selection and
       // this write cannot be released under a stale approval.

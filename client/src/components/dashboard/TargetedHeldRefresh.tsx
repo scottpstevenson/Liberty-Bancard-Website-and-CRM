@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiRequest } from "@/lib/queryClient";
 import { ReleaseRecipientReview, type ReleaseReviewRecipient } from "./ReleaseRecipientReview";
+import { EXACT_RELEASE_MAX_RECIPIENTS, MAX_ENROLLMENT_ID } from "@shared/sfp-launch-inventory";
 
 interface RefreshReceipt {
   enrollmentId: number;
@@ -13,10 +14,11 @@ interface RefreshReceipt {
   audit: "recorded" | "failed" | null;
 }
 
-function parseEnrollmentIds(value: string) {
+export function parseEnrollmentIds(value: string) {
   const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
   const ids = tokens.map(Number);
-  if (tokens.length > 50 || tokens.some((token, i) => !/^[1-9]\d*$/.test(token) || ids[i] > 2147483647) ||
+  if (tokens.length > EXACT_RELEASE_MAX_RECIPIENTS ||
+    tokens.some((token, i) => !/^[1-9]\d*$/.test(token) || ids[i] > MAX_ENROLLMENT_ID) ||
     new Set(ids).size !== ids.length) return null;
   return ids;
 }

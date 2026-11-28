@@ -3,6 +3,10 @@
  * requirement. Observational only. A recipient counted here is not authorized to send;
  * sending stays held until an operator releases it.
  */
+export const EXACT_RELEASE_MAX_RECIPIENTS = 50;
+export const EXACT_RELEASE_JOURNEY_DAYS = 24;
+export const MAX_ENROLLMENT_ID = 2147483647;
+
 export type LaunchGateKey =
   | "contact_current" | "address_unchanged" | "business_link_current" | "business_current"
   | "accepted_vertical" | "sequence_bound" | "in_territory" | "fresh_validation"
