@@ -432,6 +432,38 @@ async function test20_replyStillPendingWhenOnlyAutoActivityAfter() {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
+async function test21_highLevelLinkDoesNotCountAsStaffActivity() {
+  console.log("\n[21] Automatic HighLevel contact links do not count as staff activity");
+  const beforeState = { ghlContactId: null, updatedAt: "before", tags: ["prospect"] };
+  const afterState = { ...beforeState, ghlContactId: "provider-contact", updatedAt: "after" };
+  const link = {
+    action: "contact_updated", actorType: "user", userId: null, actorId: null, createdAt: minsAgo(5),
+    beforeState, afterState,
+  };
+
+  const linkOnly = await shouldSuppress(CONTACT_ID, "email", { _logsForTest: [link] });
+  if (!linkOnly.suppressed) ok("Automated link does not start a cooldown");
+  else ko("Automated link started a cooldown", JSON.stringify(linkOnly));
+
+  const actualEdit = await shouldSuppress(CONTACT_ID, "email", {
+    _logsForTest: [{ ...link, afterState: { ...afterState, tags: ["sales"] } }],
+  });
+  if (actualEdit.signal === "human_touch") ok("A broader contact edit still starts a cooldown");
+  else ko("A broader contact edit was ignored", JSON.stringify(actualEdit));
+
+  const repLink = await shouldSuppress(CONTACT_ID, "email", {
+    _logsForTest: [{ ...link, userId: "staff-id" }],
+  });
+  if (repLink.signal === "human_touch") ok("A link written by an identified rep still starts a cooldown");
+  else ko("An identified staff edit was ignored", JSON.stringify(repLink));
+
+  const reply = await shouldSuppress(CONTACT_ID, "email", {
+    _logsForTest: [link, { action: "inbound_message_processed", actorType: "system", createdAt: minsAgo(15) }],
+  });
+  if (reply.signal === "reply_pending") ok("An automated link leaves an unanswered reply protected");
+  else ko("An automated link cleared the unanswered-reply check", JSON.stringify(reply));
+}
+
 async function main() {
   console.log("Communication Arbitration Engine — gate check (non-mutating)");
   console.log("─".repeat(60));
@@ -455,6 +487,7 @@ async function main() {
   await test18_replyResolvedByComposerActorAdmin();
   await test19_replyResolvedByCallLoggedActorUser();
   await test20_replyStillPendingWhenOnlyAutoActivityAfter();
+  await test21_highLevelLinkDoesNotCountAsStaffActivity();
 
   console.log(`\n${"─".repeat(60)}`);
   console.log(`  Results: ${pass} passed, ${fail} failed`);

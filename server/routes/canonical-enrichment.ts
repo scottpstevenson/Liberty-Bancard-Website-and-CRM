@@ -198,6 +198,7 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
       res.set("Cache-Control", "no-store");
       res.json(await previewCanonicalRelease(Number(req.body?.limit), undefined, {
         includeReview: true, enrollmentIds: req.body?.enrollmentIds, expiresInHours: Number(req.body?.expiresInHours),
+        additionalBatch: req.body?.additionalBatch === true,
       }));
     } catch (error) { releaseError(res, error); }
   });
@@ -240,6 +241,7 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
       const result = await executeCanonicalRelease({
         requestedLimit: Number(req.body?.limit), snapshotHash: String(req.body?.snapshotHash ?? ""),
         commandKey, expiresInHours: Number(req.body?.expiresInHours), actorId: actor(req), enrollmentIds: req.body?.enrollmentIds,
+        additionalBatch: req.body?.additionalBatch === true,
       });
       // The release is committed here. A failed audit write is reported alongside the receipt.
       const audit = await auditCommittedEffect({
