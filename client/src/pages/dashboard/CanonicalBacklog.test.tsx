@@ -24,13 +24,15 @@ const { getQueryFn } = await import("@/lib/queryClient");
 // Mutable server behaviour per scenario. Every request is recorded so hidden-view polling and
 // unintended mutations (anything but GET) are visible to the assertions.
 let releaseMode: "revoked" | "expired" | "open" | "none" | "fail" | "denied" = "fail";
-const requests: Array<{ method: string; path: string }> = [];
+const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+let sequenceReleasePending = false;
 let backlogDelayMs = 0;
 const rec = (id: string, extra: any = {}) => ({ releaseId: id, releasedAt: "2026-10-10T00:00:00Z", admissionClosesAt: "2026-10-11T00:00:00Z",
   journeyExpiresAt: "2026-10-24T00:00:00Z", admissionClosedAt: null, journeyEndedAt: null, revokedAt: null, enrollmentIds: [1], ...extra });
 globalThis.fetch = (async (input: any, init: any = {}) => {
   const url = new URL(String(input), "http://localhost");
-  requests.push({ method: (init.method ?? "GET").toUpperCase(), path: url.pathname });
+  requests.push({ method: (init.method ?? "GET").toUpperCase(), path: url.pathname,
+    body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (url.pathname === "/api/canonical-enrichment/backlog") {
     if (backlogDelayMs) await new Promise(resolve => setTimeout(resolve, backlogDelayMs));
@@ -43,12 +45,16 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
     const base = { releases: [], journeys: {}, holds: {}, heldEnrollments: [], capacity: null,
       policy: { maxRecipientsPerRelease: 500, maxAdmissionWindowHours: 72, journeyDays: 14 } };
     if (releaseMode === "none") return json({ ...base, latest: null, admissionOpen: false, live: false });
-    if (releaseMode === "open") return json({ ...base, latest: rec("r1"), admissionOpen: true, live: true });
+    if (releaseMode === "open") return json({ ...base, latest: rec("r1"), admissionOpen: true, live: true, sequenceReleasePending });
     if (releaseMode === "expired") return json({ ...base, latest: rec("r1"), admissionOpen: false, live: false });
     return json({ ...base, latest: rec("r1", { revokedAt: "2026-10-12T00:00:00Z" }), admissionOpen: false, live: false });
   }
   if (url.pathname === "/api/canonical-enrichment/release/preview") return json({ snapshotHash: "h1", size: 2, dailyCapacityRemaining: 30, qualifiedPrimaryRecipients: 2, continuations: 0, notes: [] });
   if (url.pathname === "/api/canonical-enrichment/release/execute") return json({ replayed: true, releaseId: "r1" });
+  if (url.pathname === "/api/admin/queue-holds/release-approval") {
+    sequenceReleasePending = false;
+    return json({ ok: true, releasedKeys: ["sequences"] });
+  }
   return json({}, 404);
 }) as any;
 
@@ -116,6 +122,17 @@ await act(async () => { buttonByText("Release 2 recipients")!.click(); });
 await waitFor(() => !!byTest("release-replayed"), "replay state after execute");
 assert.ok(byTest("release-replayed")!.textContent!.includes("No new release was created"), "replay copy");
 assert.ok(requests.some(r => r.method === "POST" && r.path.endsWith("/release/execute")), "execute was requested");
+await act(async () => root.unmount());
+
+releaseMode = "open";
+sequenceReleasePending = true;
+root = await mount();
+await waitFor(() => !!buttonByText("Start sending"), "pending sequence queue approval");
+await act(async () => { buttonByText("Start sending")!.click(); });
+await waitFor(() => !buttonByText("Start sending"), "queue approval readback");
+assert.deepEqual(requests.filter(r => r.path.endsWith("/release-approval")), [
+  { method: "POST", path: "/api/admin/queue-holds/release-approval", body: { logical_job_keys: ["sequences"] } },
+], "approval only targets the sequence queue");
 await act(async () => root.unmount());
 
 // 5. Last requested pass: current, older (missing/malformed counters), null staged and finite zero values.
