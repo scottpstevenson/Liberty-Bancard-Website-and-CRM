@@ -186,6 +186,19 @@ try {
   check((await release.readReleasePolicy()).journeyDays === exactPreview.policy.journeyDays,
     "The count-based journey policy stays in effect");
 
+  const { outboundQueueCoordinator } = await import("../../server/services/outbound-queue-coordinator");
+  for (const logicalJobKey of ["sequences", "post-enrichment-enrollment"]) {
+    await outboundQueueCoordinator.addHold({
+      logicalJobKey, reasonCode: "release_pending", sourceType: "system", sourceKey: "unpause-transition",
+    });
+  }
+  check((await release.describeCanonicalRelease()).sequenceReleasePending, "Operator Release reads the pending sequence queue hold");
+  const approval = await outboundQueueCoordinator.approveRelease(["sequences"], "admin:test");
+  check(approval.releasedKeys.length === 1 && approval.releasedKeys[0] === "sequences" &&
+    !(await release.describeCanonicalRelease()).sequenceReleasePending, "Scoped approval clears the sequence release hold");
+  check(!(await outboundQueueCoordinator.canExecute("post-enrichment-enrollment")),
+    "Scoped approval preserves the other queue's hold");
+
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No provider or network call was attempted");
   console.log(`PASS canonical release authority (${checks} checks)`);
 } finally {

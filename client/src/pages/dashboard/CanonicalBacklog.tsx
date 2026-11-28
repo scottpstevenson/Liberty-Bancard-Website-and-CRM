@@ -266,6 +266,7 @@ interface ReleaseRecordView {
 }
 interface ReleaseStatus {
   releases: ReleaseRecordView[]; latest: ReleaseRecordView | null; admissionOpen: boolean; live: boolean;
+  sequenceReleasePending?: boolean;
   journeys: Record<string, number>; holds: Record<string, number>;
   heldEnrollments: Array<{ id: number; hold: string; holdAt: string | null }>;
   policy: { maxRecipientsPerRelease: number; maxAdmissionWindowHours: number; journeyDays: number };
@@ -336,6 +337,13 @@ function ReleasePanel() {
     onSuccess: (result: any) => { setReplayed(false); refresh(); toast({ title: "Release revoked", description: "Unsent recipients returned to held; started journeys stopped where they are." + auditNote(result) }); },
     onError: fail,
   });
+  const approveSequenceMutation = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/admin/queue-holds/release-approval", {
+      logical_job_keys: ["sequences"],
+    })).json(),
+    onSuccess: () => { refresh(); toast({ title: "Sending approved" }); },
+    onError: fail,
+  });
   const resolveMutation = useMutation({
     mutationFn: async (v: { id: number; resolution: string }) =>
       (await apiRequest("POST", `/api/canonical-enrichment/release/enrollments/${v.id}/resolve`, { resolution: v.resolution })).json(),
@@ -404,6 +412,13 @@ function ReleasePanel() {
             <div><dt className="inline text-muted-foreground">Journeys: </dt>
               <dd className="inline">{Object.keys(status.journeys).length === 0 ? "none" : Object.entries(status.journeys).map(([k, v]) => `${JOURNEY_LABELS[k] ?? k}: ${n(v)}`).join(" · ")}</dd></div>
           </dl>
+          {status.admissionOpen && status.sequenceReleasePending && (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">The released emails are waiting for approval to send.</p>
+              <Button size="sm" variant="outline" disabled={approveSequenceMutation.isPending || revokeMutation.isPending}
+                onClick={() => approveSequenceMutation.mutate()}>Start sending</Button>
+            </div>
+          )}
           {status.heldEnrollments.length > 0 && (
             <ul className="mt-3 space-y-2 text-sm" data-testid="release-holds">
               {status.heldEnrollments.map(h => (

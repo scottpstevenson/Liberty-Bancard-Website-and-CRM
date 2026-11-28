@@ -746,7 +746,13 @@ export async function resolveCanonicalHold(
 
 // ── Status for the operator UI ───────────────────────────────────────────────
 export async function describeCanonicalRelease(now: Date = new Date()) {
-  const [control, policy] = await Promise.all([readCanonicalReleaseControl(), readReleasePolicy()]);
+  const [control, policy, stage] = await Promise.all([
+    readCanonicalReleaseControl(),
+    readReleasePolicy(),
+    pool.query(`SELECT 1 FROM logical_job_control_holds
+      WHERE logical_job_key='sequences' AND reason_code='release_pending' AND source_key='unpause-transition'
+        AND active AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1`),
+  ]);
   const journeys = await pool.query(
     `SELECT COALESCE(e.metadata->'canonicalRelease'->>'endedReason', CASE WHEN e.status='active' THEN 'in_progress' ELSE e.status END) AS state, count(*)::int AS n
        FROM sequence_enrollments e WHERE COALESCE(e.metadata,'{}'::jsonb) ? 'canonicalRelease' GROUP BY 1`);
@@ -762,6 +768,7 @@ export async function describeCanonicalRelease(now: Date = new Date()) {
     latest,
     admissionOpen: control.releases.some(r => admissionOpen(r, now)),
     live: controlHasLiveAuthority(control, now),
+    sequenceReleasePending: stage.rows.length > 0,
     journeys: Object.fromEntries(journeys.rows.map(r => [String(r.state), Number(r.n)])),
     holds: Object.fromEntries(held.rows.map(r => [String(r.hold), Number(r.n)])),
     heldEnrollments: heldList.rows.map(r => ({ id: Number(r.id), hold: String(r.hold), holdAt: r.holdAt ?? null })),
