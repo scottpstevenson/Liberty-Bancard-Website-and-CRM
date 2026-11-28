@@ -383,7 +383,9 @@ export async function processSequenceEnrollments(
     // Lane selection: a row carrying the durable website-admission marker belongs ONLY to the website warm lane
     // (processed by the website-email tick under its own admission, stop, capacity and receipt rules). The legacy lane
     // never sees it: no commercial observation, no sequence gates, no send. Unmarked rows are untouched by the warm lane.
-    const dueEnrollments = (await storage.getActiveEnrollments()).filter((enrollment) => enrollment.websiteAdmissionId == null);
+    const dueEnrollments = (await storage.getActiveEnrollments()).filter(enrollment =>
+      enrollment.websiteAdmissionId == null && (!opts.canonicalReleaseOnly ||
+        Boolean((enrollment.metadata as { canonicalRelease?: unknown } | null)?.canonicalRelease)));
     await authorizeCommercialUseBatch({
       subjects: dueEnrollments
         .filter((enrollment) => Number.isInteger(enrollment.contactId))
