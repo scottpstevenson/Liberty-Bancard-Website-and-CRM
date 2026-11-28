@@ -19,7 +19,7 @@
 - [ZeroBounce email_status default](zerobounce-email-status-default.md) — Treat active as legacy-unvalidated; lazy validation covers null/active/unvalidated; winback allows only valid.
 - [Login rate limiter](login-rate-limiter.md) / [Admin password sync](admin-password-sync.md) — 401 hides rate-limit hits; seedAdminUser re-hashes admin password at startup.
 - [Sequence control policy](sequence-control-policy.md) — all sequences default to `paused`; storage layer blocks enrollment into non-active sequences.
-- [Queue runtime decisions](queue-runtime-index.md) — BullMQ infrastructure, retained-job deduplication, partial initialization and hashed repeat identity.
+- [Queue runtime decisions](queue-runtime-index.md) — BullMQ infrastructure, retained-job deduplication, partial initialization and hashed repeat identity. See [error-count alerts](deployment-error-alert-noise.md).
 - [GHL token & circuit breaker](ghl-token-ops.md) — 401 on expired PIT token, regenerate in GHL settings; breaker persists closed/open/half-open via classifyGhlSyncError().
 - [GHL data-sync authority](ghl-data-sync-authority.md) — One-way GHL-to-production contact sync; no GHL record writes, and outbound communications stay paused.
 - [GHL appointment calendar](ghl-appointment-calendar.md) — User selected Sales Meeting for appointment reads; keep selection independent of outbound booking configuration.

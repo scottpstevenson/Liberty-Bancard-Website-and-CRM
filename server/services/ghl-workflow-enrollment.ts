@@ -349,6 +349,11 @@ export interface GhlEnrollmentResult {
   contactGhlId?: string;
 }
 
+/** True when a GHL write was refused by Liberty's own pause/selection/review controls rather than failing at the provider. */
+function isLocalGhlWriteControlBlock(message: string): boolean {
+  return /GHL CRM operation blocked|GHL_SYNC_DEFERRED_BLOCKED|GHL_CRM_(?:OPERATION_)?(?:BLOCKED|DEFERRED)|GHL mutation blocked/i.test(message);
+}
+
 export async function enrollContactInGhlWorkflow(params: {
   contactId: number;
   sequenceName: string;
@@ -460,7 +465,7 @@ export async function enrollContactInGhlWorkflow(params: {
 
   let ghlContactId = contact.ghlContactId;
   if (!ghlContactId) {
-    console.warn(`[GHL Enrollment] GUARD: Contact ${contactId} (${contact.firstName} ${contact.lastName}) has no GHL contact ID — blocking enrollment for sequence "${sequenceName}". Attempting auto-upsert to GHL first.`);
+    console.log(`[GHL Enrollment] GUARD: Contact ${contactId} (${contact.firstName} ${contact.lastName}) has no GHL contact ID — blocking enrollment for sequence "${sequenceName}". Attempting auto-upsert to GHL first.`);
     try {
       ghlContactId = await unifiedUpsertContact(contact);
       if (ghlContactId) {
@@ -468,12 +473,23 @@ export async function enrollContactInGhlWorkflow(params: {
         console.log(`[GHL Enrollment] Auto-upsert succeeded for contact ${contactId} — GHL ID: ${ghlContactId}. Retrying enrollment.`);
       }
     } catch (err) {
-      console.error(`[GHL Enrollment] Auto-upsert FAILED for contact ${contactId}:`, err);
+      const errMessage = err instanceof Error ? err.message : String(err);
+      const blockedByLocalControl = isLocalGhlWriteControlBlock(errMessage);
+      if (blockedByLocalControl) {
+        // Expected hold, not a fault: the local GHL write control denied the upsert, so enrollment stays blocked and
+        // is recorded in the audit log below. One line, no stack trace, so a batch of held enrollments is not an error flood.
+        console.log(`[GHL Enrollment] Auto-upsert held for contact ${contactId}: ${errMessage}`);
+      } else {
+        console.error(`[GHL Enrollment] Auto-upsert FAILED for contact ${contactId}:`, err);
+      }
       await storage.createAuditLog({
         action: "ghl_enrollment_blocked",
         entityType: "contact",
         entityId: contactId,
-        details: { sequenceName, sequenceId, reason: "ghl_upsert_failed" },
+        details: {
+          sequenceName, sequenceId, reason: "ghl_upsert_failed",
+          ...(blockedByLocalControl ? { blockedByLocalControl: true, detail: errMessage } : {}),
+        },
       }).catch(() => {});
       return { enrolled: false, method: "replit_direct", reason: "Failed to create GHL contact — enrollment blocked until GHL ID is confirmed" };
     }
