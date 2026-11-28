@@ -276,7 +276,7 @@ interface ReleaseStatus {
 interface ReleasePreview {
   commandKey?: string; snapshotHash: string; size: number; dailyCapacityRemaining: number; qualifiedPrimaryRecipients: number;
   continuations: number; notes: string[]; reviewRecipients?: ReleaseReviewRecipient[];
-  additionalBatch?: { expiresInHours: number; journeyDays: number };
+  additionalBatch?: { expiresInHours: number; journeyDays: number; excludedEnrollmentIds: number[] };
   exactRelease?: { enrollmentIds: number[]; expiresInHours: number; journeyDays: number };
 }
 const JOURNEY_LABELS: Record<string, string> = {
@@ -295,6 +295,7 @@ function ReleasePanel() {
   const [hours, setHours] = useState(24);
   const [useExactIds, setUseExactIds] = useState(false);
   const [idText, setIdText] = useState("");
+  const [excludedIdText, setExcludedIdText] = useState("");
   const [preview, setPreview] = useState<ReleasePreview | null>(null);
   // A repeated request is answered with the release it already created. That is shown as its own persistent
   // state (not only a toast) so it is never read as a second, new release.
@@ -320,7 +321,7 @@ function ReleasePanel() {
       description: "The request may have committed. Check the release status above. Repeating the same request is safe; it replays the same release." });
   };
   const previewMutation = useMutation({
-    mutationFn: async (request: { limit: number; enrollmentIds?: number[]; expiresInHours?: number; additionalBatch?: boolean }) =>
+    mutationFn: async (request: { limit: number; enrollmentIds?: number[]; expiresInHours?: number; additionalBatch?: boolean; excludedEnrollmentIds?: number[] }) =>
       (await apiRequest("POST", "/api/canonical-enrichment/release/preview", request)).json() as Promise<ReleasePreview>,
     onSuccess: p => { setReplayed(false); setPreview({ ...p, commandKey: crypto.randomUUID() }); }, onError: fail,
   });
@@ -330,6 +331,7 @@ function ReleasePanel() {
       snapshotHash: approved.snapshotHash,
       expiresInHours: approved.exactRelease?.expiresInHours ?? approved.additionalBatch?.expiresInHours ?? hours,
       additionalBatch: approved.additionalBatch ? true : undefined,
+      excludedEnrollmentIds: approved.additionalBatch?.excludedEnrollmentIds,
       enrollmentIds: approved.exactRelease?.enrollmentIds,
     }, { "Idempotency-Key": approved.commandKey! })).json(),
     onSuccess: (result: any) => { setPreview(null); setReplayed(result?.replayed === true); refresh(); toast({ title: result?.replayed ? "Replayed: this release was already committed" : "Recipients released", description: "They are active inside paused sequences and still need every send check; the outbound pause is unchanged." + auditNote(result) }); },
@@ -378,6 +380,7 @@ function ReleasePanel() {
       exactPreview.enrollmentIds.includes(id) && preview.reviewRecipients?.some(recipient => recipient.enrollmentId === id)));
   const cap = status?.capacity ?? null;
   const nextBatchSize = Math.min(150, maxSize, cap?.remaining ?? 0);
+  const excludedIds = excludedIdText.trim() ? parseEnrollmentIds(excludedIdText) : [];
   const mailboxCapacity = cap?.identityLimit === null ? "account cap only"
     : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)}` : "";
   const latest = status?.latest ?? null;
@@ -505,10 +508,18 @@ function ReleasePanel() {
             </>)}
           </div>
           {status.admissionOpen && nextBatchSize > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button variant="outline" size="sm" disabled={releaseBusy || statusFetching} onClick={() => {
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                <span className="mb-1 block text-xs text-muted-foreground">Skip flagged recipients (optional)</span>
+                <input type="text" className="w-60 rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                  value={excludedIdText} placeholder="Recipient IDs, separated by commas" maxLength={560} disabled={releaseBusy} aria-invalid={excludedIds === null}
+                  onChange={e => { setExcludedIdText(e.target.value); setPreview(null); }} />
+              </label>
+              <Button variant="outline" size="sm" disabled={releaseBusy || statusFetching || excludedIds === null} onClick={() => {
+                if (!excludedIds) return;
                 setPreview(null);
-                previewMutation.mutate({ limit: nextBatchSize, expiresInHours: Math.min(24, maxHours), additionalBatch: true });
+                previewMutation.mutate({ limit: nextBatchSize, expiresInHours: Math.min(24, maxHours), additionalBatch: true,
+                  ...(excludedIds.length ? { excludedEnrollmentIds: excludedIds } : {}) });
               }}>
                 Preview next {n(nextBatchSize)} recipients
               </Button>

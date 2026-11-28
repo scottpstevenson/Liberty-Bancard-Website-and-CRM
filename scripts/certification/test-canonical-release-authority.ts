@@ -145,6 +145,8 @@ try {
   await assert.rejects(release.previewCanonicalRelease(1, undefined, additionalOptions),
     { code: "RELEASE_CAPACITY_CHANGED" }); checks++;
   await pool.query("UPDATE sending_identities SET daily_limit=2 WHERE lower(email_address)=lower($1)", [COLD_OUTREACH_FROM]);
+  await assert.rejects(release.previewCanonicalRelease(1, undefined, { ...additionalOptions,
+    excludedEnrollmentIds: [heldBack.id] }), { code: "RELEASE_NEW_RECIPIENTS_UNAVAILABLE" }); checks++;
   const additionalPreview = await release.previewCanonicalRelease(1, undefined, additionalOptions);
   check(additionalPreview.recipients[0].enrollmentId === heldBack.id
     && additionalPreview.additionalBatch?.journeyDays === 24, "The new batch selects only an unstarted, different recipient");

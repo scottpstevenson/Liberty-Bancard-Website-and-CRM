@@ -287,7 +287,7 @@ export interface CanonicalReleasePreview {
   recipients: Array<Pick<QualifiedReadyHeldRecipient, "enrollmentId" | "businessId" | "county" | "vertical" | "sequenceId" | "kind" | "currentStep">
     & { bindingHash: string }>;
   reviewRecipients?: ReleaseReviewRecipient[];
-  additionalBatch?: { expiresInHours: number; journeyDays: number };
+  additionalBatch?: { expiresInHours: number; journeyDays: number; excludedEnrollmentIds: number[] };
   exactRelease?: { enrollmentIds: number[]; expiresInHours: number; journeyDays: number };
   policy: CanonicalReleasePolicy;
   capacity: SenderCapacity | null;
@@ -404,26 +404,32 @@ const snapshotOf = (chosen: QualifiedReadyHeldRecipient[], requestedLimit: numbe
     requestedLimit, exactRelease, additionalBatch });
 
 function additionalBatchRequest(enabled: boolean | undefined, expiresInHours: number, exact: boolean,
-  policy: CanonicalReleasePolicy): CanonicalReleasePreview["additionalBatch"] {
+  policy: CanonicalReleasePolicy, exclusions: unknown = []): CanonicalReleasePreview["additionalBatch"] {
   if (!enabled) return undefined;
   if (exact) throw new CanonicalReleaseError("RELEASE_ADDITIONAL_IDS_INVALID", 400, "Choose a recipient count for the next batch.");
+  if (!Array.isArray(exclusions) || exclusions.length > EXACT_RELEASE_MAX_RECIPIENTS ||
+      new Set(exclusions).size !== exclusions.length ||
+      exclusions.some(id => !Number.isInteger(id) || id < 1 || id > MAX_ENROLLMENT_ID)) {
+    throw new CanonicalReleaseError("RELEASE_EXCLUSIONS_INVALID", 400, "Enter unique enrollment IDs to skip.");
+  }
   validateAdmissionHours(expiresInHours, policy);
-  return { expiresInHours, journeyDays: EXACT_RELEASE_JOURNEY_DAYS };
+  return { expiresInHours, journeyDays: EXACT_RELEASE_JOURNEY_DAYS, excludedEnrollmentIds: [...exclusions].sort((a, b) => a - b) };
 }
 
-const previousIds = (control: CanonicalReleaseControl, now: Date) =>
-  [...new Set(control.releases.filter(release => journeyLive(release, now)).flatMap(release => release.enrollmentIds))];
+const previousIds = (control: CanonicalReleaseControl, now: Date, excludedEnrollmentIds: number[]) =>
+  [...new Set([...control.releases.filter(release => journeyLive(release, now)).flatMap(release => release.enrollmentIds),
+    ...excludedEnrollmentIds])];
 
 export async function previewCanonicalRelease(
   requestedLimit: number, deps?: CanonicalReleaseDeps,
-  options?: { includeReview: boolean; enrollmentIds?: unknown; expiresInHours?: number; additionalBatch?: boolean },
+  options?: { includeReview: boolean; enrollmentIds?: unknown; expiresInHours?: number; additionalBatch?: boolean; excludedEnrollmentIds?: unknown },
 ): Promise<CanonicalReleasePreview> {
   const policy = await readReleasePolicy();
   const exact = exactReleaseRequest(requestedLimit, options?.enrollmentIds, options?.expiresInHours ?? NaN, policy);
-  const additional = additionalBatchRequest(options?.additionalBatch, options?.expiresInHours ?? NaN, Boolean(exact), policy);
+  const additional = additionalBatchRequest(options?.additionalBatch, options?.expiresInHours ?? NaN, Boolean(exact), policy, options?.excludedEnrollmentIds);
   const control = await readCanonicalReleaseControl();
   const { qualified, capacity, capacityDetail, chosen } = await selectForRelease(requestedLimit, policy, deps, exact,
-    additional ? { previousIds: previousIds(control, new Date()) } : undefined);
+    additional ? { previousIds: previousIds(control, new Date(), additional.excludedEnrollmentIds) } : undefined);
   const reviewedWindow = exact ?? additional;
   if (reviewedWindow) await validateJourney(chosen, reviewedWindow.journeyDays, reviewedWindow.expiresInHours);
   return {
@@ -449,13 +455,13 @@ export async function previewCanonicalRelease(
 // ── Execute ──────────────────────────────────────────────────────────────────
 export async function executeCanonicalRelease(input: {
   requestedLimit: number; snapshotHash: string; commandKey: string; expiresInHours: number; actorId: string;
-  enrollmentIds?: unknown; additionalBatch?: boolean; deps?: CanonicalReleaseDeps; now?: Date;
+  enrollmentIds?: unknown; additionalBatch?: boolean; excludedEnrollmentIds?: unknown; deps?: CanonicalReleaseDeps; now?: Date;
 }): Promise<{ replayed: boolean; release: ReleaseRecord; control: CanonicalReleaseControl }> {
   const now = input.now ?? new Date();
   const policy = await readReleasePolicy();
   if (!input.commandKey || input.commandKey.length > 200) throw new CanonicalReleaseError("COMMAND_KEY_REQUIRED", 400);
   const exact = exactReleaseRequest(input.requestedLimit, input.enrollmentIds, input.expiresInHours, policy);
-  const additional = additionalBatchRequest(input.additionalBatch, input.expiresInHours, Boolean(exact), policy);
+  const additional = additionalBatchRequest(input.additionalBatch, input.expiresInHours, Boolean(exact), policy, input.excludedEnrollmentIds);
   if (!exact && !additional) validateAdmissionHours(input.expiresInHours, policy);
   const commandKeyHash = sha(input.commandKey);
   const existing = await readCanonicalReleaseControl();
@@ -469,7 +475,7 @@ export async function executeCanonicalRelease(input: {
     throw new CanonicalReleaseError("ACTIVE_RELEASE_EXISTS", 409);
   }
   const { chosen } = await selectForRelease(input.requestedLimit, policy, input.deps, exact,
-    additional ? { previousIds: previousIds(existing, now) } : undefined);
+    additional ? { previousIds: previousIds(existing, now, additional.excludedEnrollmentIds) } : undefined);
   if (chosen.length === 0) throw new CanonicalReleaseError("NOTHING_TO_RELEASE", 409);
   if (snapshotOf(chosen, input.requestedLimit, exact, additional) !== input.snapshotHash) throw new CanonicalReleaseError("RELEASE_SNAPSHOT_DRIFT", 409);
   // The journey deadline must cover the approved schedule for every chosen sequence.
@@ -490,7 +496,7 @@ export async function executeCanonicalRelease(input: {
       return { replayed: true, release: replayed, control: current };
     }
     if (!additional && current.releases.some(r => admissionOpen(r, now))) throw new CanonicalReleaseError("ACTIVE_RELEASE_EXISTS", 409);
-    const earlierIds = additional ? previousIds(current, now) : [];
+    const earlierIds = additional ? previousIds(current, now, additional.excludedEnrollmentIds) : [];
     if (additional && chosen.length > (input.deps ? await input.deps.capacity() : (await readSenderCapacity()).remaining)) {
       throw new CanonicalReleaseError("RELEASE_CAPACITY_CHANGED", 409, "Sender capacity changed. Preview the next batch again.");
     }
