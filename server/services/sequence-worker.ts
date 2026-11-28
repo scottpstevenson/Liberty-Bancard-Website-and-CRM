@@ -1,5 +1,5 @@
 import {
-  evaluateCanonicalAuthority, reconcileCanonicalReleases, settleCanonicalEnrollment, holdCanonicalEnrollment,
+  HIGHLEVEL_CONTACT_REQUIRED_REASON, evaluateCanonicalAuthority, reconcileCanonicalReleases, settleCanonicalEnrollment, holdCanonicalEnrollment,
   recordUnsentRetry, recordHeldReservation, MAX_UNSENT_RETRIES,
 } from "./sfp-canonical-release";
 import { reserveSenderCapacity, releaseSenderCapacity, type CapacityReservation } from "./sfp-sender-capacity";
@@ -101,7 +101,7 @@ export function resolveSignatureType(triggerConfig: Record<string, unknown>): Si
   }
 }
 import { createPreferenceAwareNotification } from "./digest-service";
-import { enrollContactInGhlWorkflow, tagContactForInboxOrganization } from "./ghl-workflow-enrollment";
+import { enrollContactInGhlWorkflow, getInboxSmartListTags, tagContactForInboxOrganization } from "./ghl-workflow-enrollment";
 import { addNote as ghlAddNote, addTag as ghlAddTag, triggerWorkflow as ghlTriggerWorkflow, isSdrGhlConfigured } from "./sdr/ghl-client";
 import { getWorkflowEnvValue } from "./ghl-workflows";
 import { sendSmtpEmail, sendSfpColdSmtpEmail, isSmtpConfigured, isSfpColdSmtpConfigured } from "./smtp-email";
@@ -552,6 +552,10 @@ export async function processSequenceEnrollments(
           continue;
         }
 
+        const directSfpEmail = canonicalReleaseAdmitted && !GHL_WORKFLOW_ONLY &&
+          String(sequence.sequenceFamily ?? "").startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX) &&
+          isColdOutreachSequence(sequence) && steps.every(step => step.actionType === "email");
+
         if (currentStep === 0 && enrollment.contactId) {
           // ── Pre-enrollment ZeroBounce validation ─────────────────────────────
           // Run ZB validation BEFORE the contactability check so that the check
@@ -609,7 +613,7 @@ export async function processSequenceEnrollments(
             }
           }
 
-          // Gate (a): Evaluate contactability before GHL workflow enrollment (automated outreach).
+          // Gate (a): Evaluate contactability before the first automated step.
           // Use the first step's action type as the channel so that SMS-first sequences are
           // checked against SMS eligibility (not email eligibility). This prevents the email
           // Step 9 status check from blocking unvalidated contacts enrolled in SMS-first sequences,
@@ -650,6 +654,23 @@ export async function processSequenceEnrollments(
             }
           }
 
+          if (directSfpEmail) {
+            // Preserve the local exclusion that the legacy HighLevel enrollment applied.
+            const contact = await storage.getContact(enrollment.contactId);
+            if (contact?.tags?.includes(getInboxSmartListTags().activePipeline)) {
+              await storage.updateSequenceEnrollment(enrollment.id, { status: "paused" });
+              await storage.createAuditLog({
+                action: "sequence_enrollment_skipped", entityType: "contact",
+                entityId: enrollment.contactId, actorType: "system",
+                details: { enrollmentId: enrollment.id, sequenceId: sequence.id, reason: "Active sales pipeline" },
+              });
+              processed++;
+              continue;
+            }
+          }
+        }
+
+        if (currentStep === 0 && enrollment.contactId && !directSfpEmail) {
           const triggerConfig = (sequence.triggerConfig as any) || {};
           // outboundChannels from triggerConfig allows per-sequence channel declaration.
           // When not set in triggerConfig, defaults to fail-closed (all automated channels).
@@ -732,7 +753,7 @@ export async function processSequenceEnrollments(
               details: {
                 sequenceId: sequence.id,
                 sequenceName: sequence.name,
-                reason: "GHL contact ID not confirmed — direct sends blocked until GHL sync succeeds",
+                reason: HIGHLEVEL_CONTACT_REQUIRED_REASON,
                 enrollResult: enrollResult.reason,
               },
             });

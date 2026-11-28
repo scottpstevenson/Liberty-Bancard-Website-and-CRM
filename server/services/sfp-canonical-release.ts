@@ -28,6 +28,7 @@ import {
 } from "./sfp-launch-inventory";
 import { preparedFactsCurrentSql } from "./canonical-recipient-preparation";
 import { readSenderCapacity, type SenderCapacity } from "./sfp-sender-capacity";
+import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 
 import { readReleaseReviewRecipients, type ReleaseReviewRecipient } from "./sfp-release-review";
 import { EXACT_RELEASE_JOURNEY_DAYS, EXACT_RELEASE_MAX_RECIPIENTS, MAX_ENROLLMENT_ID } from "@shared/sfp-launch-inventory";
@@ -531,8 +532,93 @@ export async function executeCanonicalRelease(input: {
   }
 }
 
-// ── Revoke and lifecycle reconciliation ──────────────────────────────────────
 type Q = { query: (q: string, p?: unknown[]) => Promise<any> };
+
+export const HIGHLEVEL_CONTACT_REQUIRED_REASON = "GHL contact ID not confirmed — direct sends blocked until GHL sync succeeds";
+
+interface HighLevelBlockedFirstTouch {
+  id: number;
+  intent_id: string;
+  binding_hash: string;
+}
+
+async function readHighLevelBlockedFirstTouches(client: Q, release: ReleaseRecord, lock = false): Promise<HighLevelBlockedFirstTouch[]> {
+  const rows = await client.query(
+    `SELECT e.id, e.metadata->>'canonicalPreparationId' AS intent_id,
+            e.metadata->'canonicalRelease'->>'bindingHash' AS binding_hash
+       FROM sequence_enrollments e
+       JOIN follow_up_sequences seq ON seq.id=e.sequence_id AND seq.retired_at IS NULL
+      WHERE e.id=ANY($1::int[]) AND e.status='paused' AND e.current_step=0 AND e.next_action_at IS NOT NULL
+        AND e.metadata->'canonicalRelease'->>'releaseId'=$2 AND e.metadata->>'outboundAuthorized'='true'
+        AND (e.paused_at IS NULL OR e.paused_at < $3::timestamptz)
+        AND NOT (e.metadata->'canonicalRelease' ? 'hold' OR e.metadata->'canonicalRelease' ? 'highLevelPreSendRetryAt')
+        AND COALESCE(e.metadata->'canonicalRelease'->>'endedReason','send_gate_stopped')='send_gate_stopped'
+        AND starts_with(seq.sequence_family,$5)
+        AND EXISTS (SELECT 1 FROM sequence_steps s WHERE s.sequence_id=seq.id AND s.action_type='email')
+        AND NOT EXISTS (SELECT 1 FROM sequence_steps s WHERE s.sequence_id=seq.id AND s.action_type IS DISTINCT FROM 'email')
+        AND NOT EXISTS (SELECT 1 FROM outbound_send_log l WHERE l.sequence_enrollment_id=e.id)
+        AND EXISTS (
+          SELECT 1 FROM audit_logs a WHERE a.entity_type='contact' AND a.entity_id=e.contact_id
+            AND a.action='sequence_direct_send_blocked' AND a.created_at >= $3::timestamptz
+            AND a.created_at >= e.updated_at - INTERVAL '1 second'
+            AND a.details->>'sequenceId'=e.sequence_id::text AND a.details->>'reason'=$4
+        )
+      ORDER BY e.id ${lock ? "FOR UPDATE OF e" : ""}`,
+    [release.enrollmentIds, release.releaseId, release.releasedAt, HIGHLEVEL_CONTACT_REQUIRED_REASON, SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX]);
+  return rows.rows;
+}
+
+/** Reschedules only the explicitly selected first touches stopped before any send attempt. */
+export async function retryHighLevelBlockedFirstTouches(releaseId: string, enrollmentIds: number[], now: Date = new Date()) {
+  if (process.env.GHL_WORKFLOW_ONLY_MODE === "true") {
+    throw new CanonicalReleaseError("DIRECT_SENDING_DISABLED", 409, "Direct sending is disabled.");
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [LOCK_KEY]);
+    const locked = await client.query("SELECT value FROM system_settings WHERE key=$1 FOR UPDATE", [CANONICAL_RELEASE_CONTROL_KEY]);
+    const release = parseControl(locked.rows[0]?.value).releases.find(record => record.releaseId === releaseId);
+    if (!release || !admissionOpen(release, now) || !journeyLive(release, now)) {
+      throw new CanonicalReleaseError("RELEASE_CLOSED", 409, "The release has closed.");
+    }
+    const requested = new Set(enrollmentIds);
+    const candidates = (await readHighLevelBlockedFirstTouches(client, release, true)).filter(row => requested.has(row.id));
+    if (!requested.size || candidates.length !== enrollmentIds.length) {
+      throw new CanonicalReleaseError("RETRY_SELECTION_CHANGED", 409, "The unsent list changed. Refresh before retrying.");
+    }
+    // Limit concurrent evidence reads to leave connections available for the application and workers.
+    for (let i = 0; i < candidates.length; i += 5) {
+      const evidence = await Promise.all(candidates.slice(i, i + 5).map(async row => ({
+        id: row.id, current: row.intent_id && row.binding_hash && (await verifyRecipientBinding(row.intent_id, row.binding_hash)).ok,
+      })));
+      const changed = evidence.find(row => !row.current);
+      if (changed) {
+        throw new CanonicalReleaseError("RETRY_FACTS_CHANGED", 409, `Recipient or approved email changed for enrollment ${changed.id}.`);
+      }
+    }
+    const retried = await client.query(
+      `UPDATE sequence_enrollments e SET status='active', next_action_at=$2::timestamptz, updated_at=NOW(),
+                metadata=jsonb_set(e.metadata,'{canonicalRelease}',
+                  ((e.metadata->'canonicalRelease') - 'endedReason' - 'endedAt')
+                  || jsonb_build_object('highLevelPreSendRetryAt',$2::text))
+         WHERE e.id=ANY($1::int[]) AND NOT EXISTS (SELECT 1 FROM outbound_send_log l WHERE l.sequence_enrollment_id=e.id)
+         RETURNING e.id`,
+      [enrollmentIds, now.toISOString()]);
+    if (retried.rowCount !== enrollmentIds.length) {
+      throw new CanonicalReleaseError("RETRY_SELECTION_CHANGED", 409, "The unsent list changed. Refresh before retrying.");
+    }
+    await client.query("COMMIT");
+    return { releaseId, enrollmentIds };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// ── Revoke and lifecycle reconciliation ──────────────────────────────────────
 
 /** Unsent first touches return to the held pool; every other in-flight journey pauses in place with an explicit reason. */
 async function applyRevocation(client: Q, release: ReleaseRecord, now: Date): Promise<{ unmarked: number; ended: number }> {
@@ -763,9 +849,13 @@ export async function describeCanonicalRelease(now: Date = new Date()) {
     `SELECT e.id, e.metadata->'canonicalRelease'->>'hold' AS hold, e.metadata->'canonicalRelease'->>'holdAt' AS "holdAt"
        FROM sequence_enrollments e WHERE e.status='paused' AND e.metadata->'canonicalRelease' ? 'hold' ORDER BY e.id LIMIT 25`);
   const latest = [...control.releases].sort((a, b) => ms(b.releasedAt) - ms(a.releasedAt))[0] ?? null;
+  const retryableFirstTouches = latest && admissionOpen(latest, now) && process.env.GHL_WORKFLOW_ONLY_MODE !== "true"
+    ? (await readHighLevelBlockedFirstTouches(pool, latest)).map(row => row.id)
+    : [];
   return {
     releases: control.releases,
     latest,
+    retryableFirstTouches,
     admissionOpen: control.releases.some(r => admissionOpen(r, now)),
     live: controlHasLiveAuthority(control, now),
     sequenceReleasePending: stage.rows.length > 0,
