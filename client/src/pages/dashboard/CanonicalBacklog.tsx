@@ -276,6 +276,7 @@ interface ReleaseStatus {
 interface ReleasePreview {
   commandKey?: string; snapshotHash: string; size: number; dailyCapacityRemaining: number; qualifiedPrimaryRecipients: number;
   continuations: number; notes: string[]; reviewRecipients?: ReleaseReviewRecipient[];
+  additionalBatch?: { expiresInHours: number; journeyDays: number };
   exactRelease?: { enrollmentIds: number[]; expiresInHours: number; journeyDays: number };
 }
 const JOURNEY_LABELS: Record<string, string> = {
@@ -319,15 +320,16 @@ function ReleasePanel() {
       description: "The request may have committed. Check the release status above. Repeating the same request is safe; it replays the same release." });
   };
   const previewMutation = useMutation({
-    mutationFn: async (request: { limit: number; enrollmentIds?: number[]; expiresInHours?: number }) =>
+    mutationFn: async (request: { limit: number; enrollmentIds?: number[]; expiresInHours?: number; additionalBatch?: boolean }) =>
       (await apiRequest("POST", "/api/canonical-enrichment/release/preview", request)).json() as Promise<ReleasePreview>,
     onSuccess: p => { setReplayed(false); setPreview({ ...p, commandKey: crypto.randomUUID() }); }, onError: fail,
   });
   const executeMutation = useMutation({
     mutationFn: async (approved: ReleasePreview) => (await apiRequest("POST", "/api/canonical-enrichment/release/execute", {
-      limit: approved.exactRelease?.enrollmentIds.length ?? limit,
+      limit: approved.exactRelease?.enrollmentIds.length ?? (approved.additionalBatch ? approved.size : limit),
       snapshotHash: approved.snapshotHash,
-      expiresInHours: approved.exactRelease?.expiresInHours ?? hours,
+      expiresInHours: approved.exactRelease?.expiresInHours ?? approved.additionalBatch?.expiresInHours ?? hours,
+      additionalBatch: approved.additionalBatch ? true : undefined,
       enrollmentIds: approved.exactRelease?.enrollmentIds,
     }, { "Idempotency-Key": approved.commandKey! })).json(),
     onSuccess: (result: any) => { setPreview(null); setReplayed(result?.replayed === true); refresh(); toast({ title: result?.replayed ? "Replayed: this release was already committed" : "Recipients released", description: "They are active inside paused sequences and still need every send check; the outbound pause is unchanged." + auditNote(result) }); },
@@ -375,6 +377,7 @@ function ReleasePanel() {
     preview.reviewRecipients?.length === exactIds.length && exactIds.every(id =>
       exactPreview.enrollmentIds.includes(id) && preview.reviewRecipients?.some(recipient => recipient.enrollmentId === id)));
   const cap = status?.capacity ?? null;
+  const nextBatchSize = Math.min(150, maxSize, cap?.remaining ?? 0);
   const mailboxCapacity = cap?.identityLimit === null ? "account cap only"
     : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)}` : "";
   const latest = status?.latest ?? null;
@@ -501,12 +504,27 @@ function ReleasePanel() {
               )}
             </>)}
           </div>
-          {status.admissionOpen && <p className="mt-2 text-xs text-muted-foreground">A new release can be made once the admission window closes or the release is revoked.</p>}
-          {preview && !status.admissionOpen && (
+          {status.admissionOpen && nextBatchSize > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button variant="outline" size="sm" disabled={releaseBusy || statusFetching} onClick={() => {
+                setPreview(null);
+                previewMutation.mutate({ limit: nextBatchSize, expiresInHours: Math.min(24, maxHours), additionalBatch: true });
+              }}>
+                Preview next {n(nextBatchSize)} recipients
+              </Button>
+              {preview?.additionalBatch && (
+                <Button size="sm" disabled={releaseBusy || statusFetching} onClick={() => executeMutation.mutate(preview)}>
+                  Release {n(preview.size)} new recipients
+                </Button>
+              )}
+            </div>
+          )}
+          {preview && (!status.admissionOpen || preview.additionalBatch) && (
             <>
               <p className="mt-2 text-xs text-muted-foreground" data-testid="release-preview">
                 {exactPreview ? `${n(preview.size)} exact enrollment IDs · ${exactPreview.journeyDays}-day journey`
-                  : `${n(preview.size)} selected of ${n(preview.qualifiedPrimaryRecipients)} primary candidates`}
+                  : preview.additionalBatch ? `${n(preview.size)} new recipients · ${preview.additionalBatch.journeyDays}-day sequence`
+                    : `${n(preview.size)} selected of ${n(preview.qualifiedPrimaryRecipients)} primary candidates`}
                 {preview.continuations > 0 ? ` (${n(preview.continuations)} continuing an earlier journey)` : ""}; {n(preview.dailyCapacityRemaining)} messages of sender capacity can still be admitted today.
               </p>
               {preview.reviewRecipients && <ReleaseRecipientReview key={preview.commandKey} recipients={preview.reviewRecipients} />}

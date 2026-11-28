@@ -67,7 +67,7 @@ try {
     (id,name,county_fips,vertical_ids,taxonomy_version,is_active,created_by)
     VALUES($1,$2,ARRAY['12086'],ARRAY['Automotive'],2,TRUE,$3)`,[programId,prefix,actor.actorId]);
   const sequenceId = Number((await pool.query(`INSERT INTO follow_up_sequences
-    (name,status,trigger_type,trigger_config) VALUES($1,'paused','contact_created',$2::jsonb) RETURNING id`,
+    (name,status,trigger_type,trigger_config,sequence_family) VALUES($1,'paused','contact_created',$2::jsonb,'sfp-v2-cold-automotive') RETURNING id`,
     [prefix,JSON.stringify({canonicalProgramId:programId,canonicalVerticals:["Automotive"]})])).rows[0].id);
   await pool.query(`INSERT INTO sequence_steps (sequence_id,step_order,action_type,delay_days,delay_hours,subject,body)
     VALUES($1,1,'email',0,0,'Fixture subject','Hello, fixture body')`,[sequenceId]);
@@ -140,6 +140,22 @@ try {
   await assert.rejects(release.executeCanonicalRelease({ requestedLimit: 5, snapshotHash: preview.snapshotHash, commandKey: "k-2",
     expiresInHours: 1, actorId: "admin:test" }), (e: any) => e.code === "ACTIVE_RELEASE_EXISTS" || e.code === "RELEASE_SNAPSHOT_DRIFT"); checks++;
 
+  // Opening another first-touch batch preserves the original approval and respects its reserved capacity.
+  const additionalOptions = { includeReview: false, additionalBatch: true, expiresInHours: 24 };
+  await assert.rejects(release.previewCanonicalRelease(1, undefined, additionalOptions),
+    { code: "RELEASE_CAPACITY_CHANGED" }); checks++;
+  await pool.query("UPDATE sending_identities SET daily_limit=2 WHERE lower(email_address)=lower($1)", [COLD_OUTREACH_FROM]);
+  const additionalPreview = await release.previewCanonicalRelease(1, undefined, additionalOptions);
+  check(additionalPreview.recipients[0].enrollmentId === heldBack.id
+    && additionalPreview.additionalBatch?.journeyDays === 24, "The new batch selects only an unstarted, different recipient");
+  await assert.rejects(release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: additionalPreview.snapshotHash,
+    commandKey: "new-batch", expiresInHours: 23, additionalBatch: true, actorId: "admin:test" }),
+    { code: "RELEASE_SNAPSHOT_DRIFT" }); checks++;
+  const another = await release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: additionalPreview.snapshotHash,
+    commandKey: "new-batch", expiresInHours: 24, additionalBatch: true, actorId: "admin:test" });
+  check(another.release.enrollmentIds.length === 1 && another.release.enrollmentIds[0] === heldBack.id &&
+    await release.isCanonicalReleaseAdmitted(view(released), sequenceView), "The second approval keeps the original recipient active");
+
   // The admission window closing stops new admissions; reconcile returns the unsent membership to paused.
   const control = (await pool.query("SELECT value FROM system_settings WHERE key=$1",[release.CANONICAL_RELEASE_CONTROL_KEY])).rows[0].value;
   control.releases.forEach((r: any) => { r.admissionClosesAt = new Date(Date.now()-60_000).toISOString(); });
@@ -149,6 +165,8 @@ try {
   const after = await enrollment(made[0].enrollmentId);
   check(after.status === "paused" && !after.metadata.canonicalRelease && after.metadata.outboundAuthorized === false,
     "Reconciliation returns the unsent membership to its paused state");
+
+  await pool.query("UPDATE sending_identities SET daily_limit=1 WHERE lower(email_address)=lower($1)", [COLD_OUTREACH_FROM]);
 
   // Revoke after a fresh release.
   const preview2 = await release.previewCanonicalRelease(1);

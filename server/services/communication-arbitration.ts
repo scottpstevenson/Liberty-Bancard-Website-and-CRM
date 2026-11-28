@@ -18,6 +18,7 @@
  *   Reply pending → audit_logs (inbound_message_processed)
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { db } from "../db";
 import { storage } from "../storage";
 import { notes, ghlActivityLog, auditLogs } from "@shared/schema";
@@ -56,6 +57,28 @@ const HUMAN_TOUCH_AUDIT_ACTIONS = new Set([
   "manual_email_sent",
   "meeting_logged",
 ]);
+
+type TouchAudit = Pick<typeof auditLogs.$inferSelect, "action" | "actorType"> &
+  Partial<Pick<typeof auditLogs.$inferSelect, "actorId" | "userId" | "beforeState" | "afterState">>;
+
+function isHumanTouchAudit(log: TouchAudit): boolean {
+  if (log.actorType === "human") return true;
+  if (!HUMAN_TOUCH_AUDIT_ACTIONS.has(log.action)) return false;
+  if (log.action !== "contact_updated" || log.userId || log.actorId) return true;
+
+  // An automated HighLevel identity match can save the local link through the
+  // generic contact writer, which historically defaults to actorType "user".
+  const before = log.beforeState as Record<string, unknown> | null | undefined;
+  const after = log.afterState as Record<string, unknown> | null | undefined;
+  if (!before || !after || typeof after.ghlContactId !== "string" ||
+      !after.ghlContactId || before.ghlContactId === after.ghlContactId) {
+    return true;
+  }
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
+  fields.delete("ghlContactId");
+  fields.delete("updatedAt");
+  return [...fields].some(field => !isDeepStrictEqual(before[field], after[field]));
+}
 
 // GHL activity log channel values mapped to arbitration channel strings
 const ARBITRATION_TO_GHL_CHANNEL: Record<string, string> = {
@@ -169,7 +192,7 @@ async function _shouldSuppressCore(
      *  status is absent or "sent" are counted as successful sends for the
      *  auto-send cooldown gate.  "failed" entries are skipped.
      */
-    _logsForTest?: Array<{ action: string; actorType: string; createdAt: Date | string; status?: string }>;
+    _logsForTest?: Array<TouchAudit & { createdAt: Date | string; status?: string }>;
     /** @internal Test-only: override window config directly, bypassing system_settings. */
     _configOverrideForTest?: Partial<ArbitrationConfig>;
   } = {},
@@ -195,7 +218,7 @@ async function _shouldSuppressCore(
         // Test-only path: check injected logs
         const hit = opts._logsForTest.find(l => {
           const ts = new Date(l.createdAt).getTime();
-          return ts >= humanCutoff && (l.actorType === "human" || HUMAN_TOUCH_AUDIT_ACTIONS.has(l.action));
+          return ts >= humanCutoff && isHumanTouchAudit(l);
         });
         if (hit) humanTouchAt = new Date(hit.createdAt);
       } else {
@@ -226,9 +249,7 @@ async function _shouldSuppressCore(
               startDate: new Date(humanCutoff),
               limit: 50,
             });
-            const match = auditHit.find(l =>
-              l.actorType === "human" || HUMAN_TOUCH_AUDIT_ACTIONS.has(l.action)
-            );
+            const match = auditHit.find(isHumanTouchAudit);
             if (match) humanTouchAt = new Date(match.createdAt!);
           } catch {
             // Non-fatal: fail-open
@@ -346,13 +367,9 @@ async function _shouldSuppressCore(
           //  • any log written with actorType="admin"|"user" whose action is a known
           //    manual-touch action (composer, logged email, call log, note) — dashboard
           //    routes write actorType="user"/"admin", not "human".
-          const humanResponseAfter = recentLogs.find((l: any) => {
-            const ts = l.createdAt ? new Date(l.createdAt).getTime() : 0;
-            return ts > replyTs && (
-              l.actorType === "human" ||
-              HUMAN_TOUCH_AUDIT_ACTIONS.has(l.action)
-            );
-          });
+          const humanResponseAfter = recentLogs.find(l =>
+            l.createdAt && l.createdAt.getTime() > replyTs && isHumanTouchAudit(l)
+          );
           if (!humanResponseAfter) {
             return {
               suppressed: true,
@@ -379,10 +396,7 @@ async function _shouldSuppressCore(
         // a known manual-touch action written by dashboard routes (actorType="user"/"admin").
         const humanResponseAfter = opts._logsForTest.find(l => {
           const ts = new Date(l.createdAt).getTime();
-          return ts > replyTs && (
-            l.actorType === "human" ||
-            HUMAN_TOUCH_AUDIT_ACTIONS.has(l.action as string)
-          );
+          return ts > replyTs && isHumanTouchAudit(l);
         });
         if (!humanResponseAfter) {
           return {

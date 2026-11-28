@@ -54,7 +54,7 @@ interface Row {
   sequenceId: number | null; enrollmentId: number | null;
   failure: { gate: LaunchGateKey; code: string } | null;
   county: string | null; vertical: string | null;
-  kind: "new" | "continuation"; currentStep: number; emailHash: string;
+  kind: "new" | "continuation"; currentStep: number; emailHash: string; previouslyReleased: boolean;
   binding: RecipientBinding; bindingHash: string; evidence: RecipientEvidence;
 }
 
@@ -231,7 +231,8 @@ export function buildRecordedLaunchQuery(
       e.id AS enrollment_found, e.status AS enrollment_status, e.current_step AS enrollment_step,
       (e.metadata->>'canonicalPreparationId' = i.id::text) AS enrollment_owned,
       (COALESCE(e.metadata,'{}'::jsonb) ? 'canonicalRelease') AS enrollment_released,
-      e.metadata->'canonicalRelease'->>'endedReason' AS ended_reason
+      e.metadata->'canonicalRelease'->>'endedReason' AS ended_reason,
+      (COALESCE(e.metadata,'{}') ? 'canonicalRelease' OR COALESCE(e.metadata->'canonicalReleaseHistory','[]') <> '[]') AS previously_released
     FROM cr04_enrollment_intents i
     LEFT JOIN contacts c ON c.id=i.contact_id
     LEFT JOIN businesses b ON b.id=i.business_id
@@ -330,7 +331,7 @@ async function evaluateLaunchRows(
       sequenceId: r.sequence_id === null ? null : Number(r.sequence_id),
       enrollmentId: r.enrollment_id === null ? null : Number(r.enrollment_id),
       failure, county: county ? String(county) : null, vertical: r.vertical ?? null,
-      kind, currentStep: step, emailHash: String(r.email_hash), binding, bindingHash: computeBindingHash(binding),
+      previouslyReleased: Boolean(r.previously_released), kind, currentStep: step, emailHash: String(r.email_hash), binding, bindingHash: computeBindingHash(binding),
       evidence: { validationOperationId: r.obs_operation_id ?? null, linkDecisionId: r.link_decision_id ?? null } };
   });
 
@@ -658,18 +659,27 @@ export async function listQualifiedPrimaryRecipients(
  * gate before that policy check.
  */
 export async function selectPrimaryRecipients(
-  opts: { limit?: number; enrollmentIds?: ReadonlySet<number>; accept?: (row: { sequenceId: number }) => Promise<boolean> | boolean } = {},
+  opts: { limit?: number; enrollmentIds?: ReadonlySet<number>; newBatch?: { previousIds: number[] };
+    accept?: (row: { sequenceId: number }) => Promise<boolean> | boolean } = {},
 ): Promise<{ chosen: QualifiedReadyHeldRecipient[]; primaryCandidates: number }> {
   const lazy = opts.limit !== undefined || opts.enrollmentIds !== undefined || opts.accept !== undefined;
   const { results } = await evaluateLaunchRows({ deferPolicy: lazy });
+  const priorIds = new Set(opts.newBatch?.previousIds);
   const inFlight = rows(await db.execute(sql`
     SELECT i.business_id, i.normalized_email_hash AS email_hash
       FROM sequence_enrollments e JOIN cr04_enrollment_intents i ON i.id::text=e.metadata->>'canonicalPreparationId'
-     WHERE e.status='active' AND COALESCE(e.metadata,'{}'::jsonb) ? 'canonicalRelease'`));
+     WHERE (e.status='active' AND COALESCE(e.metadata,'{}'::jsonb) ? 'canonicalRelease')
+        ${priorIds.size ? sql`OR e.id IN (${sql.join([...priorIds].map(id => sql`${id}`), sql`,`)})` : sql``}`));
+  const attemptedIds = opts.newBatch ? new Set(rows(await db.execute(sql`
+    SELECT DISTINCT l.sequence_enrollment_id AS id FROM outbound_send_log l
+    JOIN sequence_enrollments e ON e.id=l.sequence_enrollment_id
+    WHERE e.current_step=0 AND e.metadata ? 'canonicalPreparationId'`)).map(row => Number(row.id))) : new Set<number>();
   const busyBusinesses = new Set(inFlight.map(r => Number(r.business_id)));
   const busyAddresses = new Set(inFlight.map(r => String(r.email_hash)));
   const candidates = results
     .filter(r => r.state === "ready_held" && !r.failure && r.enrollmentId !== null && r.sequenceId !== null)
+    .filter(r => !opts.newBatch || (r.currentStep === 0 && !r.previouslyReleased
+      && !priorIds.has(r.enrollmentId!) && !attemptedIds.has(r.enrollmentId!)))
     .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "continuation" ? -1 : 1) || a.enrollmentId! - b.enrollmentId!);
   const businesses = new Set<number>(busyBusinesses);
   const addresses = new Set<string>(busyAddresses);
@@ -681,17 +691,24 @@ export async function selectPrimaryRecipients(
     if (seenBusinesses.has(r.businessId) || seenAddresses.has(r.emailHash)) continue;
     seenBusinesses.add(r.businessId); seenAddresses.add(r.emailHash); primaryCandidates++;
   }
-  for (const r of candidates) {
-    if (opts.limit !== undefined && chosen.length >= opts.limit) break;
-    if (opts.enrollmentIds && !opts.enrollmentIds.has(r.enrollmentId!)) continue;
-    if (businesses.has(r.businessId) || addresses.has(r.emailHash)) continue;
-    if (opts.accept) {
-      if (!accepted.has(r.sequenceId!)) accepted.set(r.sequenceId!, await opts.accept({ sequenceId: r.sequenceId! }));
-      if (!accepted.get(r.sequenceId!)) continue;
+  const select = async () => {
+    for (const r of candidates) {
+      if (opts.limit !== undefined && chosen.length >= opts.limit) break;
+      if (opts.enrollmentIds && !opts.enrollmentIds.has(r.enrollmentId!)) continue;
+      if (businesses.has(r.businessId) || addresses.has(r.emailHash)) continue;
+      if (opts.accept) {
+        if (!accepted.has(r.sequenceId!)) accepted.set(r.sequenceId!, await opts.accept({ sequenceId: r.sequenceId! }));
+        if (!accepted.get(r.sequenceId!)) continue;
+      }
+      // A recipient the shared policy refuses must not consume its business or address: an alternate may still qualify.
+      if (lazy) { await applyContactPolicy(r); if (r.failure) continue; }
+      businesses.add(r.businessId); addresses.add(r.emailHash); chosen.push(r);
     }
-    // A recipient the shared policy refuses must not consume its business or address: an alternate may still qualify.
-    if (lazy) { await applyContactPolicy(r); if (r.failure) continue; }
-    businesses.add(r.businessId); addresses.add(r.emailHash); chosen.push(r);
-  }
+  };
+  // Keep large first-touch previews on a fresh set of policy facts, using the
+  // same per-contact authority as smaller releases.
+  const snapshot = opts.newBatch && lazy
+    ? await loadContactPolicySnapshot(candidates).catch(() => undefined) : undefined;
+  if (snapshot) await withContactPolicySnapshot(snapshot, select); else await select();
   return { primaryCandidates, chosen: chosen.map(qualifiedRecipient) };
 }

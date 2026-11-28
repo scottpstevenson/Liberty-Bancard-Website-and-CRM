@@ -26,6 +26,7 @@ const { getQueryFn } = await import("@/lib/queryClient");
 let releaseMode: "revoked" | "expired" | "open" | "none" | "fail" | "denied" = "fail";
 const requests: Array<{ method: string; path: string; body?: unknown }> = [];
 let sequenceReleasePending = false;
+let nextBatchCapacity = false;
 let backlogDelayMs = 0;
 const rec = (id: string, extra: any = {}) => ({ releaseId: id, releasedAt: "2026-10-10T00:00:00Z", admissionClosesAt: "2026-10-11T00:00:00Z",
   journeyExpiresAt: "2026-10-24T00:00:00Z", admissionClosedAt: null, journeyEndedAt: null, revokedAt: null, enrollmentIds: [1], ...extra });
@@ -45,9 +46,15 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
     const base = { releases: [], journeys: {}, holds: {}, heldEnrollments: [], capacity: null,
       policy: { maxRecipientsPerRelease: 500, maxAdmissionWindowHours: 72, journeyDays: 14 } };
     if (releaseMode === "none") return json({ ...base, latest: null, admissionOpen: false, live: false });
-    if (releaseMode === "open") return json({ ...base, latest: rec("r1"), admissionOpen: true, live: true, sequenceReleasePending });
+    if (releaseMode === "open") return json({ ...base, latest: rec("r1"), admissionOpen: true, live: true, sequenceReleasePending,
+      ...(nextBatchCapacity ? { capacity: { remaining: 150, identityLimit: null, globalRemaining: 151, globalCeiling: 200, committedNext24h: 1 } } : {}),
+    });
     if (releaseMode === "expired") return json({ ...base, latest: rec("r1"), admissionOpen: false, live: false });
     return json({ ...base, latest: rec("r1", { revokedAt: "2026-10-12T00:00:00Z" }), admissionOpen: false, live: false });
+  }
+  if (url.pathname === "/api/canonical-enrichment/release/preview" && nextBatchCapacity) {
+    return json({ snapshotHash: "next-preview", size: 150, dailyCapacityRemaining: 150, qualifiedPrimaryRecipients: 300,
+      continuations: 0, notes: [], additionalBatch: { expiresInHours: 24, journeyDays: 24 } });
   }
   if (url.pathname === "/api/canonical-enrichment/release/preview") return json({ snapshotHash: "h1", size: 2, dailyCapacityRemaining: 30, qualifiedPrimaryRecipients: 2, continuations: 0, notes: [] });
   if (url.pathname === "/api/canonical-enrichment/release/execute") return json({ replayed: true, releaseId: "r1" });
@@ -187,6 +194,19 @@ await act(async () => root.unmount());
   backlogDelayMs = 0;
   await act(async () => root.unmount());
 }
+
+requests.length = 0;
+releaseMode = "open";
+nextBatchCapacity = true;
+root = await mount();
+await waitFor(() => !!buttonByText("Preview next 150 recipients"), "another batch is available while the first is open");
+assert.ok(!buttonByText("Release 150 new recipients"), "sending requires preview");
+await act(async () => { buttonByText("Preview next 150 recipients")!.click(); });
+await waitFor(() => !!buttonByText("Release 150 new recipients"), "preview keeps the new batch available for approval");
+assert.deepEqual(requests.find(r => r.path.endsWith("/release/preview"))?.body,
+  { limit: 150, expiresInHours: 24, additionalBatch: true });
+assert.ok(!requests.some(r => r.path.endsWith("/release/execute")), "preview does not release recipients");
+await act(async () => root.unmount());
 
 console.log("CANONICAL_BACKLOG_UI_PASS");
 process.exit(0);
