@@ -196,7 +196,9 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
   app.post("/api/canonical-enrichment/release/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
     try {
       res.set("Cache-Control", "no-store");
-      res.json(await previewCanonicalRelease(Number(req.body?.limit), undefined, { includeReview: true }));
+      res.json(await previewCanonicalRelease(Number(req.body?.limit), undefined, {
+        includeReview: true, enrollmentIds: req.body?.enrollmentIds, expiresInHours: Number(req.body?.expiresInHours),
+      }));
     } catch (error) { releaseError(res, error); }
   });
   app.post("/api/canonical-enrichment/release/refresh-held", isDashboardUser, requireRole("admin"), async (req, res) => {
@@ -237,7 +239,7 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
       const commandKey = req.header("Idempotency-Key") ?? "";
       const result = await executeCanonicalRelease({
         requestedLimit: Number(req.body?.limit), snapshotHash: String(req.body?.snapshotHash ?? ""),
-        commandKey, expiresInHours: Number(req.body?.expiresInHours), actorId: actor(req),
+        commandKey, expiresInHours: Number(req.body?.expiresInHours), actorId: actor(req), enrollmentIds: req.body?.enrollmentIds,
       });
       // The release is committed here. A failed audit write is reported alongside the receipt.
       const audit = await auditCommittedEffect({

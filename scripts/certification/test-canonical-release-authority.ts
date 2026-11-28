@@ -159,6 +159,33 @@ try {
   check(revoked.revoked && revoked.repaused === 1, "Revoke re-pauses every released membership");
   check(!(await release.isCanonicalReleaseAdmitted(view(await enrollment(made[0].enrollmentId)), sequenceView)), "Nothing is admitted after revoke");
 
+  const [first, target] = made.map(item => item.enrollmentId);
+  const options = { includeReview: true, enrollmentIds: [target], expiresInHours: 72 };
+  await assert.rejects(release.previewCanonicalRelease(2, undefined, { ...options, enrollmentIds: [target, target] }),
+    { code: "RELEASE_IDS_INVALID" }); checks++;
+  await assert.rejects(release.previewCanonicalRelease(2, undefined, { ...options, enrollmentIds: [first, target] }),
+    { code: "RELEASE_EXACT_CAPACITY" }); checks++;
+  await assert.rejects(release.previewCanonicalRelease(1, undefined, { ...options, enrollmentIds: [2147483647] }),
+    { code: "RELEASE_EXACT_UNAVAILABLE" }); checks++;
+  await pool.query(`INSERT INTO sequence_steps (sequence_id,step_order,action_type,delay_days,delay_hours,subject,body)
+    VALUES($1,2,'email',18,0,'Fixture follow-up','Hello again')`, [sequenceId]);
+  const exactPreview = await release.previewCanonicalRelease(1, undefined, options);
+  check(exactPreview.reviewRecipients?.[0]?.enrollmentId === target && exactPreview.exactRelease?.journeyDays === 24,
+    "Exact preview renders the requested recipient and its 24-day journey");
+  const exactInput = { requestedLimit: 1, snapshotHash: exactPreview.snapshotHash, commandKey: "exact-1",
+    expiresInHours: 72, actorId: "admin:test", enrollmentIds: [target] };
+  await assert.rejects(release.executeCanonicalRelease({ ...exactInput, enrollmentIds: [first] }),
+    { code: "RELEASE_SNAPSHOT_DRIFT" }); checks++;
+  await assert.rejects(release.executeCanonicalRelease({ ...exactInput, expiresInHours: 24 }),
+    { code: "RELEASE_SNAPSHOT_DRIFT" }); checks++;
+  const exact = await release.executeCanonicalRelease(exactInput);
+  check(exact.release.enrollmentIds.length === 1 && exact.release.enrollmentIds[0] === target &&
+    (await enrollment(first)).status === "paused", "Exact execution grants authority only to the requested enrollment");
+  check(Date.parse(exact.release.journeyExpiresAt) - Date.parse(exact.release.releasedAt) === 24 * 86_400_000,
+    "The exact release persists a 24-day deadline");
+  check((await release.readReleasePolicy()).journeyDays === exactPreview.policy.journeyDays,
+    "The count-based journey policy stays in effect");
+
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No provider or network call was attempted");
   console.log(`PASS canonical release authority (${checks} checks)`);
 } finally {

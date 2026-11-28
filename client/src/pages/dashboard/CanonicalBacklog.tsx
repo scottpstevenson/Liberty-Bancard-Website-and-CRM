@@ -6,13 +6,17 @@ import {
   type BacklogFamily, type BacklogProcessRequest, type BacklogProcessResponse, type BacklogState,
   type BacklogStageSummary, type CanonicalEnrichmentBacklog,
 } from "@shared/canonical-enrichment-backlog";
-import type { LaunchInventoryPopulation, LaunchInventoryProgress, SfpLaunchInventory } from "@shared/sfp-launch-inventory";
+import {
+  EXACT_RELEASE_JOURNEY_DAYS, EXACT_RELEASE_MAX_RECIPIENTS,
+  type LaunchInventoryPopulation, type LaunchInventoryProgress, type SfpLaunchInventory,
+} from "@shared/sfp-launch-inventory";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { ReleaseRecipientReview, type ReleaseReviewRecipient } from "@/components/dashboard/ReleaseRecipientReview";
-import { TargetedHeldRefresh } from "@/components/dashboard/TargetedHeldRefresh";
+import { Textarea } from "@/components/ui/textarea";
+import { parseEnrollmentIds, TargetedHeldRefresh } from "@/components/dashboard/TargetedHeldRefresh";
 import { ReadProgress } from "@/components/crm/ReadProgress";
 import { describeInventoryProgress } from "@/lib/read-progress";
 import { NamedDisclosure, PopulationStagesGuide } from "@/components/crm/CountContractCard";
@@ -270,6 +274,7 @@ interface ReleaseStatus {
 interface ReleasePreview {
   commandKey?: string; snapshotHash: string; size: number; dailyCapacityRemaining: number; qualifiedPrimaryRecipients: number;
   continuations: number; notes: string[]; reviewRecipients?: ReleaseReviewRecipient[];
+  exactRelease?: { enrollmentIds: number[]; expiresInHours: number; journeyDays: number };
 }
 const JOURNEY_LABELS: Record<string, string> = {
   in_progress: "In progress", journey_expired: "Journey period ended (can be continued)", package_content_changed: "Held: content changed (can be continued)",
@@ -285,6 +290,8 @@ function ReleasePanel() {
   const queryClient = useQueryClient();
   const [limit, setLimit] = useState(50);
   const [hours, setHours] = useState(24);
+  const [useExactIds, setUseExactIds] = useState(false);
+  const [idText, setIdText] = useState("");
   const [preview, setPreview] = useState<ReleasePreview | null>(null);
   // A repeated request is answered with the release it already created. That is shown as its own persistent
   // state (not only a toast) so it is never read as a second, new release.
@@ -310,12 +317,17 @@ function ReleasePanel() {
       description: "The request may have committed. Check the release status above. Repeating the same request is safe; it replays the same release." });
   };
   const previewMutation = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/canonical-enrichment/release/preview", { limit })).json() as Promise<ReleasePreview>,
+    mutationFn: async (request: { limit: number; enrollmentIds?: number[]; expiresInHours?: number }) =>
+      (await apiRequest("POST", "/api/canonical-enrichment/release/preview", request)).json() as Promise<ReleasePreview>,
     onSuccess: p => { setReplayed(false); setPreview({ ...p, commandKey: crypto.randomUUID() }); }, onError: fail,
   });
   const executeMutation = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/canonical-enrichment/release/execute",
-      { limit, snapshotHash: preview!.snapshotHash, expiresInHours: hours }, { "Idempotency-Key": preview!.commandKey! })).json(),
+    mutationFn: async (approved: ReleasePreview) => (await apiRequest("POST", "/api/canonical-enrichment/release/execute", {
+      limit: approved.exactRelease?.enrollmentIds.length ?? limit,
+      snapshotHash: approved.snapshotHash,
+      expiresInHours: approved.exactRelease?.expiresInHours ?? hours,
+      enrollmentIds: approved.exactRelease?.enrollmentIds,
+    }, { "Idempotency-Key": approved.commandKey! })).json(),
     onSuccess: (result: any) => { setPreview(null); setReplayed(result?.replayed === true); refresh(); toast({ title: result?.replayed ? "Replayed: this release was already committed" : "Recipients released", description: "They are active inside paused sequences and still need every send check; the outbound pause is unchanged." + auditNote(result) }); },
     onError: fail,
   });
@@ -331,6 +343,16 @@ function ReleasePanel() {
   });
   const maxSize = status?.policy.maxRecipientsPerRelease ?? 1;
   const maxHours = status?.policy.maxAdmissionWindowHours ?? 72;
+  const exactMax = Math.min(maxSize, EXACT_RELEASE_MAX_RECIPIENTS);
+  const exactIds = useExactIds ? parseEnrollmentIds(idText) : null;
+  const exactInputValid = Boolean(exactIds?.length && exactIds.length <= exactMax && Number.isInteger(hours) && hours >= 1 && hours <= maxHours);
+  const releaseBusy = previewMutation.isPending || executeMutation.isPending;
+  const exactPreview = preview?.exactRelease;
+  const exactPreviewMatches = Boolean(preview && exactPreview && exactIds &&
+    exactPreview.journeyDays === EXACT_RELEASE_JOURNEY_DAYS && exactPreview.expiresInHours === hours &&
+    preview.size === exactIds.length && exactPreview.enrollmentIds.length === exactIds.length &&
+    preview.reviewRecipients?.length === exactIds.length && exactIds.every(id =>
+      exactPreview.enrollmentIds.includes(id) && preview.reviewRecipients?.some(recipient => recipient.enrollmentId === id)));
   const cap = status?.capacity ?? null;
   const mailboxCapacity = cap?.identityLimit === null ? "account cap only"
     : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)}` : "";
@@ -376,7 +398,7 @@ function ReleasePanel() {
             <div><dt className="inline text-muted-foreground">Admission window: </dt>
               <dd className="inline">{status.admissionOpen && latest ? `open until ${when(latest.admissionClosesAt)}` : latest ? `closed${latest.revokedAt ? " (revoked)" : ""}` : "no release yet"}</dd></div>
             <div><dt className="inline text-muted-foreground">Journey period: </dt>
-              <dd className="inline">{latest ? (latest.revokedAt ? "revoked" : status.live ? `ends ${when(latest.journeyExpiresAt)}` : `ended ${when(latest.journeyExpiresAt)}`) : "none"} ({status.policy.journeyDays} days per release)</dd></div>
+              <dd className="inline">{latest ? (latest.revokedAt ? "revoked" : status.live ? `ends ${when(latest.journeyExpiresAt)}` : `ended ${when(latest.journeyExpiresAt)}`) : "none"} ({status.policy.journeyDays} days for count-based releases)</dd></div>
             <div><dt className="inline text-muted-foreground">Sender capacity today: </dt>
               <dd className="inline">{cap ? `${n(cap.remaining)} admittable (${cap.sender?.emailAddress ?? "no sender"}: ${mailboxCapacity}; account ${n(cap.globalRemaining)} of ${n(cap.globalCeiling)}; ${n(cap.committedNext24h)} already due)` : "unavailable"}</dd></div>
             <div><dt className="inline text-muted-foreground">Journeys: </dt>
@@ -397,20 +419,43 @@ function ReleasePanel() {
               ))}
             </ul>
           )}
+          {!status.admissionOpen && (
+            <div className="mt-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={useExactIds} disabled={releaseBusy}
+                  onChange={e => { setUseExactIds(e.target.checked); setPreview(null); }} />
+                Release exact enrollment IDs
+              </label>
+              {useExactIds && (
+                <label className="mt-2 block text-sm">
+                  Release enrollment IDs
+                  <Textarea className="mt-1" rows={3} maxLength={560} value={idText} disabled={releaseBusy}
+                    onChange={e => { setIdText(e.target.value); setPreview(null); }} />
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Enter up to {exactMax} unique IDs separated by commas or spaces. Every recipient must pass. The journey lasts {EXACT_RELEASE_JOURNEY_DAYS} days.
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap items-end gap-3">
             {status.live && (
               <Button variant="outline" size="sm" onClick={() => revokeMutation.mutate()} disabled={revokeMutation.isPending}>Revoke and re-hold</Button>
             )}
             {!status.admissionOpen && (<>
-              <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Recipients (1–{maxSize})</span>
-                <input type="number" min={1} max={maxSize} value={limit} onChange={e => { setLimit(Number(e.target.value)); setPreview(null); }}
-                  className="w-24 rounded-md border border-input bg-background px-2 py-1.5 text-sm" /></label>
+              {!useExactIds && <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Recipients (1–{maxSize})</span>
+                <input type="number" min={1} max={maxSize} value={limit} disabled={releaseBusy} onChange={e => { setLimit(Number(e.target.value)); setPreview(null); }}
+                  className="w-24 rounded-md border border-input bg-background px-2 py-1.5 text-sm" /></label>}
               <label className="text-sm"><span className="mb-1 block text-xs text-muted-foreground">Admission window, hours (1–{maxHours})</span>
-                <input type="number" min={1} max={maxHours} value={hours} onChange={e => setHours(Number(e.target.value))}
+                <input type="number" min={1} max={maxHours} value={hours} disabled={releaseBusy}
+                  onChange={e => { setHours(Number(e.target.value)); if (useExactIds) setPreview(null); }}
                   className="w-24 rounded-md border border-input bg-background px-2 py-1.5 text-sm" /></label>
-              <Button variant="outline" size="sm" onClick={() => { setPreview(null); previewMutation.mutate(); }} disabled={previewMutation.isPending}>Preview</Button>
-              {preview && (
-                <Button size="sm" onClick={() => executeMutation.mutate()} disabled={executeMutation.isPending || preview.size === 0}>
+              <Button variant="outline" size="sm" onClick={() => {
+                setPreview(null);
+                previewMutation.mutate(useExactIds && exactIds ? { limit: exactIds.length, enrollmentIds: exactIds, expiresInHours: hours } : { limit });
+              }} disabled={releaseBusy || (useExactIds && !exactInputValid)}>Preview</Button>
+              {preview && (!useExactIds || exactPreviewMatches) && (
+                <Button size="sm" onClick={() => executeMutation.mutate(preview)} disabled={releaseBusy || preview.size === 0}>
                   Release {n(preview.size)} recipient{preview.size === 1 ? "" : "s"}
                 </Button>
               )}
@@ -420,7 +465,8 @@ function ReleasePanel() {
           {preview && !status.admissionOpen && (
             <>
               <p className="mt-2 text-xs text-muted-foreground" data-testid="release-preview">
-                {n(preview.size)} selected of {n(preview.qualifiedPrimaryRecipients)} primary candidates
+                {exactPreview ? `${n(preview.size)} exact enrollment IDs · ${exactPreview.journeyDays}-day journey`
+                  : `${n(preview.size)} selected of ${n(preview.qualifiedPrimaryRecipients)} primary candidates`}
                 {preview.continuations > 0 ? ` (${n(preview.continuations)} continuing an earlier journey)` : ""}; {n(preview.dailyCapacityRemaining)} messages of sender capacity can still be admitted today.
               </p>
               {preview.reviewRecipients && <ReleaseRecipientReview key={preview.commandKey} recipients={preview.reviewRecipients} />}
