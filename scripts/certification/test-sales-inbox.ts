@@ -10,6 +10,7 @@ applyCertificationProviderDenyBoundary({ fatal: true });
 
 const account = "sales@meetlibertybancard.com";
 const staff = "sales-inbox-fixture@libertybancard.com";
+const forwardTo = "sales-inbox-forward@libertybancard.com";
 const sender = "<staff-inbound@fixture.test>";
 Object.assign(process.env, {
   SFP_COLD_IMAP_HOST: "mailforge.fixture.test",
@@ -92,6 +93,9 @@ try {
     VALUES ('Sales fixture','meetlibertybancard.com',$1,TRUE,'warm')`, [account]);
   await pool.query(`INSERT INTO outbound_send_counters (date,channel,scope,count) VALUES
     ((now() AT TIME ZONE 'UTC')::date,'email','cold_outreach',198)`);
+  await pool.query("INSERT INTO users(id,email,role) VALUES ('sales-inbox-cert',$1,'admin')", [staff]);
+  const staffContact = (await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,record_class,email_status)
+    VALUES ('Staff','Fixture',$1,'+12025550150','production','unvalidated') RETURNING id`, [staff])).rows[0].id;
 
   assert.equal((await call("/api/inbox/sales", null)).status, 401);
   assert.equal((await call("/api/inbox/sales", "manager")).status, 403);
@@ -106,6 +110,11 @@ try {
   const send = (body: object) => call("/api/inbox/sales/1%3A1/send", "admin", body);
   const reply = { requestId: randomUUID(), action: "reply", body: "<b>Plain reply</b>" };
   assert.equal((await send({ ...reply, to: "override@example.test" })).status, 400);
+  assert.equal((await send(reply)).status, 409, "An unverified staff account cannot use the self-reply path");
+  await pool.query("UPDATE users SET email_verified=now() WHERE id='sales-inbox-cert'");
+  await pool.query("UPDATE contacts SET opted_out_email=TRUE WHERE id=$1", [staffContact]);
+  assert.equal((await send(reply)).status, 409, "Staff self-replies still honor opt-outs");
+  await pool.query("UPDATE contacts SET opted_out_email=FALSE WHERE id=$1", [staffContact]);
   await storage.setSystemSetting("emailChannelPaused", true);
   assert.equal((await send(reply)).status, 409);
   await storage.setSystemSetting("emailChannelPaused", false);
@@ -121,7 +130,7 @@ try {
   assert.equal(wire[0].subject, "Re: Fixture statement question");
   assert.match(wire[0].html, /&lt;b&gt;Plain reply&lt;\/b&gt;/);
 
-  const forward = { requestId: randomUUID(), action: "forward", body: "Please see below", to: staff };
+  const forward = { requestId: randomUUID(), action: "forward", body: "Please see below", to: forwardTo };
   const sentForward = await send(forward);
   assert.equal(sentForward.status, 200, JSON.stringify(sentForward.data));
   assert.equal(wire[1].subject, "Fwd: Fixture statement question");
@@ -132,7 +141,7 @@ try {
   assert.equal((await pool.query(`SELECT count FROM outbound_send_counters WHERE scope = 'cold_outreach'`)).rows[0].count, 200);
 
   assert.equal(await recordSfpMailforgeBounce({
-    sender: account, recipient: staff, messageId: wire[1].messageId,
+    sender: account, recipient: forwardTo, messageId: wire[1].messageId,
     status: "5.1.1", receivedAt: new Date(Date.now() + 1000),
   }), "applied");
   const bounced = await call("/api/inbox/sent-email?search=statement&status=bounced", "admin");
