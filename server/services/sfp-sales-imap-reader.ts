@@ -9,7 +9,7 @@ import { recordSfpMailforgeBounce, recordSfpMailforgeReply } from "./sfp-sales-r
 
 const PAGE_SIZE = 40;
 const MF_RECOVERY_DAYS = 14;
-const RECOVERY_VERSION = 2;
+const RECOVERY_VERSION = 3;
 const MAX_REPORT_PART_BYTES = 32 * 1024;
 const POLL_PROOF_MS = 10 * 60 * 1000;
 const HEADERS = ["From", "Subject", "Message-ID", "In-Reply-To", "References", "Auto-Submitted",

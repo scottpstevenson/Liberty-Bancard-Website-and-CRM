@@ -126,16 +126,27 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
 /** Record a final delivery failure against the exact SMTP receipt and failed recipient. */
 export async function recordSfpMailforgeBounce(input: {
   sender: string; recipient: string; messageId: string; status: string; receivedAt: Date;
+  originalSubject?: string; originalDate?: string;
 }): Promise<"applied" | "duplicate" | "ignored"> {
   if (!isSfpSalesAddress(input.sender) || input.sender !== process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase() ||
       !isFinalDsnFailureStatus(input.status) || !Number.isFinite(input.receivedAt.getTime())) return "ignored";
-  const result = await db.execute<{ id: number; contact_id: number; sequence_enrollment_id: number }>(sql`
-    SELECT l.id, l.contact_id, l.sequence_enrollment_id
+  const sentDomain = input.sender.slice(input.sender.lastIndexOf("@") + 1);
+  const alertSuffix = `@${sentDomain}-alert>`;
+  const originalTime = Date.parse(input.originalDate ?? "");
+  // Some delivery reports append -alert to the original Message-ID domain. Require
+  // the returned subject and original time as additional evidence for this form.
+  const alertMatch = input.messageId.endsWith(alertSuffix) && input.originalSubject && Number.isFinite(originalTime)
+    ? sql`OR (l.provider_message_id = ${input.messageId.slice(0, -alertSuffix.length) + `@${sentDomain}>`}
+      AND l.subject = ${input.originalSubject}
+      AND abs(extract(epoch FROM l.sent_at - ${new Date(originalTime)}::timestamptz)) <= 120)`
+    : sql``;
+  const result = await db.execute<{ id: number; contact_id: number; sequence_enrollment_id: number; provider_message_id: string }>(sql`
+    SELECT l.id, l.contact_id, l.sequence_enrollment_id, l.provider_message_id
     FROM outbound_send_log l
     JOIN sequence_enrollments e ON e.id = l.sequence_enrollment_id AND e.contact_id = l.contact_id
     JOIN follow_up_sequences s ON s.id = l.sequence_id AND s.id = e.sequence_id
     WHERE l.channel = 'email_smtp' AND lower(l.from_address) = ${input.sender}
-      AND lower(l.to_address) = ${input.recipient} AND l.provider_message_id = ${input.messageId}
+      AND lower(l.to_address) = ${input.recipient} AND (l.provider_message_id = ${input.messageId} ${alertMatch})
       AND l.sent_at <= ${input.receivedAt} AND s.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
       AND coalesce(e.metadata, '{}'::jsonb) ? 'canonicalRelease'
     LIMIT 2
@@ -148,7 +159,7 @@ export async function recordSfpMailforgeBounce(input: {
     const changed = await tx.execute(sql`
       UPDATE outbound_send_log SET status = 'bounced', failed_at = ${input.receivedAt},
         failure_reason = ${`Mailforge ${deliveryFailure} (${input.status})`}, updated_at = now()
-      WHERE id = ${match.id} AND provider_message_id = ${input.messageId} AND status IN ('sent', 'delivered')
+      WHERE id = ${match.id} AND provider_message_id = ${match.provider_message_id} AND status IN ('sent', 'delivered')
       RETURNING id
     `);
     if (!changed.rows.length) return "duplicate";
