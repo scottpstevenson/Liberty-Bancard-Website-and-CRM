@@ -575,8 +575,8 @@ check("only production selects the reply worker and the website send lane still 
   const sharedProfile = config.match(/^\[userenv\.shared\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   const productionProfile = config.match(/^\[userenv\.production\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   assert.ok(sharedProfile);
-  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|website-email)(?:,|$)/);
-  assert.equal(productionProfile, `${sharedProfile},website-email`);
+  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|website-email|canonical-sequences)(?:,|$)/);
+  assert.equal(productionProfile, `${sharedProfile},website-email,canonical-sequences`);
   assert.match(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /status text NOT NULL DEFAULT 'closed'/);
   assert.match(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /daily_limit integer NOT NULL DEFAULT 0/);
   assert.doesNotMatch(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /INSERT INTO\s+website_lifecycle_config_revisions/i, "the migration seeds no open revision");
