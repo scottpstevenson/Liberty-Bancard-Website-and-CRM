@@ -146,6 +146,7 @@ BACKGROUND_JOB_PROFILE = "selective:enrichment,free-enrichment-lane,provider-liv
 GHL_APPOINTMENT_CALENDAR_ID = "YFiIy7oIOUXN2qZZPnOr"
 
 [userenv.production]
+SFP_COLD_IMAP_HOST = "core.thecentralunity.com"
 SFP_COLD_ACCOUNT_CAP_ONLY_FOR = "sales@meetlibertybancard.com"
 PROCESS_IDENTITY = "ordinal:0"
 DB_POOL_MAX = "40"
