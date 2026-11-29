@@ -12,7 +12,7 @@ const MF_RECOVERY_DAYS = 14;
 const RECOVERY_VERSION = 3;
 const MAX_REPORT_PART_BYTES = 32 * 1024;
 const POLL_PROOF_MS = 10 * 60 * 1000;
-const HEADERS = ["From", "Subject", "Message-ID", "In-Reply-To", "References", "Auto-Submitted",
+export const SALES_MESSAGE_HEADERS = ["From", "Subject", "Message-ID", "In-Reply-To", "References", "Auto-Submitted",
   "Precedence", "X-Autoreply", "X-Autorespond", "X-Auto-Reply-From", "X-Failed-Recipients", "Content-Type"];
 type ReaderState = {
   recoveryVersion?: number;
@@ -32,7 +32,7 @@ type PollResult = {
   unmatched: number;
 };
 
-function readerConfig() {
+export function salesImapConfig() {
   const host = process.env.SFP_COLD_IMAP_HOST?.trim().toLowerCase();
   const account = process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase();
   const pass = process.env.SFP_COLD_SMTP_PASS;
@@ -41,8 +41,16 @@ function readerConfig() {
   return { host, account, pass, key };
 }
 
+export function createSalesImapClient(config: NonNullable<ReturnType<typeof salesImapConfig>>) {
+  const client = new ImapFlow({ host: config.host, port: 993, secure: true, logger: false,
+    auth: { user: config.account, pass: config.pass }, disableAutoIdle: true, connectionTimeout: 10_000,
+    greetingTimeout: 10_000, socketTimeout: 45_000 });
+  client.on("error", () => { /* callers handle errors without logging provider data */ });
+  return client;
+}
+
 export async function salesImapReaderReady() {
-  const config = readerConfig();
+  const config = salesImapConfig();
   if (!config) return false;
   const [row] = (await db.execute<{ value: ReaderState }>(sql`SELECT value FROM system_settings WHERE key = ${config.key}`)).rows;
   const state = row?.value;
@@ -62,7 +70,7 @@ async function readPart(client: ImapFlow, uid: number, part?: string): Promise<B
 /** Read the original mailbox without marking messages read, moving them, or modifying any folders. */
 export async function pollSalesImapOnce(): Promise<PollResult> {
   const tally: PollResult = { status: "disabled", scanned: 0, replies: 0, bounces: 0, duplicates: 0, unmatched: 0 };
-  const config = readerConfig();
+  const config = salesImapConfig();
   if (!config) return process.env.SFP_COLD_IMAP_HOST?.trim() ? { ...tally, status: "error" } : tally;
   const token = randomUUID();
   const result = await db.execute<{ value: ReaderState }>(sql`
@@ -79,10 +87,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
     await db.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
       WHERE key = ${config.key} AND value->>'lease' = ${token}`);
   };
-  const client = new ImapFlow({ host: config.host, port: 993, secure: true, logger: false,
-    auth: { user: config.account, pass: config.pass }, disableAutoIdle: true, connectionTimeout: 10_000,
-    greetingTimeout: 10_000, socketTimeout: 45_000 });
-  client.on("error", () => { /* errors are surfaced as read failures without logging provider data */ });
+  const client = createSalesImapClient(config);
   const deadline = setTimeout(() => client.close(), 75_000);
   try {
     await client.connect();
@@ -101,7 +106,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
       if (!Array.isArray(uids)) throw new Error("Mailbox search failed");
       const page = uids.filter(uid => uid > lastUid && uid <= highWater).sort((a, b) => a - b).slice(0, PAGE_SIZE);
       const messages = page.length ? await client.fetchAll(page, { uid: true, envelope: true, internalDate: true,
-        headers: HEADERS, bodyStructure: true }, { uid: true }) : [];
+        headers: SALES_MESSAGE_HEADERS, bodyStructure: true }, { uid: true }) : [];
       if (page.length !== messages.length || page.some(uid => !messages.some(message => message.uid === uid))) {
         throw new Error("Mailbox contents changed during the read");
       }

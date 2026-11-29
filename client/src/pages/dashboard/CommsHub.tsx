@@ -9,7 +9,7 @@
  *   right = conversation panel (cross-channel thread + channel-appropriate reply)
  */
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -35,6 +35,8 @@ import { useMessageDraft } from "@/hooks/use-message-draft";
 import { CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState } from "@/lib/inbox-source";
 import { buildInboxWorkspaceHref, inboxWorkspaceState } from "@/lib/crm-destination-state";
+import SentEmail from "./SentEmail";
+import SalesInbox from "./SalesInbox";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -688,6 +690,34 @@ const CHANNEL_FILTERS: { key: ChannelType; label: string; icon: React.ReactNode 
 ];
 
 export default function CommsHub() {
+  const locationSearch = useSearch();
+  const { user } = useAuth();
+  const showSent = user?.role === "admin" || user?.role === "manager";
+  const showSales = user?.role === "admin";
+  const requested = new URLSearchParams(locationSearch).get("view");
+  const view = requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
+  const tabs = [
+    { view: "inbox", label: "Inbox", icon: Inbox, href: "/dashboard/comms-hub" },
+    ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
+    { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
+  ];
+
+  return (
+    <>
+      {showSent && (
+        <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] flex-wrap gap-1 border-b px-4 pt-2 md:px-6">
+          {tabs.map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
+            className={cn("inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
+          </Link>)}
+        </nav>
+      )}
+      {view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : <ContactInbox />}
+    </>
+  );
+}
+
+function ContactInbox() {
   const { toast } = useToast();
   const { user } = useAuth();
   const queryClient = useQueryClient();

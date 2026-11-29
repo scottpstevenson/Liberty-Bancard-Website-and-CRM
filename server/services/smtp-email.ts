@@ -132,14 +132,26 @@ export function classifySmtpFailure(err: any): SmtpSendOutcome {
 }
 
 /** Public SMTP entry point. Failures carry an outcome so callers can tell "not sent" from "unknown". */
-export async function sendSmtpEmail(params: Parameters<typeof sendSmtpEmailCore>[0]): Promise<SmtpSendResult> {
+export async function sendSmtpEmail(params: Omit<Parameters<typeof sendSmtpEmailCore>[0], "salesInbox">): Promise<SmtpSendResult> {
   return withSmtpOutcome(await sendSmtpEmailCore(params));
 }
 
 /** The released SFP sequence worker is the only caller of this entry point. */
-export async function sendSfpColdSmtpEmail(params: Parameters<typeof sendSmtpEmailCore>[0]): Promise<SmtpSendResult> {
+export async function sendSfpColdSmtpEmail(params: Omit<Parameters<typeof sendSmtpEmailCore>[0], "salesInbox">): Promise<SmtpSendResult> {
   return withSmtpOutcome(await sendSmtpEmailCore({
     ...params, category: "cold_outreach", commercialPurpose: "marketing_outreach",
+  }, true));
+}
+
+type SalesInboxEnvelope = { messageId: string; inReplyTo?: string; references?: string[] };
+
+/** Staff-initiated responses use the Sales transport and the normal pause and commercial checks. */
+export async function sendSalesInboxEmail(params: {
+  to: string; subject: string; html: string; text: string; contactId?: number; envelope: SalesInboxEnvelope;
+}): Promise<SmtpSendResult> {
+  const { envelope, ...message } = params;
+  return withSmtpOutcome(await sendSmtpEmailCore({
+    ...message, salesInbox: envelope, category: "support", commercialPurpose: "transactional_response",
   }, true));
 }
 
@@ -211,6 +223,7 @@ async function sendSmtpEmailCore(params: {
   /** Fixed-recipient staff intake owner only; verified against its durable claim at the pause boundary. */
   teamIntakeAlert?: import("./team-intake-alerts").TeamIntakeClaim;
   phase7Attempt?: { idempotencyKey: string };
+  salesInbox?: SalesInboxEnvelope;
 }, useSfpColdTransport = false): Promise<SmtpSendResult> {
   // CRO-03C initial-batch continuations are evidence-only. This is a canonical
   // SMTP boundary, so an inherited fence records and terminalizes the attempt.
@@ -359,6 +372,7 @@ async function _sendSmtpEmailInner(params: {
   commercialPurpose?: "marketing_outreach" | "transactional_response";
   inboundAck?: { effectId: string; attemptToken: string };
   phase7Attempt?: { idempotencyKey: string };
+  salesInbox?: SalesInboxEnvelope;
 }, complianceConfig: Awaited<ReturnType<typeof getCommercialComplianceConfig>> | undefined, useSfpColdTransport: boolean): Promise<SmtpSendResult> {
   let fromAddress: string;
   let replyToAddress: string | undefined;
@@ -368,7 +382,7 @@ async function _sendSmtpEmailInner(params: {
     const policy = useSfpColdTransport ? resolveSfpColdSenderPolicy() : resolvePolicy(params.category);
     fromAddress = policy.from;
     replyToAddress = policy.replyTo;
-    if (params.category === "cold_outreach") displayName = policy.displayName;
+    if (params.category === "cold_outreach" || params.salesInbox) displayName = policy.displayName;
   } else {
     // Legacy path — warn and fall back
     console.warn(
@@ -396,7 +410,8 @@ async function _sendSmtpEmailInner(params: {
     if (params.phase7Attempt) return { success: false, error: "CRO07_SENDGRID_FEEDBACK_REQUIRED", outcome: "unsent" };
     const config = readSfpColdSmtpConfig();
     if (!config) return { success: false, error: "SFP_COLD_SMTP_CONFIGURATION_REQUIRED", outcome: "unsent" };
-    if (params.category !== "cold_outreach" || fromAddress.toLowerCase() !== config.from.toLowerCase()
+    const allowedCategory = params.salesInbox ? params.category === "support" : params.category === "cold_outreach";
+    if (!allowedCategory || fromAddress.toLowerCase() !== config.from.toLowerCase()
         || replyToAddress?.toLowerCase() !== config.from.toLowerCase()) {
       return { success: false, error: "SFP_COLD_SMTP_SENDER_MISMATCH", outcome: "unsent" };
     }
@@ -406,6 +421,7 @@ async function _sendSmtpEmailInner(params: {
       secure: config.port === 465,
       requireTLS: config.port !== 465,
       auth: { user: config.user, pass: config.pass },
+      ...(params.salesInbox ? { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 } : {}),
       disableFileAccess: true,
       disableUrlAccess: true,
     });
@@ -433,6 +449,9 @@ async function _sendSmtpEmailInner(params: {
 
   // Test-mode recipient override — set EMAIL_OVERRIDE_TO to redirect all mail to one address
   const overrideTo = process.env.EMAIL_OVERRIDE_TO?.trim();
+  if (overrideTo && params.salesInbox) {
+    return { success: false, error: "SALES_INBOX_DELIVERY_OVERRIDE_ACTIVE", outcome: "unsent" };
+  }
   if (overrideTo && (params.inboundAck || params.teamIntakeAlert)) {
     // Defense in depth: the gate above already refuses; the recipient checked by the acknowledgement authority must
     // be the recipient the provider receives.
@@ -461,6 +480,11 @@ async function _sendSmtpEmailInner(params: {
       html: params.html,
       text: params.text,
       ...(replyToAddress ? { replyTo: replyToAddress } : {}),
+      ...(params.salesInbox ? {
+        messageId: params.salesInbox.messageId,
+        inReplyTo: params.salesInbox.inReplyTo,
+        references: params.salesInbox.references,
+      } : {}),
       ...(Object.keys(headers).length > 0 ? { headers } : {}),
     });
 
