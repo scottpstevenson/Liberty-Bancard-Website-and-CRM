@@ -67,6 +67,10 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
   }
 
   if (path === "/dashboard/comms-hub") {
+    const views = new URLSearchParams(search).getAll("view");
+    if (views.length === 1 && (views[0] === "sent" || views[0] === "sales")) {
+      return { kind: "redirect", href: `/mobile/inbox?view=${views[0]}` };
+    }
     const workspace = inboxWorkspaceState(search);
     if (workspace.issues.length === 0) {
       return { kind: "redirect", href: buildInboxWorkspaceHref(`/mobile/inbox${search ? `?${search.replace(/^\?/, "")}` : ""}${safeFragment(hash)}`, workspace) };

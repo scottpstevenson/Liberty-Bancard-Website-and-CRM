@@ -70,20 +70,21 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
   if (classification.fromSentFolder || !classification.fromAddress || classification.kind === "auto_reply" || classification.kind === "bounce") return "ignored";
   const messageIds = rfcMessageIds(headers.inReplyTo?.trim() || headers.references || "");
   if (!messageIds.length) return "ignored";
-  const matches = await db.execute<{ contact_id: number; enrollment_id: number; send_id: number }>(sql`
+  const matches = await db.execute<{ contact_id: number; enrollment_id: number | null; send_id: number }>(sql`
     SELECT DISTINCT ON (send.contact_id, enrollment.id)
       send.contact_id, enrollment.id AS enrollment_id, send.id AS send_id
     FROM outbound_send_log send
-    JOIN sequence_enrollments enrollment
+    LEFT JOIN sequence_enrollments enrollment
       ON enrollment.id = send.sequence_enrollment_id AND enrollment.contact_id = send.contact_id
-    JOIN follow_up_sequences sequence ON sequence.id = send.sequence_id AND sequence.id = enrollment.sequence_id
+    LEFT JOIN follow_up_sequences sequence ON sequence.id = send.sequence_id AND sequence.id = enrollment.sequence_id
     WHERE send.channel = 'email_smtp'
       AND lower(send.from_address) IN (${sql.join(salesRecipients.map((address) => sql`${address}`), sql`, `)})
       AND lower(send.to_address) = ${classification.fromAddress}
       AND send.provider_message_id IN (${sql.join(messageIds.map((id) => sql`${id}`), sql`, `)})
       AND send.sent_at <= ${receivedAt}
-      AND sequence.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
-      AND COALESCE(enrollment.metadata, '{}'::jsonb) ? 'canonicalRelease'
+      AND ((sequence.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
+            AND COALESCE(enrollment.metadata, '{}'::jsonb) ? 'canonicalRelease')
+           OR (send.idempotency_key LIKE 'sales-inbox:%' AND send.contact_id IS NOT NULL))
     ORDER BY send.contact_id, enrollment.id, send.sent_at DESC, send.id DESC
     LIMIT 2
   `);
@@ -140,22 +141,26 @@ export async function recordSfpMailforgeBounce(input: {
       AND l.subject = ${input.originalSubject}
       AND abs(extract(epoch FROM l.sent_at - ${new Date(originalTime)}::timestamptz)) <= 120)`
     : sql``;
-  const result = await db.execute<{ id: number; contact_id: number; sequence_enrollment_id: number; provider_message_id: string }>(sql`
+  const result = await db.execute<{ id: number; contact_id: number | null; sequence_enrollment_id: number | null; provider_message_id: string }>(sql`
     SELECT l.id, l.contact_id, l.sequence_enrollment_id, l.provider_message_id
     FROM outbound_send_log l
-    JOIN sequence_enrollments e ON e.id = l.sequence_enrollment_id AND e.contact_id = l.contact_id
-    JOIN follow_up_sequences s ON s.id = l.sequence_id AND s.id = e.sequence_id
+    LEFT JOIN sequence_enrollments e ON e.id = l.sequence_enrollment_id AND e.contact_id = l.contact_id
+    LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id AND s.id = e.sequence_id
     WHERE l.channel = 'email_smtp' AND lower(l.from_address) = ${input.sender}
       AND lower(l.to_address) = ${input.recipient} AND (l.provider_message_id = ${input.messageId} ${alertMatch})
-      AND l.sent_at <= ${input.receivedAt} AND s.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
-      AND coalesce(e.metadata, '{}'::jsonb) ? 'canonicalRelease'
+      AND l.sent_at <= ${input.receivedAt}
+      AND ((s.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
+            AND coalesce(e.metadata, '{}'::jsonb) ? 'canonicalRelease')
+           OR l.idempotency_key LIKE 'sales-inbox:%')
     LIMIT 2
   `);
   if (result.rows.length !== 1) return "ignored";
   const match = result.rows[0];
   const deliveryFailure = input.status === "4.4.7" ? "delivery time expired" : "permanent delivery failure";
   return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
+    if (match.contact_id != null) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
+    }
     const changed = await tx.execute(sql`
       UPDATE outbound_send_log SET status = 'bounced', failed_at = ${input.receivedAt},
         failure_reason = ${`Mailforge ${deliveryFailure} (${input.status})`}, updated_at = now()
@@ -163,14 +168,16 @@ export async function recordSfpMailforgeBounce(input: {
       RETURNING id
     `);
     if (!changed.rows.length) return "duplicate";
-    await tx.execute(sql`
-      UPDATE sequence_enrollments SET status = 'completed', next_action_at = NULL, completed_at = now(), updated_at = now(),
-        metadata = coalesce(metadata, '{}'::jsonb) || ${JSON.stringify({ terminal: { category: "delivery", reason: "email_bounced" } })}::jsonb
-      WHERE id = ${match.sequence_enrollment_id} AND contact_id = ${match.contact_id} AND status IN ('active', 'paused')
-    `);
+    if (match.sequence_enrollment_id != null) {
+      await tx.execute(sql`
+        UPDATE sequence_enrollments SET status = 'completed', next_action_at = NULL, completed_at = now(), updated_at = now(),
+          metadata = coalesce(metadata, '{}'::jsonb) || ${JSON.stringify({ terminal: { category: "delivery", reason: "email_bounced" } })}::jsonb
+        WHERE id = ${match.sequence_enrollment_id} AND contact_id = ${match.contact_id} AND status IN ('active', 'paused')
+      `);
+    }
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
-      VALUES ('sfp_sales_email_bounced', 'contact', ${match.contact_id}, 'system',
+      VALUES ('sfp_sales_email_bounced', ${match.contact_id == null ? "outbound_send" : "contact"}, ${match.contact_id ?? match.id}, 'system',
         ${JSON.stringify({ sendId: match.id, enrollmentId: match.sequence_enrollment_id, deliveryStatus: input.status })}::jsonb)
     `);
     return "applied";

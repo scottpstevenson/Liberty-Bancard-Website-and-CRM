@@ -3,19 +3,21 @@ import type { InfiniteData, QueryKey } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { apiRequest } from "@/lib/queryClient";
-import { Search, MessageSquare, Send, ChevronLeft, Clock, AlertTriangle } from "lucide-react";
+import { Search, MessageSquare, Send, ChevronLeft, Clock, AlertTriangle, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMessageDraft } from "@/hooks/use-message-draft";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import type { DraftContext } from "@/hooks/use-message-draft";
 import { useAuth } from "@/hooks/use-auth";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { buildInboxWorkspaceHref, inboxWorkspaceState, inboxChannels } from "@/lib/crm-destination-state";
 import { protectedContextToken } from "@/lib/queryClient";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState, type InboxSourceItem, type InboxSourcePage } from "@/lib/inbox-source";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { INBOX_FEED_REFRESH_MS, inboxFeedRefreshInterval, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
+import SentEmail from "../dashboard/SentEmail";
+import SalesInbox from "../dashboard/SalesInbox";
 
 function timeAgo(ts: string | null | undefined): string {
   if (!ts) return "";
@@ -190,6 +192,23 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
 
 export default function MobileInbox() {
   const { user } = useAuth();
+  const search = useSearch();
+  const canViewSent = user?.role === "admin" || user?.role === "manager";
+  const view = new URLSearchParams(search).get("view");
+  const sales = user?.role === "admin" && view === "sales";
+  if (sales || (canViewSent && view === "sent")) {
+    return <>
+      <Link href="/mobile/inbox" className="inline-flex min-h-11 items-center gap-1 px-4 text-sm font-medium text-primary">
+        <ChevronLeft className="size-4" aria-hidden="true" /> Inbox
+      </Link>
+      {sales ? <SalesInbox /> : <SentEmail />}
+    </>;
+  }
+  return <MobileContactInbox />;
+}
+
+function MobileContactInbox() {
+  const { user } = useAuth();
   const [, navigate] = useLocation();
   const locationSearch = useSearch();
   const workspace = inboxWorkspaceState(locationSearch);
@@ -276,9 +295,19 @@ export default function MobileInbox() {
       >
         <div className="flex items-center justify-between mb-3 pr-14">
           <h1 className="text-xl font-bold text-gray-900 dark:text-white">Inbox</h1>
-          <span className="text-xs text-gray-400">
-             {unreadCount > 0 ? `${unreadCount} unread loaded` : `${items.length} messages loaded`}
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-x-3">
+            <span className="text-xs text-gray-400">{unreadCount > 0 ? `${unreadCount} unread loaded` : `${items.length} messages loaded`}</span>
+            {user?.role === "admin" && (
+              <Link href="/mobile/inbox?view=sales" className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary">
+                <Mail className="size-3.5" aria-hidden="true" /> Sales inbox
+              </Link>
+            )}
+            {(user?.role === "admin" || user?.role === "manager") && (
+              <Link href="/mobile/inbox?view=sent" className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary">
+                <Send className="size-3.5" aria-hidden="true" /> Sent Emails
+              </Link>
+            )}
+          </div>
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />

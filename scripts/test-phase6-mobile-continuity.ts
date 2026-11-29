@@ -45,6 +45,10 @@ if (inbox.kind === "redirect") {
     "channel, filter and the selected thread cross the breakpoint");
 }
 ok(mobileDestinationFor("/dashboard/comms-hub", "?tab=unknown", "").kind === "choose", "an unrecognized inbox selection is not guessed");
+eq(mobileDestinationFor("/dashboard/comms-hub", "?view=sent", ""), { kind: "redirect", href: "/mobile/inbox?view=sent" },
+  "a sent email link opens the same view on mobile");
+eq(mobileDestinationFor("/dashboard/comms-hub", "?view=sales", ""), { kind: "redirect", href: "/mobile/inbox?view=sales" },
+  "a Sales inbox link opens the same view on mobile");
 eq(mobileDestinationFor("/dashboard/tasks-appointments", "?tab=tasks", ""), { kind: "redirect", href: "/mobile/tasks" }, "plain task list maps");
 for (const search of ["?tab=tasks&taskId=15", "?tab=tasks&due=overdue", "?tab=calendar", "?tab=tasks&taskState=pending"]) {
   ok(mobileDestinationFor("/dashboard/tasks-appointments", search, "").kind === "choose", `${search} keeps the selected task/filter/calendar`);

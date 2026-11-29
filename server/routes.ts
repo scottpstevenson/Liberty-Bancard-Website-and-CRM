@@ -79,6 +79,8 @@ import { registerChatAssistantRoutes } from "./routes/chat-assistant";
 import { registerKnowledgeAdminRoutes } from "./routes/knowledge-admin";
 import { registerAcquisitionRoutes } from "./routes/acquisition";
 import { registerInboxRoutes } from "./routes/inbox";
+import { registerSentEmailRoutes } from "./routes/sent-email";
+import { registerSalesInboxRoutes } from "./routes/sales-inbox";
 import { registerInformationFlowRoutes } from "./routes/information-flow";
 import { registerInboxOwnershipRoutes } from "./routes/inbox-ownership";
 import { registerStatementReviewRoutes } from "./routes/statement-review";
@@ -263,6 +265,8 @@ export async function registerRoutes(
   registerKnowledgeAdminRoutes(app);
   registerAcquisitionRoutes(app);
   registerInboxRoutes(app);
+  registerSentEmailRoutes(app);
+  registerSalesInboxRoutes(app);
   registerInformationFlowRoutes(app);
   registerInboxOwnershipRoutes(app);
   registerStatementReviewRoutes(app);
