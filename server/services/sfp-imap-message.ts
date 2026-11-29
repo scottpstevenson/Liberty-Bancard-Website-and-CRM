@@ -39,11 +39,13 @@ export function finalDsnFailures(deliveryReport: Buffer, returnedMessage: Buffer
   const [messageId] = rfcMessageIds(original.get("message-id") ?? "");
   const sender = extractAddress(original.get("from"));
   if (!messageId || !sender) return [];
+  const originalSubject = original.get("subject");
+  const originalDate = original.get("date");
   return deliveryReport.toString().split(/\r?\n\r?\n/).flatMap((block) => {
     const fields = imapHeaders(block);
     const status = fields.get("status") ?? "";
     if (fields.get("action")?.toLowerCase() !== "failed" || !isFinalDsnFailureStatus(status)) return [];
     const recipient = extractAddress(fields.get("original-recipient") ?? fields.get("final-recipient"));
-    return recipient ? [{ messageId, sender, recipient, status }] : [];
+    return recipient ? [{ messageId, sender, recipient, status, originalSubject, originalDate }] : [];
   });
 }
