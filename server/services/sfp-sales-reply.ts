@@ -7,7 +7,7 @@ import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 import { isSfpSalesAddress } from "./sender-policy";
 import { recordSeedReply } from "./sfp-seed-authority";
 import { classifyMailboxMessage, extractAddresses, type MailboxMessageHeaders } from "./website-email-contracts";
-import { rfcMessageIds } from "./sfp-imap-message";
+import { isFinalDsnFailureStatus, rfcMessageIds } from "./sfp-imap-message";
 
 function configuredReaderAccount(): string | undefined {
   return process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT?.trim().toLowerCase() || undefined;
@@ -123,12 +123,12 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
   });
 }
 
-/** Store only a permanent DSN with the exact SMTP receipt and failed recipient. */
+/** Record a final delivery failure against the exact SMTP receipt and failed recipient. */
 export async function recordSfpMailforgeBounce(input: {
   sender: string; recipient: string; messageId: string; status: string; receivedAt: Date;
 }): Promise<"applied" | "duplicate" | "ignored"> {
   if (!isSfpSalesAddress(input.sender) || input.sender !== process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase() ||
-      !/^5\.\d{1,3}\.\d{1,3}$/.test(input.status) || !Number.isFinite(input.receivedAt.getTime())) return "ignored";
+      !isFinalDsnFailureStatus(input.status) || !Number.isFinite(input.receivedAt.getTime())) return "ignored";
   const result = await db.execute<{ id: number; contact_id: number; sequence_enrollment_id: number }>(sql`
     SELECT l.id, l.contact_id, l.sequence_enrollment_id
     FROM outbound_send_log l
@@ -142,11 +142,12 @@ export async function recordSfpMailforgeBounce(input: {
   `);
   if (result.rows.length !== 1) return "ignored";
   const match = result.rows[0];
+  const deliveryFailure = input.status === "4.4.7" ? "delivery time expired" : "permanent delivery failure";
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
     const changed = await tx.execute(sql`
       UPDATE outbound_send_log SET status = 'bounced', failed_at = ${input.receivedAt},
-        failure_reason = ${`Mailforge permanent delivery failure (${input.status})`}, updated_at = now()
+        failure_reason = ${`Mailforge ${deliveryFailure} (${input.status})`}, updated_at = now()
       WHERE id = ${match.id} AND provider_message_id = ${input.messageId} AND status IN ('sent', 'delivered')
       RETURNING id
     `);

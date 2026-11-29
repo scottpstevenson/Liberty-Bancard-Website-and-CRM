@@ -4,16 +4,18 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { isSfpSalesAddress } from "./sender-policy";
 import { classifyMailboxMessage } from "./website-email-contracts";
-import { imapMessageMetadata, permanentDsnFailures } from "./sfp-imap-message";
+import { finalDsnFailures, imapMessageMetadata } from "./sfp-imap-message";
 import { recordSfpMailforgeBounce, recordSfpMailforgeReply } from "./sfp-sales-reply";
 
 const PAGE_SIZE = 40;
 const MF_RECOVERY_DAYS = 14;
+const RECOVERY_VERSION = 2;
 const MAX_REPORT_PART_BYTES = 32 * 1024;
 const POLL_PROOF_MS = 10 * 60 * 1000;
 const HEADERS = ["From", "Subject", "Message-ID", "In-Reply-To", "References", "Auto-Submitted",
   "Precedence", "X-Autoreply", "X-Autorespond", "X-Auto-Reply-From", "X-Failed-Recipients", "Content-Type"];
 type ReaderState = {
+  recoveryVersion?: number;
   uidValidity?: string;
   lastUid?: number;
   lastSuccessAt?: string;
@@ -44,7 +46,8 @@ export async function salesImapReaderReady() {
   if (!config) return false;
   const [row] = (await db.execute<{ value: ReaderState }>(sql`SELECT value FROM system_settings WHERE key = ${config.key}`)).rows;
   const state = row?.value;
-  return !!state?.caughtUp && !state.lastError && !!state.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
+  return state?.recoveryVersion === RECOVERY_VERSION && !!state.caughtUp && !state.lastError &&
+    !!state.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
 }
 
 async function readPart(client: ImapFlow, uid: number, part?: string): Promise<Buffer> {
@@ -88,7 +91,8 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
       if (!client.mailbox || !client.mailbox.uidValidity || !client.mailbox.uidNext) throw new Error("Missing mailbox cursor");
       const uidValidity = String(client.mailbox.uidValidity);
       const highWater = client.mailbox.uidNext - 1;
-      const lastUid = previous.uidValidity === uidValidity ? previous.lastUid ?? 0 : 0;
+      const sameCursor = previous.recoveryVersion === RECOVERY_VERSION && previous.uidValidity === uidValidity;
+      const lastUid = sameCursor ? previous.lastUid ?? 0 : 0;
       const now = new Date();
       const since = new Date(now.getTime() - MF_RECOVERY_DAYS * 86_400_000);
       const uids = highWater > lastUid
@@ -114,7 +118,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
           const report = parts.find(part => part.type === "message/delivery-status" || part.type === "message/global-delivery-status");
           const original = parts.find(part => part.type === "message/rfc822" || part.type === "text/rfc822-headers" || part.type === "message/global");
           if (!report || !original) { tally.unmatched++; continue; }
-          const failures = permanentDsnFailures(await readPart(client, message.uid, report.part), await readPart(client, message.uid, original.part));
+          const failures = finalDsnFailures(await readPart(client, message.uid, report.part), await readPart(client, message.uid, original.part));
           if (!failures.length) { tally.unmatched++; continue; }
           for (const failure of failures) {
             const outcome = await recordSfpMailforgeBounce({ ...failure, receivedAt: message.internalDate });
@@ -133,7 +137,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
 
       const caughtUp = uids.length <= PAGE_SIZE;
       const lastPoll: PollResult = { ...tally, status: "polled" };
-      await persist({ uidValidity, lastUid: caughtUp ? highWater : page.at(-1), caughtUp,
+      await persist({ recoveryVersion: RECOVERY_VERSION, uidValidity, lastUid: caughtUp ? highWater : page.at(-1), caughtUp,
         lastSuccessAt: new Date().toISOString(), lastError: null, lastPoll });
       if (tally.scanned) console.info("[SFP Mailforge IMAP] Read completed", lastPoll);
       return lastPoll;
@@ -142,7 +146,8 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
     }
   } catch {
     const lastPoll: PollResult = { ...tally, status: "error" };
-    await persist({ uidValidity: previous.uidValidity, lastUid: previous.lastUid, lastSuccessAt: previous.lastSuccessAt,
+    await persist({ recoveryVersion: previous.recoveryVersion, uidValidity: previous.uidValidity,
+      lastUid: previous.lastUid, lastSuccessAt: previous.lastSuccessAt,
       caughtUp: false, lastError: "MAILFORGE_IMAP_READ_FAILED", lastPoll });
     console.warn("[SFP Mailforge IMAP] Read failed. Sales sends require a successful poll.");
     return lastPoll;
