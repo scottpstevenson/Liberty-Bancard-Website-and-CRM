@@ -7,12 +7,17 @@ import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 import { isSfpSalesAddress } from "./sender-policy";
 import { recordSeedReply } from "./sfp-seed-authority";
 import { classifyMailboxMessage, extractAddresses, type MailboxMessageHeaders } from "./website-email-contracts";
+import { rfcMessageIds } from "./sfp-imap-message";
 
 function configuredReaderAccount(): string | undefined {
   return process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT?.trim().toLowerCase() || undefined;
 }
 
 export async function isSfpSalesReplyReaderReady(): Promise<boolean> {
+  if (process.env.SFP_COLD_IMAP_HOST?.trim()) {
+    const { salesImapReaderReady } = await import("./sfp-sales-imap-reader");
+    return salesImapReaderReady();
+  }
   const account = configuredReaderAccount();
   if (!account) return false;
   const { readGmailSenderEvidence } = await import("./gmail-oauth");
@@ -40,17 +45,30 @@ export async function recordSfpSalesReply(
   message: SalesReplyMessage,
   now: Date,
 ): Promise<"applied" | "duplicate" | "ignored"> {
-  const normalizedAccount = account.toLowerCase();
-  if (normalizedAccount !== configuredReaderAccount() || !message.providerMessageId) return "ignored";
-  const salesRecipients = [...new Set(message.recipientHeaders.flatMap(extractAddresses).filter(isSfpSalesAddress))];
+  if (account.toLowerCase() !== configuredReaderAccount()) return "ignored";
+  return recordSalesReply(account, message, now, "gmail");
+}
+
+/** Only the authenticated, read-only Mailforge reader calls this path. */
+export function recordSfpMailforgeReply(account: string, message: SalesReplyMessage, now: Date) {
+  if (!isSfpSalesAddress(account) || account !== process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase()) {
+    return Promise.resolve("ignored" as const);
+  }
+  return recordSalesReply(account, message, now, "mailforge_imap");
+}
+
+async function recordSalesReply(account: string, message: SalesReplyMessage, now: Date, source: "gmail" | "mailforge_imap"):
+  Promise<"applied" | "duplicate" | "ignored"> {
+  if (!message.providerMessageId) return "ignored";
+  const salesRecipients = source === "mailforge_imap"
+    ? [account] : [...new Set(message.recipientHeaders.flatMap(extractAddresses).filter(isSfpSalesAddress))];
   if (!salesRecipients.length) return "ignored";
   const { receivedAt, headers } = message;
   if (!receivedAt || !Number.isFinite(receivedAt.getTime()) || receivedAt.getTime() > now.getTime() + 60_000) return "ignored";
   if (headers.labelIds.some((label) => ["SPAM", "TRASH", "DRAFT"].includes(label))) return "ignored";
   const classification = classifyMailboxMessage(headers);
   if (classification.fromSentFolder || !classification.fromAddress || classification.kind === "auto_reply" || classification.kind === "bounce") return "ignored";
-  const references = headers.inReplyTo?.trim() || headers.references || "";
-  const messageIds = [...new Set(references.match(/<[^<>\s]{1,240}@[^<>\s]{1,253}>/g) ?? [])].slice(-32);
+  const messageIds = rfcMessageIds(headers.inReplyTo?.trim() || headers.references || "");
   if (!messageIds.length) return "ignored";
   const matches = await db.execute<{ contact_id: number; enrollment_id: number; send_id: number }>(sql`
     SELECT DISTINCT ON (send.contact_id, enrollment.id)
@@ -74,31 +92,74 @@ export async function recordSfpSalesReply(
   }
   if (matches.rows.length !== 1) return "ignored";
   const match = matches.rows[0];
-  const externalId = createHash("sha256").update(`sfp-gmail:${normalizedAccount}:${message.providerMessageId}`).digest("hex");
+  const externalId = createHash("sha256").update(`sfp-${source}:${account.toLowerCase()}:${message.providerMessageId}`).digest("hex");
   const subject = headers.subject?.trim().slice(0, 300) || "Sales email reply";
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
     const prior = await tx.execute(sql`
       SELECT 1 FROM communication_events
-      WHERE contact_id = ${match.contact_id} AND direction = 'inbound' AND provider = 'gmail'
-        AND external_message_id = ${externalId}
+      WHERE contact_id = ${match.contact_id} AND direction = 'inbound' AND channel = 'email'
+        AND automation_stop_reason = 'sfp_sales_reply'
+        AND (external_message_id = ${externalId} OR metadata->'sfp'->>'sendId' = ${String(match.send_id)})
     `);
     if (prior.rows.length) return "duplicate";
     const eventId = await recordInboundEventInTx(tx, {
       contactId: match.contact_id,
       channel: "email",
-      provider: "gmail",
+      provider: source === "gmail" ? "gmail" : "smtp",
       subject,
       automationStopped: true,
       automationStopReason: "sfp_sales_reply",
       externalMessageId: externalId,
       occurredAt: receivedAt,
-      metadata: { sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId } },
+      metadata: { sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId, source } },
     });
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
       VALUES ('email_inbound', 'contact', ${match.contact_id}, 'system',
         ${JSON.stringify({ subject, snippet: `${subject}\nRead the reply in the shared sales inbox.`, channel: "email", communicationEventId: eventId })}::jsonb)
+    `);
+    return "applied";
+  });
+}
+
+/** Store only a permanent DSN with the exact SMTP receipt and failed recipient. */
+export async function recordSfpMailforgeBounce(input: {
+  sender: string; recipient: string; messageId: string; status: string; receivedAt: Date;
+}): Promise<"applied" | "duplicate" | "ignored"> {
+  if (!isSfpSalesAddress(input.sender) || input.sender !== process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase() ||
+      !/^5\.\d{1,3}\.\d{1,3}$/.test(input.status) || !Number.isFinite(input.receivedAt.getTime())) return "ignored";
+  const result = await db.execute<{ id: number; contact_id: number; sequence_enrollment_id: number }>(sql`
+    SELECT l.id, l.contact_id, l.sequence_enrollment_id
+    FROM outbound_send_log l
+    JOIN sequence_enrollments e ON e.id = l.sequence_enrollment_id AND e.contact_id = l.contact_id
+    JOIN follow_up_sequences s ON s.id = l.sequence_id AND s.id = e.sequence_id
+    WHERE l.channel = 'email_smtp' AND lower(l.from_address) = ${input.sender}
+      AND lower(l.to_address) = ${input.recipient} AND l.provider_message_id = ${input.messageId}
+      AND l.sent_at <= ${input.receivedAt} AND s.sequence_family LIKE ${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX + "%"}
+      AND coalesce(e.metadata, '{}'::jsonb) ? 'canonicalRelease'
+    LIMIT 2
+  `);
+  if (result.rows.length !== 1) return "ignored";
+  const match = result.rows[0];
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
+    const changed = await tx.execute(sql`
+      UPDATE outbound_send_log SET status = 'bounced', failed_at = ${input.receivedAt},
+        failure_reason = ${`Mailforge permanent delivery failure (${input.status})`}, updated_at = now()
+      WHERE id = ${match.id} AND provider_message_id = ${input.messageId} AND status IN ('sent', 'delivered')
+      RETURNING id
+    `);
+    if (!changed.rows.length) return "duplicate";
+    await tx.execute(sql`
+      UPDATE sequence_enrollments SET status = 'completed', next_action_at = NULL, completed_at = now(), updated_at = now(),
+        metadata = coalesce(metadata, '{}'::jsonb) || ${JSON.stringify({ terminal: { category: "delivery", reason: "email_bounced" } })}::jsonb
+      WHERE id = ${match.sequence_enrollment_id} AND contact_id = ${match.contact_id} AND status IN ('active', 'paused')
+    `);
+    await tx.execute(sql`
+      INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
+      VALUES ('sfp_sales_email_bounced', 'contact', ${match.contact_id}, 'system',
+        ${JSON.stringify({ sendId: match.id, enrollmentId: match.sequence_enrollment_id, deliveryStatus: input.status })}::jsonb)
     `);
     return "applied";
   });

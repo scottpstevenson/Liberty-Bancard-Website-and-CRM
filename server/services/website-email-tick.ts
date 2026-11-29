@@ -9,10 +9,12 @@
 import { processWebsiteLifecycleIntents } from "./website-email-lane-store";
 import { processWebsiteWarmEnrollments } from "./website-email-runtime";
 import { pollMailboxOnce, type ReaderTally } from "./gmail-mailbox-reader";
+import { pollSalesImapOnce } from "./sfp-sales-imap-reader";
 
 export interface WebsiteEmailTickResult {
   admission: Awaited<ReturnType<typeof processWebsiteLifecycleIntents>> | { error: string };
   mailbox: ReaderTally | { error: string };
+  salesMailbox: Awaited<ReturnType<typeof pollSalesImapOnce>> | { error: string };
   warm: Awaited<ReturnType<typeof processWebsiteWarmEnrollments>> | { error: string };
 }
 
@@ -36,8 +38,9 @@ export async function runWebsiteEmailTick(
 ): Promise<WebsiteEmailTickResult> {
   const capability = await (deps.capabilityCheck ?? defaultCapabilityCheck)();
   if (!capability.selected || !capability.workerActive) throw new WebsiteEmailCapabilityInactiveError(capability);
+  const salesPoll = pollSalesImapOnce().catch((error) => ({ error: errorName(error) }));
   const mailbox = await pollMailboxOnce().catch((error) => ({ error: errorName(error) }));
   const admission = await processWebsiteLifecycleIntents().catch((error) => ({ error: errorName(error) }));
   const warm = await processWebsiteWarmEnrollments().catch((error) => ({ error: errorName(error) }));
-  return { admission, mailbox, warm };
+  return { admission, mailbox, warm, salesMailbox: await salesPoll };
 }

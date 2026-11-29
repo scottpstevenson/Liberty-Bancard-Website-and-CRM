@@ -238,6 +238,8 @@ export async function recordInboundEventInTx(
   try {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(opts.contactId).toString()}::bigint)`);
     const metadata = opts.metadata == null ? null : JSON.stringify(opts.metadata);
+    // The column has no time zone and the Drizzle read path treats it as UTC.
+    const occurredAt = (opts.occurredAt ?? new Date()).toISOString();
     const result = await tx.execute(sql`
       INSERT INTO communication_events
         (contact_id, deal_id, direction, channel, provider, subject, body,
@@ -249,7 +251,7 @@ export async function recordInboundEventInTx(
          ${opts.subject ?? null}, ${opts.body ?? null}, ${opts.status ?? "received"}, 'human',
          ${opts.intentClassification ?? null}, ${opts.intentConfidence ?? null},
          ${opts.automationStopped ?? false}, ${opts.automationStopReason ?? null}, ${opts.ghlMessageId ?? null},
-         ${opts.externalMessageId ?? null}, ${metadata}::jsonb, ${opts.occurredAt ?? new Date()}, NOW())
+         ${opts.externalMessageId ?? null}, ${metadata}::jsonb, ${occurredAt}::timestamptz AT TIME ZONE 'UTC', NOW())
       RETURNING id
     `);
     const row = (result.rows as Array<{ id: number }>)[0];
