@@ -147,6 +147,7 @@ GHL_APPOINTMENT_CALENDAR_ID = "YFiIy7oIOUXN2qZZPnOr"
 GHL_BOOKING_CONFIRMATION_SMS_ENABLED_AT = "2026-11-27T18:43:34.308Z"
 
 [userenv.production]
+SFP_COLD_IMAP_HOST = "core.thecentralunity.com"
 SFP_COLD_ACCOUNT_CAP_ONLY_FOR = "sales@meetlibertybancard.com"
 PROCESS_IDENTITY = "ordinal:0"
 DB_POOL_MAX = "40"
