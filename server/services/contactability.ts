@@ -332,8 +332,37 @@ async function writeAuditLog(
  * mode: 'enforcement' — used before actual sends; writes audit logs for automated channels
  * mode: 'dryRun'     — used by admin/dashboard reads; does NOT write audit logs
  */
-export async function evaluateContactability(
-  input: ContactabilityInput
+export function evaluateContactability(input: ContactabilityInput): Promise<ContactabilityResult> {
+  return evaluateContactabilityPolicy(input);
+}
+
+/** A direct Sales reply to the signed-in admin's own verified work mailbox is staff correspondence. */
+export async function evaluateSalesStaffReply(input: {
+  contactId: number;
+  actorId?: string;
+  recipient: string;
+  originalSender: string | null;
+}): Promise<ContactabilityResult> {
+  const request = { contactId: input.contactId, channel: "email", campaignType: "manual_reply", mode: "enforcement" } as const;
+  const address = input.recipient.toLowerCase();
+  if (!input.actorId || !address.endsWith("@libertybancard.com") || input.originalSender?.toLowerCase() !== address) {
+    return evaluateContactability(request);
+  }
+  const { authStorage } = await import("../replit_integrations/auth/storage");
+  const staff = await authStorage.getUser(input.actorId);
+  if (staff?.role !== "admin" || staff.accountState !== "active" || staff.email?.toLowerCase() !== address) {
+    return evaluateContactability(request);
+  }
+  if (!staff.emailVerified) {
+    const mailbox = await (await import("./gmail-oauth")).getGmailReaderClient();
+    if (!mailbox.ok || mailbox.account !== address) return evaluateContactability(request);
+  }
+  return evaluateContactabilityPolicy({ ...request, commercialPurpose: "transactional_response" }, address);
+}
+
+async function evaluateContactabilityPolicy(
+  input: ContactabilityInput,
+  verifiedStaffAddress?: string,
 ): Promise<ContactabilityResult> {
   const {
     contactId,
@@ -565,6 +594,7 @@ export async function evaluateContactability(
   if (!contact) {
     return blocked("Contact not found");
   }
+  const staffReply = !!verifiedStaffAddress && contact.email?.toLowerCase() === verifiedStaffAddress;
 
   // ── Step 1b: Commercial classification gate (BT-06) ────────────────────
   // Block outbound marketing for any contact whose commercial class is not
@@ -576,7 +606,7 @@ export async function evaluateContactability(
       commercialPurpose !== "marketing_outreach" &&
       (
         commercialPurpose !== "transactional_response" ||
-        (campaignType !== "confirmation" && !campaignType?.startsWith("ghl_workflow:") && !warmFollowupVerified)
+        (campaignType !== "confirmation" && !campaignType?.startsWith("ghl_workflow:") && !warmFollowupVerified && !staffReply)
       )
     ) {
       return blocked("COMMERCIAL_CLASS_UNKNOWN", {
@@ -700,7 +730,7 @@ export async function evaluateContactability(
   //            e.g. a contact who unsubscribed from email also gets doNotAutoContact=true)
   if (
     channel === "email" &&
-    (contact.emailStatus === "opted_out" || contact.emailStatus === "unsubscribed")
+    (contact.emailStatus === "opted_out" || contact.emailStatus === "unsubscribed" || (staffReply && contact.optedOutEmail))
   ) {
     return blocked("Contact has unsubscribed from email", {
       ...commonOpts,
@@ -813,7 +843,7 @@ export async function evaluateContactability(
     ]);
     // A verified requested follow-up replies to the address the person typed into their own request, so "never
     // validated" is not a block for it. Every deliverability and safety status above remains a block.
-    if (warmFollowupVerified) EMAIL_STATUS_BLOCK.delete("unvalidated");
+    if (warmFollowupVerified || staffReply) EMAIL_STATUS_BLOCK.delete("unvalidated");
     if (contact.emailStatus && EMAIL_STATUS_BLOCK.has(contact.emailStatus)) {
       return blocked(
         `Email channel blocked — email status: ${contact.emailStatus}`,

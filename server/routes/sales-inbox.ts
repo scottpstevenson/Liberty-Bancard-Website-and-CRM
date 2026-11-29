@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "../db";
 import { requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
-import { evaluateContactability } from "../services/contactability";
+import { evaluateContactability, evaluateSalesStaffReply } from "../services/contactability";
 import { authorize } from "../services/outbound-pause-authority";
 import { canExecute } from "../services/outbound-queue-coordinator";
 import { getSendLogByKey, markSendFailed, markSendSent } from "../services/outbound-send-log";
@@ -118,10 +118,12 @@ export function registerSalesInboxRoutes(app: Express) {
       if (!contact && !internal(to)) {
         return res.status(409).json({ message: "This recipient needs a unique active CRM contact before you can send from Sales." });
       }
-      if (contact && !(await evaluateContactability({
-        contactId: contact.id, channel: "email", campaignType: "manual_reply", mode: "enforcement",
-      })).allowed) {
-        return res.status(409).json({ message: "The current contact permissions block email to this recipient." });
+      const actor = req.user as { id?: string };
+      if (contact) {
+        const contactability = input.action === "reply"
+          ? await evaluateSalesStaffReply({ contactId: contact.id, actorId: actor.id, recipient: to, originalSender: message.from })
+          : await evaluateContactability({ contactId: contact.id, channel: "email", campaignType: "manual_reply", mode: "enforcement" });
+        if (!contactability.allowed) return res.status(409).json({ message: "The current contact permissions block email to this recipient." });
       }
       if (input.action === "forward" && (!message.body || message.clipped)) {
         return res.status(409).json({ message: "Open this message in Mailforge to forward the original." });
@@ -169,7 +171,6 @@ export function registerSalesInboxRoutes(app: Express) {
       } catch {
         return awaitingConfirmation();
       }
-      const actor = req.user as { id?: string };
       await storage.createAuditLog({
         action: input.action === "reply" ? "sales_inbox_reply_sent" : "sales_inbox_forward_sent",
         entityType: "outbound_send", entityId: receiptId, actorType: "user", actorId: actor.id,
