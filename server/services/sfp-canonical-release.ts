@@ -31,6 +31,7 @@ import { readSenderCapacity, type SenderCapacity } from "./sfp-sender-capacity";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 
 import { readReleaseReviewRecipients, type ReleaseReviewRecipient } from "./sfp-release-review";
+import { SFP_FIRST_EMAIL_CTA_REVISION } from "./sfp-launch-render";
 import { EXACT_RELEASE_JOURNEY_DAYS, EXACT_RELEASE_MAX_RECIPIENTS, MAX_ENROLLMENT_ID } from "@shared/sfp-launch-inventory";
 
 export const CANONICAL_RELEASE_CONTROL_KEY = "sfp_canonical_release_control";
@@ -104,6 +105,7 @@ export interface ReleaseRecord {
   admissionClosedAt: string | null;
   journeyEndedAt: string | null;
   revokedBy: string | null; revokedAt: string | null;
+  firstEmailCtaRevision?: typeof SFP_FIRST_EMAIL_CTA_REVISION;
 }
 export interface CanonicalReleaseControl { releases: ReleaseRecord[] }
 
@@ -156,6 +158,7 @@ export interface CanonicalAuthority {
   admitted: boolean;
   reason: string | null;
   releaseId: string | null;
+  firstEmailCtaRevision?: ReleaseRecord["firstEmailCtaRevision"];
   /** How the enrollment must be settled when authority is denied. */
   settle: "none" | "unmark" | "end";
   endedReason: string | null;
@@ -233,7 +236,8 @@ export async function evaluateCanonicalAuthority(
         return DENY(reason, release.releaseId, "end", BINDING_END_REASON[reason] ?? "recipient_facts_changed");
       }
     }
-    return { admitted: true, reason: null, releaseId: release.releaseId, settle: "none", endedReason: null };
+    return { admitted: true, reason: null, releaseId: release.releaseId, settle: "none", endedReason: null,
+      firstEmailCtaRevision: release.firstEmailCtaRevision };
   } catch {
     return DENY("AUTHORITY_UNREADABLE", null);
   }
@@ -401,7 +405,7 @@ async function selectForRelease(requestedLimit: number, policy: CanonicalRelease
 const snapshotOf = (chosen: QualifiedReadyHeldRecipient[], requestedLimit: number,
   exactRelease?: CanonicalReleasePreview["exactRelease"], additionalBatch?: CanonicalReleasePreview["additionalBatch"]) =>
   sha({ items: chosen.map(c => [c.enrollmentId, c.intentId, c.sequenceId, c.kind, c.currentStep, c.bindingHash]),
-    requestedLimit, exactRelease, additionalBatch });
+    requestedLimit, exactRelease, additionalBatch, firstEmailCtaRevision: SFP_FIRST_EMAIL_CTA_REVISION });
 
 function additionalBatchRequest(enabled: boolean | undefined, expiresInHours: number, exact: boolean,
   policy: CanonicalReleasePolicy, exclusions: unknown = []): CanonicalReleasePreview["additionalBatch"] {
@@ -442,6 +446,7 @@ export async function previewCanonicalRelease(
     ...(additional ? { additionalBatch: additional } : {}),
     policy, capacity: capacityDetail, releases: control.releases,
     notes: [
+      "The first email for new contacts includes booking and secure statement-review links. Follow-up wording stays on the existing sequence.",
       "Primary candidates pass every recorded-fact check. Consent, hygiene and send policy is re-run for the selected recipients, here and again at execution and at every send.",
       exact ? "Every listed enrollment must qualify and fit today's sender capacity. This release admits the complete list."
         : "Size is the smaller of the requested limit, the administrator policy limit, actual capacity of the selected sender today and qualified recipients.",
@@ -572,6 +577,7 @@ export async function executeCanonicalRelease(input: {
       releaseId, commandKeyHash, snapshotHash: input.snapshotHash, enrollmentIds: chosen.map(c => c.enrollmentId),
       releasedBy: input.actorId, releasedAt, admissionClosesAt, journeyExpiresAt,
       admissionClosedAt: null, journeyEndedAt: null, revokedBy: null, revokedAt: null,
+      firstEmailCtaRevision: SFP_FIRST_EMAIL_CTA_REVISION,
     };
     const next = { releases: [...current.releases, record] };
     await writeControl(client, next, now);

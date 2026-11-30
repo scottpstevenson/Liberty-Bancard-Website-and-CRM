@@ -56,6 +56,8 @@ const { db, pool } = await import("../../server/db");
 const { storage } = await import("../../server/storage");
 const { prepareCanonicalRecipient } = await import("../../server/services/canonical-recipient-preparation");
 const release = await import("../../server/services/sfp-canonical-release");
+const { readReleaseReviewMessage } = await import("../../server/services/sfp-release-review");
+const { SFP_FIRST_EMAIL_CTA_REVISION, withSfpFirstEmailLinks } = await import("../../server/services/sfp-launch-render");
 const { previewContactBusinessSystemLinks, applyContactBusinessSystemLink } = await import("../../server/services/contact-business-system-links");
 const content = await import("../../server/services/cro03/sfp-launch-content");
 const { processSequenceEnrollments } = await import("../../server/services/sequence-worker");
@@ -140,7 +142,18 @@ try {
 
   const p = await release.previewCanonicalRelease(1);
   check(p.size === 1, "Release preview selects the single ready recipient (content-ready sequence)");
-  await release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: p.snapshotHash, commandKey: `${prefix}-1`, expiresInHours: 2, actorId: "admin:cert" });
+  const review = await readReleaseReviewMessage({
+    enrollmentId, bindingHash: p.recipients[0].bindingHash, currentStep: 0, copy: "current",
+  });
+  const bookingLink = 'href="https://libertybancard.com/book"';
+  const reviewLink = 'href="https://libertybancard.com/upload-statement"';
+  check(review.final?.html.includes(bookingLink) && review.final.html.includes(reviewLink),
+    "The personalized release preview shows both first-email links");
+  const approved = await release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: p.snapshotHash, commandKey: `${prefix}-1`, expiresInHours: 2, actorId: "admin:cert" });
+  check(approved.release.firstEmailCtaRevision === SFP_FIRST_EMAIL_CTA_REVISION, "Release pins the approved first-email links");
+  const originalIntro = content.buildLaunchStepDrafts("sfp.automotive.v2")[0].body;
+  check(withSfpFirstEmailLinks(originalIntro, 1, undefined) === originalIntro,
+    "Releases approved before this change keep their original first email");
   await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
 
   // Transport rule: SMTP unavailable -> deferred, never a silent fallback.
@@ -208,7 +221,10 @@ try {
   check(/^From: .*sales@meetlibertybancard\.com/mi.test(m1) && /^Reply-To: .*sales@meetlibertybancard\.com/mi.test(m1), "Sales From and Reply-To are independent of the SMTP login");
   check(/List-Unsubscribe:\s*<https:\/\/liberty\.example\.test\/unsubscribe\?t=/i.test(m1) && /List-Unsubscribe-Post: List-Unsubscribe=One-Click/i.test(m1), "Signed List-Unsubscribe and one-click headers are present");
   const decoded = m1.replace(/=\r\n/g, "").replace(/=3D/g, "=");
-  check(decoded.includes("Hi Maria,") && !decoded.includes("upload-statement") && /interested in a free statement review/.test(decoded), "Touch 1 is rendered reply-first with the person greeting and no upload CTA");
+  check(decoded.includes("Hi Maria,") && /interested in a free statement review/.test(decoded),
+    "Touch 1 keeps the personalized greeting and statement-review offer");
+  check(decoded.split(bookingLink).length === 2 && decoded.split(reviewLink).length === 2,
+    "Touch 1 delivers one of each link shown in the release preview");
   check(/^From: "?Liberty Bancard Sales"? <sales@meetlibertybancard\.com>/mi.test(m1), "From carries the Liberty Bancard Sales display name");
   check((decoded.match(/data-sfp-signature/g) ?? []).length === 1 && (decoded.match(/<img\b/g) ?? []).length === 1 && decoded.includes('alt="Liberty Bancard logo"')
     && decoded.indexOf("<img") < decoded.indexOf("data-can-spam-footer"), "One signature, one logo with alt text, above the single transport footer");
@@ -228,6 +244,9 @@ try {
   check(captured.length === 2, "Two concurrent workers produce exactly one touch-2 delivery");
   const subject2 = captured[1].data.match(/^Subject: (.*)$/mi)?.[1];
   check(!!subject2 && !/^Re:/i.test(subject2), "Follow-up has no fake Re:");
+  const followUp = captured[1].data.replace(/=\r\n/g, "").replace(/=3D/g, "=");
+  check(!followUp.includes(bookingLink) && followUp.split(reviewLink).length === 2,
+    "The existing follow-up retains its single statement-review link");
 
   const messageId = captured[1].data.match(/^Message-ID: (.*)$/mi)?.[1]?.trim();
   assert(messageId, "SMTP message carries a Message-ID");

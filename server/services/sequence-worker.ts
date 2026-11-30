@@ -14,7 +14,7 @@ import { getEmailSignatureHtml, isColdOutreachSequence } from "./email-signature
 import type { SignatureType } from "./sender-policy";
 import { sanitizeFirstName } from "./contact-name-utils";
 import { resolvePolicy, NON_COLD_GMAIL_SENDER_CATEGORY, isSfpSalesAddress } from "./sender-policy";
-import { sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml } from "./sfp-launch-render";
+import { sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml, withSfpFirstEmailLinks } from "./sfp-launch-render";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 import { hashEmailToken } from "./provider-readiness-control";
 import { getOrCreateSequenceAbAssignment, recordSequenceAbDelivery, resolvePhase7StepExperiment, bindPhase7Dispatch } from "./sequence-ab-authority";
@@ -1331,7 +1331,7 @@ export async function processSequenceEnrollments(
 
             const sigType = resolveSignatureType((sequence.triggerConfig as any) || {});
             const emailBody = sfpLaunchStep
-              ? renderSfpBodyHtml(bodyToSend)
+              ? renderSfpBodyHtml(withSfpFirstEmailLinks(bodyToSend, step.stepOrder, canonicalAuthority.firstEmailCtaRevision))
               : interpolate(bodyToSend) + getEmailSignatureHtml(sigType);
 
             // ── Per-channel pause gate (email) ────────────────────────────────

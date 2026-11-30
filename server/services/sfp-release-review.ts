@@ -2,6 +2,7 @@ import { pool } from "../db";
 import type { QualifiedReadyHeldRecipient } from "./sfp-launch-inventory";
 import { verifyRecipientBinding } from "./sfp-launch-inventory";
 import { previewSfpStepForRecipient, type StepPreviewResult } from "./message-final-preview";
+import { SFP_FIRST_EMAIL_CTA_REVISION, withSfpFirstEmailLinks } from "./sfp-launch-render";
 import { resolveSalesBooking } from "./message-cta-contract";
 import { PREMIUM_SFP_DRAFTS, resolveDraftBody } from "./cro03/sfp-premium-drafts";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
@@ -137,5 +138,7 @@ export async function readReleaseReviewMessage(input: {
       !row.sequence_family?.startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX)) {
     return unavailable(steps, "This sequence touch does not use the SFP email renderer.");
   }
-  return result(steps, await previewSfpStepForRecipient(step.subject, step.body ?? "", recipient));
+  const revision = row.current_step === 0 ? SFP_FIRST_EMAIL_CTA_REVISION : undefined;
+  const body = withSfpFirstEmailLinks(step.body, stepOrder, revision);
+  return result(steps, await previewSfpStepForRecipient(step.subject, body ?? "", recipient));
 }
