@@ -46,12 +46,17 @@ const [coldIds] = [await seq(BASE + 1, "AP cold sales", null, "contact_created",
 const [accIds] = [await seq(BASE + 2, "AP accounts", "closed_won", "manual", "operations", [
   { order: 1, type: "email", subject: "Welcome {{firstName}}", body: "<p>Thanks, {{companyName}}.</p>" },
 ])];
-const [sfpIds] = [await seq(BASE + 3, "AP sfp launch", `${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX}retail`, "manual", "sales", [
+const [sfpIds] = [await seq(BASE + 3, "AP sfp launch", `${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX}automotive`, "manual", "sales", [
   { order: 1, type: "email", subject: "Quick question", body: "Hello,\n\nShort plain text.", config: { format: "plain_text" } },
+  { order: 2, type: "email", subject: "Following up", body: "A short follow-up.", config: { format: "plain_text" } },
 ])];
 await pool.query(`DELETE FROM campaigns WHERE id = $1`, [BASE + 4]);
 await pool.query(`DELETE FROM campaign_steps WHERE campaign_id = $1`, [BASE + 4]);
 await pool.query(`INSERT INTO campaigns (id,name,status,ai_personalization) VALUES ($1,'AP campaign','draft',true)`, [BASE + 4]);
+await pool.query(`INSERT INTO sfp_campaign_package_versions
+  (package_key,vertical,campaign_id,campaign_name,sequence_id,sequence_name,sequence_family,content_hash,lifecycle_state,actor_id)
+  VALUES ('sfp.automotive.v2','Automotive',$1,'AP campaign',$2,'AP sfp launch',$3,$4,'current','cert')`,
+  [BASE + 4, BASE + 3, `${SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX}automotive`, "0".repeat(64)]);
 const campStep = async (order: number, subject: string, body: string, channel = "email") =>
   (await pool.query(`INSERT INTO campaign_steps (campaign_id,step_order,step_type,subject,body_template,channel) VALUES ($1,$2,'email',$3,$4,$5) RETURNING id`, [BASE + 4, order, subject, body, channel])).rows[0].id as number;
 const cs1 = await campStep(1, "{{first_name}}, a question", "<p>Hi {{first_name}} at {{company_name}} in {{city}}. {{unknown_token}}</p>");
@@ -82,7 +87,13 @@ check(acc.final!.html.includes(getEmailSignatureHtml("accounts").slice(0, 80)) &
 
 // SFP launch sequence: SFP renderer plus SMTP, no legacy signature.
 const sfp = await previewAssetStep({ assetType: "sequence", assetId: BASE + 3, stepId: sfpIds[0] });
-check(sfp.ok && sfp.final?.transport.name === "sfp_smtp" && /SFP launch/.test(sfp.asset!.path), "An SFP launch step is previewed with the SFP renderer and SMTP composer");
+check(sfp.ok && sfp.final?.transport.name === "sfp_smtp" && /new releases/.test(sfp.asset!.path),
+  "A current SFP first email previews copy for new releases through the SFP renderer and SMTP composer");
+const firstEmailLinks = ['href="https://libertybancard.com/book"', 'href="https://libertybancard.com/upload-statement"'];
+check(firstEmailLinks.every(link => sfp.final!.html.includes(link)), "The current package's first-email preview shows both links");
+const sfpFollowUp = await previewAssetStep({ assetType: "sequence", assetId: BASE + 3, stepId: sfpIds[1] });
+check(sfpFollowUp.ok && firstEmailLinks.every(link => !sfpFollowUp.final!.html.includes(link)),
+  "Follow-up previews retain their stored copy");
 
 // Unsaved editor text is previewed, not stored text; the stored row is untouched.
 const draft = await previewAssetStep({ assetType: "sequence", assetId: BASE + 1, stepId: coldIds[0], draft: { subject: "Draft {{firstName}}", body: "<p>Draft body</p>" } });

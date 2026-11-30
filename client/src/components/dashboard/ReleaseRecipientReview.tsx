@@ -28,8 +28,8 @@ interface ReviewMessage {
   error: { detail: string } | null;
 }
 
-function RecipientMessage({ recipient, initialCopy }: { recipient: ReleaseReviewRecipient; initialCopy: ReviewCopy }) {
-  const [copy, setCopy] = useState<ReviewCopy>(initialCopy);
+function RecipientMessage({ recipient }: { recipient: ReleaseReviewRecipient }) {
+  const [copy, setCopy] = useState<ReviewCopy>("current");
   const [stepOrder, setStepOrder] = useState<number>();
   const { enrollmentId, bindingHash, currentStep } = recipient;
   const message = useQuery<ReviewMessage>({
@@ -52,9 +52,9 @@ function RecipientMessage({ recipient, initialCopy }: { recipient: ReleaseReview
       <p className="break-words text-sm"><strong>To</strong> {recipient.email}</p>
       <div role="group" aria-label="Message version" className="flex flex-wrap gap-2">
         <Button size="sm" variant={copy === "premium_draft" ? "default" : "outline"} aria-pressed={copy === "premium_draft"} onClick={() => selectCopy("premium_draft")}>Premium draft</Button>
-        <Button size="sm" variant={copy === "current" ? "default" : "outline"} aria-pressed={copy === "current"} onClick={() => selectCopy("current")}>Current sequence</Button>
+        <Button size="sm" variant={copy === "current" ? "default" : "outline"} aria-pressed={copy === "current"} onClick={() => selectCopy("current")}>Release email</Button>
       </div>
-      {copy === "premium_draft" && <p className="text-sm text-muted-foreground">Draft for review. A release uses the currently published sequence.</p>}
+      {copy === "premium_draft" && <p className="text-sm text-muted-foreground">Draft for review. Select Release email to see what the recipient would get.</p>}
       {result?.steps.length ? (
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Sequence touch
@@ -85,7 +85,7 @@ export function ReleaseRecipientReview({ recipients, verifiedSubjects }: {
   return (
     <section className="mt-4 space-y-2" aria-labelledby={headingId} data-testid="release-recipient-roster">
       <h3 id={headingId} className="text-sm font-semibold">{verifiedSubjects ? "Verified held recipients" : "Selected recipients"}</h3>
-      <p className="text-xs text-muted-foreground">Open a recipient to compare personalized premium drafts and the current sequence.</p>
+      <p className="text-xs text-muted-foreground">Open a recipient to preview their release email and compare premium drafts.</p>
       <div className="max-h-[28rem] overflow-auto rounded-md border">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-muted text-xs">
@@ -123,7 +123,7 @@ export function ReleaseRecipientReview({ recipients, verifiedSubjects }: {
               <DialogTitle>Personalized email preview</DialogTitle>
               <DialogDescription>{selected.name ? `${selected.name} · ` : ""}{selected.business}</DialogDescription>
             </DialogHeader>
-            <RecipientMessage key={selected.enrollmentId} recipient={selected} initialCopy={verifiedSubjects ? "current" : "premium_draft"} />
+            <RecipientMessage key={selected.enrollmentId} recipient={selected} />
           </DialogContent>
         )}
       </Dialog>

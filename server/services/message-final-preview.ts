@@ -10,7 +10,7 @@
  * These are simulations: nothing is sent, stored, enqueued or booked, and the unsubscribe link is a sample.
  */
 import { imagesOffHtml, type FinalMessagePreview } from "./message-template-versions";
-import type { SfpLaunchRecipientFacts } from "./sfp-launch-render";
+import { SFP_FIRST_EMAIL_CTA_REVISION, withSfpFirstEmailLinks, type SfpLaunchRecipientFacts } from "./sfp-launch-render";
 
 export type StepPreviewTransport = "sfp_smtp" | "gmail_non_cold";
 /** The asset's reviewed purpose picks the signature the send path appends: sales content signs as sales, account-management content as accounts. */
@@ -202,8 +202,19 @@ export async function previewAssetStep(input: AssetStepPreviewInput): Promise<As
   const sfp = String(sequence.sequenceFamily ?? "").startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX) && (step.config as Record<string, unknown> | null)?.format === "plain_text";
   const meta = { assetType: "sequence" as const, assetId: sequence.id, assetName: sequence.name, stepId: step.id, stepOrder: step.stepOrder ?? 0 };
   if (sfp) {
-    const r = await previewStepForTransport({ subject, body, transport: "sfp_smtp" });
-    return { ...r, asset: { ...meta, path: "SFP launch renderer, SMTP", signature: null }, warnings: [] };
+    let revision;
+    if (!input.draft && step.stepOrder === 1) {
+      const { pool } = await import("../db");
+      const current = await pool.query(
+        "SELECT 1 FROM sfp_campaign_package_versions WHERE sequence_id = $1 AND lifecycle_state = 'current' LIMIT 1",
+        [sequence.id],
+      );
+      if (current.rows.length > 0) revision = SFP_FIRST_EMAIL_CTA_REVISION;
+    }
+    const previewBody = withSfpFirstEmailLinks(body, step.stepOrder, revision) ?? "";
+    const r = await previewStepForTransport({ subject, body: previewBody, transport: "sfp_smtp" });
+    const path = revision ? "First email for new releases, Mailforge" : "SFP launch renderer, SMTP";
+    return { ...r, asset: { ...meta, path, signature: null }, warnings: [] };
   }
 
   const { interpolateSequenceText } = await import("./sequence-step-interpolation");
