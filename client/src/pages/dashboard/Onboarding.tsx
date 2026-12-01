@@ -72,23 +72,26 @@ function getDaysColor(days: number): string {
   return "text-red-600 dark:text-red-400";
 }
 
-/** Small self-contained component for the "Resend Portal Invite" action */
 function ResendInviteButton({ dealId }: { dealId: number }) {
   const { toast } = useToast();
-  const [sent, setSent] = useState(false);
+  const path = `/api/deals/${dealId}/portal-invitation`;
+  const status = useQuery<{ lastSentAt: string | null; activated: boolean }>({
+    queryKey: [path],
+    queryFn: async ({ signal }) => {
+      const res = await fetch(path, { credentials: "include", signal });
+      if (!res.ok) throw new Error("Could not read portal invitation status");
+      return res.json();
+    },
+  });
 
   const mutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/deals/${dealId}/resend-portal-invite`, {});
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || "Failed to send invitation");
-      }
       return res.json();
     },
     onSuccess: () => {
-      setSent(true);
-      toast({ title: "Portal invitation sent", description: "The merchant will receive an email with their activation link." });
+      void queryClient.invalidateQueries({ queryKey: [path] });
+      toast({ title: "Portal invitation sent", description: "The activation link expires in 72 hours." });
     },
     onError: (err: Error) => {
       toast({ title: "Could not send invitation", description: err.message, variant: "destructive" });
@@ -96,27 +99,31 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
   });
 
   return (
-    <div className="border-t pt-3">
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full gap-2"
-        onClick={() => mutation.mutate()}
-        disabled={mutation.isPending}
-        data-testid="button-resend-portal-invite"
-      >
-        {mutation.isPending ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : (
-          <Mail className="w-4 h-4" />
-        )}
-        {sent ? "Resend Portal Invitation" : "Send Portal Invitation"}
-      </Button>
-      {sent && (
-        <p className="text-xs text-muted-foreground text-center mt-1.5 flex items-center justify-center gap-1">
-          <CheckCircle2 className="w-3 h-3 text-green-500" />
-          Invitation sent — link expires in 72 hours
+    <div className="space-y-2 border-t pt-3">
+      <p className="text-sm font-medium">Merchant portal access</p>
+      <p className="text-sm text-muted-foreground" role="status">
+        {status.isPending ? "Checking invitation status…" :
+          status.isError ? "Invitation status is unavailable." :
+          status.data?.activated ? "The merchant has set up their Liberty login." :
+          status.data?.lastSentAt ? "Waiting for the merchant to activate their account." :
+          "No portal invitation is recorded."}
+      </p>
+      {status.data?.lastSentAt && (
+        <p className="text-xs text-muted-foreground">Last sent{" "}
+          <time dateTime={status.data.lastSentAt}>{new Date(status.data.lastSentAt).toLocaleString()}</time>
         </p>
+      )}
+      {!status.data?.activated && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => mutation.mutate()}
+          disabled={status.isPending || status.isError || mutation.isPending}
+          data-testid="button-resend-portal-invite"
+        >
+          {mutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Mail className="size-4" aria-hidden="true" />}
+          {status.data?.lastSentAt ? "Resend portal invitation" : "Send portal invitation"}
+        </Button>
       )}
     </div>
   );
@@ -718,7 +725,7 @@ export default function Onboarding() {
               </div>
 
               {/* Resend portal invitation */}
-              <ResendInviteButton dealId={selectedDeal.id} />
+              {(user?.role === "admin" || user?.role === "manager") && <ResendInviteButton key={selectedDeal.id} dealId={selectedDeal.id} />}
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => setDetailOpen(false)} data-testid="button-onboarding-cancel-edit">

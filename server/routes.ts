@@ -30,6 +30,7 @@ import { registerCampaignsRoutes } from "./routes/campaigns";
 import { registerSearchRoutes } from "./routes/search";
 import { registerActivityRoutes } from "./routes/activity";
 import { registerMerchantsRoutes } from "./routes/merchants";
+import { registerMerchantPaymentsRoutes } from "./routes/merchant-payments";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerPartnersRoutes } from "./routes/partners";
 import { registerPartnerProgramRoutes } from "./routes/partner-program";
@@ -169,6 +170,7 @@ export async function registerRoutes(
   registerSearchRoutes(app);
   registerActivityRoutes(app);
   registerMerchantsRoutes(app);
+  registerMerchantPaymentsRoutes(app);
   registerAdminRoutes(app);
   registerPartnersRoutes(app);
   registerPartnerProgramRoutes(app);

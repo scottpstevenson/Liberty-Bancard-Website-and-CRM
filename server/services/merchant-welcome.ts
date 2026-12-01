@@ -5,6 +5,7 @@ import { sendSmtpEmail, isSmtpConfigured } from "./smtp-email";
 import { storage } from "../storage";
 import type { Contact, Deal, MerchantProfile } from "@shared/schema";
 import { decideCr06SequenceLifecycle } from "./cr06-promotional-lifecycle-decision";
+import { MERCHANT_PORTAL_PATH } from "@shared/merchant-access";
 
 const APPLICATION_SEQUENCE_NAME = "3. Fast Approval — Application Completion";
 
@@ -104,16 +105,16 @@ function buildPortalWelcomeEmail(
 
   ${midLine}
 
-  <p><strong>Log in to your merchant portal to get started:</strong><br/>
+  <p><strong>Sign in to your Liberty Merchant Portal to get started:</strong><br/>
   <a href="${portalUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;margin-top:8px;">Access Your Portal &rarr;</a></p>
 
   <p><strong>What you can do in the portal:</strong></p>
   <ul>
-    <li>View your account status and processing details</li>
-    <li>Upload bank statements and documents</li>
-    <li>Track equipment orders and go-live progress</li>
-    <li>Review your program type and rate schedule</li>
+    <li>Track onboarding and go-live progress</li>
+    <li>Access documents and upload a processing statement</li>
+    <li>Contact Liberty Bancard support</li>
   </ul>
+  <p>If Liberty set up a Payarc account for your business, open the payments dashboard from your portal to view transactions, deposits and statements.</p>
 
   <p><strong>Your next steps:</strong></p>
   <ol>
@@ -123,7 +124,7 @@ function buildPortalWelcomeEmail(
     <li>Process your first batch — we'll be with you every step</li>
   </ol>
 
-  <p>Questions? Reply to this email, call us at 954-266-8214, or email <a href="mailto:support@libertybancard.com">support@libertybancard.com</a>.</p>
+  <p>Questions? Reply to this email, call us at 786-375-9726, or email <a href="mailto:support@libertybancard.com">support@libertybancard.com</a>.</p>
 
   <p>Welcome aboard — we're excited to help you save on processing.</p>
 
@@ -152,7 +153,7 @@ export async function sendMerchantPortalWelcomeEmail(profile: MerchantProfile): 
   }
 
   const appUrl = process.env.APP_URL || "https://libertybancard.com";
-  const portalUrl = `${appUrl}/merchant-portal`;
+  const portalUrl = new URL(MERCHANT_PORTAL_PATH, appUrl).href;
   const firstName = contact.firstName || "there";
   const companyName = contact.companyName || "";
   const mid = profile.merchantMid || null;

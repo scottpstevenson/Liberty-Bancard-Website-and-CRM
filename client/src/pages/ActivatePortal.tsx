@@ -12,13 +12,13 @@
  */
 
 import { useState, useEffect } from "react";
-import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Loader2, CheckCircle2, AlertTriangle, Eye, EyeOff } from "lucide-react";
 import { captureAuthActionToken } from "@/lib/auth-action-fragment";
+import { MERCHANT_PORTAL_PATH } from "@shared/merchant-access";
 
 interface ValidateResponse {
   valid: boolean;
@@ -31,8 +31,6 @@ interface ValidateResponse {
 type PageState = "loading" | "form" | "invalid" | "success" | "error";
 
 export default function ActivatePortal() {
-  const [, navigate] = useLocation();
-
   const [token] = useState(() => captureAuthActionToken() ?? "");
 
   const [pageState, setPageState] = useState<PageState>("loading");
@@ -67,6 +65,13 @@ export default function ActivatePortal() {
       .catch(() => setPageState("invalid"));
   }, [token]);
 
+  useEffect(() => {
+    if (pageState !== "success") return;
+    // Read the new server session in a fresh document after activation changes the signed-in user.
+    const redirect = window.setTimeout(() => window.location.replace(MERCHANT_PORTAL_PATH), 2000);
+    return () => window.clearTimeout(redirect);
+  }, [pageState]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg("");
@@ -99,8 +104,6 @@ export default function ActivatePortal() {
 
       setPageState("success");
 
-      // Give the user a moment to see the success state, then redirect
-      setTimeout(() => navigate("/dashboard/merchant-portal"), 2000);
     } catch {
       setErrorMsg("A network error occurred. Please try again.");
       setSubmitting(false);
@@ -144,7 +147,8 @@ export default function ActivatePortal() {
             </CardHeader>
             <CardContent className="text-center">
               <p className="text-sm text-muted-foreground">
-                Contact your Liberty Bancard account manager to request a new invitation link.
+                Contact your Liberty Bancard account manager to request a new invitation link. If you already activated,{" "}
+                <a href="/login" className="font-medium text-primary underline">sign in to your account</a>.
               </p>
             </CardContent>
           </Card>
@@ -171,6 +175,7 @@ export default function ActivatePortal() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="At least 6 characters"
+                      autoComplete="new-password"
                       required
                       autoFocus
                     />
@@ -195,6 +200,7 @@ export default function ActivatePortal() {
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Repeat your password"
+                      autoComplete="new-password"
                       required
                     />
                     <button

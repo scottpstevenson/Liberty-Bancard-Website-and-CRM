@@ -77,6 +77,39 @@ globalThis.fetch = (async (input: any, init: any) => {
     headers: { "x-ratelimit-remaining": "100" },
   });
 }) as any;
+async function seedApplication(name: string) {
+  const deal = (
+    await q(
+      "INSERT INTO deals(name,pipeline,stage,owner,boarding_status) VALUES($1,'onboarding','Underwriting',$2,'not_submitted') RETURNING id",
+      [name, h.email("admin")],
+    )
+  )[0];
+  const application = (
+    await q(
+      "INSERT INTO merchant_applications(deal_id,status,preferred_program,legal_business_name,dba,business_start_date,business_address,business_city,business_state,business_zip,business_phone,owner_first_name,owner_last_name,owner_email,owner_phone,owner_address,owner_city,owner_state,owner_zip,ownership_percent) VALUES($1,'submitted',$2,'Fixture Legal','Fixture DBA','2020-01-01','1 Fixture St','Miami','FL','33101','3055550100','Fixture','Owner','fixture@example.invalid','3055550100','1 Fixture St','Miami','FL','33101',100) RETURNING id",
+      [deal.id, CERT_PROGRAM],
+    )
+  )[0];
+  const p = processProtectedData(application.id, {
+    ein: "99-9999999",
+    ssn: "512-45-6789",
+    dob: "1980-01-01",
+    routing: "021000021",
+    account: "0001234567",
+  });
+  await q(
+    "UPDATE merchant_applications SET ein=$2,owner_ssn=$3,owner_dob=$4,bank_routing_number=$5,bank_account_number=$6 WHERE id=$1",
+    [
+      application.id,
+      p.ein!.ciphertext,
+      p.ssn!.ciphertext,
+      p.dob!.ciphertext,
+      p.routing!.ciphertext,
+      p.account!.ciphertext,
+    ],
+  );
+  return { deal, application };
+}
 try {
   await q(
     "INSERT INTO outbound_pause_control(id,state,epoch) VALUES(1,'paused',55) ON CONFLICT(id) DO UPDATE SET state='paused',epoch=55",
@@ -92,36 +125,7 @@ try {
       ]),
     ],
   );
-  const d = (
-    await q(
-      "INSERT INTO deals(name,pipeline,stage,owner,boarding_status) VALUES('Payarc synthetic','onboarding','Underwriting',$1,'not_submitted') RETURNING id",
-      [h.email("admin")],
-    )
-  )[0];
-  const a = (
-    await q(
-      "INSERT INTO merchant_applications(deal_id,status,preferred_program,legal_business_name,dba,business_start_date,business_address,business_city,business_state,business_zip,business_phone,owner_first_name,owner_last_name,owner_email,owner_phone,owner_address,owner_city,owner_state,owner_zip,ownership_percent) VALUES($1,'submitted',$2,'Fixture Legal','Fixture DBA','2020-01-01','1 Fixture St','Miami','FL','33101','3055550100','Fixture','Owner','fixture@example.invalid','3055550100','1 Fixture St','Miami','FL','33101',100) RETURNING id",
-      [d.id, CERT_PROGRAM],
-    )
-  )[0];
-  const p = processProtectedData(a.id, {
-    ein: "99-9999999",
-    ssn: "512-45-6789",
-    dob: "1980-01-01",
-    routing: "021000021",
-    account: "0001234567",
-  });
-  await q(
-    "UPDATE merchant_applications SET ein=$2,owner_ssn=$3,owner_dob=$4,bank_routing_number=$5,bank_account_number=$6 WHERE id=$1",
-    [
-      a.id,
-      p.ein!.ciphertext,
-      p.ssn!.ciphertext,
-      p.dob!.ciphertext,
-      p.routing!.ciphertext,
-      p.account!.ciphertext,
-    ],
-  );
+  const { deal: d, application: a } = await seedApplication("Payarc synthetic");
   const path = `/api/deals/${d.id}/payarc-preparation`;
   eq(
     (await h.request("agent", "GET", path)).status,
@@ -305,6 +309,25 @@ try {
   await prep.savePayarcPreparation(a.id,extras,h.email("admin"));
   await q("UPDATE payarc_cases SET signature_state='pending',signature_attempts=0 WHERE deal_id=$1",[d.id]);
   signatureFailure = false;
+  const { deal: uncertainDeal, application: uncertainApp } = await seedApplication("Payarc synthetic lost response");
+  await prep.savePayarcPreparation(uncertainApp.id, extras, h.email("admin"));
+  const uncertainPath = `/api/deals/${uncertainDeal.id}/submit-to-processor`;
+  const enqueueUncertain = () => h.request("admin", "POST", uncertainPath, { processorName: "payarc" },
+    true, { "Idempotency-Key": randomUUID() });
+  eq((await enqueueUncertain()).status, 202, "Second reviewed application enqueues");
+  holdCreate = true;
+  await worker.__test__.tick();
+  eq(creates, 2, "Lost lead response causes exactly one provider attempt");
+  eq(
+    (await q("SELECT boarding_status FROM deals WHERE id=$1", [uncertainDeal.id]))[0].boarding_status,
+    "ambiguous_reconciliation_required",
+    "Lost lead response holds the CRM deal for reconciliation",
+  );
+  holdCreate = false;
+  await worker.__test__.tick();
+  eq(creates, 2, "Outbox does not retry a potentially accepted Payarc lead");
+  eq((await enqueueUncertain()).status, 409, "A fresh command key cannot bypass reconciliation");
+  eq(creates, 2, "Reconciliation hold prevents duplicate transmission");
   await q("UPDATE processor_activation_snapshots SET status='held' WHERE processor_name='payarc'");
   await assert.rejects(()=>lifecycle.dispatchPayarcSignature(d.id),/transport blocked/);checks++;
   eq(signatures,2,"Revoked authority never sends a signature request");

@@ -521,10 +521,6 @@ export class PayarcProcessorAdapter implements IProcessorAdapter {
             error:
               "PAYARC_PREPARATION_REQUIRED: " + missing.slice(0, 30).join(", "),
           };
-        const submitPath = PAYARC_TRADITIONAL_PATHS.create;
-        // Payarc header deduplication is unverified; durable local step claims own replay safety.
-        const idempotencyHeaders: Record<string, string> = {};
-
         // REV-05A: fail-closed when no snapshot-authorized URL is provided.
         // No fallback to the env-var URL — using an unapproved endpoint for
         // authenticated merchant submissions is an authorization boundary violation.
@@ -548,10 +544,8 @@ export class PayarcProcessorAdapter implements IProcessorAdapter {
           this.apiKey!,
           effectiveBaseUrl,
           "POST",
-          submitPath,
+          PAYARC_TRADITIONAL_PATHS.create,
           body,
-          0,
-          idempotencyHeaders,
         );
 
         if (!ok) {

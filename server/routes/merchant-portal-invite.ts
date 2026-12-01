@@ -5,15 +5,18 @@
  *   POST /api/auth/portal-invite/validate  — identity-free validity check
  *   POST /api/auth/portal-invite/activate  — set password + create session
  *
- * Dashboard endpoint (requires isDashboardUser):
+ * Dashboard endpoints (admin and manager):
+ *   GET /api/deals/:id/portal-invitation
  *   POST /api/deals/:id/resend-portal-invite
  */
 
 import type { Express } from "express";
 import bcrypt from "bcryptjs";
 import { users } from "@shared/models/auth";
-import { eq } from "drizzle-orm";
-import { isDashboardUser, requireRole } from "../replit_integrations/auth";
+import { merchantProfiles } from "@shared/schema";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { requireRole } from "../replit_integrations/auth";
+import { db } from "../db";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
 import { parseId } from "./helpers";
 import { sendMerchantPortalInvite } from "../services/merchant-portal-invite";
@@ -63,6 +66,14 @@ export function registerMerchantPortalInviteRoutes(app: Express) {
           if (!user || user.role !== "merchant") return null;
           await tx.update(users).set({ passwordHash, emailVerified: new Date(), updatedAt: new Date() })
             .where(eq(users.id, user.id));
+          await storage.createAuditLog({
+            action: "merchant_portal_activated",
+            entityType: "user",
+            entityKey: user.id,
+            actorType: "user",
+            actorId: user.id,
+            details: { role: user.role },
+          }, tx);
           return user;
         },
       });
@@ -70,14 +81,6 @@ export function registerMerchantPortalInviteRoutes(app: Express) {
         return res.status(400).json({ message: "This link is invalid or expired." });
       }
       const user = consumed.value;
-
-      // Log the activation
-      await storage.createAuditLog({
-        action: "merchant_portal_activated",
-        entityType: "user",
-        entityId: user.id as any,
-        details: { role: user.role },
-      });
 
       // Auto-login: create a session for the user
       await new Promise<void>((resolve, reject) => {
@@ -115,6 +118,31 @@ export function registerMerchantPortalInviteRoutes(app: Express) {
       });
     } catch (err: any) {
       serverError(res, err);
+    }
+  });
+
+  app.get("/api/deals/:id/portal-invitation", requireRole("admin", "manager"), async (req, res) => {
+    authActionHeaders(res);
+    try {
+      const dealId = parseId(req.params.id);
+      if (dealId === null || !await storage.getDeal(dealId)) return res.status(404).json({ message: "Deal not found" });
+
+      const [initialInvite, renewedInvite, activatedProfiles] = await Promise.all([
+        storage.getLastAuditLogByAction("merchant_portal_invite_sent", "deal", dealId),
+        storage.getLastAuditLogByAction("merchant_portal_invite_resent", "deal", dealId),
+        db.select({ id: merchantProfiles.id })
+          .from(merchantProfiles)
+          .innerJoin(users, eq(users.id, merchantProfiles.userId))
+          .where(and(eq(merchantProfiles.dealId, dealId), eq(users.role, "merchant"), isNotNull(users.passwordHash)))
+          .limit(1),
+      ]);
+      const latest = Math.max(initialInvite?.createdAt?.getTime() ?? 0, renewedInvite?.createdAt?.getTime() ?? 0);
+      return res.json({
+        lastSentAt: latest ? new Date(latest).toISOString() : null,
+        activated: activatedProfiles.length > 0,
+      });
+    } catch (err) {
+      return serverError(res, err);
     }
   });
 

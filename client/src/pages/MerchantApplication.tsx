@@ -936,7 +936,7 @@ export default function MerchantApplication() {
                     <p className="text-muted-foreground mb-4" data-testid="text-esign-description">
                       Your Merchant Processing Agreement has been sent to{" "}
                       <span className="font-medium text-foreground">{ownerEmail || businessEmail}</span>{" "}
-                      for electronic signature via GoHighLevel. Please check your email and sign the document to complete your application.
+                      for electronic signature. Check your email and follow the signing instructions.
                     </p>
                   </CardContent>
                 </Card>
@@ -969,7 +969,8 @@ export default function MerchantApplication() {
                         <span className="text-xs font-bold text-primary">1</span>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">Agreement</span> - If an e-signature is needed, we will send the Merchant Processing Agreement to the email on your application.
+                        <span className="font-medium text-foreground">Application review.</span>{" "}
+                        Liberty will review your application, confirm pricing and equipment, and follow up if we need anything else.
                       </p>
                     </div>
                     <div className="flex items-start gap-3">
@@ -977,7 +978,8 @@ export default function MerchantApplication() {
                         <span className="text-xs font-bold text-primary">2</span>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">Underwriting review</span> - Our team will review your application and may ask for additional information.
+                        <span className="font-medium text-foreground">Agreement and underwriting.</span>{" "}
+                        The signing owner completes the processing agreement. The processor reviews the application and any supporting documents.
                       </p>
                     </div>
                     <div className="flex items-start gap-3">
@@ -985,7 +987,8 @@ export default function MerchantApplication() {
                         <span className="text-xs font-bold text-primary">3</span>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">Decision</span> - If your application is approved, we will tell you what happens next. Approval is not guaranteed.
+                        <span className="font-medium text-foreground">Account setup.</span>{" "}
+                        After approval, we’ll send instructions for your Liberty Merchant Portal, payment dashboard and equipment or online checkout.
                       </p>
                     </div>
                   </div>

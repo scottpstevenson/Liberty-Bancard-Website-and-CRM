@@ -552,19 +552,18 @@ console.log("\n[20] Boarding route: atomic conditional claim + stable providerId
   assert(/FROM merchant_applications WHERE deal_id = \$\{onboardingDealId\}/.test(caseSrc),
     "the shared resolver matches the application on merchant_applications.deal_id = the onboarding deal (exact deal link)");
 
-  // ── Provider adapter idempotency key forwarding ─────────────────────────
-  // Both real adapters must forward providerIdempotencyKey as the standard
-  // HTTP Idempotency-Key header so providers can deduplicate retries.
+  // Payarc Traditional does not document header-based deduplication. The
+  // worker owns replay protection, and the adapter must not retry writes.
   const payarcSrc = read("server/services/processors/payarc.adapter.ts");
   const payarcBoard2 = payarcSrc.slice(payarcSrc.indexOf("async boardMerchant"), payarcSrc.indexOf("// ── getMerchantStatus"));
-  assert(/"Idempotency-Key"/.test(payarcBoard2),
-    "payarc boardMerchant sends Idempotency-Key header");
-  assert(/profile\.providerIdempotencyKey/.test(payarcBoard2),
-    "payarc boardMerchant sources Idempotency-Key from profile.providerIdempotencyKey");
-  // Must pass the extra headers into the payarcRequest helper (not just build them and discard).
-  assert(/payarcRequest[\s\S]{0,300}idempotencyHeaders/.test(payarcBoard2.replace(/\s+/g, " ")),
-    "payarc boardMerchant passes idempotencyHeaders into payarcRequest");
+  assert(/method === "GET" && err\.code === "ECONNRESET"/.test(payarcSrc),
+    "Payarc transport retries only read requests after a connection reset");
+  assert(/!applicationId\)[\s\S]{0,600}ambiguous: true/.test(payarcBoard2),
+    "Payarc treats successful lead creation without MerchantCode as ambiguous");
+  assert(/row\.lastError === DISPATCH_STARTED[\s\S]{0,200}return settleAmbiguous/.test(worker),
+    "Boarding worker holds an earlier unsettled dispatch for reconciliation");
 
+  // NMI accepts the stable provider idempotency key on its boarding request.
   const nmiSrc = read("server/services/processors/nmi.adapter.ts");
   const nmiBoard2 = nmiSrc.slice(nmiSrc.indexOf("async boardMerchant"), nmiSrc.indexOf("async getMerchantStatus"));
   assert(/"Idempotency-Key"/.test(nmiBoard2),

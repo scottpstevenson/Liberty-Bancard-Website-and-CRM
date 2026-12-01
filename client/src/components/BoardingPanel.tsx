@@ -11,9 +11,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConditionsPanel } from "@/components/underwriting/ConditionsPanel";
+import { PAYARC_APPLY_WIZARD_URL } from "@shared/merchant-access";
 import {
   Send, RefreshCw, CheckCircle2, Clock, AlertCircle, XCircle,
-  ChevronDown, ChevronUp, CreditCard, Info, PauseCircle, ShieldAlert,
+  ChevronDown, ChevronUp, CreditCard, ExternalLink, Info, PauseCircle, ShieldAlert,
 } from "lucide-react";
 
 interface BoardingStatus {
@@ -493,6 +494,23 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
       )}
 
       {canOperate && <PayarcPreparation key={dealId} dealId={dealId} />}
+      {canOperate && s.boardingStatus === "not_submitted" && !s.processorApplicationId && !s.payarcLifecycle && !s.hasMid && !!readiness?.facts.applicationId && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-md border bg-background p-3" data-testid="payarc-hosted-intake">
+          <div className="max-w-xl space-y-1">
+            <p className="text-sm font-medium">Staff-assisted Payarc application</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              After reviewing the Liberty application, check Apply Wizard for an existing case before starting one.
+              Confirm pricing and send the agreement through Payarc. Record the Payarc reference in the deal notes.
+              Use this path for cases you’ll manage in Payarc instead of submitting them through the CRM.
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <a href={PAYARC_APPLY_WIZARD_URL} target="_blank" rel="noopener noreferrer">
+              Open Payarc Apply Wizard <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          </Button>
+        </div>
+      )}
       {s.payarcLifecycle && (
         <section className="rounded-xl border bg-muted/30 p-4 space-y-2">
           <h4 className="font-semibold">

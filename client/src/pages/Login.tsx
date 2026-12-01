@@ -6,10 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Shield, Mail, Lock, Smartphone, KeyRound } from "lucide-react";
+import { Loader2, Shield, Mail, Lock, Smartphone, KeyRound, CreditCard, ExternalLink } from "lucide-react";
 import { SiGoogle } from "react-icons/si";
 import logoBlue from "@/assets/logo-blue.png";
 import { SEO } from "@/components/SEO";
+import { MERCHANT_PAYMENTS_PATH } from "@shared/merchant-access";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -179,7 +180,7 @@ export default function Login() {
           <CardHeader className="space-y-1">
             <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-login-title">Sign In</h1>
             <CardDescription className="text-center">
-              Enter your credentials to access your account
+              Access your Liberty Bancard account, onboarding and support.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -244,6 +245,23 @@ export default function Login() {
               </Button>
             </form>
 
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex items-start gap-3 p-5">
+            <div className="rounded-md bg-primary/10 p-2 text-primary">
+              <CreditCard className="size-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-sm font-semibold">Payarc payments dashboard</h2>
+              <p className="text-sm text-muted-foreground">
+                For businesses with a Payarc account. Use your payment dashboard login for transactions, deposits and statements.
+              </p>
+              <a href={MERCHANT_PAYMENTS_PATH} className="inline-flex items-center gap-1.5 py-2 text-sm font-medium text-primary hover:underline" data-testid="link-payments-sign-in">
+                Open payments dashboard <ExternalLink className="size-3.5" aria-hidden="true" />
+              </a>
+            </div>
           </CardContent>
         </Card>
 

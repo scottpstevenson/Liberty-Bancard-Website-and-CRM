@@ -41,7 +41,7 @@ function buildPortalInviteEmail(
 <div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
   <p>Hi ${displayName},</p>
 
-  <p>Great news — your Liberty Bancard merchant portal${displayBiz} is ready. You can now log in to view your account, track your processing activity, and access your documents.</p>
+  <p>Your Liberty Bancard Merchant Portal${displayBiz} is ready. Use it to track onboarding, access documents and contact Liberty support.</p>
 
   <p>Click the button below to set your password and activate your account. This link expires in <strong>72 hours</strong>.</p>
 
@@ -55,9 +55,11 @@ function buildPortalInviteEmail(
   <p>If the button doesn't work, paste this link into your browser:</p>
   <p style="word-break:break-all;font-size:12px;color:#555;">${safeActivateUrl}</p>
 
+  <p>If Liberty set up a Payarc account for your business, use your separate payments dashboard login for transactions, deposits and statements.</p>
+
   <p>If you weren't expecting this email or don't recognise Liberty Bancard, you can safely ignore it.</p>
 
-  <p>Questions? Reply to this email or call 954-266-8214.</p>
+  <p>Questions? Reply to this email or call 786-375-9726.</p>
 
   ${signature}
 </div>
