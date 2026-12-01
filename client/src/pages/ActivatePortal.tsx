@@ -41,6 +41,18 @@ export default function ActivatePortal() {
   const [errorMsg, setErrorMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    const reloadForNewInvitation = () => {
+      // Pasting another invite into this tab can change only the fragment.
+      // Open a fresh document so the new bearer is captured before validation.
+      if (new URLSearchParams(window.location.hash.slice(1)).has("token")) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("hashchange", reloadForNewInvitation);
+    return () => window.removeEventListener("hashchange", reloadForNewInvitation);
+  }, []);
+
   // Validate token on mount
   useEffect(() => {
     if (!token) {
@@ -142,7 +154,7 @@ export default function ActivatePortal() {
               </div>
               <CardTitle>Invitation Link Expired</CardTitle>
               <CardDescription>
-                This invitation link is invalid or has expired. Portal invitations are valid for 72 hours.
+                This invitation link is invalid or has expired.
               </CardDescription>
             </CardHeader>
             <CardContent className="text-center">
