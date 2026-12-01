@@ -133,8 +133,10 @@ try {
   await waitPanel(/no release yet/);
   const p0 = await panelText();
   check(/Sender capacity today: 2 admittable/.test(p0), "Panel shows the single sender capacity definition (2 admittable)");
-  check(/Journey period: none/.test(p0) && /days per release/.test(p0), "Journey period is shown separately from the admission window");
-  check(/does not lift the outbound pause/.test(p0), "Panel states that releasing does not lift the pause");
+  check(/Journey period: none/.test(p0) && /days for count-based releases/.test(p0), "Journey period is shown separately from the admission window");
+  check(/Due in the next 24 hours/.test(p0) && /Room for new recipients today/.test(p0), "Panel shows queued work separately from new recipient capacity");
+  const { getPauseState } = await import("../../server/services/outbound-pause-authority");
+  const pauseBeforeRelease = (await getPauseState()).state;
   await shot("01-admin-no-release");
 
   // ── Preview → execute through the UI ───────────────────────────────────────
@@ -164,18 +166,21 @@ try {
   check(await browser!.evaluate(`document.querySelectorAll('[data-testid="release-recipient-row"]').length === 2`), "The release panel lists both selected recipients");
   await browser!.evaluate(`document.querySelector('[data-testid="release-recipient-row"] button').click()`);
   await browser!.waitFor(/Personalized email preview/);
+  await browser!.waitFor(/Payment processing at/);
+  await browser!.evaluate(`[...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === "Premium draft").click()`);
   await browser!.waitFor(/Card processing at/);
-  check(/A release uses the currently published sequence/.test(await browser!.text()), "The recipient preview labels the premium copy as a draft");
+  check(/Draft for review/.test(await browser!.text()), "The recipient preview labels the premium copy as a draft");
   await browser!.evaluate(`document.querySelector('[role="dialog"] button:has(.sr-only)').click()`);
   await shot("02-admin-preview");
   await clickText("^Release 2 recipients$");
   await waitPanel(/open until/);
   const p1 = await panelText();
   check(/Journey period: ends/.test(p1) && /Journeys: .*In progress: 2/.test(p1), "After release: window open, journey period running, two journeys in progress");
-  check(/Revoke and re-hold/.test(p1) && !/Preview/.test(p1), "A second release is not offered while the admission window is open");
+  check(/Revoke and re-hold/.test(p1) && !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview")`), "The initial release action closes while the window is open");
   const rows1 = (await pool.query(`SELECT status FROM sequence_enrollments WHERE id=ANY($1::int[]) ORDER BY id`, [enrollmentIds])).rows.map(r => r.status);
   check(rows1.filter(s => s === "active").length === 2 && rows1.filter(s => s === "paused").length === 1, "Database agrees: two admitted, one still held");
   check((await pool.query(`SELECT status FROM follow_up_sequences WHERE id=$1`, [sequenceId])).rows[0].status === "paused", "The sequence stays paused");
+  check((await getPauseState()).state === pauseBeforeRelease, "The release leaves the outbound pause control unchanged");
   await shot("03-admin-released");
 
   // ── Hold states, resolved through the UI ───────────────────────────────────
@@ -241,7 +246,9 @@ try {
   await browser!.waitFor(/Backlog/);
   await browser!.evaluate(`(()=>{[...document.querySelectorAll('nav button')].find(x=>/Backlog/.test(x.textContent)).click();return true})()`);
   await waitPanel(/could not be read\. Nothing is shown as released/);
-  check(!/open until|Revoke and re-hold|Preview/.test(await panelText()), "A failed release read shows an error and no release controls");
+  check(!/open until|Revoke and re-hold/.test(await panelText()) &&
+    !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview")`),
+    "A failed release read shows an error and no release controls");
   await shot("07-admin-release-error");
   browser!.failRead(null);
   browser!.delayRead("/api/canonical-enrichment/release", 2500);

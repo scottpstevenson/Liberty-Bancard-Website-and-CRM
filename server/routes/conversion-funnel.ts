@@ -9,7 +9,16 @@ import {
   readConversionFunnel,
   exportConversionFunnel,
 } from "../services/conversion-funnel";
+import { reconcilePhase7ConversionEvidence } from "../services/phase7-evidence-reconciliation";
 export function registerConversionFunnelRoutes(app: Express) {
+  app.post("/api/analytics/conversion-cohort/reconcile", requireRole("admin"), async (_req, res) => {
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json(await reconcilePhase7ConversionEvidence());
+    } catch {
+      res.status(503).json({ message: "Conversion evidence could not be reconciled. Retry after the current work finishes." });
+    }
+  });
   app.get(
     "/api/analytics/conversion-cohort",
     requireRole("admin", "manager"),

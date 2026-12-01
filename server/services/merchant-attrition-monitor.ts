@@ -119,11 +119,10 @@ async function resolveDealOwner(contactId: number): Promise<string | null> {
 
 // ── Core per-merchant trigger ─────────────────────────────────────────────────
 interface TriggerResult {
-  contactId: number;
   merchantName: string;
   reasons: string[];
-  volumeDropPct?: number;
-  chargebackRatioPct?: number;
+  taskRecorded: boolean;
+  enrollment: "recorded" | "already_enrolled" | "unavailable" | "failed";
 }
 
 async function triggerAttritionAlert(
@@ -131,9 +130,10 @@ async function triggerAttritionAlert(
   merchantName: string,
   reasons: string[],
   details: { volumeDropPct?: number; chargebackRatioPct?: number },
-): Promise<void> {
-  const contact = await storage.getContact(contactId).catch(() => null);
-  if (!contact) return;
+  thresholds: { volumeDropPct: number; cbRatioPct: number },
+): Promise<TriggerResult | null> {
+  const contact = await storage.getContact(contactId);
+  if (!contact) return null;
 
   const displayName =
     merchantName ||
@@ -157,10 +157,10 @@ async function triggerAttritionAlert(
       ? `${details.volumeDropPct?.toFixed(1)}%`
       : `${details.chargebackRatioPct?.toFixed(3)}%`,
     threshold: alertType === "volume_decline"
-      ? `>${DEFAULT_VOLUME_DROP_PCT}% drop`
-      : `>${DEFAULT_CB_RATIO_PCT}% ratio`,
+      ? `At least ${thresholds.volumeDropPct}% drop`
+      : `At least ${thresholds.cbRatioPct}% ratio`,
     status: "active",
-  }).catch(e => console.error(`[AttritionMonitor] createHealthAlert error for contact ${contactId}:`, e));
+  });
 
   // 2. Update contact churnRiskTier to "High" (unless already Critical)
   const currentTier = contact.churnRiskTier;
@@ -197,7 +197,7 @@ async function triggerAttritionAlert(
   const dealOwner = await resolveDealOwner(contactId);
   const dueDate = new Date(Date.now() + 24 * 60 * 60 * 1000); // due tomorrow
 
-  await storage.createAuthorityTask({
+  const task = await storage.createAuthorityTask({
     contactId,
     title: `Churn Signal — ${displayName}`,
     description:
@@ -210,27 +210,31 @@ async function triggerAttritionAlert(
     status: "pending",
     source: "attrition_monitor",
     automationKey: `attrition_monitor_${contactId}_${toYearMonth(new Date())}`,
-  }).catch(e => console.error(`[AttritionMonitor] createTask error for contact ${contactId}:`, e));
+  }).catch(e => {
+    console.error(`[AttritionMonitor] createTask error for contact ${contactId}:`, e);
+    return null;
+  });
 
   // 5. Enroll in Reactivation sequence (best-effort — sequence must be active)
+  let enrollment: TriggerResult["enrollment"] = "unavailable";
   try {
     const seqId = await resolveReactivationSequenceId();
     if (seqId !== null) {
       const sequence = await storage.getFollowUpSequence(seqId);
-      if (sequence && decideCr06SequenceLifecycle(sequence).allowed) await storage.createSequenceEnrollment({
-        contactId,
-        sequenceId: seqId,
-        status: "active",
-        currentStep: 0,
-      });
+      if (sequence && decideCr06SequenceLifecycle(sequence).allowed) {
+        const record = await storage.createSequenceEnrollment({ contactId, sequenceId: seqId, status: "active", currentStep: 0 });
+        enrollment = record ? "recorded" : "already_enrolled";
+      }
     }
   } catch (e: any) {
     const msg = String(e?.message ?? "").toLowerCase();
     // "paused/inactive sequence" and "already enrolled" are expected — do not surface as errors
     if (!msg.includes("enrollment blocked") && !msg.includes("already enrolled") && !msg.includes("not found")) {
+      enrollment = "failed";
       console.error(`[AttritionMonitor] Sequence enrollment error for contact ${contactId}:`, e);
     }
   }
+  return { merchantName: displayName, reasons, taskRecorded: task != null, enrollment };
 }
 
 // ── Main exported function ────────────────────────────────────────────────────
@@ -239,7 +243,7 @@ export interface AttritionMonitorResult {
   triggered: number;
   skippedCooldown: number;
   errors:    number;
-  triggeredMerchants: { merchantName: string; reasons: string[] }[];
+  triggeredMerchants: TriggerResult[];
 }
 
 export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
@@ -368,13 +372,13 @@ export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
         }
 
         // Fire
-        await triggerAttritionAlert(contactId, curData.merchantName, reasons, details);
-
-        result.triggered++;
-        result.triggeredMerchants.push({
-          merchantName: curData.merchantName || `Contact #${contactId}`,
-          reasons,
+        const triggered = await triggerAttritionAlert(contactId, curData.merchantName, reasons, details, {
+          volumeDropPct: volDropThreshold, cbRatioPct: cbThreshold,
         });
+        if (!triggered) continue;
+        result.triggered++;
+        result.triggeredMerchants.push(triggered);
+        if (!triggered.taskRecorded || triggered.enrollment === "failed") result.errors++;
       } catch (err) {
         result.errors++;
         console.error(`[AttritionMonitor] Error processing contact ${contactId}:`, err);
@@ -383,8 +387,14 @@ export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
 
     // ── 3. Admin/manager digest notification ──────────────────────────────────
     if (result.triggered > 0) {
+      const enrollmentLabels: Record<TriggerResult["enrollment"], string> = {
+        recorded: "reactivation enrollment recorded",
+        already_enrolled: "existing reactivation enrollment",
+        unavailable: "reactivation unavailable",
+        failed: "reactivation enrollment needs review",
+      };
       const summary = result.triggeredMerchants
-        .map(m => `• ${m.merchantName}: ${m.reasons[0]}`)
+        .map(m => `• ${m.merchantName}: ${m.reasons[0]}. ${m.taskRecorded ? "Follow-up task recorded" : "Follow-up task needs review"} · ${enrollmentLabels[m.enrollment]}.`)
         .join("\n");
 
       await createPreferenceAwareNotification(
@@ -392,8 +402,7 @@ export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
           channel: "internal",
           title: `⚠️ ${result.triggered} merchant${result.triggered > 1 ? "s" : ""} showing churn signals`,
           message:
-            `The attrition monitor flagged the following accounts today:\n\n${summary}\n\n` +
-            `Rep tasks have been created and each account has been enrolled in the Reactivation sequence.`,
+            `The attrition monitor flagged the following accounts today:\n\n${summary}`,
           type: "warning",
           metadata: {
             eventType:        "attrition_monitor_digest",

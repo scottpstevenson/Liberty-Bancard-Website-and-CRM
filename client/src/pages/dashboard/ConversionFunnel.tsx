@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,6 +30,7 @@ const keyMap = {
   cursor: "funnelCursor",
 } as const;
 export default function ConversionFunnel() {
+  const { user } = useAuth();
   const search = useSearch(),
     [, navigate] = useLocation();
   const params = new URLSearchParams(search),
@@ -84,6 +88,14 @@ export default function ConversionFunnel() {
       return funnelResponseSchema.parse(await r.json());
     },
     refetchOnWindowFocus: false,
+  });
+  const reconcile = useMutation({
+    mutationFn: async (): Promise<{ repaired: number; complete: boolean }> =>
+      (await apiRequest("POST", "/api/analytics/conversion-cohort/reconcile")).json(),
+    onSuccess: () => {
+      if (raw.asOf || raw.cursor) update({});
+      else void query.refetch();
+    },
   });
   const data = query.data;
   const exportParams = new URLSearchParams(api);
@@ -397,7 +409,7 @@ export default function ConversionFunnel() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <p>
-                {data.meta.coverage.observations} raw observations in the date
+                {data.meta.coverage.observations} latest observations in the date
                 window; {data.meta.coverage.unlinked} unlinked;{" "}
                 {data.meta.coverage.unknown} unknown-class;{" "}
                 {data.meta.coverage.excluded_test} test observations excluded.
@@ -413,6 +425,20 @@ export default function ConversionFunnel() {
               {data.meta.limitations.map((x) => (
                 <p key={x}>{x}</p>
               ))}
+              {user?.role === "admin" && (
+                <div className="space-y-2">
+                  <p>Check up to 100 explicit CRM links per batch across all dates.</p>
+                  <Button variant="outline" className="min-h-11" disabled={reconcile.isPending}
+                    onClick={() => reconcile.mutate()}>
+                    {reconcile.isPending ? "Checking links…" : "Reconcile CRM links"}
+                  </Button>
+                  {reconcile.data && <p role="status">
+                    {reconcile.data.repaired} observations linked.
+                    {!reconcile.data.complete && " Run another batch to check for more."}
+                  </p>}
+                  {reconcile.isError && <p role="alert">Couldn’t reconcile links. Try again shortly.</p>}
+                </div>
+              )}
               <Button asChild variant="outline" className="min-h-11">
                 <a
                   href={

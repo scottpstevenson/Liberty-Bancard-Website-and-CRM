@@ -1,48 +1,87 @@
 import { pool } from "../db";
-/** Non-sending repair of existing observations using the original canonical source's explicit relation only.
- * No historical stage or nearest-deal inference. The same-transaction source triggers own new observations.
- */
+
+export const CONVERSION_RECONCILIATION_CHECKPOINT = "phase7_explicit_link_reconciliation";
+
+/** Reconcile exact CRM relationships only. This owner records evidence and never calls providers. */
 export async function reconcilePhase7ConversionEvidence(limit = 100) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
     throw new Error("PHASE7_RECONCILIATION_LIMIT");
-  const c = await pool.connect();
+  const client = await pool.connect();
   try {
-    await c.query("BEGIN");
-    await c.query("SET LOCAL statement_timeout='5000'");
-    const candidates = (
-      await c.query(
-        `WITH pending AS(SELECT DISTINCT ON(source_type,source_id,stage) * FROM conversion_journey_evidence WHERE source_type IN('inbound_request','statement_request','statement_upload') ORDER BY source_type,source_id,stage,source_version DESC),links AS(
- SELECT e.*,r.contact_id AS current_contact,r.deal_id AS current_deal FROM pending e JOIN inbound_requests r ON e.source_type='inbound_request' AND r.id::text=e.source_id
- UNION ALL SELECT e.*,r.contact_id,r.deal_id FROM pending e JOIN statement_requests r ON e.source_type='statement_request' AND r.id::text=e.source_id
- UNION ALL SELECT e.*,r.contact_id,r.deal_id FROM pending e JOIN statement_upload_commands r ON e.source_type='statement_upload' AND e.source_id=r.id::text||':document:'||r.document_id::text)
- SELECT l.* FROM links l JOIN contacts c ON c.id=l.current_contact JOIN deals d ON d.id=l.current_deal JOIN contacts dc ON dc.id=d.contact_id WHERE (d.contact_id=c.id OR dc.business_id=c.business_id) AND d.pipeline='sales' AND d.record_class='production' AND d.archived_at IS NULL AND c.record_class='production' AND c.archived_at IS NULL AND l.journey_key IS NULL AND c.business_id IS NOT NULL AND l.current_deal IS NOT NULL ORDER BY l.ingested_at,l.id LIMIT $1`,
-        [limit],
+    await client.query("BEGIN");
+    await client.query("SET LOCAL statement_timeout='5000'");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [CONVERSION_RECONCILIATION_CHECKPOINT]);
+    const candidates = (await client.query(`
+      WITH source_links AS (
+        SELECT 'inbound_request' AS source_type, r.id::text AS source_id, 'lead' AS stage,
+          r.contact_id, r.deal_id, r.source_received_at AS occurred_at, r.source_category AS source
+        FROM inbound_requests r
+        WHERE r.source_class='sales_request' AND r.lifecycle_state IN ('accepted','completed')
+          AND r.contact_id IS NOT NULL AND r.deal_id IS NOT NULL
+        UNION ALL
+        SELECT 'statement_request', r.id::text, 'statement_requested', r.contact_id, r.deal_id,
+          r.requested_at AT TIME ZONE 'UTC', NULL::text
+        FROM statement_requests r WHERE r.contact_id IS NOT NULL AND r.deal_id IS NOT NULL
+        UNION ALL
+        SELECT 'statement_upload', r.id::text||':document:'||r.document_id, 'statement_received', r.contact_id, r.deal_id,
+          COALESCE(r.completed_at,r.created_at), NULL::text
+        FROM statement_upload_commands r WHERE r.document_id IS NOT NULL AND r.contact_id IS NOT NULL AND r.deal_id IS NOT NULL
+        UNION ALL
+        SELECT 'ghl_appointment_booked', a.appointment_id, 'engaged', r.contact_id, r.deal_id,
+          receipt.event_at, 'ghl_webhook'
+        FROM inbound_requests r
+        JOIN ghl_appointment_state a ON r.occurrence_key='ghl:appointment_booked:'||a.appointment_id
+        JOIN ghl_provider_event_receipts receipt ON receipt.id=a.booked_effect_receipt_id
+        WHERE r.source_category='ghl_webhook' AND r.source_type='appointment_booked'
+          AND r.caller_scope='provider:ghl:verified' AND r.contact_id IS NOT NULL AND r.deal_id IS NOT NULL
+          AND (r.lifecycle_state IN ('accepted','completed') OR r.terminal_reason='BOOKING_BUSINESS_UNLINKED')
+          AND receipt.event_at IS NOT NULL
+        UNION ALL
+        SELECT e.source_type,e.source_id,e.stage,e.contact_id,e.deal_id,e.occurred_at,e.dimensions->>'source'
+        FROM conversion_journey_evidence e
+        WHERE e.source_type IN ('proposal_send','merchant_application','deal_transition','qualified_mailbox_reply')
+          AND e.journey_key IS NULL AND e.contact_id IS NOT NULL AND e.deal_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM conversion_journey_evidence newer WHERE newer.source_type=e.source_type
+              AND newer.source_id=e.source_id AND newer.stage=e.stage AND newer.source_version>e.source_version
+          )
       )
-    ).rows;
-    let repaired = 0;
+      SELECT link.* FROM source_links link
+      JOIN contacts c ON c.id=link.contact_id AND c.record_class='production' AND c.archived_at IS NULL
+      JOIN businesses b ON b.id=c.business_id AND b.record_class='canonical'
+      JOIN deals d ON d.id=link.deal_id AND d.record_class='production' AND d.archived_at IS NULL AND d.pipeline='sales'
+      JOIN contacts dc ON dc.id=d.contact_id
+      LEFT JOIN LATERAL (
+        SELECT e.journey_key,e.record_class FROM conversion_journey_evidence e
+        WHERE e.source_type=link.source_type AND e.source_id=link.source_id AND e.stage=link.stage
+        ORDER BY e.source_version DESC LIMIT 1
+      ) latest ON true
+      WHERE (d.contact_id=c.id OR dc.business_id=c.business_id)
+        AND latest.journey_key IS NULL AND latest.record_class IS DISTINCT FROM 'test'
+        AND link.occurred_at IS NOT NULL
+      ORDER BY link.occurred_at,link.source_type,link.source_id LIMIT $1
+    `, [limit])).rows;
+
     for (const row of candidates) {
-      await c.query(`SELECT phase7_emit_conversion($1,$2,$3,$4,$5,$6,$7)`, [
-        row.source_type,
-        row.source_id,
-        row.stage,
-        row.current_contact,
-        row.current_deal,
-        row.occurred_at,
-        JSON.stringify({ source: row.dimensions.source ?? "unknown" }),
+      await client.query("SELECT phase7_emit_conversion($1,$2,$3,$4,$5,$6,$7)", [
+        row.source_type, row.source_id, row.stage, row.contact_id, row.deal_id,
+        row.occurred_at, JSON.stringify({ source: row.source ?? "unknown" }),
       ]);
-      repaired++;
     }
-    await c.query("COMMIT");
-    return {
-      examined: candidates.length,
-      repaired,
-      complete: candidates.length < limit,
-      historicalReplay: false,
-    };
-  } catch (e) {
-    await c.query("ROLLBACK");
-    throw e;
+    const hasMore = candidates.length === limit;
+    await client.query(`
+      INSERT INTO conversion_evidence_checkpoints(source_type,status,reason,observed_at)
+      VALUES ($1,'partial',$2,clock_timestamp()) ON CONFLICT(source_type) DO UPDATE
+      SET reason=EXCLUDED.reason,observed_at=EXCLUDED.observed_at
+    `, [CONVERSION_RECONCILIATION_CHECKPOINT, hasMore
+      ? "Processed a full batch of exact CRM links. Run another batch to check for more."
+      : "Exact CRM links checked. Records without a proven relationship remain outside the funnel."]);
+    await client.query("COMMIT");
+    return { examined: candidates.length, repaired: candidates.length, complete: !hasMore, historicalReplay: false };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally {
-    c.release();
+    client.release();
   }
 }

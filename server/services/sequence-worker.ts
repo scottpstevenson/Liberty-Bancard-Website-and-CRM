@@ -113,6 +113,7 @@ import type { SendChannel } from "./outbound-send-log";
 import type { VoiceBotMode } from "./sdr/voice-orchestrator";
 import type { AbTestConfig, AbTestResults } from "@shared/schema";
 import { getCanonicalUrl } from "../lib/canonical-url";
+import { addEmailEngagement } from "./email-engagement";
 import { FIRST_PARTY_BOOK_URL, resolveSalesBooking } from "./message-cta-contract";
 import { interpolateSequenceText } from "./sequence-step-interpolation";
 
@@ -1754,6 +1755,8 @@ export async function processSequenceEnrollments(
                 return false;
               };
 
+              const trackedEmailBody = () => testRedirectTo || phase7Experiment ? emailBody :
+                addEmailEngagement({ html: emailBody }, { source: "sequence", id: emailSendClaimId.attemptId }).html;
               try {
                 if (useGmailForThisStep && contact?.email) {
                   // Gmail API: department/staff email via OAuth2 (non-cold sequences)
@@ -1775,7 +1778,7 @@ export async function processSequenceEnrollments(
                   const result = await sendGmailEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,
-                    html: emailBody,
+                    html: trackedEmailBody(),
                     category: NON_COLD_GMAIL_SENDER_CATEGORY,
                     contactId: enrollment.contactId,
                     commercialPurpose: "marketing_outreach",
@@ -1813,7 +1816,7 @@ export async function processSequenceEnrollments(
                   const result = await sendSequenceEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,
-                    html: emailBody,
+                    html: trackedEmailBody(),
                     category: "cold_outreach",
                     contactId: enrollment.contactId,
                     unsubscribeUrl,
@@ -1865,7 +1868,7 @@ export async function processSequenceEnrollments(
                     const { channelOrchestrator } = await import("./transports/index");
                     if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                     const orchEmailResult = await channelOrchestrator.sendEmail(
-                      { contactId: enrollment.contactId, subject: deliverySubject, body: emailBody, fromEmail, fromName, replyTo, commercialPurpose: "marketing_outreach" },
+                      { contactId: enrollment.contactId, subject: deliverySubject, body: trackedEmailBody(), fromEmail, fromName, replyTo, commercialPurpose: "marketing_outreach" },
                     );
                     if (!orchEmailResult.success) {
                       throw new Error(

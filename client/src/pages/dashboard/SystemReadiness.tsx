@@ -99,6 +99,7 @@ interface GoNoGoReport {
   lastInternalTestEmailsAt: string | null;
   lastTestSummary: Record<string, unknown> | null;
   outboundGlobalPaused: boolean;
+  outboundState?: "paused" | "activating" | "unpaused" | "unavailable";
   activeSequences: number;
   gates: GoNoGoGate[];
   overallGo: boolean;
@@ -764,14 +765,14 @@ export default function SystemReadiness() {
               <CardTitle className="text-base flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <ClipboardList className="w-4 h-4 text-primary" />
-                  Go / No-Go Launch Report
+                  Launch readiness
                 </div>
                 {goNoGo && (
                   <Badge className={goNoGo.overallGo
                     ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 font-mono"
                     : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-mono"
                   }>
-                    {goNoGo.overallGo ? "✅ OVERALL GO" : "❌ NOT READY"}
+                    {goNoGo.overallGo ? "Checks complete" : "Review needed"}
                   </Badge>
                 )}
               </CardTitle>
@@ -793,9 +794,7 @@ export default function SystemReadiness() {
                       </div>
                     )}
                     <div className="flex items-center gap-1">
-                      <span className={`font-mono font-semibold ${goNoGo.outboundGlobalPaused ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
-                        outboundGlobalPaused: {String(goNoGo.outboundGlobalPaused)}
-                      </span>
+                      <span className="font-semibold text-foreground">Outbound {goNoGo.outboundState ?? (goNoGo.outboundGlobalPaused ? "paused" : "unpaused")}</span>
                     </div>
                   </div>
 
@@ -817,7 +816,7 @@ export default function SystemReadiness() {
                   </div>
 
                   <p className="text-xs text-muted-foreground pt-1">
-                    Report generated: {new Date(goNoGo.generatedAt).toLocaleString()} · {goNoGo.activeSequences} active sequence{goNoGo.activeSequences !== 1 ? "s" : ""} queued
+                    Checked {new Date(goNoGo.generatedAt).toLocaleString()} · {goNoGo.activeSequences} active sequence{goNoGo.activeSequences !== 1 ? "s" : ""}
                   </p>
                 </>
               ) : (

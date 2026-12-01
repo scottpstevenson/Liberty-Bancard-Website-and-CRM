@@ -636,15 +636,20 @@ export async function carryRestrictiveConsentForContactMerge(
  * Delivery state is deliberately recorded separately from consent. Bounces and
  * invalid addresses must never erase historical permission evidence.
  */
-export async function recordReachabilityObservation(observation: ReachabilityObservation): Promise<void> {
+export async function recordReachabilityObservation(observation: ReachabilityObservation, context?: {
+  transaction: { execute: typeof db.execute };
+  expectedEmail: string;
+}): Promise<void> {
   const receiptAt = new Date();
   if (!observation.eventNamespace || !observation.eventKey || !observation.source) {
     throw new Error("Reachability observations require a namespaced event identity and source");
   }
   const observedAt = observation.observedAt ?? receiptAt;
 
-  await db.transaction(async (tx) => {
+  const record = async (tx: { execute: typeof db.execute }) => {
+    if (context) await lockConsentSubjectAddress(tx, observation.subject);
     const subject = await resolveSubject(tx, observation.subject);
+    if (context && subject.normalized_email !== normalizeEmail(context.expectedEmail)) return;
     // The subject fence is locked by resolveSubject. Check first so a replay is
     // idempotent even on a database that has not yet received the partial
     // uniqueness index; the index remains the cross-subject race backstop.
@@ -715,7 +720,9 @@ export async function recordReachabilityObservation(observation: ReachabilityObs
         `);
       }
     }
-  });
+  };
+  if (context) await record(context.transaction);
+  else await db.transaction(record);
 }
 
 export function disclosureHash(text: string): string {

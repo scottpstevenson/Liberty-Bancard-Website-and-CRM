@@ -3,20 +3,51 @@ import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { parseId } from "./helpers";
 import { storage } from "../storage";
 import { db } from "../db";
-import { merchantOnboardingStages, deals, contacts, tasks, MERCHANT_ONBOARDING_STAGE_KEYS, OPEN_SALES_LEAD_STAGES } from "@shared/schema";
-import { eq, and, lt, isNull, sql } from "drizzle-orm";
+import { merchantOnboardingStages, deals, contacts, tasks, midDailyStats, MERCHANT_ONBOARDING_STAGE_KEYS, OPEN_SALES_LEAD_STAGES } from "@shared/schema";
+import { eq, and, asc, gt, lt, isNull, sql } from "drizzle-orm";
 import { storedAmountNumericSql } from "../utils/amount-sql";
 import { amountAvailability } from "@shared/amount-contract";
 import { privatePartnerResponse, toPartnerOperatorRecord, toPartnerPipelineRecord } from "../utils/partner-response";
 import { serverError } from "../utils/server-error";
 import { createAndSendNpsSurvey } from "../services/nps-email";
 import { checkGoLiveReadiness } from "../services/go-live-gate";
+import { authorizeDealAccess } from "../services/crm-object-access";
 
 // Re-export so existing consumers (deals.ts, Onboarding.tsx API) still work
 export { checkGoLiveReadiness } from "../services/go-live-gate";
 export { GO_LIVE_GATE_STAGES } from "../services/go-live-gate";
 
 export function registerOnboardingStagesRoutes(app: Express) {
+  app.get("/api/deals/:id/merchant-milestones", isDashboardUser, async (req, res) => {
+    try {
+      const deal = await authorizeDealAccess(req, res, Number(req.params.id));
+      if (!deal) return;
+      if (deal.pipeline !== "onboarding") return res.status(404).json({ message: "Onboarding record unavailable" });
+      const [stages, activity] = await Promise.all([
+        storage.getMerchantOnboardingStages(deal.id),
+        deal.mid && deal.recordClass === "production" ? db.select({ date: midDailyStats.date })
+          .from(midDailyStats)
+          .where(and(eq(midDailyStats.dealId, deal.id), eq(midDailyStats.mid, deal.mid), gt(midDailyStats.txCount, 0)))
+          .orderBy(asc(midDailyStats.date)).limit(1) : [],
+      ]);
+      const stage = (key: typeof MERCHANT_ONBOARDING_STAGE_KEYS[number]) => {
+        const row = stages.find(entry => entry.stageKey === key);
+        return { state: row?.status ?? "pending", owner: row?.owner ?? deal.owner, due: row?.dueDate ?? null };
+      };
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        approval: stage("approved"),
+        equipment: stage("equipment_terminal"),
+        firstBatch: stage("first_batch_processed"),
+        owner: deal.owner,
+        merchantIdAssigned: Boolean(deal.mid?.trim()),
+        firstObservedTransactionDate: activity[0]?.date ?? null,
+      });
+    } catch (error) {
+      serverError(res, error, "merchant_milestones");
+    }
+  });
+
   // ── GET go-live readiness for a deal ─────────────────────────────────────
   app.get("/api/deals/:id/go-live-readiness", isDashboardUser, async (req, res) => {
     try {

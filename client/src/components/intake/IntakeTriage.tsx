@@ -2,6 +2,9 @@ import { useCrmQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { useUrlParam } from "@/hooks/use-url-param";
+import { apiRequest } from "@/lib/queryClient";
 import { IntakeRecordActions, intakeDeliveryStateLabel, type IntakeKind } from "./IntakeRecordActions";
 
 type TriageRow = {
@@ -14,7 +17,14 @@ type TriageRow = {
   deadline_open: boolean;
   receipt_state: string | null;
   staff_alert_state: string | null;
+  task_id: number | null;
 };
+const views = [
+  { key: "attention", label: "Needs attention" }, { key: "unassigned", label: "Unassigned" },
+  { key: "due_today", label: "Due today" }, { key: "overdue", label: "Overdue" },
+  { key: "delivery", label: "Delivery issues" }, { key: "recent", label: "Recent" },
+  { key: "tests", label: "Staff tests" },
+] as const;
 
 const deadlineFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
@@ -26,16 +36,28 @@ const deadlineFormat = new Intl.DateTimeFormat("en-US", {
 });
 
 export function IntakeTriage({ kind }: { kind: IntakeKind }) {
-  const triage = useCrmQuery<TriageRow[]>({ queryKey: [`/api/intake-center/triage/${kind}`] });
+  const [view, setView] = useUrlParam<typeof views[number]["key"]>("intakeQueue", "attention", raw => views.find(item => item.key === raw)?.key);
+  const path = `/api/intake-center/triage/${kind}`;
+  const triage = useCrmQuery<TriageRow[]>({
+    queryKey: [path, view],
+    queryFn: async ({ signal }) => (await apiRequest("GET", `${path}?view=${view}`, undefined, undefined, signal)).json(),
+  });
   return (
-    <section className="min-w-0 rounded-xl border bg-card p-4" aria-labelledby={`intake-triage-${kind}`}>
-      <h3 id={`intake-triage-${kind}`} className="font-semibold">
-        {kind === "merchant_referrals" ? "Recent merchant referral follow-up" : "Recent follow-up"}
-      </h3>
+    <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-labelledby={`intake-triage-${kind}`}>
+      <div className="bg-primary px-4 py-4 text-primary-foreground sm:px-5">
+        <h3 id={`intake-triage-${kind}`} className="font-semibold tracking-tight">
+          {kind === "merchant_referrals" ? "Merchant referral follow-up" : "Follow-up queue"}
+        </h3>
+      </div>
+      <div className="p-4 sm:p-5">
+      <div className="flex flex-wrap gap-1 rounded-lg bg-muted/40 p-1" role="group" aria-label="Filter follow-up">
+        {views.map(item => <Button key={item.key} size="sm" variant={view === item.key ? "default" : "ghost"}
+          aria-pressed={view === item.key} className="min-h-11" onClick={() => setView(item.key)}>{item.label}</Button>)}
+      </div>
       {triage.isLoading ? <Skeleton className="mt-3 h-24" /> : triage.isError ? (
         <CrmDataState state="unavailable" message="Follow-up status could not be loaded." onRetry={() => void triage.refetch()} />
       ) : !triage.data?.length ? (
-        <p className="mt-2 text-sm text-muted-foreground">No submissions in this category yet.</p>
+        <p className="mt-3 text-sm text-muted-foreground">No items in this view.</p>
       ) : (
         <ul className="mt-2 divide-y" data-testid="intake-triage">
           {triage.data.map(row => {
@@ -56,12 +78,17 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                   <p>Receipt · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "No attempt recorded"}</p>
                   <p>Staff alert · {row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "No attempt recorded"}</p>
                 </div>
-                <div><IntakeRecordActions kind={kind} id={row.id} /></div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-col xl:items-end">
+                  <IntakeRecordActions kind={kind} id={row.id} />
+                  {row.task_id && <a className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
+                    href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open assigned task</a>}
+                </div>
               </li>
             );
           })}
         </ul>
       )}
+      </div>
     </section>
   );
 }

@@ -13,17 +13,90 @@ type Run={id:string;definition_id:string;mode:string;state:string;created_at:str
 type Data={monthlyBudget:{pricingReady:boolean;enrichmentPricingReady:boolean;pricingReason:string|null;legacyMicros:number;unknownOperations:number;committedMicros:number;remainingMicros:number|null;mapsUnitPriceMicros:number|null;canPurchaseMaps:boolean;limitMicros:number;reservedMicros:number;timezone:string;scope:string};downstreamReadiness:{validationPromotionEnabled:boolean;zeroBounce:{ready:boolean;reason:string|null}};program:any;programReason:string|null;schedule:{enabled:boolean;daily_dispatch_count:number;repeat_days:number;timezone:string;last_error?:string|null};definitions:Definition[];totalDefinitions:number;definitionPage:number;definitionPageSize:number;runs:Run[];provider:{ready:boolean;reason:string|null};runtime:{ready:boolean;reason:string|null};worker:{selected:boolean;profile:string;heartbeat:string|null;redisConfigured:boolean};dailyDispatches:number;countPolicy:string;legacyHolds:any[]};
 const fmt=(v:string|null|undefined)=>v?new Date(v).toLocaleString('en-US',{timeZone:'America/New_York',timeZoneName:'short'}):'Not recorded';
 const label=(s:string|null)=>s?s.replaceAll('_',' '):'Never searched';
+const estimate = (micros: number | null) => micros == null ? "Unavailable" : `$${(micros / 1e6).toFixed(4)}`;
+type YieldRun = {
+ id: string; completedAt: string; search: string | null; area: string | null; newBusinesses: number | null;
+ verifiedBusinesses: number | null; validatedBusinesses: number | null; qualifiedRecipients: number | null;
+ repliedBusinesses: number | null; bookedBusinesses: number | null; searchCostPerRecipientMicros: number | null;
+};
+function DiscoveryYieldComparison() {
+ const [open, setOpen] = useState(false);
+ const comparison = useQuery<{runs: YieldRun[]}>({ queryKey: [`${URL}/compare`], enabled: open, staleTime: 60_000 });
+ const runs = [...(comparison.data?.runs ?? [])].sort((a, b) => {
+  const costA = a.searchCostPerRecipientMicros, costB = b.searchCostPerRecipientMicros;
+  return (costA ?? Number.MAX_SAFE_INTEGER) - (costB ?? Number.MAX_SAFE_INTEGER)
+   || (b.repliedBusinesses ?? 0) - (a.repliedBusinesses ?? 0)
+   || (b.bookedBusinesses ?? 0) - (a.bookedBusinesses ?? 0);
+ });
+ return <details className="overflow-hidden rounded-xl border bg-card" onToggle={event => setOpen(event.currentTarget.open)}>
+  <summary className="min-h-11 cursor-pointer bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Compare recent search results</summary>
+  {open && <div className="space-y-3 p-4">
+   <p className="text-sm text-muted-foreground">The last five completed imports, ranked by estimated cost per qualified recipient, then replies and bookings. A business can appear in more than one import.</p>
+   {comparison.isLoading && <p role="status">Loading search results…</p>}
+   {comparison.isError && <p role="alert">Unable to compare searches. <Button variant="outline" onClick={() => void comparison.refetch()}>Try again</Button></p>}
+   {comparison.data?.runs.length === 0 && <p>No completed imports to compare.</p>}
+   {runs.map(run => <article key={run.id} className="rounded-lg border p-3">
+    <h3 className="font-semibold">{run.search || "Saved search"}{run.area && ` · ${run.area}`}</h3>
+    <p className="text-xs text-muted-foreground">Imported {fmt(run.completedAt)}</p>
+    <dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+     {[
+      ["New businesses", run.newBusinesses], ["Verified contact", run.verifiedBusinesses],
+      ["Validated mailbox", run.validatedBusinesses], ["Qualified recipients", run.qualifiedRecipients],
+      ["Businesses with replies", run.repliedBusinesses], ["Businesses with bookings", run.bookedBusinesses],
+      ["Search estimate per qualified recipient", estimate(run.searchCostPerRecipientMicros)],
+     ].map(([name, value]) => <div key={name}><dt className="text-xs text-muted-foreground">{name}</dt><dd className="font-semibold tabular-nums">{value ?? "Unavailable"}</dd></div>)}
+    </dl>
+   </article>)}
+  </div>}
+ </details>;
+}
+function DiscoveryReceiptReview() {
+ const [open, setOpen] = useState(false);
+ const review = useQuery<{
+  operations: Array<{id: string; purpose: string; billing_state: string; provider_request_id: string | null;
+   created_at: string; has_dispatch_evidence: boolean}>;
+  hasMore: boolean;
+ }>({queryKey: [`${URL}/receipt-review`], enabled: open});
+ return <details className="rounded-lg border px-3" onToggle={event => setOpen(event.currentTarget.open)}>
+  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Outscraper receipts to review</summary>
+  {open && <div className="space-y-3 pb-3 text-sm">
+   <p className="text-muted-foreground">Match these older holds against the Outscraper request history and invoices. Keep the operation on hold until its dispatch and billing are confirmed.</p>
+   {review.isLoading && <p role="status">Reading historical holds…</p>}
+   {review.isError && <p role="alert">Receipts unavailable. <Button size="sm" variant="outline" onClick={() => void review.refetch()}>Try again</Button></p>}
+   {review.data?.operations.length === 0 && <p>No older operations are on hold.</p>}
+   {review.data?.operations.map(row => <article className="rounded-lg border p-3" key={row.id}>
+    <p className="font-semibold">{label(row.purpose)}</p>
+    <p className="text-xs text-muted-foreground">{fmt(row.created_at)} · {row.billing_state === 'ambiguous' ? "Billing needs confirmation" : "Funds reserved"}</p>
+    <p className="mt-1 break-all">{row.provider_request_id ? `Provider request ${row.provider_request_id}` : "Provider request ID unavailable"}</p>
+    <p className="text-sm">{row.has_dispatch_evidence ? "Dispatch evidence recorded" : "Dispatch evidence unavailable"}</p>
+    <p className="break-all text-xs text-muted-foreground">CRM reference {row.id}</p>
+   </article>)}
+   {review.data?.hasMore && <p>Showing the 30 most recent operations on hold.</p>}
+  </div>}
+ </details>;
+}
 function RunEvidence({id}:{id:string}) {
  const [open,setOpen]=useState(false);const [offset,setOffset]=useState(0);
  const detail=useQuery<any>({queryKey:[`${URL}/runs/${id}?offset=${offset}`],enabled:open});
- return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="min-h-11 cursor-pointer">Retained row evidence</summary>
-  {detail.isLoading&&<p role="status">Loading retained evidence…</p>}{detail.isError&&<p role="alert">Unable to load retained evidence.</p>}
+ return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary className="min-h-11 cursor-pointer font-medium">Recipient progress and retained evidence</summary>
+  {detail.isLoading&&<p role="status">Loading recipient progress…</p>}{detail.isError&&<p role="alert">Unable to load recipient progress. <Button variant="outline" onClick={()=>void detail.refetch()}>Retry</Button></p>}
   {detail.data&&<><p className="text-xs">{detail.data.downstream.population}</p>
-   <dl className="my-2 grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-3">
-    <div><dt>New businesses at import</dt><dd className="font-semibold">{detail.data.totals?.newBusinesses ?? "Import pending"}</dd></div>
-    <div><dt>Current verified contact links</dt><dd className="font-semibold">{detail.data.downstream.verifiedContactLinks}</dd></div>
-    <div><dt>Qualified primary recipients</dt><dd className="font-semibold">{detail.data.downstream.qualifiedPrimaries ?? "Cohort exceeds reporting limit"}</dd></div>
-   </dl><dl className="space-y-2">{['crawl','materialization','preparation','validation'].map(stage=><div key={stage}><dt className="font-medium">{label(stage)}</dt><dd>{detail.data.downstream[stage].length?detail.data.downstream[stage].map((s:any)=>`${label(s.state)}: ${s.businesses??s.candidates??s.contacts??s.intents}${s.has_website===false?' (no website)':''}`).join('; '):'No work recorded'}</dd></div>)}</dl>{detail.data.usage.map((u:any)=><p key={`${u.purpose}:${u.unit}:${u.certainty}`}>{label(u.purpose)}: {u.operations} operations; {u.observed_quantity??'Unknown'} {u.unit??'units'} ({u.certainty}); actual charge unknown.</p>)}</>}
+   {detail.data.downstream.importedBusinesses === null ? <p className="my-2">Recipient progress is available after import completes.</p> : <>
+    <dl className="my-2 grid gap-3 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-3">
+     <div><dt>Businesses in this run</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.importedBusinesses}</dd></div>
+     <div><dt>With a recorded website</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.businessesWithWebsite}</dd></div>
+     <div><dt>With a verified contact</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.businessesWithVerifiedContact}</dd></div>
+     <div><dt>With a prepared recipient</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.preparedBusinesses}</dd></div>
+     <div><dt>With a freshly validated mailbox</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.validatedBusinesses}</dd></div>
+     <div><dt>Qualified primary recipients</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.qualifiedPrimaries}</dd></div>
+     <div><dt>Businesses with replies since import</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.businessesWithReply ?? "Unavailable"}</dd></div>
+     <div><dt>Businesses with bookings since import</dt><dd className="font-semibold tabular-nums">{detail.data.downstream.businessesWithBooking ?? "Unavailable"}</dd></div>
+     <div><dt>Estimated search cost per qualified recipient</dt><dd className="font-semibold tabular-nums">{estimate(detail.data.downstream.estimatedSearchCostPerPrimaryMicros)}</dd></div>
+    </dl>
+    <p className="text-xs">Checked {fmt(detail.data.downstream.observedAt)}. The estimate covers the search only.</p>
+    {detail.data.downstream.blocked.length > 0 && <><p className="mt-3 font-medium">What’s holding prepared recipients</p><ul className="list-disc pl-5">{detail.data.downstream.blocked.map((item:{code:string;label:string;businesses:number})=><li key={item.code}>{item.label} · {item.businesses} businesses</li>)}</ul><p className="text-xs">A business can have more than one reason.</p></>}
+   </>}
+   <dl className="space-y-2">{['crawl','materialization','preparation','validation'].map(stage=><div key={stage}><dt className="font-medium">{label(stage)}</dt><dd>{detail.data.downstream[stage].length?detail.data.downstream[stage].map((s:any)=>`${label(s.state)}: ${s.businesses??s.candidates??s.contacts??s.intents}${s.has_website===false?' (no website)':''}`).join('; '):'No work recorded'}</dd></div>)}</dl>{detail.data.usage.map((u:any)=><p key={`${u.purpose}:${u.unit}:${u.certainty}`}>{label(u.purpose)}: {u.operations} operations; {u.observed_quantity??'Unknown'} {u.unit??'units'} ({u.certainty}); actual charge unknown.</p>)}</>}
   {detail.data?.rows.map((r:any)=><p key={r.index} className="py-2">Row {r.index+1}: {label(r.state)}{r.reason?` — ${r.reason}`:''}{r.raw?.name?` · ${r.raw.name}`:''}{r.businessId&&<> · <a className="underline" href={`/dashboard/businesses/${r.businessId}`}>Business #{r.businessId}</a></>}</p>)}
   {detail.data?.rows.length===0&&<p>No retained rows on this page.</p>}
   <div className="flex gap-2"><Button variant="outline" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-25))}>Previous rows</Button><Button variant="outline" disabled={!detail.data||detail.data.rows.length<25||offset>=75} onClick={()=>setOffset(offset+25)}>Next rows</Button></div>
@@ -79,6 +152,8 @@ export default function ScheduledDiscoveryPanel(){
     <div className="rounded-lg border p-3"><dt>Runtime authority</dt><dd>{d.runtime.ready?'Ready':d.runtime.reason??'Unavailable'}</dd></div>
    </dl>
    <div role="status" className="rounded-lg border p-3 text-sm"><p className="font-medium">CRM-wide Outscraper budget: ${(d.monthlyBudget.limitMicros/1000000).toFixed(2)} per calendar month</p><p>${(d.monthlyBudget.committedMicros/1000000).toFixed(2)} known maximum liability committed · {d.monthlyBudget.timezone}</p>{(!d.monthlyBudget.pricingReady||d.monthlyBudget.unknownOperations>0)&&<p role="alert">New searches blocked: {d.monthlyBudget.pricingReason}. Current reviewed pricing and resolved legacy accounting are required.</p>}{!d.monthlyBudget.enrichmentPricingReady&&<p>Leads &amp; Contacts purchases are blocked until their endpoint-specific price and billing unit are verified.</p>}<p className="text-muted-foreground">{d.monthlyBudget.scope} Existing-task retrieval does not purchase another search.</p></div>
+   <DiscoveryYieldComparison />
+   {admin && <DiscoveryReceiptReview />}
    <p className="text-sm">Selected validation promotion: {d.downstreamReadiness.validationPromotionEnabled?'Enabled':'Off'}. ZeroBounce: {d.downstreamReadiness.zeroBounce.ready?'Ready':d.downstreamReadiness.zeroBounce.reason}. Crawling, contact materialization, recipient preparation and completed validation are separate outcomes.</p>
    <p className="text-xs text-muted-foreground">{d.countPolicy} A county search is a sample, not a business census. Saturated results need narrower city or ZIP slices. Times shown in America/New_York.</p>
    <details className="rounded-lg border p-3"><summary data-testid="discovery-schedule-settings" className="min-h-11 cursor-pointer text-sm font-medium">Schedule and workload settings</summary>

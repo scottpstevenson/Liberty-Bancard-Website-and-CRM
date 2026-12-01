@@ -16,7 +16,7 @@ import {decideOrganizationIdentity,type OrganizationCandidate} from '../organiza
 import {claimCsvExecution} from '../import-execution';
 import {processPersistedCsvImport} from '../csv-import-processor';
 import {storage} from '../../storage';
-import {countDiscoveryQualifiedPrimaries} from '../sfp-launch-inventory';
+import {readDiscoveryRecipientYield} from '../sfp-launch-inventory';
 import {getBackgroundProfile,getSelectiveGroups,WORKER_CAPABILITY_GROUPS} from '../background-profile';
 import {TERMS,COUNTIES,MATCHING_POLICY,MAPPER_VERSION,contentHash,normalizeDiscoveryRow,type ArtifactRow} from './policy';
 const rows=(r:any):any[]=>r?.rows??[];
@@ -77,8 +77,10 @@ export async function discoveryStatus(filter='',page=1) {
   countPolicy:'Scheduled and pilot dispatches count. The daily setting limits scheduled work only. Polling and retained imports do not count.'};
 }
 export async function discoveryRunDetail(id:string,offset=0) {
- const r=await one(sql`SELECT r.id,r.definition_id,r.provider_task_id,r.import_execution_id,r.state,r.preview - 'rows' AS preview,r.totals,r.last_error,
-  a.content_hash,a.mapper_version,a.matching_policy FROM discovery_runs r LEFT JOIN discovery_artifacts a ON a.run_id=r.id WHERE r.id=${id}::uuid`);
+ const r=await one(sql`SELECT r.id,r.definition_id,r.provider_task_id,r.import_execution_id,r.completed_at,r.state,r.preview - 'rows' AS preview,r.totals,r.last_error,
+  a.content_hash,a.mapper_version,a.matching_policy,o.settled_cost_micros,o.billing_state
+  FROM discovery_runs r LEFT JOIN discovery_artifacts a ON a.run_id=r.id
+  LEFT JOIN provider_operations o ON o.id=r.operation_id WHERE r.id=${id}::uuid`);
  if(!r)throw new Error('DISCOVERY_RUN_NOT_FOUND');
  const page=await one(sql`SELECT COALESCE(jsonb_agg(value ORDER BY ord),'[]'::jsonb) AS rows FROM (
   SELECT value,ord FROM discovery_runs r CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.preview->'rows','[]'::jsonb)) WITH ORDINALITY e(value,ord)
@@ -101,21 +103,71 @@ export async function discoveryRunDetail(id:string,offset=0) {
   FROM validation_intents v JOIN contacts c ON c.id=v.contact_id JOIN selected s ON s.id=c.business_id GROUP BY 1`);
  // Now-state counts are within the retained, durably imported business cohort, not attributable new contacts.
  const linked=await one(sql`WITH selected AS (${population})
-  SELECT count(DISTINCT c.id)::integer n FROM selected s JOIN contacts c ON c.business_id=s.id
+  SELECT count(DISTINCT c.id)::integer contacts,count(DISTINCT s.id)::integer businesses FROM selected s JOIN contacts c ON c.business_id=s.id
   JOIN contact_business_link_decisions d ON d.contact_id=c.id AND d.business_id=s.id
   WHERE c.record_class='production' AND c.archived_at IS NULL AND d.decision='verified' AND d.superseded_at IS NULL`);
- const intentLimit = 200;
- const intents=await query(sql`WITH selected AS (${population}) SELECT i.id::text AS id
-  FROM selected s JOIN cr04_enrollment_intents i ON i.business_id=s.id
-  WHERE i.program_id IS NOT NULL AND i.preparation_state IN ('ready_held','pending_validation')
-  ORDER BY i.id LIMIT ${intentLimit+1}`);
- const qualifiedPrimaries = intents.length > intentLimit ? null
-  : await countDiscoveryQualifiedPrimaries(intents.map(i => i.id));
+ const businesses = await query(population);
+ const imported = r.state === 'completed' && r.import_execution_id != null;
+ const recipientYield = imported ? await readDiscoveryRecipientYield(businesses.map(row => row.id)) : null;
+ const engagement = imported && r.completed_at ? await one(sql`WITH selected AS (${population})
+  SELECT count(DISTINCT e.business_id) FILTER (WHERE e.source_type='qualified_mailbox_reply')::int AS replied,
+    count(DISTINCT e.business_id) FILTER (WHERE e.source_type='ghl_appointment_booked')::int AS booked
+  FROM conversion_journey_evidence e JOIN selected s ON s.id=e.business_id
+  WHERE e.record_class='production' AND e.stage='engaged' AND e.occurred_at>=${r.completed_at}::timestamptz
+    AND e.source_type IN ('qualified_mailbox_reply','ghl_appointment_booked')
+    AND NOT EXISTS (SELECT 1 FROM conversion_journey_evidence newer WHERE newer.source_type=e.source_type
+      AND newer.source_id=e.source_id AND newer.stage=e.stage AND newer.source_version>e.source_version)`) : null;
+ const estimateMicros = r.billing_state === 'committed' && r.settled_cost_micros != null
+  ? Number(r.settled_cost_micros) : null;
  return {...r,rows:page.rows,offset,pageSize:25,usage,downstream:{
-  population:'Current state of businesses touched by this import. Existing contacts and later work can be included.',
-  verifiedContactLinks:linked.n,qualifiedPrimaries,crawl,materialization,preparation,validation,
+  observedAt: new Date().toISOString(),
+  population:'Current progress for businesses in this import. Counts can include existing relationships and later work. Runs can share businesses.',
+  importedBusinesses: imported ? businesses.length : null,
+  businessesWithWebsite: imported ? crawl.reduce((sum, row) => sum + (row.has_website ? row.businesses : 0), 0) : null,
+  businessesWithVerifiedContact: imported ? linked.businesses : null,
+  verifiedContactLinks: imported ? linked.contacts : null,
+  preparedBusinesses: recipientYield?.preparedBusinesses ?? null,
+  validatedBusinesses: recipientYield?.validatedBusinesses ?? null,
+  qualifiedPrimaries: recipientYield?.qualifiedPrimaries ?? null,
+  businessesWithReply: engagement?.replied ?? null,
+  businessesWithBooking: engagement?.booked ?? null,
+  blocked: recipientYield?.blocked ?? [],
+  estimatedSearchCostPerPrimaryMicros: estimateMicros != null && recipientYield && recipientYield.qualifiedPrimaries > 0
+   ? Math.round(estimateMicros / recipientYield.qualifiedPrimaries) : null,
+  crawl,materialization,preparation,validation,
  }};
 
+}
+export async function compareDiscoveryYield() {
+ const runs = await query(sql`SELECT r.id,r.completed_at,r.totals,r.snapshot->>'query' search,
+   r.snapshot->>'area_key' area FROM discovery_runs r
+   WHERE r.state='completed' AND r.import_execution_id IS NOT NULL AND r.completed_at IS NOT NULL
+   ORDER BY r.completed_at DESC,r.id LIMIT 5`);
+ return {
+  runs: await Promise.all(runs.map(async run => {
+   const detail = await discoveryRunDetail(run.id);
+   return {
+    id: run.id, completedAt: run.completed_at, search: run.search, area: run.area,
+    newBusinesses: run.totals?.newBusinesses ?? null,
+    verifiedBusinesses: detail.downstream.businessesWithVerifiedContact,
+    validatedBusinesses: detail.downstream.validatedBusinesses,
+    qualifiedRecipients: detail.downstream.qualifiedPrimaries,
+    repliedBusinesses: detail.downstream.businessesWithReply,
+    bookedBusinesses: detail.downstream.businessesWithBooking,
+    searchCostPerRecipientMicros: detail.downstream.estimatedSearchCostPerPrimaryMicros,
+   };
+  })),
+ };
+}
+export async function readDiscoveryReceiptReview() {
+ const pending = await query(sql`SELECT id, purpose, billing_state, provider_request_id, created_at,
+   (sfp_dispatch_receipt IS NOT NULL OR EXISTS (SELECT 1 FROM provider_attempts a
+     WHERE a.operation_id=o.id AND a.dispatch_marked_at IS NOT NULL)) AS has_dispatch_evidence
+   FROM provider_operations o
+   WHERE provider='outscraper' AND operation_type<>'scheduled_discovery'
+     AND billing_state IN ('reserved','ambiguous')
+   ORDER BY created_at DESC,id LIMIT 31`);
+ return {operations: pending.slice(0,30), hasMore: pending.length > 30};
 }
 export async function updateDiscoverySchedule(actorId:string,input:{enabled:boolean;monthlyBudgetUsd?:number;dailyDispatchCount:number;repeatDays:number;timezone:string}) {
  await initializeDiscoveryDefinitions(actorId);

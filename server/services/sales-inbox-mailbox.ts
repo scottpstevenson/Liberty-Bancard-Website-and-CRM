@@ -2,7 +2,7 @@ import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapf
 import { z } from "zod";
 import { htmlToPlainText } from "./gmail-mime";
 import { imapMessageMetadata, rfcMessageIds } from "./sfp-imap-message";
-import { createSalesImapClient, SALES_MESSAGE_HEADERS, salesImapConfig } from "./sfp-sales-imap-reader";
+import { createSalesImapClient, listSalesJunkPaths, SALES_INBOX_MESSAGE_ID, SALES_MESSAGE_HEADERS, salesImapConfig, salesInboxMessageId } from "./sfp-sales-imap-reader";
 import { classifyMailboxMessage } from "./website-email-contracts";
 
 const PAGE_SIZE = 30;
@@ -16,19 +16,27 @@ export class SalesInboxError extends Error {
   }
 }
 
-async function readMailbox<T>(work: (client: ImapFlow, uidValidity: string, highWater: number, account: string) => Promise<T>) {
+async function readMailbox<T>(folder: "inbox" | "junk", path: string | null,
+  work: (client: ImapFlow, uidValidity: string, highWater: number, account: string, mailboxPath: string) => Promise<T>) {
   const config = salesImapConfig();
   if (!config) throw new SalesInboxError(503, "The Sales mailbox is not connected.");
   const client = createSalesImapClient(config);
   const deadline = setTimeout(() => client.close(), 20_000);
   try {
     await client.connect();
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
+    let mailboxPath = "INBOX";
+    if (folder === "junk") {
+      const paths = await listSalesJunkPaths(client);
+      const selected = path ?? paths[0];
+      if (!selected || !paths.includes(selected)) throw new SalesInboxError(404, "This Junk folder is unavailable.");
+      mailboxPath = selected;
+    }
+    const lock = await client.getMailboxLock(mailboxPath, { readOnly: true });
     try {
       if (!client.mailbox || !client.mailbox.uidValidity || !client.mailbox.uidNext) {
         throw new SalesInboxError(503, "The Sales mailbox is temporarily unavailable.");
       }
-      return await work(client, String(client.mailbox.uidValidity), client.mailbox.uidNext - 1, config.account);
+      return await work(client, String(client.mailbox.uidValidity), client.mailbox.uidNext - 1, config.account, mailboxPath);
     } finally {
       lock.release();
     }
@@ -38,6 +46,13 @@ async function readMailbox<T>(work: (client: ImapFlow, uidValidity: string, high
   }
 }
 
+function splitMessageId(id: string) {
+  if (!SALES_INBOX_MESSAGE_ID.test(id)) throw new SalesInboxError(400, "Invalid Sales message.");
+  if (!id.startsWith("j:")) return { path: null, id };
+  const [, encoded, validity, uid] = id.split(":");
+  return { path: Buffer.from(encoded, "base64url").toString("utf8"), id: `${validity}:${uid}` };
+}
+
 export function parseSalesInboxId(id: string, uidValidity: string) {
   const match = mailboxId.exec(id);
   if (!match || Number(match[2]) > 0xffffffff) throw new SalesInboxError(400, "Invalid Sales message.");
@@ -45,7 +60,7 @@ export function parseSalesInboxId(id: string, uidValidity: string) {
   return Number(match[2]);
 }
 
-function mailboxMessage(message: FetchMessageObject, uidValidity: string) {
+function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: string) {
   const envelope = message.envelope;
   const metadata = imapMessageMetadata(message.headers ?? Buffer.alloc(0), envelope?.subject);
   const classification = classifyMailboxMessage(metadata);
@@ -59,7 +74,8 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string) {
   const replyTo = candidate && addressSchema.safeParse(candidate).success &&
     classification.kind !== "auto_reply" && classification.kind !== "bounce" && messageId ? candidate : null;
   return {
-    id: `${uidValidity}:${message.uid}`,
+    id: salesInboxMessageId(path, uidValidity, message.uid),
+    unread: !!message.flags && !message.flags.has("\\Seen"),
     from: from?.address ?? classification.fromAddress,
     fromName: from?.name ?? null,
     subject: envelope?.subject ?? metadata.subject ?? "",
@@ -71,9 +87,11 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string) {
   };
 }
 
-export function listSalesInbox(search: string, before?: string) {
-  return readMailbox(async (client, validity, highWater, account) => {
-    const last = before ? Math.min(parseSalesInboxId(before, validity) - 1, highWater) : highWater;
+export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox") {
+  const cursor = before ? splitMessageId(before) : null;
+  if (cursor && Boolean(cursor.path) !== (folder === "junk")) throw new SalesInboxError(400, "Invalid Sales mailbox cursor.");
+  return readMailbox(folder, cursor?.path ?? null, async (client, validity, highWater, account, path) => {
+    const last = cursor ? Math.min(parseSalesInboxId(cursor.id, validity) - 1, highWater) : highWater;
     if (!last) return { account, items: [], nextPage: null };
     const found = await client.search({
       uid: `1:${last}`,
@@ -83,13 +101,13 @@ export function listSalesInbox(search: string, before?: string) {
     const uids = found.filter(uid => uid <= last).sort((a, b) => b - a).slice(0, PAGE_SIZE + 1);
     const page = uids.slice(0, PAGE_SIZE);
     const messages = page.length ? await client.fetchAll(page, {
-      uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true,
+      uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, flags: true,
     }, { uid: true }) : [];
     const items = messages.sort((a, b) => b.uid - a.uid).map(message => {
-      const { messageId: _messageId, references: _references, ...row } = mailboxMessage(message, validity);
+      const { messageId: _messageId, references: _references, ...row } = mailboxMessage(message, validity, path);
       return row;
     });
-    return { account, items, nextPage: uids.length > PAGE_SIZE ? `${validity}:${page.at(-1)}` : null };
+    return { account, items, nextPage: uids.length > PAGE_SIZE ? salesInboxMessageId(path, validity, page.at(-1)!) : null };
   });
 }
 
@@ -99,8 +117,9 @@ function bodyParts(root?: MessageStructureObject): MessageStructureObject[] {
 }
 
 export function readSalesInboxMessage(id: string) {
-  return readMailbox(async (client, validity, _highWater, account) => {
-    const uid = parseSalesInboxId(id, validity);
+  const selected = splitMessageId(id);
+  return readMailbox(selected.path ? "junk" : "inbox", selected.path, async (client, validity, _highWater, account, path) => {
+    const uid = parseSalesInboxId(selected.id, validity);
     const message = await client.fetchOne(uid, {
       uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, bodyStructure: true,
     }, { uid: true });
@@ -119,6 +138,6 @@ export function readSalesInboxMessage(id: string) {
         body = part.type === "text/html" ? htmlToPlainText(buffer.toString("utf8")) : buffer.toString("utf8");
       }
     }
-    return { ...mailboxMessage(message, validity), account, body, clipped };
+    return { ...mailboxMessage(message, validity, path), account, body, clipped };
   });
 }

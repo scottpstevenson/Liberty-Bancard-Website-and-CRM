@@ -12,9 +12,19 @@ import {verifyCandidateIdentity} from "./fixtures/candidate-build-identity";
 const identity=await verifyCandidateIdentity();
 const dir="docs/certification/stage3-c3/browser";
 const clientRoot=path.resolve("dist/public");
+const salesFixtureKey = "audit:local::email:9999029";
 const h=await stage3BHttpFixture(async app=>{
+  const { requireRole } = await import("../server/replit_integrations/auth");
+  // The Sales HTTP certification exercises Mailforge's matched message read.
+  // This fixture substitutes only that read to exercise the mounted ownership form without a mailbox.
+  app.get("/api/inbox/sales/1%3A9029", requireRole("admin"), (_req,res)=>res.json({
+    id:"1:9029",kind:"reply",subject:"Fixture follow-up",body:"Fixture reply text",
+    account:"sales@example.test",workSourceKey:salesFixtureKey,
+  }));
   for(const [file,fn] of [["canonical-enrichment","registerCanonicalEnrichmentRoutes"],["prospects","registerProspectsRoutes"],
-    ["campaigns","registerCampaignsRoutes"],["imports","registerImportsRoutes"]]) {
+    ["campaigns","registerCampaignsRoutes"],["imports","registerImportsRoutes"],
+    ["inbox-ownership","registerInboxOwnershipRoutes"],
+    ["sales-inbox","registerSalesInboxRoutes"],["sent-email","registerSentEmailRoutes"],["intake-center","registerIntakeCenterRoutes"]]) {
     const module=await import(`../server/routes/${file}.ts`);module[fn](app);
   }
   app.use("/api",(_req,res)=>res.status(501).json({message:"Source not registered in this isolated C3 fixture"}));
@@ -210,6 +220,51 @@ try{
   check(await count('[data-testid="tab-outbound-campaigns"][data-state="active"]')===1,"Back shows the previous outbound tab as active");
   check(Number(await b.evaluate("history.length"))>=lengthBefore,"history entries were added rather than replaced");
   check(b.exceptions.length===0,"no uncaught browser exceptions in the Businesses and tab-history checks");
+
+  // Updated operator entry points remain reachable and fit on a phone width.
+  await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await b.navigate("/dashboard/outbound-center?tab=release");
+  await until(async()=>await count('[data-testid="tab-outbound-release"][data-state="active"]') === 1
+    && await count('[data-testid="release-panel"]') === 1,"direct Campaigns release entrance");
+  check(await overflow()<=1,"Campaigns release fits a phone viewport");
+  await b.screenshot("campaign-release-phone");
+  await b.navigate("/dashboard/intake?tab=forms&intakeQueue=overdue");
+  await b.waitFor(/Intake Center/);
+  check(await overflow()<=1,"Intake priorities fit a phone viewport");
+  await b.navigate("/dashboard/comms-hub?view=sales&salesFolder=junk");
+  await b.waitFor(/Sales inbox/);
+  check(await b.evaluate(`[...document.querySelectorAll('[aria-label="Sales mailbox folders"] button[aria-pressed="true"]')]
+    .some(button => button.textContent.trim() === "Junk")`),"Sales Junk opens from a shared link");
+  check(await overflow()<=1,"Sales inbox fits a phone viewport");
+  const [salesContact] = (await h.pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,record_class)
+    VALUES ('Sales','Fixture',$1,'+12025550159','production') RETURNING id`, [`${tag}@example.test`])).rows;
+  await h.pool.query(`INSERT INTO inbox_items (source_namespace,source_item_id,source_item_type,source_body,contact_id)
+    VALUES ('audit:local','email:9999029','email','Fixture reply',$1)`, [salesContact.id]);
+  await b.navigate("/dashboard/comms-hub?view=sales&salesMessage=1%3A9029");
+  await b.waitFor(/Reply follow-up/);
+  await b.click("article details summary");
+  await until(async()=>await b!.evaluate(`Boolean(document.querySelector('[aria-label="Reply owner"] option[value="${h.userId("admin")}"]'))`),
+    "eligible reply owners load");
+  await b.evaluate(`(() => {
+    const owner = document.querySelector('[aria-label="Reply owner"]');
+    owner.value = ${JSON.stringify(h.userId("admin"))};
+    owner.dispatchEvent(new Event("change", { bubbles: true }));
+    const status = document.querySelector('[aria-label="Reply status"]');
+    status.value = "waiting";
+    status.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await b.click('article details button[type="submit"]');
+  await b.waitFor(/Follow-up saved/);
+  const [salesWork] = (await h.pool.query(`SELECT owner_id,status FROM inbox_items WHERE source_namespace='audit:local' AND source_item_id='email:9999029'`)).rows;
+  check(salesWork?.owner_id === h.userId("admin") && salesWork.status === "waiting","Sales reply follow-up persists through the mounted browser");
+  check(await overflow()<=1,"Sales reply follow-up fits a phone viewport");
+  await b.navigate("/free-smart-terminal#equipment-inquiry");
+  await b.waitFor(/Tell us about your checkout/);
+  check(await count("#equipment-inquiry")===1 && await overflow()<=1,"Equipment inquiry fits a phone viewport");
+  await b.navigate("/upload-statement");
+  await b.waitFor(/statement review/i);
+  check(await count('input[type="file"]')===1 && await overflow()<=1,"Statement upload fits a phone viewport");
+  check(b.exceptions.length===0,"updated operator workflows and public forms rendered without uncaught exceptions");
 
   // ── 8. Non-admin roles through real sessions: merchants and partners never see Prospecting aggregates ──
   const deniedRoles:Record<string,string>={};

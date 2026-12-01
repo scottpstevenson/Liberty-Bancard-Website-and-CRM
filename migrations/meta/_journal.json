@@ -2821,6 +2821,13 @@
       "when": 1800400330013,
       "tag": "0399_ghl_booking_consent_and_staff_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 403,
+      "version": "7",
+      "when": 1800400330014,
+      "tag": "0400_email_engagement_signals",
+      "breakpoints": true
     }
   ]
 }

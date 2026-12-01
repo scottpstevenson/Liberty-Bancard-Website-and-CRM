@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import http from "node:http";
 import { Readable } from "node:stream";
 import { assertDisposableTestInfrastructure } from "../test-infrastructure-guard";
@@ -20,13 +20,19 @@ Object.assign(process.env, {
   SFP_COLD_SMTP_PASS: "disposable-fixture-only",
   SFP_COLD_SMTP_PORT: "465",
   SFP_COLD_ACCOUNT_CAP_ONLY_FOR: account,
+  EMAIL_ENGAGEMENT_TRACKING_ENABLED: "true",
+  EMAIL_ENGAGEMENT_TRACKING_SECRET: "local-fixture-email-engagement-key-no-live-access",
 });
 
 const { pool } = await import("../../server/db");
 const { storage } = await import("../../server/storage");
 const { registerSalesInboxRoutes } = await import("../../server/routes/sales-inbox");
-const { registerSentEmailRoutes } = await import("../../server/routes/sent-email");
-const { recordSfpMailforgeBounce, recordSfpMailforgeReply } = await import("../../server/services/sfp-sales-reply");
+const { registerInboxOwnershipRoutes } = await import("../../server/routes/inbox-ownership");
+const { registerEmailEngagementRoutes, registerSentEmailRoutes } = await import("../../server/routes/sent-email");
+const { addEmailEngagement } = await import("../../server/services/email-engagement");
+const { createSecurityMiddleware } = await import("../../server/lib/security");
+const { recordSfpMailforgeBounce, recordSfpMailforgeReply, recordSfpSalesReply } = await import("../../server/services/sfp-sales-reply");
+const { pollSalesImapOnce, salesImapReaderReady } = await import("../../server/services/sfp-sales-imap-reader");
 const { imapMessageMetadata } = await import("../../server/services/sfp-imap-message");
 const { ImapFlow } = await import("imapflow");
 const { default: nodemailer } = await import("nodemailer");
@@ -65,22 +71,25 @@ nodemailer.createTransport = ((options: any) => {
 }) as typeof nodemailer.createTransport;
 
 const app = express();
+app.use(createSecurityMiddleware(["https://libertybancard.com"], "production").helmet);
 app.use(express.json());
 app.use((req: any, _res, next) => {
   const role = req.headers["x-test-role"];
   req.isAuthenticated = () => !!role;
-  req.user = role ? { id: "sales-inbox-cert", role } : undefined;
+  req.user = role ? { id: "sales-inbox-cert", role, authEpoch: 0, accountVersion: 1 } : undefined;
   next();
 });
+registerEmailEngagementRoutes(app);
 registerSalesInboxRoutes(app);
 registerSentEmailRoutes(app);
+registerInboxOwnershipRoutes(app);
 const server = http.createServer(app);
 await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
 const port = (server.address() as { port: number }).port;
-async function call(path: string, role: string | null, body?: object) {
+async function call(path: string, role: string | null, body?: object, method = body ? "POST" : "GET") {
   const headers = { ...(role ? { "x-test-role": role } : {}), ...(body ? { "Content-Type": "application/json" } : {}) };
   const result = await fetch(`http://127.0.0.1:${port}${path}`, {
-    method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined,
+    method, headers, body: body ? JSON.stringify(body) : undefined,
   });
   return { status: result.status, data: await result.json() };
 }
@@ -108,7 +117,7 @@ try {
   assert.equal((await call("/api/inbox/sales/1%3A1", "admin")).data.body, "Plain fixture text.");
 
   const send = (body: object) => call("/api/inbox/sales/1%3A1/send", "admin", body);
-  const reply = { requestId: randomUUID(), action: "reply", body: "<b>Plain reply</b>" };
+  const reply = { requestId: randomUUID(), action: "reply", body: "<b>Plain reply</b>\nBook at https://libertybancard.com/book." };
   assert.equal((await send({ ...reply, to: "override@example.test" })).status, 400);
   assert.equal((await send(reply)).status, 409, "An unverified staff account cannot use the self-reply path");
   await pool.query("UPDATE users SET email_verified=now() WHERE id='sales-inbox-cert'");
@@ -129,6 +138,49 @@ try {
   assert.equal(wire[0].inReplyTo, sender);
   assert.equal(wire[0].subject, "Re: Fixture statement question");
   assert.match(wire[0].html, /&lt;b&gt;Plain reply&lt;\/b&gt;/);
+  const pixel = wire[0].html.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
+  const click = wire[0].html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
+  assert.ok(pixel && click);
+  const visit = (url: string, options?: RequestInit) => fetch(
+    'http://127.0.0.1:' + port + new URL(url).pathname, { redirect: "manual", ...options },
+  );
+  assert.equal((await visit(pixel, { method: "HEAD" })).status, 200);
+  assert.equal((await visit(pixel, { headers: { "Sec-Purpose": "prefetch" } })).status, 200);
+  assert.equal((await visit(click, { headers: { "Sec-Purpose": "prefetch" } })).status, 302);
+  assert.equal((await pool.query("SELECT count(*)::int as n FROM email_engagement_signals")).rows[0].n, 0);
+  const pixelResponse = await visit(pixel);
+  assert.equal(pixelResponse.headers.get("content-type"), "image/gif");
+  assert.equal(pixelResponse.headers.get("cross-origin-resource-policy"), "cross-origin");
+  assert.equal((await visit(click)).headers.get("location"), "https://libertybancard.com/book");
+  await visit(pixel);
+  await visit(click);
+  const invalidTarget = Buffer.from("//example.test/other").toString("base64url");
+  assert.equal((await visit(click.replace(/\/[^/]+$/, "/" + invalidTarget))).status, 404);
+  assert.equal((await pool.query("SELECT count(*)::int as n FROM email_engagement_signals")).rows[0].n, 2);
+  const clicked = await call("/api/inbox/sent-email?status=clicked", "admin");
+  assert.equal(clicked.data.items[0].id, sentReply.data.receiptId);
+  assert.ok(clicked.data.items[0].openedAt && clicked.data.items[0].clickedAt);
+
+  const campaignId = (await pool.query(`INSERT INTO outbound_messages (to_email, subject, channel, status)
+    VALUES ('campaign@fixture.test', 'Campaign tracking fixture', 'email', 'queued') RETURNING id`)).rows[0].id;
+  const campaign = addEmailEngagement({
+    html: '<a href="https://libertybancard.com/upload-statement?utm_source=email">Review</a>'
+      + '<a href="https://libertybancard.com/unsubscribe?t=fixture">Unsubscribe</a>'
+      + '<a href="https://libertybancard.com/activate-portal#token=fixture">Activate</a>',
+    text: "Review: https://libertybancard.com/upload-statement?utm_source=email",
+  }, { source: "campaign", id: campaignId });
+  const campaignClick = campaign.html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
+  assert.ok(campaignClick && campaign.text?.includes(campaignClick));
+  assert.match(campaign.html, /href="https:\/\/libertybancard\.com\/unsubscribe\?t=fixture"/);
+  assert.match(campaign.html, /href="https:\/\/libertybancard\.com\/activate-portal#token=fixture"/);
+  await visit(campaignClick);
+  assert.deepEqual((await call("/api/inbox/sent-email?status=clicked&search=Campaign", "admin")).data.items, []);
+  await pool.query("UPDATE outbound_messages SET status='sent', sent_at=now() AT TIME ZONE 'UTC' WHERE id=$1", [campaignId]);
+  assert.equal((await visit(campaignClick)).headers.get("location"), "https://libertybancard.com/upload-statement?utm_source=email");
+  const [clickedCampaign] = (await call("/api/inbox/sent-email?status=clicked&search=Campaign", "admin")).data.items;
+  assert.equal(clickedCampaign.source, "campaign");
+  assert.equal(clickedCampaign.id, campaignId);
+  assert.ok(clickedCampaign.clickedAt);
 
   const forward = { requestId: randomUUID(), action: "forward", body: "Please see below", to: forwardTo };
   const sentForward = await send(forward);
@@ -152,21 +204,77 @@ try {
   assert.equal((await call("/api/inbox/sent-email?search=statement", "manager")).data.items.length, 0);
 
   const prospect = "reply@fixture.test";
-  const contact = (await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone)
-    VALUES ('Reply','Fixture',$1,'+12025550151') RETURNING id`, [prospect])).rows[0].id;
+  const contact = (await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,record_class,assigned_to)
+    VALUES ('Reply','Fixture',$1,'+12025550151','production','existing-fixture-owner@example.test') RETURNING id`, [prospect])).rows[0].id;
   const outboundId = "<known-manual-outbound@meetlibertybancard.com>";
   await pool.query(`INSERT INTO outbound_send_log (idempotency_key, contact_id, channel, from_address,
     to_address, subject, provider_message_id, status, sent_at)
     VALUES ('sales-inbox:reply-fixture',$1,'email_smtp',$2,$3,'Follow-up test',$4,'sent',now()-interval '1 minute')`,
   [contact, account, prospect, outboundId]);
-  const replyHeaders = imapMessageMetadata(Buffer.from(`From: ${prospect}\r\nIn-Reply-To: ${outboundId}\r\nSubject: Re: Follow-up test\r\n`));
+  const rawReply = (messageId: string) => Buffer.from(`From: ${prospect}\r\nMessage-ID: <${messageId}@fixture.test>\r\nIn-Reply-To: ${outboundId}\r\nSubject: Re: Follow-up test\r\n`);
+  const replyHeaders = imapMessageMetadata(rawReply("first"));
   assert.equal(await recordSfpMailforgeReply(account, {
-    providerMessageId: "1:2", threadId: null, receivedAt: new Date(), headers: replyHeaders, recipientHeaders: [],
+    providerMessageId: "1:1", threadId: null, receivedAt: new Date(), headers: replyHeaders, recipientHeaders: [],
   }, new Date()), "applied");
+  process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT = staff;
+  assert.equal(await recordSfpSalesReply(staff, {
+    providerMessageId: "GmailCopy", threadId: "forwarded", receivedAt: new Date(),
+    headers: replyHeaders, recipientHeaders: [account],
+  }, new Date()), "duplicate", "Gmail and Mailforge share identity for the same RFC reply");
+  await pool.query(`UPDATE communication_events SET external_message_id=$2, metadata=metadata #- '{sfp,messageKey}'
+    WHERE contact_id=$1 AND automation_stop_reason='sfp_sales_reply'`,
+    [contact, createHash("sha256").update(`sfp-mailforge_imap:${account}:1:1`).digest("hex")]);
+
+  let folder = "";
+  const second = { ...fixture, uid: 2, headers: rawReply("second"), internalDate: new Date() };
+  const firstCopy = { ...fixture, headers: rawReply("first"), internalDate: new Date() };
+  ImapFlow.prototype.list = async () => [
+    { path: "Junk", pathAsListed: "Junk", name: "Junk", delimiter: "/", parent: [], parentPath: "", flags: new Set(), specialUse: "\\Junk", listed: true, subscribed: true },
+  ];
+  ImapFlow.prototype.getMailboxLock = async function (path, options) {
+    assert.equal(options?.readOnly, true);
+    folder = path;
+    Object.assign(this, { mailbox: { uidValidity: 1n, uidNext: path === "Junk" ? 3 : 2 } });
+    return { path, release() {} };
+  };
+  ImapFlow.prototype.search = async () => folder === "Junk" ? [1, 2] : [1];
+  ImapFlow.prototype.fetchAll = async () => folder === "Junk"
+    ? [{ seq: 1, ...firstCopy }, { seq: 2, ...second }]
+    : [{ seq: 1, ...firstCopy }];
+  const poll = await pollSalesImapOnce();
+  assert.deepEqual({ status: poll.status, scanned: poll.scanned, replies: poll.replies, duplicates: poll.duplicates },
+    { status: "polled", scanned: 3, replies: 1, duplicates: 2 }, "Junk and Inbox have separate cursors and share message identity");
+  assert.equal(await salesImapReaderReady(), true);
+  assert.equal((await pollSalesImapOnce()).scanned, 0, "Both folder cursors persist");
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM communication_events
+    WHERE contact_id=$1 AND automation_stop_reason='sfp_sales_reply'`, [contact])).rows[0].n, 2,
+    "Two distinct replies to the same sent email are tracked individually");
   const replied = await call("/api/inbox/sent-email?search=follow-up&status=replied", "admin");
   assert.equal(replied.status, 200);
   assert.equal(replied.data.items.length, 1);
   assert.ok(replied.data.items[0].repliedAt);
+  const junkId = `j:${Buffer.from("Junk").toString("base64url")}:1:2`;
+  ImapFlow.prototype.fetchOne = async uid => Number(uid) === 2 ? { seq: 2, ...second } : { seq: 1, ...firstCopy };
+  const opened = await call(`/api/inbox/sales/${encodeURIComponent(junkId)}`, "admin");
+  assert.equal(opened.status, 200);
+  assert.equal(opened.data.contactId, contact);
+  assert.match(opened.data.workSourceKey, /^audit:local::email:\d+$/);
+  const work = `/api/inbox/items/${encodeURIComponent(opened.data.workSourceKey)}/ownership`;
+  const initialWork = await call(work, "admin");
+  assert.equal(initialWork.data.ownerId, null);
+  const change = { commandId: randomUUID(), expectedVersion: initialWork.data.version,
+    expectedActorId: "sales-inbox-cert", expectedAccountVersion: 1,
+    ownerId: "sales-inbox-cert", status: "waiting" };
+  assert.equal((await call(work, null, change, "PATCH")).status, 401);
+  const saved = await call(work, "admin", change, "PATCH");
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.item.ownerId, change.ownerId);
+  assert.equal((await call(work, "admin", change, "PATCH")).data.replayed, true);
+  assert.equal((await call(work, "admin", { ...change, commandId: randomUUID() }, "PATCH")).status, 409);
+  await call(`/api/inbox/sales/${encodeURIComponent(junkId)}`, "admin");
+  assert.equal((await call(work, "admin")).data.status, "waiting");
+  assert.equal((await pool.query("SELECT assigned_to FROM contacts WHERE id=$1", [contact])).rows[0].assigned_to, "existing-fixture-owner@example.test");
+  assert.equal(wire.length, 2, "Assigning a reply produces no email");
   assert.equal(getBlockedCertificationNetworkAttemptCount(), 0);
   console.log("PASS Sales inbox, reply and forward receipts, access, tracking, pauses and shared 200/day cap");
 } finally {

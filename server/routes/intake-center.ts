@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {pool} from '../db';
 import {requireRole} from '../replit_integrations/auth';
 import {serverError} from '../utils/server-error';
-import {intakeKinds,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask} from '../services/intake-center';
+import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask} from '../services/intake-center';
 const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
@@ -17,8 +17,9 @@ export function registerIntakeCenterRoutes(app:Express){
  });
  app.get('/api/intake-center/triage/:kind',requireRole('admin','manager'),async(req,res)=>{
   const kind=z.enum(intakeKinds).safeParse(req.params.kind);
-  if(!kind.success)return res.status(400).json({message:'Invalid intake category.'});
-  try {res.json(await listRecentIntakeTriage(kind.data,(req.user as any).role==='admin'));}
+  const view=z.enum(intakeTriageViews).safeParse(req.query.view??'recent');
+  if(!kind.success||!view.success)return res.status(400).json({message:'Invalid intake category or queue.'});
+  try {res.json(await listRecentIntakeTriage(kind.data,(req.user as any).role==='admin',view.data));}
   catch(e){serverError(res,e);}
  });
  app.get('/api/intake-center/status',requireRole('admin','manager'),async(_req,res)=>{try{res.json(await intakeAutomationStatus());}catch(e){serverError(res,e);}});

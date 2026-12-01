@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
+import { useUrlParam } from "@/hooks/use-url-param";
 
 type Receipt = {
   id: number;
@@ -18,8 +19,10 @@ type Receipt = {
   sentAt: string | null;
   deliveredAt: string | null;
   openedAt: string | null;
+  clickedAt?: string | null;
   bouncedAt: string | null;
   repliedAt: string | null;
+  salesMessageId?: string | null;
   groupName: string | null;
   step: number | null;
 };
@@ -27,15 +30,26 @@ type Receipt = {
 type ReceiptPage = { items: Receipt[]; nextPage: string | null };
 const filters = [
   { id: "all", label: "All email" },
+  { id: "opened", label: "Open signal" },
+  { id: "clicked", label: "Click signal" },
   { id: "replied", label: "Replied" },
   { id: "bounced", label: "Bounced" },
   { id: "failed", label: "Failed" },
 ] as const;
 
-const absoluteTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+const absoluteTime = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "numeric",
+  timeZone: "America/New_York", timeZoneName: "short",
+});
 
 function displayTime(value: string) {
   return absoluteTime.format(new Date(value));
+}
+function ReplyLink({ id }: { id?: string | null }) {
+  if (!id) return null;
+  const folder = id.startsWith("j:") ? "&salesFolder=junk" : "";
+  return <a className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-primary underline underline-offset-4"
+    href={`/dashboard/comms-hub?view=sales${folder}&salesMessage=${encodeURIComponent(id)}`}>Read reply <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>;
 }
 
 function DeliveryState({ receipt }: { receipt: Receipt }) {
@@ -73,12 +87,14 @@ function ReceiptRow({ receipt }: { receipt: Receipt }) {
         <DeliveryState receipt={receipt} />
         {receipt.bouncedAt && <time dateTime={receipt.bouncedAt} className="mt-0.5 block text-xs text-muted-foreground">{displayTime(receipt.bouncedAt)}</time>}
         {receipt.openedAt && <time dateTime={receipt.openedAt} className="mt-0.5 block text-xs text-muted-foreground">Open signal · {displayTime(receipt.openedAt)}</time>}
+        {receipt.clickedAt && <time dateTime={receipt.clickedAt} className="mt-0.5 block text-xs text-muted-foreground">Click signal · {displayTime(receipt.clickedAt)}</time>}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
         {receipt.repliedAt ? (
           <>
             <span className="inline-flex items-center gap-1.5 font-medium"><Reply className="size-3.5 text-primary" aria-hidden="true" /> Replied</span>
             <time className="mt-0.5 block text-xs text-muted-foreground" dateTime={receipt.repliedAt}>{displayTime(receipt.repliedAt)}</time>
+            <ReplyLink id={receipt.salesMessageId} />
           </>
         ) : <span className="text-muted-foreground">—</span>}
       </td>
@@ -115,26 +131,27 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
         {receipt.bouncedAt && <time dateTime={receipt.bouncedAt} className="text-muted-foreground">{displayTime(receipt.bouncedAt)}</time>}
         {receipt.sentAt && <time dateTime={receipt.sentAt} className="text-muted-foreground">{displayTime(receipt.sentAt)}</time>}
         {receipt.openedAt && <time dateTime={receipt.openedAt} className="text-muted-foreground">Open signal · {displayTime(receipt.openedAt)}</time>}
+        {receipt.clickedAt && <time dateTime={receipt.clickedAt} className="text-muted-foreground">Click signal · {displayTime(receipt.clickedAt)}</time>}
         {receipt.repliedAt && <time dateTime={receipt.repliedAt} className="inline-flex items-center gap-1 text-primary"><Reply className="size-3.5" aria-hidden="true" /> Replied {displayTime(receipt.repliedAt)}</time>}
+        <ReplyLink id={receipt.salesMessageId} />
       </div>
     </li>
   );
 }
 
 export default function SentEmail() {
-  const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<typeof filters[number]["id"]>("all");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(draft.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [draft]);
+  const [search, setSearch] = useUrlParam("sentSearch", "", raw => raw.length <= 160 ? raw : undefined, { history: "replace" });
+  const [draft, setDraft] = useState(search);
+  const [status, setStatus] = useUrlParam<typeof filters[number]["id"]>("sentStatus", "all", raw => filters.find(filter => filter.id === raw)?.id);
+  const [receipt, setReceipt] = useUrlParam("sentReceipt", "", raw => /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647 ? raw : undefined);
+  useEffect(() => setDraft(search), [search]);
 
   const query = useCrmInfiniteQuery<ReceiptPage>({
-    queryKey: ["/api/inbox/sent-email", search, status],
+    queryKey: ["/api/inbox/sent-email", search, status, receipt],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({ search, status });
+      if (receipt) params.set("receipt", receipt);
       if (typeof pageParam === "string") params.set("before", pageParam);
       const response = await apiRequest("GET", `/api/inbox/sent-email?${params}`, undefined, undefined, signal);
       return await response.json();
@@ -154,14 +171,19 @@ export default function SentEmail() {
         <div>
           <h1 id="sent-email-title" className="text-2xl font-semibold tracking-tight">Sent Emails</h1>
           <p className="mt-1 text-sm text-muted-foreground">Search Sales, sequence and campaign email.</p>
+          {receipt && <Button variant="outline" className="mt-3 min-h-11" onClick={() => setReceipt("")}>Show all sent email</Button>}
         </div>
       </header>
 
       <div className="mt-6 overflow-hidden rounded-xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-          <form onSubmit={submitSearch} role="search" aria-label="Search sent email" className="relative w-full sm:max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input aria-label="Recipient, sender, or subject" type="search" maxLength={160} className="pl-9" value={draft} onChange={event => setDraft(event.target.value)} placeholder="Search by email address or subject" />
+          <form onSubmit={submitSearch} role="search" aria-label="Search sent email" className="flex w-full gap-2 sm:max-w-md">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input aria-label="Recipient, sender, or subject" type="search" maxLength={160} className="min-h-11 pl-9" value={draft}
+                onChange={event => { setDraft(event.target.value); if (!event.target.value) setSearch(""); }} placeholder="Email address or subject" />
+            </div>
+            <Button variant="outline" size="sm" className="min-h-11" type="submit">Search</Button>
           </form>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by outcome">
             {filters.map(filter => <Button key={filter.id} variant={filter.id === status ? "secondary" : "ghost"}
@@ -193,7 +215,7 @@ export default function SentEmail() {
             </div>
           </>}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <p>Accepted means the sending provider accepted the email. Delivery and replies appear when confirmed.</p>
+          <p>Accepted means the sending provider accepted the email. Mail apps and security scanners can trigger open and click signals.</p>
           {query.hasNextPage && <Button size="sm" variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : query.isFetchNextPageError ? "Retry loading more" : "Load more"}</Button>}
         </footer>
       </div>

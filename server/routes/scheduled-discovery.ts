@@ -3,7 +3,7 @@ import type {Express,Request,Response} from 'express';
 import {z} from 'zod';
 import {isDashboardUser,requireRole} from '../replit_integrations/auth';
 import {serverError} from '../utils/server-error';
-import {initializeDiscoveryDefinitions,discoveryStatus,discoveryRunDetail,createDiscoveryRun,updateDiscoverySchedule,updateDiscoveryDefinition,recordDiscoveryCoverage,requestRetainedDiscoveryImport,reconcileDiscoverySubmission} from '../services/scheduled-discovery/service';
+import {initializeDiscoveryDefinitions,discoveryStatus,discoveryRunDetail,compareDiscoveryYield,readDiscoveryReceiptReview,createDiscoveryRun,updateDiscoverySchedule,updateDiscoveryDefinition,recordDiscoveryCoverage,requestRetainedDiscoveryImport,reconcileDiscoverySubmission} from '../services/scheduled-discovery/service';
 import {validateTimezone} from '../services/scheduled-discovery/policy';
 const uuid=z.string().uuid();const actor=(req:Request)=>String((req.user as any).id);
 const schedule=z.object({enabled:z.boolean(),monthlyBudgetUsd:z.number().min(0).max(50).multipleOf(0.01).optional(),dailyDispatchCount:z.number().int().min(1).max(1000),repeatDays:z.number().int().min(1).max(365),timezone:z.string().min(1).max(80).refine(v=>{try{validateTimezone(v);return true;}catch{return false;}},'Invalid IANA timezone')}).strict();
@@ -25,6 +25,8 @@ export function registerScheduledDiscoveryRoutes(app:Express){
   await updateOutscraperMonthlyBudget(actor(req),input);return readOutscraperMonthlyBudget();
  }));
  app.get('/api/scheduled-discovery',isDashboardUser,requireRole('admin','manager'),handle(req=>discoveryStatus(z.string().max(100).parse(req.query.filter??''),z.coerce.number().int().min(1).max(1000).parse(req.query.page??1))));
+ app.get('/api/scheduled-discovery/compare',isDashboardUser,requireRole('admin','manager'),handle(()=>compareDiscoveryYield()));
+ app.get('/api/scheduled-discovery/receipt-review',isDashboardUser,requireRole('admin'),handle(()=>readDiscoveryReceiptReview()));
  app.get('/api/scheduled-discovery/runs/:id',isDashboardUser,requireRole('admin','manager'),handle(req=>discoveryRunDetail(uuid.parse(req.params.id),z.coerce.number().int().min(0).max(100).parse(req.query.offset??0))));
  app.post('/api/scheduled-discovery/initialize',isDashboardUser,requireRole('admin'),handle(req=>initializeDiscoveryDefinitions(actor(req))));
  app.put('/api/scheduled-discovery/schedule',isDashboardUser,requireRole('admin'),handle(req=>updateDiscoverySchedule(actor(req),schedule.parse(req.body))));

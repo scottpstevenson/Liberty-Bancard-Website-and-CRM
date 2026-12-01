@@ -17,6 +17,7 @@ export interface ReleaseReviewRecipient {
   county: string | null;
   vertical: string | null;
   sequence: string;
+  copyPublishedAt?: string | null;
   kind: "new" | "continuation";
 }
 
@@ -81,35 +82,39 @@ export function ReleaseRecipientReview({ recipients, verifiedSubjects }: {
 }) {
   const headingId = useId();
   const [selected, setSelected] = useState<ReleaseReviewRecipient | null>(null);
+  const publishedDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" });
   if (recipients.length === 0) return null;
   return (
     <section className="mt-4 space-y-2" aria-labelledby={headingId} data-testid="release-recipient-roster">
       <h3 id={headingId} className="text-sm font-semibold">{verifiedSubjects ? "Verified held recipients" : "Selected recipients"}</h3>
       <p className="text-xs text-muted-foreground">Open a recipient to preview their release email and compare premium drafts.</p>
-      <div className="max-h-[28rem] overflow-auto rounded-md border">
-        <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-muted text-xs">
+      <div className="max-h-[28rem] overflow-auto rounded-lg border">
+        <table className="block w-full text-left text-sm sm:table">
+          <thead className="sr-only bg-muted text-xs sm:not-sr-only sm:sticky sm:top-0 sm:table-header-group">
             <tr><th scope="col" className="px-3 py-2">Recipient</th><th scope="col" className="px-3 py-2">Business</th><th scope="col" className="px-3 py-2">Sequence</th><th scope="col" className="px-3 py-2">Email</th></tr>
           </thead>
-          <tbody>
+          <tbody className="block sm:table-row-group">
             {recipients.map(recipient => (
-              <tr key={recipient.enrollmentId} className="border-t" data-testid="release-recipient-row">
-                <td className="px-3 py-2">
-                  <p>{recipient.name ?? "Name unavailable"}</p>
+              <tr key={recipient.enrollmentId} className="grid border-b px-1 py-2 last:border-b-0 sm:table-row sm:border-b-0 sm:border-t" data-testid="release-recipient-row">
+                <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
+                  <p className="font-medium">{recipient.name ?? "Name unavailable"}</p>
                   <p className="break-all text-xs text-muted-foreground">{recipient.email}</p>
-                  <p className="text-xs text-muted-foreground">Enrollment {recipient.enrollmentId}</p>
+                  <details className="mt-1 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">Record details</summary>
+                    <p>Enrollment {recipient.enrollmentId}</p>
+                  </details>
                 </td>
-                <td className="px-3 py-2">
+                <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   <p>{recipient.business}</p>
                   <p className="text-xs text-muted-foreground">{[recipient.county, recipient.vertical].filter(Boolean).join(" · ")}</p>
                 </td>
-                <td className="px-3 py-2">
+                <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   <p>{recipient.sequence}</p>
-                  <p className="text-xs text-muted-foreground">{recipient.kind === "continuation" ? "Continuing" : "First email"} · Touch {recipient.currentStep + 1}</p>
+                  <p className="text-xs text-muted-foreground">Next step · Email {recipient.currentStep + 1}{recipient.copyPublishedAt && ` · Copy published ${publishedDate.format(new Date(recipient.copyPublishedAt))}`}</p>
                 </td>
-                <td className="px-3 py-2">
+                <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   {verifiedSubjects?.has(recipient.enrollmentId) && <p className="mb-1 text-xs">{verifiedSubjects.get(recipient.enrollmentId)}</p>}
-                  <Button size="sm" variant="outline" aria-label={`Preview email for ${recipient.email}`} onClick={() => setSelected(recipient)}>Preview</Button>
+                  <Button size="sm" className="min-h-11" variant="outline" aria-label={`Preview email for ${recipient.email}`} onClick={() => setSelected(recipient)}>Preview</Button>
                 </td>
               </tr>
             ))}

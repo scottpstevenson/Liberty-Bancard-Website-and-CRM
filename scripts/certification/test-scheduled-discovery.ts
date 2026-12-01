@@ -108,6 +108,12 @@ try{
  check(coverage.definition_revision===defs[3].revision&&coverage.area_key===defs[3].area_key,'T09 manual coverage pins exact revision and area');
  const {verifyDiscoveryDownstream}=await import('./fixtures/task2161-downstream');
  await verifyDiscoveryDownstream(pool,Number(await scalar("SELECT id FROM businesses WHERE google_place_id='task2161-place'")),actor);checks++;
+ const runYield=(await service.discoveryRunDetail(pilot.id)).downstream;
+ check(runYield.importedBusinesses===2&&runYield.validatedBusinesses===1&&runYield.businessesWithVerifiedContact>=1,
+  'Retained run reports its own businesses through verified links and fresh validation');
+ const compared = (await service.compareDiscoveryYield()).runs.find(run => run.id === pilot.id);
+ check(compared?.search&&compared.verifiedBusinesses===runYield.businessesWithVerifiedContact&&compared.bookedBusinesses===0,
+  'Recent search comparison uses the retained query and exact cohort, including explicit zero observed bookings');
  // Real process death/restart exercises persisted records rather than exception-only recovery.
  await q('CREATE TABLE task2161_fake_requests(id serial PRIMARY KEY,path text NOT NULL)');
  const worker=(point='')=>new Promise<number>((resolve,reject)=>{

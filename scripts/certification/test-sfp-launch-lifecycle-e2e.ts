@@ -315,7 +315,12 @@ try {
   check(capView.identityRemaining === 2 && capView.remaining === 2, "Capacity is the selected sender's own limit, not the global ceiling of 200");
   const capRelease = await releaseAll(10, 24, "cap-1");
   check(capRelease.p.size === 2 && capRelease.p.dailyCapacityRemaining === 2 && capRelease.release.enrollmentIds.length === 2, "A 30/day-class sender cannot be released beyond its remaining capacity");
+  process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED = "true";
+  process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET = "local-fixture-email-engagement-key-no-live-access";
   await tick();
+  delete process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED;
+  delete process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET;
+  check(captured.every(email => email.data.replace(/=\r\n/g, "").includes("/email-engagement/open/")), "Released SFP emails carry an open signal when enabled");
   const sentNow = cap.filter(r => sentTo(r.email) === 1).length;
   check(sentNow === 2, "Both admitted first touches send");
   const after = await capacityLib.readSenderCapacity();

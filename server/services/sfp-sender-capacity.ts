@@ -65,6 +65,7 @@ export interface SenderCapacity {
   globalRemaining: number;
   /** Released messages that will be due within 24 hours and are not yet sent. */
   committedNext24h: number;
+  scheduledByDay?: Array<{ day: string; nextSteps: number }>;
   /** Messages that may still be admitted today. */
   remaining: number;
   limitedBy: "no_selected_sender" | "sender_unusable" | "sender_limit" | "global_ceiling" | "committed_messages" | "none";
@@ -83,12 +84,16 @@ export async function readSenderCapacity(now: Date = new Date()): Promise<Sender
   const identityRemaining = identityLimit === null ? null
     : sender?.usable ? Math.max(0, identityLimit - identityUsedElsewhere - identityUsedByLaunch) : 0;
   const globalRemaining = Math.max(0, globalCeiling - globalUsed);
-  const committed = await pool.query(
-    `SELECT count(*)::int AS n FROM sequence_enrollments e JOIN follow_up_sequences q ON q.id=e.sequence_id
+  const committed = await pool.query<{ day: string; n: number; dueWithin24h: number }>(
+    `SELECT GREATEST($2::date, ((e.next_action_at AT TIME ZONE 'UTC') AT TIME ZONE 'America/New_York')::date)::text AS day,
+        count(*)::int AS n,
+        count(*) FILTER(WHERE e.next_action_at IS NULL OR e.next_action_at <= $1::timestamptz + INTERVAL '24 hours')::int AS "dueWithin24h"
+      FROM sequence_enrollments e JOIN follow_up_sequences q ON q.id=e.sequence_id
       WHERE e.status='active' AND COALESCE(e.metadata,'{}'::jsonb) ? 'canonicalRelease'
-        AND (e.next_action_at IS NULL OR e.next_action_at <= $1::timestamptz + INTERVAL '24 hours')
-        AND q.sequence_family LIKE 'sfp-v2-cold-%'`, [now.toISOString()]);
-  const committedNext24h = Number(committed.rows[0]?.n ?? 0);
+        AND (e.next_action_at IS NULL OR (e.next_action_at AT TIME ZONE 'UTC') < (($2::date + 7)::timestamp AT TIME ZONE 'America/New_York'))
+        AND q.sequence_family LIKE 'sfp-v2-cold-%'
+      GROUP BY 1 ORDER BY 1`, [now.toISOString(), day]);
+  const committedNext24h = committed.rows.reduce((total, row) => total + row.dueWithin24h, 0);
   const hard = sender?.usable ? Math.min(identityRemaining ?? globalRemaining, globalRemaining) : 0;
   const remaining = Math.max(0, hard - committedNext24h);
   const limitedBy: SenderCapacity["limitedBy"] = !sender ? "no_selected_sender" : !sender.usable ? "sender_unusable"
@@ -98,6 +103,7 @@ export async function readSenderCapacity(now: Date = new Date()): Promise<Sender
     day, sender: sender ? { id: sender.id, emailAddress: sender.emailAddress, usable: sender.usable } : null,
     identityLimit, identityUsedElsewhere, identityUsedByLaunch, identityRemaining,
     globalCeiling, globalUsed, globalRemaining, committedNext24h, remaining, limitedBy,
+    scheduledByDay: committed.rows.map(row => ({ day: row.day, nextSteps: row.n })),
   };
 }
 

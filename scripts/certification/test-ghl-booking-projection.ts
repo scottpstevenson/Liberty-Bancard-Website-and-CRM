@@ -19,6 +19,7 @@ const h = await stage3BHttpFixture(async app => {
   (await import("../../server/routes/sdr")).registerSdrRoutes(app);
   (await import("../../server/routes/deals")).registerDealsRoutes(app);
   (await import("../../server/routes/ai")).registerAiRoutes(app);
+  (await import("../../server/routes/conversion-funnel")).registerConversionFunnelRoutes(app);
 }, undefined, { backgroundProfile: "off" });
 
 const q = async (sql: string, args: unknown[] = []) => (await h.pool.query(sql, args)).rows;
@@ -323,8 +324,27 @@ try {
   const { readConversionFunnel } = await import("../../server/services/conversion-funnel");
   const { instantToBusinessInput } = await import("../../shared/business-time");
   const day = instantToBusinessInput(new Date()).slice(0, 10);
+  const { reconcilePhase7ConversionEvidence } = await import("../../server/services/phase7-evidence-reconciliation");
+  await q(`INSERT INTO conversion_journey_evidence
+      (source_type,source_id,source_version,stage,contact_id,deal_id,occurred_at,dimensions,record_class)
+      SELECT source_type,source_id,source_version+1,stage,contact_id,deal_id,occurred_at,dimensions,record_class
+      FROM conversion_journey_evidence WHERE source_type='inbound_request' AND source_id=$1 AND stage='lead'`,
+    [lead.body.requestReceipt]);
+  const beforeRepair = await readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50 });
+  check(beforeRepair.entered, 0, "The latest unlinked occurrence is excluded before reconciliation");
+  const repairPath = "/api/analytics/conversion-cohort/reconcile";
+  check((await h.request("manager", "POST", repairPath, {})).status, 403, "Only admins can reconcile conversion evidence");
+  check((await h.request("admin", "POST", repairPath, {}, false)).status, 403, "Conversion evidence reconciliation requires CSRF");
+  const repaired = await h.request("admin", "POST", repairPath, {});
+  check(repaired.status, 200, "Authorized reconciliation route completes");
+  check(repaired.body.repaired, 1, "An explicit lead-to-contact-to-deal relationship repairs the occurrence");
+  check((await reconcilePhase7ConversionEvidence()).repaired, 0, "Repeated reconciliation does not append another observation");
   const report = await readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50 });
   check(report.stages.map(stage => stage.count), [1, 1, 1, 1, 1, 1, 1], "All seven ordered stages report one journey");
+  check(report.meta.coverage.unlinked, beforeRepair.meta.coverage.unlinked - 1,
+    "Coverage only counts the current version of a repaired observation");
+  check((await readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50, asOf: beforeRepair.meta.asOf })).entered,
+    0, "Reconciliation does not change a pinned report snapshot");
   check((await first("SELECT state FROM outbound_pause_control WHERE id=1")).state, "paused", "Outbound remained paused throughout");
   check(h.externalCalls(), 0, "No external network calls, real sends or conversion uploads");
   console.log(`GHL booking projection and journey PASS (${checks} checks)`);

@@ -45,6 +45,14 @@ export async function verifyDiscoveryDownstream(pool:Pool,businessId:number,acto
  const {prepareCanonicalRecipient}=await import('../../../server/services/canonical-recipient-preparation');
  const prepare=()=>prepareCanonicalRecipient({contactId:contact.id,businessId,programId:program.id,sequenceId:sequence.id,actor:{role:'admin',actorId,email:null},source:'task2161_synthetic_acceptance'});
  const prepared=await prepare();assert.equal(prepared.preparationState,'pending_validation');
+ const {readDiscoveryRecipientYield}=await import('../../../server/services/sfp-launch-inventory');
+ const pendingYield=await readDiscoveryRecipientYield([businessId]);
+ assert.equal(pendingYield.preparedBusinesses,1);
+ assert.equal(pendingYield.validatedBusinesses,0);
+ assert.equal(pendingYield.qualifiedPrimaries,0,'Pending validation is not a qualified primary');
+ assert(pendingYield.blocked.length>0);
+ assert.deepEqual(await readDiscoveryRecipientYield([]),{preparedBusinesses:0,validatedBusinesses:0,qualifiedPrimaries:0,blocked:[]},
+  'An empty discovery cohort has no recipients or blockers');
  const intent=(await q("SELECT id FROM validation_intents WHERE contact_id=$1 AND state='pending'",[contact.id])).rows[0];assert(intent);
  await q("UPDATE provider_controls SET enabled=true,circuit_state='closed' WHERE provider='zerobounce'");
  const {recoverValidationIntents}=await import('../../../server/services/provider-readiness-control');
@@ -80,6 +88,16 @@ export async function verifyDiscoveryDownstream(pool:Pool,businessId:number,acto
  assert.equal(calls,1);
  const receipt=(await q("SELECT operation_id,outcome FROM provider_observations WHERE subject_type='contact' AND subject_id=$1 ORDER BY observed_at DESC LIMIT 1",[contact.id])).rows[0];assert.equal(receipt?.outcome,'valid');
  assert.equal((await prepare()).preparationState,'ready_held');
+ assert.equal((await readDiscoveryRecipientYield([businessId])).validatedBusinesses,1,
+  'Completed validation adds the exact business to the fresh-mailbox stage');
+ const hardBounce = (await q(`INSERT INTO outbound_send_log (idempotency_key,channel,to_address,status,failure_reason)
+   VALUES ('task2161-fixture-dsn','email_smtp',$1,'bounced','Mailforge permanent delivery failure (5.1.1)') RETURNING id`, [email])).rows[0];
+ try {
+  assert.ok((await readDiscoveryRecipientYield([businessId])).blocked.some(gate => gate.code === 'address_marked_undeliverable'),
+   'A confirmed address-level bounce blocks a prepared recipient even when the send receipt has no contact link');
+ } finally {
+  await q('DELETE FROM outbound_send_log WHERE id=$1',[hardBounce.id]);
+ }
  const after=(await q(`SELECT (SELECT count(*) FROM communication_events)::int communications,
  (SELECT count(*) FROM sfp_cohort_runs)::int cohorts,
  (SELECT value FROM system_settings WHERE key='zerobounce_auto_run_enabled') legacy_setting`)).rows[0];assert.deepEqual(after,before);

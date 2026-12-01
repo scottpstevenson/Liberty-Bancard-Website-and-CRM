@@ -2,15 +2,18 @@ import { PageHeadingLevel } from "@/components/ui/page-header";
 import { PageTitle } from "@/components/ui/page-header";
 import { useLocation, useSearch } from "wouter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CrmAreaNav, CrmPage } from "@/components/crm/CrmPresentation";
+import { CrmAreaNav, CrmDataState, CrmPage } from "@/components/crm/CrmPresentation";
 import { campaignAreas, campaignAreaForTab, campaignAreaTabs, outboundSelectorState, typedTabUrl } from "@/lib/crm-destination-state";
-import { Zap, Megaphone, ListOrdered, LineChart, Users, ShieldCheck } from "lucide-react";
+import { Zap, Megaphone, ListOrdered, LineChart, Users, ShieldCheck, Send } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import OutreachCommandPage from "./OutreachCommand";
 import CampaignsPage from "./Campaigns";
 import SequencesPage from "./Sequences";
 import OutreachAnalyticsPage from "./OutreachAnalytics";
 import ColdLeadsPage from "./ColdLeads";
 import Cr06Governance from "./Cr06Governance";
+const ReleasePanel = lazy(() => import("./CanonicalBacklog").then(module => ({ default: module.ReleasePanel })));
 
 /**
  * Outbound Command Center — unified tabbed shell
@@ -35,6 +38,7 @@ import Cr06Governance from "./Cr06Governance";
  *   /dashboard/outreach-hub       → redirect to here
  */
 export default function OutboundCenter() {
+  const { user } = useAuth();
   const search = useSearch();
   const [, navigate] = useLocation();
 
@@ -75,6 +79,11 @@ export default function OutboundCenter() {
             <Megaphone className="w-4 h-4" />
             Campaigns
           </TabsTrigger>
+          {user?.role === "admin" && (
+            <TabsTrigger value="release" className={inArea("release") ? "min-h-11 gap-2" : "hidden"} data-testid="tab-outbound-release">
+              <Send className="size-4" aria-hidden="true" /> Review & release
+            </TabsTrigger>
+          )}
           <TabsTrigger value="sequences" className={inArea("sequences") ? "gap-2" : "hidden"} data-testid="tab-outbound-sequences">
             <ListOrdered className="w-4 h-4" />
             Sequences
@@ -99,6 +108,11 @@ export default function OutboundCenter() {
 
         <TabsContent value="campaigns" data-testid="tab-content-campaigns">
           <CampaignsPage />
+        </TabsContent>
+        <TabsContent value="release" data-testid="tab-content-release">
+          {user?.role === "admin"
+            ? <Suspense fallback={<CrmDataState state="loading" message="Loading release review…" />}><ReleasePanel /></Suspense>
+            : <CrmDataState state="denied" message="Campaign release is available to administrators." />}
         </TabsContent>
 
         <TabsContent value="sequences" data-testid="tab-content-sequences">

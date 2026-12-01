@@ -200,6 +200,42 @@ function StaffMerchantPortalTest() {
   );
 }
 
+type MerchantStep = { state: string; owner: string | null; due: string | null };
+const merchantDate = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York",
+});
+function MerchantMilestones({ dealId }: { dealId: number }) {
+  const milestones = useQuery<{
+    approval: MerchantStep; equipment: MerchantStep; firstBatch: MerchantStep;
+    owner: string | null; merchantIdAssigned: boolean; firstObservedTransactionDate: string | null;
+  }>({ queryKey: [`/api/deals/${dealId}/merchant-milestones`] });
+  const record = milestones.data;
+  const status: Record<string, string> = { complete: "Recorded in CRM", pending: "Pending", in_progress: "In progress", blocked: "Needs attention" };
+  const rows = record ? [
+    { label: "Underwriting approval", step: record.approval, evidence: status[record.approval.state] },
+    { label: "Merchant ID", evidence: record.merchantIdAssigned ? "Assigned in CRM" : "Awaiting assignment" },
+    { label: "Equipment and setup", step: record.equipment, evidence: status[record.equipment.state] },
+    { label: "First observed transaction", evidence: record.firstObservedTransactionDate
+      ? merchantDate.format(new Date(`${record.firstObservedTransactionDate}T12:00:00Z`)) : "Awaiting processor reporting" },
+    { label: "First batch", step: record.firstBatch, evidence: status[record.firstBatch.state] },
+    { label: "First funding", evidence: "Requires settlement confirmation" },
+  ] : [];
+  return <section aria-label="Merchant milestones" className="overflow-hidden rounded-xl border bg-card">
+    <h4 className="bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Merchant milestones</h4>
+    {milestones.isPending && <p className="p-4 text-sm" role="status">Reading milestones…</p>}
+    {milestones.isError && <p className="flex flex-wrap items-center gap-2 p-4 text-sm" role="alert">Milestones unavailable. <Button size="sm" variant="outline" onClick={() => void milestones.refetch()}>Retry</Button></p>}
+    {record && <dl className="divide-y px-4">
+      {rows.map(row => <div key={row.label} className="grid gap-1 py-2.5 text-sm sm:grid-cols-2">
+        <dt className="font-medium">{row.label}</dt>
+        <dd>
+          <p className={row.step?.state === "blocked" ? "font-semibold text-destructive" : ""}>{row.evidence ?? "Status unavailable"}</p>
+          <p className="break-all text-xs text-muted-foreground">{row.step?.owner ?? record.owner ?? "Unassigned"}{row.step?.due && ` · Due ${merchantDate.format(new Date(row.step.due))}`}</p>
+        </dd>
+      </div>)}
+    </dl>}
+  </section>;
+}
+
 export default function Onboarding() {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -705,6 +741,7 @@ export default function Onboarding() {
 
               {selectedDeal.pipeline === "onboarding" && (
                 <div className="border-t pt-3 space-y-3">
+                  {detailOpen && <MerchantMilestones dealId={selectedDeal.id} />}
                   <h4 className="text-sm font-medium">Terminal & Shipping</h4>
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div>

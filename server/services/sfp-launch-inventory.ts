@@ -55,6 +55,7 @@ interface Row {
   failure: { gate: LaunchGateKey; code: string } | null;
   county: string | null; vertical: string | null;
   kind: "new" | "continuation"; currentStep: number; emailHash: string; previouslyReleased: boolean;
+  freshValidated: boolean;
   binding: RecipientBinding; bindingHash: string; evidence: RecipientEvidence;
 }
 
@@ -186,12 +187,15 @@ export const SET_READ_FACTS_OPTIONS: PreparedFactsReadOptions = {
 /** The recorded-facts read, one row per prepared recipient. Exported so cost can be measured on exact SQL. */
 export function buildRecordedLaunchQuery(
   validationTtlDays: number, intentIds?: string[], readMode: "per_row" | "set" = "per_row",
+  businessIds?: number[],
 ) {
   const VERT = effectiveBusinessVerticalSql("b");
   const STATUS = effectiveBusinessVerticalStatusSql("b");
   const setReads = readMode === "set";
   const intentFilter = intentIds
     ? sql`AND i.id IN (${sql.join(intentIds.map(id => sql`${id}::uuid`), sql`,`)})` : sql``;
+  const businessFilter = businessIds
+    ? sql`AND i.business_id IN (${sql.join(businessIds.map(id => sql`${id}::integer`), sql`,`)})` : sql``;
   const glocs = setReads
     ? sql`launch_loc.glocs AS glocs,`
     : sql`(SELECT jsonb_agg(jsonb_build_object('id',bl.id,'is_primary',bl.is_primary,'city',bl.city,'state',bl.state,
@@ -199,7 +203,13 @@ export function buildRecordedLaunchQuery(
          FROM business_locations bl WHERE bl.business_id=b.id)::text AS glocs,`;
 
   const recordedQuery = sql`
-    WITH ${boundVerticalsCte()}${setReads ? sql`, ${launchSetReadCtes()}` : sql``}
+    WITH ${boundVerticalsCte()}${setReads ? sql`, ${launchSetReadCtes()}` : sql``},
+    mailforge_failed_addresses AS MATERIALIZED (
+      SELECT DISTINCT lower(trim(to_address)) AS address
+      FROM outbound_send_log WHERE channel='email_smtp' AND status='bounced'
+        AND failure_reason IN ('Mailforge permanent delivery failure (5.1.1)',
+          'Mailforge permanent delivery failure (5.1.3)', 'Mailforge permanent delivery failure (5.1.6)')
+    )
     SELECT i.id::text AS id, i.preparation_state AS state, i.contact_id, i.business_id, i.sequence_id, i.enrollment_id,
       i.normalized_email_hash AS email_hash, i.program_id::text AS program_id, i.preparation_snapshot AS snapshot,
       c.email_mutation_generation AS email_generation, p.county_fips AS program_counties,
@@ -213,7 +223,8 @@ export function buildRecordedLaunchQuery(
         AND COALESCE(c.do_not_contact,FALSE)=FALSE AND COALESCE(c.do_not_auto_contact,FALSE)=FALSE
         AND COALESCE(c.opted_out_email,FALSE)=FALSE AND COALESCE(c.bounce_status,'none')<>'hard'
         AND c.suppression_reason IS NULL AND c.email IS NOT NULL) AS contact_ok,
-      (COALESCE(c.email_status,'unvalidated') NOT IN ('invalid','bounced','unsafe','opted_out')) AS status_ok,
+      (COALESCE(c.email_status,'unvalidated') NOT IN ('invalid','bounced','unsafe','opted_out')
+        AND undeliverable.address IS NULL) AS status_ok,
       (encode(sha256(convert_to(lower(trim(c.email)),'UTF8')),'hex') = i.normalized_email_hash) AS address_ok,
       (c.business_id IS NOT DISTINCT FROM i.business_id AND EXISTS(SELECT 1 FROM contact_business_link_decisions d
          WHERE d.contact_id=i.contact_id AND d.business_id=i.business_id
@@ -235,6 +246,7 @@ export function buildRecordedLaunchQuery(
       (COALESCE(e.metadata,'{}') ? 'canonicalRelease' OR COALESCE(e.metadata->'canonicalReleaseHistory','[]') <> '[]') AS previously_released
     FROM cr04_enrollment_intents i
     LEFT JOIN contacts c ON c.id=i.contact_id
+    LEFT JOIN mailforge_failed_addresses undeliverable ON undeliverable.address=lower(trim(c.email))
     LEFT JOIN businesses b ON b.id=i.business_id
     LEFT JOIN sfp_programs p ON p.id=i.program_id
     LEFT JOIN follow_up_sequences seq ON seq.id=i.sequence_id
@@ -249,19 +261,19 @@ export function buildRecordedLaunchQuery(
          AND LEAST(COALESCE(po.expires_at, po.observed_at + (${validationTtlDays}::text||' days')::interval),
                    po.observed_at + (${validationTtlDays}::text||' days')::interval) > now()
        ORDER BY po.observed_at DESC LIMIT 1) obs ON TRUE
-    WHERE i.program_id IS NOT NULL AND i.preparation_state IN ('ready_held','pending_validation') ${intentFilter}`;
+    WHERE i.program_id IS NOT NULL AND i.preparation_state IN ('ready_held','pending_validation') ${intentFilter} ${businessFilter}`;
   return recordedQuery;
 }
 
 async function evaluateLaunchRows(
-  opts: { intentIds?: string[]; mode?: "release" | "dispatch"; deferPolicy?: boolean; ctx?: LaunchReadContext } = {},
+  opts: { intentIds?: string[]; businessIds?: number[]; mode?: "release" | "dispatch"; deferPolicy?: boolean; ctx?: LaunchReadContext } = {},
 ): Promise<{ results: Row[] }> {
   const mode = opts.mode ?? "release";
   const ctx = opts.ctx;
   if (ctx) ctx.phases.current = "policy_read";
   const policy = await getActiveSfpOutreachPolicy({ bypassCache: true });
   const recordedQuery = buildRecordedLaunchQuery(policy.validationTtlDays, opts.intentIds,
-    !opts.intentIds || opts.intentIds.length >= SET_READ_MIN_RECIPIENTS ? "set" : "per_row");
+    !opts.intentIds || opts.intentIds.length >= SET_READ_MIN_RECIPIENTS ? "set" : "per_row", opts.businessIds);
   const recordedStarted = Date.now();
   if (ctx) ctx.phases.current = "recorded_facts";
   // A bounded read runs in one identified transaction so its deadline can cancel the exact backend (pid + xact_start)
@@ -332,6 +344,7 @@ async function evaluateLaunchRows(
       enrollmentId: r.enrollment_id === null ? null : Number(r.enrollment_id),
       failure, county: county ? String(county) : null, vertical: r.vertical ?? null,
       previouslyReleased: Boolean(r.previously_released), kind, currentStep: step, emailHash: String(r.email_hash), binding, bindingHash: computeBindingHash(binding),
+      freshValidated: Boolean(r.contact_ok && r.address_ok && r.status_ok && r.link_ok && r.obs_outcome === "valid"),
       evidence: { validationOperationId: r.obs_operation_id ?? null, linkDecisionId: r.link_decision_id ?? null } };
   });
 
@@ -343,17 +356,17 @@ async function evaluateLaunchRows(
     const policyStarted = Date.now();
     if (ctx) { ctx.phases.current = "contact_policy"; ctx.phases.policyTotal = pending.length; }
     const evaluate = () => mapWithConcurrency(pending, POLICY_CONCURRENCY, r => applyContactPolicy(r, ctx));
-    if (ctx) {
+    if (ctx || opts.businessIds) {
       // The aggregate read loads, in a few set queries, what the shared policy authority reads for every recipient that
       // is not already answered by the memo. A gap or a failed load only means the authority reads per contact, as before.
       const unanswered = pending.filter(r => {
-        const hit = ctx.memo.get(policyKey(r));
+        const hit = ctx?.memo.get(policyKey(r));
         return !(hit && Date.now() - hit.at < LAUNCH_INVENTORY_CACHE_SECONDS * 1000);
       });
       const snapshot = unanswered.length === 0 ? undefined
         : await loadContactPolicySnapshot(unanswered.map(r => ({ contactId: r.contactId, businessId: r.businessId })))
           .catch(() => undefined);
-      if (ctx.isExpired()) throw new LaunchInventoryDeadlineError("contact_policy",
+      if (ctx?.isExpired()) throw new LaunchInventoryDeadlineError("contact_policy",
         { evaluated: ctx.phases.policyEvaluated + ctx.phases.policyReused, total: ctx.phases.policyTotal });
       if (snapshot) await withContactPolicySnapshot(snapshot, evaluate); else await evaluate();
     } else {
@@ -400,11 +413,26 @@ function qualifiedRecipient(row: Row): QualifiedReadyHeldRecipient {
     binding: row.binding, bindingHash: row.bindingHash, evidence: row.evidence };
 }
 
-/** Count one qualified primary recipient per business using the release inventory's gates. */
-export async function countDiscoveryQualifiedPrimaries(intentIds: string[]) {
-  if (intentIds.length === 0) return 0;
-  const { results } = await evaluateLaunchRows({ intentIds });
-  return new Set(results.filter(row => !row.failure).map(row => row.businessId)).size;
+/** Read the current release gates for one retained discovery cohort without changing eligibility. */
+export async function readDiscoveryRecipientYield(businessIds: number[]) {
+  const { results } = businessIds.length ? await evaluateLaunchRows({ businessIds }) : { results: [] };
+  const qualified = new Set(results.filter(row => row.state === "ready_held" && !row.failure).map(row => row.businessId));
+  const prepared = new Set(results.map(row => row.businessId));
+  const blockers = new Map<string, { label: string; businesses: Set<number> }>();
+  for (const row of results) {
+    if (qualified.has(row.businessId)) continue;
+    const code = row.failure?.code ?? "no_fresh_validation";
+    const entry = blockers.get(code) ?? { label: labelFor(code), businesses: new Set<number>() };
+    entry.businesses.add(row.businessId);
+    blockers.set(code, entry);
+  }
+  return {
+    preparedBusinesses: prepared.size,
+    validatedBusinesses: new Set(results.filter(row => row.freshValidated).map(row => row.businessId)).size,
+    qualifiedPrimaries: qualified.size,
+    blocked: [...blockers].map(([code, entry]) => ({ code, label: entry.label, businesses: entry.businesses.size }))
+      .sort((a, b) => b.businesses - a.businesses || a.code.localeCompare(b.code)),
+  };
 }
 
 export async function computeSfpLaunchInventory(ctx?: LaunchReadContext): Promise<SfpLaunchInventory> {

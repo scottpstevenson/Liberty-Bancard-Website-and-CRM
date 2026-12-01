@@ -80,7 +80,7 @@ import { registerChatAssistantRoutes } from "./routes/chat-assistant";
 import { registerKnowledgeAdminRoutes } from "./routes/knowledge-admin";
 import { registerAcquisitionRoutes } from "./routes/acquisition";
 import { registerInboxRoutes } from "./routes/inbox";
-import { registerSentEmailRoutes } from "./routes/sent-email";
+import { registerEmailEngagementRoutes, registerSentEmailRoutes } from "./routes/sent-email";
 import { registerSalesInboxRoutes } from "./routes/sales-inbox";
 import { registerInformationFlowRoutes } from "./routes/information-flow";
 import { registerInboxOwnershipRoutes } from "./routes/inbox-ownership";
@@ -113,6 +113,7 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  registerEmailEngagementRoutes(app);
   await setupAuth(app);
   registerAuthRoutes(app);
   registerAudioRoutes(app);

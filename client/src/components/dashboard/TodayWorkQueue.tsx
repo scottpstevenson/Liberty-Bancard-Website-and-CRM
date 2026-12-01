@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
+import { ArrowUpRight } from "lucide-react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
 import { decodeInboxSourcePage, type InboxSourcePage } from "@/lib/inbox-source";
@@ -19,6 +20,16 @@ const MINUTE_MS = 60_000;
  */
 export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
   const permitted = cockpitPermissions(role);
+  const campaigns = useQuery<{ holds: Record<string, number>; sequenceReleasePending: boolean }>({
+    queryKey: ["/api/canonical-enrichment/release"],
+    enabled: role === "admin",
+    staleTime: 45_000,
+  });
+  const merchantAlerts = useQuery<Array<{ id: number }>>({
+    queryKey: ["/api/health-alerts"],
+    enabled: permitted.intake,
+    staleTime: 60_000,
+  });
   // "Now" advances every minute while Today is open, so an appointment that has just started leaves the count instead of
   // being evaluated against the instant the page mounted. The read window is hour-anchored so the query identity stays
   // stable; it reaches one hour before and after the counted window, and the count itself uses the minute anchor.
@@ -74,14 +85,14 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
   const asOf = stamps.length ? new Date(Math.min(...stamps)) : null;
 
   return (
-    <section aria-labelledby="today-work-queue-heading" className="rounded-lg border bg-card p-4" data-testid="today-work-queue">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <section aria-labelledby="today-work-queue-heading" className="overflow-hidden rounded-xl border bg-card" data-testid="today-work-queue">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 bg-primary px-4 py-3 text-primary-foreground">
         <h2 id="today-work-queue-heading" className="text-base font-semibold">Conversations, intake and appointments</h2>
-        <span className="text-xs text-muted-foreground" data-testid="today-work-queue-asof">
+        <span className="text-xs text-primary-foreground/85" data-testid="today-work-queue-asof">
           {asOf ? `Oldest read ${asOf.toLocaleTimeString()}` : "Reading…"}
         </span>
       </div>
-      <ul className="mt-2 divide-y">
+      <ul className="divide-y px-4">
         {rows.map((row) => (
           <li key={row.key} className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2" data-testid={`today-queue-row-${row.key}`} data-row-state={row.state}>
             <span className="min-w-0 text-sm">
@@ -92,6 +103,27 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
           </li>
         ))}
       </ul>
+      {(permitted.intake || role === "admin") && <div className="grid gap-2 border-t bg-muted/35 p-3 sm:grid-cols-2">
+        {permitted.intake && <Link href="/dashboard/intake?tab=forms&intakeQueue=attention" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span><span className="block font-semibold">Intake priorities</span><span className="text-xs text-muted-foreground">Owners, deadlines and delivery issues</span></span>
+          <ArrowUpRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        </Link>}
+        {role === "admin" && <Link href="/dashboard/outbound-center?tab=release" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span><span className="block font-semibold">Campaign release</span><span className="text-xs text-muted-foreground">
+            {campaigns.isError ? "Release status unavailable" : campaigns.data
+              ? `${Object.values(campaigns.data.holds ?? {}).reduce((sum, count) => sum + count, 0)} held journeys${campaigns.data.sequenceReleasePending ? " · Sending approval pending" : ""}`
+              : "Checking release status…"}
+          </span></span>
+          <ArrowUpRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        </Link>}
+        {permitted.intake && <Link href="/dashboard/merchant-risk?tab=health" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span><span className="block font-semibold">Merchant alerts</span><span className="text-xs text-muted-foreground">
+            {merchantAlerts.isPending ? "Checking alerts…" : Array.isArray(merchantAlerts.data)
+              ? `${merchantAlerts.data.length} active alert${merchantAlerts.data.length === 1 ? "" : "s"}` : "Alerts unavailable"}
+          </span></span>
+          <ArrowUpRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        </Link>}
+      </div>}
     </section>
   );
 }

@@ -4,19 +4,23 @@ import { z } from "zod";
 import { db } from "../db";
 import { requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
+import { rememberInboxSourceItem } from "../storage/inbox";
+import { addEmailEngagement } from "../services/email-engagement";
 import { evaluateContactability, evaluateSalesStaffReply } from "../services/contactability";
 import { authorize } from "../services/outbound-pause-authority";
 import { canExecute } from "../services/outbound-queue-coordinator";
 import { getSendLogByKey, markSendFailed, markSendSent } from "../services/outbound-send-log";
 import { listSalesInbox, readSalesInboxMessage, SalesInboxError } from "../services/sales-inbox-mailbox";
+import { readSalesImapStatus, SALES_INBOX_MESSAGE_ID } from "../services/sfp-sales-imap-reader";
 import { readSfpColdMailbox } from "../services/sender-policy";
 import { releaseSenderCapacity, reserveSenderCapacity } from "../services/sfp-sender-capacity";
 import { isSfpColdSmtpConfigured, sendSalesInboxEmail } from "../services/smtp-email";
 
-const messageId = z.string().regex(/^\d{1,20}:[1-9]\d{0,9}$/);
+const messageId = z.string().regex(SALES_INBOX_MESSAGE_ID);
 const listQuery = z.object({
   search: z.string().trim().max(160).regex(/^[^\r\n\0]*$/).default(""),
   before: messageId.optional(),
+  folder: z.enum(["inbox", "junk"]).default("inbox"),
 }).strict();
 const draft = z.discriminatedUnion("action", [
   z.object({
@@ -36,8 +40,12 @@ const isPaused = (value: unknown) => value != null && value !== false && value !
 const internal = (email: string) => email.endsWith("@libertybancard.com");
 
 function htmlText(body: string) {
-  return body.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
-    .replace(/\r?\n/g, "<br>");
+  const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+  return body.split(/(https:\/\/[^\s<>"']+)/g).map((part, index) => {
+    if (index % 2 === 0) return escape(part).replace(/\r?\n/g, "<br>");
+    const url = part.replace(/[).,;!?]+$/, "");
+    return '<a href="' + escape(url) + '">' + escape(url) + "</a>" + escape(part.slice(url.length));
+  }).join("");
 }
 
 function fail(res: Response, error: unknown, fallback: string) {
@@ -49,11 +57,20 @@ function fail(res: Response, error: unknown, fallback: string) {
 export function registerSalesInboxRoutes(app: Express) {
   const admin = requireRole("admin");
 
+  app.get("/api/inbox/sales/status", admin, async (_req, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json(await readSalesImapStatus());
+    } catch (error) {
+      return fail(res, error, "Reply tracking status is unavailable.");
+    }
+  });
+
   app.get("/api/inbox/sales", admin, async (req, res) => {
     const query = listQuery.safeParse(req.query);
     if (!query.success) return res.status(400).json({ message: "Invalid Sales inbox filters." });
     try {
-      const page = await listSalesInbox(query.data.search, query.data.before);
+      const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder);
       res.setHeader("Cache-Control", "private, no-store");
       return res.json(page);
     } catch (error) {
@@ -66,8 +83,33 @@ export function registerSalesInboxRoutes(app: Express) {
     if (!parsed.success) return res.status(400).json({ message: "Invalid Sales message." });
     try {
       const { messageId: _messageId, references: _references, ...message } = await readSalesInboxMessage(parsed.data);
+      const { rows: matches } = await db.execute<{
+        receiptId: number; contactId: number; sourceAuditId: number | null; snippet: string | null; receivedAtMs: number | null;
+      }>(sql`
+        SELECT l.id AS "receiptId", e.contact_id AS "contactId", a.id AS "sourceAuditId",
+          a.details->>'snippet' AS snippet, (extract(epoch FROM a.created_at) * 1000)::float8 AS "receivedAtMs"
+        FROM communication_events e JOIN outbound_send_log l
+          ON l.id::text=e.metadata->'sfp'->>'sendId' AND l.contact_id=e.contact_id
+        LEFT JOIN LATERAL (
+          SELECT id, details, created_at FROM audit_logs
+          WHERE action='email_inbound' AND entity_type='contact' AND entity_id=e.contact_id
+            AND details->>'communicationEventId'=e.id::text ORDER BY id LIMIT 1
+        ) a ON true
+        WHERE e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'salesMessageId'=${message.id}
+        ORDER BY e.id DESC LIMIT 2
+      `);
+      const reply = matches.length === 1 ? matches[0] : null;
+      let workSourceKey: string | null = null;
+      if (reply?.sourceAuditId && reply.snippet && reply.receivedAtMs != null) {
+        const key = `audit:local::email:${reply.sourceAuditId}`;
+        const item = await rememberInboxSourceItem({
+          sourceItemId: key, sourceItemType: "email", sourceBody: reply.snippet,
+          sourceReceivedAt: new Date(reply.receivedAtMs), contactId: reply.contactId,
+        });
+        if (item.contactId === reply.contactId) workSourceKey = key;
+      }
       res.setHeader("Cache-Control", "private, no-store");
-      return res.json(message);
+      return res.json({ ...message, receiptId: reply?.receiptId ?? null, contactId: reply?.contactId ?? null, workSourceKey });
     } catch (error) {
       return fail(res, error, "The message could not be loaded. Try again.");
     }
@@ -151,8 +193,10 @@ export function registerSalesInboxRoutes(app: Express) {
         return res.status(409).json({ message: "Sales has no sending capacity available.", code: "sales_send_not_accepted" });
       }
 
+      const tracked = addEmailEngagement({ text: body, html: htmlText(body) }, { source: "sequence", id: receiptId });
       const result = await sendSalesInboxEmail({
-        to, subject, text: body, html: htmlText(body), contactId: contact?.id,
+        to, subject, html: tracked.html, text: tracked.text ?? body,
+        contactId: contact?.id,
         envelope: {
           messageId: wireId,
           ...(input.action === "reply" && message.messageId ? {

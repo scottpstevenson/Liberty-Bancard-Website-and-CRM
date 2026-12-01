@@ -13,6 +13,7 @@ import { READINESS_MODEL_VERSION } from "./contact-readiness";
 import { hashEmailToken } from "./provider-readiness-control";
 import { db } from "../db";
 import { campaignPreviews, campaignPreviewMembers, campaignQueueItems, campaignQueueRuns, outboundMessages, contacts } from "@shared/schema";
+import { addEmailEngagement } from "./email-engagement";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   CR04_POLICY_VERSION,
@@ -1270,7 +1271,7 @@ export async function processSendQueue(maxToSend?: number): Promise<{ sent: numb
       const result = await sendSmtpEmail({
         to: prospect.email!,
         subject,
-        html: bodyWithSig,
+        ...addEmailEngagement({ html: bodyWithSig }, { source: "campaign", id: msg.id }),
         category: "cold_outreach",
         contactId: prospect.contactId,
         commercialPurpose: "marketing_outreach",
@@ -1483,7 +1484,7 @@ async function sendContactCampaignMessage(
   const result = await sendSmtpEmail({
     to: contact.email,
     subject,
-    html: bodyWithSig,
+    ...addEmailEngagement({ html: bodyWithSig }, { source: "campaign", id: msg.id }),
     category: "cold_outreach",
     contactId: contact.id,
     commercialPurpose: "marketing_outreach",

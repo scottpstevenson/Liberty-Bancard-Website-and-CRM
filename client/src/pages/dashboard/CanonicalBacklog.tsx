@@ -271,7 +271,7 @@ interface ReleaseStatus {
   journeys: Record<string, number>; holds: Record<string, number>;
   heldEnrollments: Array<{ id: number; hold: string; holdAt: string | null }>;
   policy: { maxRecipientsPerRelease: number; maxAdmissionWindowHours: number; journeyDays: number };
-  capacity: { identityRemaining: number | null; identityLimit: number | null; globalRemaining: number; globalCeiling: number; committedNext24h: number; remaining: number; limitedBy: string; sender: { emailAddress: string; usable: boolean } | null } | null;
+  capacity: { identityRemaining: number | null; identityLimit: number | null; globalRemaining: number; globalCeiling: number; committedNext24h: number; remaining: number; limitedBy: string; sender: { emailAddress: string; usable: boolean } | null; scheduledByDay?: Array<{ day: string; nextSteps: number }> } | null;
 }
 interface ReleasePreview {
   commandKey?: string; snapshotHash: string; size: number; dailyCapacityRemaining: number; qualifiedPrimaryRecipients: number;
@@ -288,7 +288,9 @@ const HOLD_LABELS: Record<string, string> = {
   UNCERTAIN_DELIVERY: "Delivery outcome unknown", REPEATED_UNSENT: "Repeated send failures", SEND_ATTEMPT_FAILED: "Send attempt failed",
 };
 
-function ReleasePanel() {
+const releaseDayFormat = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+export function ReleasePanel() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [limit, setLimit] = useState(50);
@@ -386,13 +388,9 @@ function ReleasePanel() {
   const latest = status?.latest ?? null;
   const retryableFirstTouches = status?.retryableFirstTouches ?? [];
   return (
-    <div className="mt-3 rounded-xl border border-border/70 bg-card p-4" data-testid="release-panel">
-      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Operator release</p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        A release starts first touches for qualified primary recipients during a short admission window. Each admitted recipient then
-        follows the approved schedule within a finite journey period. Releasing does not lift the outbound pause; nothing sends until the
-        pause is lifted separately and each recipient passes the ordinary send checks.
-      </p>
+    <div className="mt-3 rounded-xl border bg-card p-4 sm:p-6" data-testid="release-panel">
+      <h2 className="text-xl font-semibold tracking-tight">Review & release</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Preview recipients and their emails before approving a batch. The sending controls apply at dispatch.</p>
       {isLoading && <p className="mt-3 text-sm text-muted-foreground" data-testid="release-loading">Reading release state…</p>}
       {isError && (
         <p role="alert" className="mt-3 text-sm text-destructive" data-testid={statusDenied ? "release-denied" : "release-error"}>
@@ -422,6 +420,28 @@ function ReleasePanel() {
       })()}
       {status && (
         <>
+          {cap && <div className="mt-5 overflow-hidden rounded-xl bg-primary text-primary-foreground">
+            <dl className="grid grid-cols-1 gap-px bg-primary-foreground/20 sm:grid-cols-3">
+              {[
+                { label: "Due in the next 24 hours", value: cap.committedNext24h },
+                { label: "Room for new recipients today", value: cap.remaining },
+                { label: "Account limit per day", value: cap.globalCeiling },
+              ].map(metric => <div key={metric.label} className="bg-primary px-5 py-4">
+                <dt className="text-sm font-medium">{metric.label}</dt>
+                <dd className="mt-1 text-3xl font-semibold tabular-nums">{n(metric.value)}</dd>
+              </div>)}
+            </dl>
+          </div>}
+          {cap?.scheduledByDay && <details className="mt-4 rounded-lg border px-4">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Scheduled next steps · 7 days</summary>
+            <p className="pb-2 text-sm text-muted-foreground">Currently queued steps, including overdue steps under today. Future steps enter this view as each journey advances.</p>
+            {cap.scheduledByDay.length ? <dl className="grid gap-2 pb-4 sm:grid-cols-4">
+              {cap.scheduledByDay.map(day => <div key={day.day} className="rounded-md bg-muted/50 px-3 py-2">
+                <dt className="text-xs text-muted-foreground">{releaseDayFormat.format(new Date(day.day + "T12:00:00Z"))}</dt>
+                <dd className="font-semibold tabular-nums">{n(day.nextSteps)}</dd>
+              </div>)}
+            </dl> : <p className="pb-4 text-sm">No scheduled steps in this window.</p>}
+          </details>}
           <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2" data-testid="release-status">
             <div><dt className="inline text-muted-foreground">Admission window: </dt>
               <dd className="inline">{status.admissionOpen && latest ? `open until ${when(latest.admissionClosesAt)}` : latest ? `closed${latest.revokedAt ? " (revoked)" : ""}` : "no release yet"}</dd></div>

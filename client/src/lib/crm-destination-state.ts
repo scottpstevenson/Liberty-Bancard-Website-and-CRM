@@ -421,13 +421,13 @@ export function prospectingAreaForTab(tab: string): ProspectingArea {
   return prospectingAreas.find(area => (prospectingAreaTabs[area] as readonly string[]).includes(tab)) ?? "inventory";
 }
 
-/** The six outbound selectors (OutboundCenter `tab`) are retained as compatibility inputs. */
-export const outboundSelectors = ["command","campaigns","sequences","governance","prospects","analytics"] as const;
+/** Existing outbound selectors remain valid for bookmarks and saved views. */
+export const outboundSelectors = ["command","campaigns","sequences","release","governance","prospects","analytics"] as const;
 export type OutboundSelector = typeof outboundSelectors[number];
 export const campaignAreas = ["manage","audience","delivery","results"] as const;
 export type CampaignArea = typeof campaignAreas[number];
 export const campaignAreaTabs: Record<CampaignArea, readonly OutboundSelector[]> = {
-  manage: ["campaigns","sequences"],
+  manage: ["campaigns","release","sequences"],
   audience: ["prospects"],
   delivery: ["command","governance"],
   results: ["analytics"],

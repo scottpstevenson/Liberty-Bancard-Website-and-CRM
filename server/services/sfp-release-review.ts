@@ -19,6 +19,7 @@ export interface ReleaseReviewRecipient {
   county: string | null;
   vertical: string | null;
   sequence: string;
+  copyPublishedAt: string | null;
   kind: QualifiedReadyHeldRecipient["kind"];
 }
 
@@ -52,6 +53,7 @@ interface ReviewRow {
   canonical_name: string;
   sequence_name: string;
   sequence_family: string | null;
+  copy_published_at: Date | null;
 }
 
 async function readReviewRows(enrollmentIds: number[]): Promise<ReviewRow[]> {
@@ -61,7 +63,8 @@ async function readReviewRows(enrollmentIds: number[]): Promise<ReviewRow[]> {
            i.id::text AS intent_id, i.contact_id, i.business_id, i.sequence_id,
            c.first_name, c.last_name, c.company_name, c.email, c.email_mutation_generation AS email_generation,
            encode(sha256(convert_to(lower(trim(c.email)), 'UTF8')), 'hex') AS email_hash,
-           b.canonical_name, s.name AS sequence_name, s.sequence_family, pkg.package_key
+           b.canonical_name, s.name AS sequence_name, s.sequence_family, pkg.package_key,
+           pkg.effective_at AS copy_published_at
       FROM sequence_enrollments e
       JOIN cr04_enrollment_intents i ON i.enrollment_id = e.id
         AND e.metadata->>'canonicalPreparationId' = i.id::text
@@ -90,7 +93,7 @@ export async function readReleaseReviewRecipients(chosen: QualifiedReadyHeldReci
       enrollmentId: r.enrollmentId, bindingHash: r.bindingHash, currentStep: r.currentStep,
       name: [row.first_name?.trim(), row.last_name?.trim()].filter(Boolean).join(" ") || null,
       email: row.email, business: row.canonical_name, county: r.county, vertical: r.vertical,
-      sequence: row.sequence_name, kind: r.kind,
+      sequence: row.sequence_name, kind: r.kind, copyPublishedAt: row.copy_published_at?.toISOString() ?? null,
     };
   });
 }

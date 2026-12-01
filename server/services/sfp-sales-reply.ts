@@ -8,6 +8,7 @@ import { isSfpSalesAddress } from "./sender-policy";
 import { recordSeedReply } from "./sfp-seed-authority";
 import { classifyMailboxMessage, extractAddresses, type MailboxMessageHeaders } from "./website-email-contracts";
 import { isFinalDsnFailureStatus, rfcMessageIds } from "./sfp-imap-message";
+import { recordReachabilityObservation } from "./consent-authority";
 
 function configuredReaderAccount(): string | undefined {
   return process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT?.trim().toLowerCase() || undefined;
@@ -33,6 +34,8 @@ export async function isSfpSalesReplyReaderReady(): Promise<boolean> {
 
 type SalesReplyMessage = {
   providerMessageId: string;
+  legacyProviderMessageId?: string;
+  salesMessageId?: string;
   threadId: string | null;
   receivedAt: Date | null;
   headers: MailboxMessageHeaders;
@@ -68,11 +71,12 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
   if (headers.labelIds.some((label) => ["SPAM", "TRASH", "DRAFT"].includes(label))) return "ignored";
   const classification = classifyMailboxMessage(headers);
   if (classification.fromSentFolder || !classification.fromAddress || classification.kind === "auto_reply" || classification.kind === "bounce") return "ignored";
-  const messageIds = rfcMessageIds(headers.inReplyTo?.trim() || headers.references || "");
+  const directIds = rfcMessageIds(headers.inReplyTo ?? "");
+  const messageIds = directIds.length ? directIds : rfcMessageIds(headers.references ?? "");
   if (!messageIds.length) return "ignored";
-  const matches = await db.execute<{ contact_id: number; enrollment_id: number | null; send_id: number }>(sql`
+  const matches = await db.execute<{ contact_id: number; enrollment_id: number | null; send_id: number; sender: string }>(sql`
     SELECT DISTINCT ON (send.contact_id, enrollment.id)
-      send.contact_id, enrollment.id AS enrollment_id, send.id AS send_id
+      send.contact_id, enrollment.id AS enrollment_id, send.id AS send_id, lower(send.from_address) AS sender
     FROM outbound_send_log send
     LEFT JOIN sequence_enrollments enrollment
       ON enrollment.id = send.sequence_enrollment_id AND enrollment.contact_id = send.contact_id
@@ -91,19 +95,50 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
   if (!matches.rows.length) {
     return recordSeedReply({ fromAddress: classification.fromAddress, salesRecipients, messageIds, receivedAt });
   }
-  if (matches.rows.length !== 1) return "ignored";
+  const inboxHref = message.salesMessageId
+    ? `/dashboard/comms-hub?view=sales${message.salesMessageId.startsWith("j:") ? "&salesFolder=junk" : ""}&salesMessage=${encodeURIComponent(message.salesMessageId)}`
+    : "/dashboard/comms-hub?view=sales";
+  if (matches.rows.length !== 1) {
+    const identity = rfcMessageIds(headers.messageId ?? "")[0] ?? message.providerMessageId;
+    const key = createHash("sha256").update(JSON.stringify([classification.fromAddress, identity])).digest("hex");
+    await db.execute(sql`INSERT INTO notifications (channel,title,message,type,command_key,metadata)
+      VALUES ('internal','Sales reply needs review','More than one sent email matches this reply. Review the message and contact history before responding.',
+        'alert',${`sales-reply-review:${key}`},${JSON.stringify({ link: inboxHref, audienceRoles: ["admin"], eventType: "sales_reply_review" })}::jsonb)
+      ON CONFLICT (command_key) WHERE command_key IS NOT NULL DO NOTHING`);
+    return "ignored";
+  }
   const match = matches.rows[0];
-  const externalId = createHash("sha256").update(`sfp-${source}:${account.toLowerCase()}:${message.providerMessageId}`).digest("hex");
+  const providerId = (id: string) => createHash("sha256").update(`sfp-${source}:${account.toLowerCase()}:${id}`).digest("hex");
+  const ids = rfcMessageIds(headers.messageId ?? "");
+  const messageKey = ids.length === 1 ? createHash("sha256")
+    .update(JSON.stringify(["sfp-sales-reply", match.sender, classification.fromAddress, ids[0]]))
+    .digest("hex") : null;
+  const fallbackId = providerId(message.providerMessageId);
+  const legacyId = message.legacyProviderMessageId ? providerId(message.legacyProviderMessageId) : fallbackId;
+  const externalId = messageKey ?? fallbackId;
   const subject = headers.subject?.trim().slice(0, 300) || "Sales email reply";
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${communicationContactLockKey(match.contact_id).toString()}::bigint)`);
-    const prior = await tx.execute(sql`
-      SELECT 1 FROM communication_events
+    const prior = await tx.execute<{ id: number }>(sql`
+      SELECT id FROM communication_events
       WHERE contact_id = ${match.contact_id} AND direction = 'inbound' AND channel = 'email'
         AND automation_stop_reason = 'sfp_sales_reply'
-        AND (external_message_id = ${externalId} OR metadata->'sfp'->>'sendId' = ${String(match.send_id)})
+        AND (external_message_id IN (${externalId}, ${fallbackId}, ${legacyId}) OR metadata->'sfp'->>'messageKey' = ${messageKey})
+      ORDER BY (external_message_id = ${externalId}) DESC, id
+      LIMIT 1
     `);
-    if (prior.rows.length) return "duplicate";
+    if (prior.rows[0]) {
+      if (messageKey || message.salesMessageId) {
+        await tx.execute(sql`UPDATE communication_events
+          SET metadata = jsonb_set(metadata, '{sfp}', (metadata->'sfp') ||
+            jsonb_strip_nulls(jsonb_build_object('messageKey',coalesce(metadata->'sfp'->>'messageKey',${messageKey}::text),
+              'salesMessageId',coalesce(metadata->'sfp'->>'salesMessageId',${message.salesMessageId ?? null}::text))))
+          WHERE id = ${prior.rows[0].id} AND
+            ((metadata->'sfp'->>'messageKey' IS NULL AND ${messageKey}::text IS NOT NULL)
+             OR (metadata->'sfp'->>'salesMessageId' IS NULL AND ${message.salesMessageId ?? null}::text IS NOT NULL))`);
+      }
+      return "duplicate";
+    }
     const eventId = await recordInboundEventInTx(tx, {
       contactId: match.contact_id,
       channel: "email",
@@ -113,13 +148,18 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
       automationStopReason: "sfp_sales_reply",
       externalMessageId: externalId,
       occurredAt: receivedAt,
-      metadata: { sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId, source } },
+      metadata: { sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId, source, messageKey, salesMessageId: message.salesMessageId } },
     });
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
       VALUES ('email_inbound', 'contact', ${match.contact_id}, 'system',
         ${JSON.stringify({ subject, snippet: `${subject}\nRead the reply in the shared sales inbox.`, channel: "email", communicationEventId: eventId })}::jsonb)
     `);
+    const receiptHref = `/dashboard/comms-hub?view=sent&sentReceipt=${match.send_id}`;
+    await tx.execute(sql`INSERT INTO notifications (channel,title,message,type,command_key,metadata)
+      VALUES ('internal','New Sales reply',${subject},'info',${`sales-reply:${eventId}`},
+        ${JSON.stringify({ link: message.salesMessageId ? inboxHref : receiptHref, audienceRoles: ["admin"], eventType: "sales_reply_received" })}::jsonb)
+      ON CONFLICT (command_key) WHERE command_key IS NOT NULL DO NOTHING`);
     return "applied";
   });
 }
@@ -168,6 +208,13 @@ export async function recordSfpMailforgeBounce(input: {
       RETURNING id
     `);
     if (!changed.rows.length) return "duplicate";
+    if (match.contact_id != null && ["5.1.1", "5.1.3", "5.1.6"].includes(input.status)) {
+      await recordReachabilityObservation({
+        subject: { type: "contact", id: match.contact_id }, channel: "email", state: "bounced",
+        eventNamespace: "mailforge_dsn", eventKey: `send:${match.id}`, source: "mailforge_imap",
+        observedAt: input.receivedAt, details: { sendId: match.id, status: input.status },
+      }, { transaction: tx, expectedEmail: input.recipient });
+    }
     if (match.sequence_enrollment_id != null) {
       await tx.execute(sql`
         UPDATE sequence_enrollments SET status = 'completed', next_action_at = NULL, completed_at = now(), updated_at = now(),

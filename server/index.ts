@@ -276,7 +276,8 @@ app.use((req, res, next) => {
     if (path.startsWith("/api") || res.statusCode >= 500) {
       // Every 5xx is logged, including page routes: a 5xx rate alert must be
       // attributable from application logs (path only; no query string or body).
-      log(`${req.method} ${path} ${res.statusCode} in ${duration}ms`);
+      const loggedPath = path.startsWith("/api/email-engagement/") ? "/api/email-engagement/[redacted]" : path;
+      log(`${req.method} ${loggedPath} ${res.statusCode} in ${duration}ms`);
     }
   });
 

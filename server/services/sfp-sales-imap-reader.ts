@@ -9,15 +9,15 @@ import { recordSfpMailforgeBounce, recordSfpMailforgeReply } from "./sfp-sales-r
 
 const PAGE_SIZE = 40;
 const MF_RECOVERY_DAYS = 14;
-const RECOVERY_VERSION = 3;
+const RECOVERY_VERSION = 4;
 const MAX_REPORT_PART_BYTES = 32 * 1024;
 const POLL_PROOF_MS = 10 * 60 * 1000;
 export const SALES_MESSAGE_HEADERS = ["From", "Subject", "Message-ID", "In-Reply-To", "References", "Auto-Submitted",
   "Precedence", "X-Autoreply", "X-Autorespond", "X-Auto-Reply-From", "X-Failed-Recipients", "Content-Type"];
+type FolderCursor = { uidValidity: string; lastUid: number; caughtUp: boolean };
 type ReaderState = {
   recoveryVersion?: number;
-  uidValidity?: string;
-  lastUid?: number;
+  folders?: Record<string, FolderCursor>;
   lastSuccessAt?: string;
   lastError?: string | null;
   caughtUp?: boolean;
@@ -49,13 +49,32 @@ export function createSalesImapClient(config: NonNullable<ReturnType<typeof sale
   return client;
 }
 
-export async function salesImapReaderReady() {
+export async function listSalesJunkPaths(client: ImapFlow) {
+  return (await client.list()).filter(folder => !folder.flags.has("\\Noselect") &&
+    (folder.specialUse === "\\Junk" || /^(junk( e-?mail)?|spam)$/i.test(folder.name))).map(folder => folder.path);
+}
+
+export const SALES_INBOX_MESSAGE_ID = /^(?:j:[A-Za-z0-9_-]{1,512}:)?\d{1,20}:[1-9]\d{0,9}$/;
+
+export function salesInboxMessageId(path: string, validity: string, uid: number) {
+  return path === "INBOX" ? `${validity}:${uid}` : `j:${Buffer.from(path).toString("base64url")}:${validity}:${uid}`;
+}
+
+export async function readSalesImapStatus() {
   const config = salesImapConfig();
-  if (!config) return false;
+  if (!config) return { state: "disconnected" as const, lastSuccessAt: null };
   const [row] = (await db.execute<{ value: ReaderState }>(sql`SELECT value FROM system_settings WHERE key = ${config.key}`)).rows;
   const state = row?.value;
-  return state?.recoveryVersion === RECOVERY_VERSION && !!state.caughtUp && !state.lastError &&
-    !!state.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
+  const fresh = state?.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
+  return {
+    state: state?.lastError ? "error" as const : !fresh ? "stale" as const
+      : state?.recoveryVersion === RECOVERY_VERSION && state.caughtUp ? "current" as const : "catching_up" as const,
+    lastSuccessAt: state?.lastSuccessAt ?? null,
+  };
+}
+
+export async function salesImapReaderReady() {
+  return (await readSalesImapStatus()).state === "current";
 }
 
 async function readPart(client: ImapFlow, uid: number, part?: string): Promise<Buffer> {
@@ -87,72 +106,82 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
     await db.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
       WHERE key = ${config.key} AND value->>'lease' = ${token}`);
   };
+  const folders: Record<string, FolderCursor> = Object.assign(Object.create(null),
+    previous.recoveryVersion === RECOVERY_VERSION ? previous.folders : undefined);
   const client = createSalesImapClient(config);
   const deadline = setTimeout(() => client.close(), 75_000);
   try {
     await client.connect();
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    try {
-      if (!client.mailbox || !client.mailbox.uidValidity || !client.mailbox.uidNext) throw new Error("Missing mailbox cursor");
-      const uidValidity = String(client.mailbox.uidValidity);
-      const highWater = client.mailbox.uidNext - 1;
-      const sameCursor = previous.recoveryVersion === RECOVERY_VERSION && previous.uidValidity === uidValidity;
-      const lastUid = sameCursor ? previous.lastUid ?? 0 : 0;
-      const now = new Date();
-      const since = new Date(now.getTime() - MF_RECOVERY_DAYS * 86_400_000);
-      const uids = highWater > lastUid
-        ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid ? {} : { since }) }, { uid: true })
-        : [];
-      if (!Array.isArray(uids)) throw new Error("Mailbox search failed");
-      const page = uids.filter(uid => uid > lastUid && uid <= highWater).sort((a, b) => a - b).slice(0, PAGE_SIZE);
-      const messages = page.length ? await client.fetchAll(page, { uid: true, envelope: true, internalDate: true,
-        headers: SALES_MESSAGE_HEADERS, bodyStructure: true }, { uid: true }) : [];
-      if (page.length !== messages.length || page.some(uid => !messages.some(message => message.uid === uid))) {
-        throw new Error("Mailbox contents changed during the read");
-      }
-
-      for (const message of messages) {
-        if (!message.headers || !(message.internalDate instanceof Date) || !Number.isFinite(message.internalDate.getTime())) {
-          throw new Error("Missing mailbox message metadata");
+    const junkPaths = await listSalesJunkPaths(client);
+    const paths = [...new Set(["INBOX", ...junkPaths])];
+    for (const path of paths) {
+      const lock = await client.getMailboxLock(path, { readOnly: true });
+      try {
+        if (!client.mailbox || !client.mailbox.uidValidity || !client.mailbox.uidNext) throw new Error("Missing mailbox cursor");
+        const uidValidity = String(client.mailbox.uidValidity);
+        const highWater = client.mailbox.uidNext - 1;
+        const cursor = folders[path];
+        const lastUid = cursor?.uidValidity === uidValidity ? cursor.lastUid : 0;
+        const now = new Date();
+        const since = new Date(now.getTime() - MF_RECOVERY_DAYS * 86_400_000);
+        const uids = highWater > lastUid
+          ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid ? {} : { since }) }, { uid: true })
+          : [];
+        if (!Array.isArray(uids)) throw new Error("Mailbox search failed");
+        const page = uids.filter(uid => uid > lastUid && uid <= highWater).sort((a, b) => a - b).slice(0, PAGE_SIZE);
+        const messages = page.length ? await client.fetchAll(page, { uid: true, envelope: true, internalDate: true,
+          headers: SALES_MESSAGE_HEADERS, bodyStructure: true }, { uid: true }) : [];
+        if (page.length !== messages.length || page.some(uid => !messages.some(message => message.uid === uid))) {
+          throw new Error("Mailbox contents changed during the read");
         }
-        tally.scanned++;
-        const headers = imapMessageMetadata(message.headers, message.envelope?.subject);
-        const kind = classifyMailboxMessage(headers).kind;
-        if (kind === "bounce") {
-          const parts = message.bodyStructure?.childNodes ?? [];
-          const report = parts.find(part => part.type === "message/delivery-status" || part.type === "message/global-delivery-status");
-          const original = parts.find(part => part.type === "message/rfc822" || part.type === "text/rfc822-headers" || part.type === "message/global");
-          if (!report || !original) { tally.unmatched++; continue; }
-          const failures = finalDsnFailures(await readPart(client, message.uid, report.part), await readPart(client, message.uid, original.part));
-          if (!failures.length) { tally.unmatched++; continue; }
-          for (const failure of failures) {
-            const outcome = await recordSfpMailforgeBounce({ ...failure, receivedAt: message.internalDate });
-            if (outcome === "applied") tally.bounces++;
+
+        for (const message of messages) {
+          if (!message.headers || !(message.internalDate instanceof Date) || !Number.isFinite(message.internalDate.getTime())) {
+            throw new Error("Missing mailbox message metadata");
+          }
+          tally.scanned++;
+          const headers = imapMessageMetadata(message.headers, message.envelope?.subject);
+          const kind = classifyMailboxMessage(headers).kind;
+          if (kind === "bounce") {
+            const parts = message.bodyStructure?.childNodes ?? [];
+            const report = parts.find(part => part.type === "message/delivery-status" || part.type === "message/global-delivery-status");
+            const original = parts.find(part => part.type === "message/rfc822" || part.type === "text/rfc822-headers" || part.type === "message/global");
+            if (!report || !original) { tally.unmatched++; continue; }
+            const failures = finalDsnFailures(await readPart(client, message.uid, report.part), await readPart(client, message.uid, original.part));
+            if (!failures.length) { tally.unmatched++; continue; }
+            for (const failure of failures) {
+              const outcome = await recordSfpMailforgeBounce({ ...failure, receivedAt: message.internalDate });
+              if (outcome === "applied") tally.bounces++;
+              else if (outcome === "duplicate") tally.duplicates++;
+              else tally.unmatched++;
+            }
+          } else if (kind !== "auto_reply" && (headers.inReplyTo || headers.references)) {
+            const outcome = await recordSfpMailforgeReply(config.account, { providerMessageId: JSON.stringify([path, uidValidity, message.uid]),
+              legacyProviderMessageId: path === "INBOX" ? `${uidValidity}:${message.uid}` : undefined,
+              salesMessageId: salesInboxMessageId(path, uidValidity, message.uid),
+              threadId: null, receivedAt: message.internalDate, headers, recipientHeaders: [] }, now);
+            if (outcome === "applied") tally.replies++;
             else if (outcome === "duplicate") tally.duplicates++;
             else tally.unmatched++;
           }
-        } else if (kind !== "auto_reply" && (headers.inReplyTo || headers.references)) {
-          const outcome = await recordSfpMailforgeReply(config.account, { providerMessageId: `${uidValidity}:${message.uid}`,
-            threadId: null, receivedAt: message.internalDate, headers, recipientHeaders: [] }, now);
-          if (outcome === "applied") tally.replies++;
-          else if (outcome === "duplicate") tally.duplicates++;
-          else tally.unmatched++;
         }
-      }
 
-      const caughtUp = uids.length <= PAGE_SIZE;
-      const lastPoll: PollResult = { ...tally, status: "polled" };
-      await persist({ recoveryVersion: RECOVERY_VERSION, uidValidity, lastUid: caughtUp ? highWater : page.at(-1), caughtUp,
-        lastSuccessAt: new Date().toISOString(), lastError: null, lastPoll });
-      if (tally.scanned) console.info("[SFP Mailforge IMAP] Read completed", lastPoll);
-      return lastPoll;
-    } finally {
-      lock.release();
+        const caughtUp = uids.length <= PAGE_SIZE;
+        folders[path] = { uidValidity, lastUid: caughtUp ? highWater : page.at(-1)!, caughtUp };
+      } finally {
+        lock.release();
+      }
     }
+    const caughtUp = paths.every(path => folders[path]?.caughtUp);
+    const currentFolders = Object.fromEntries(paths.map(path => [path, folders[path]]));
+    const lastPoll: PollResult = { ...tally, status: "polled" };
+    await persist({ recoveryVersion: RECOVERY_VERSION, folders: currentFolders, caughtUp,
+      lastSuccessAt: new Date().toISOString(), lastError: null, lastPoll });
+    if (tally.scanned) console.info("[SFP Mailforge IMAP] Read completed", lastPoll);
+    return lastPoll;
   } catch {
     const lastPoll: PollResult = { ...tally, status: "error" };
-    await persist({ recoveryVersion: previous.recoveryVersion, uidValidity: previous.uidValidity,
-      lastUid: previous.lastUid, lastSuccessAt: previous.lastSuccessAt,
+    await persist({ recoveryVersion: RECOVERY_VERSION, folders, lastSuccessAt: previous.lastSuccessAt,
       caughtUp: false, lastError: "MAILFORGE_IMAP_READ_FAILED", lastPoll });
     console.warn("[SFP Mailforge IMAP] Read failed. Sales sends require a successful poll.");
     return lastPoll;

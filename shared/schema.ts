@@ -3341,6 +3341,17 @@ export const outboundMessages = pgTable("outbound_messages", {
   index("outbound_messages_scheduled_for_idx").on(table.scheduledFor),
 ]);
 
+export const emailEngagementSignals = pgTable("email_engagement_signals", {
+  source: text("source").notNull(),
+  messageId: integer("message_id").notNull(),
+  signal: text("signal").notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  primaryKey({ name: "email_engagement_signals_pkey", columns: [table.source, table.messageId, table.signal] }),
+  check("email_engagement_source_chk", sql`${table.source} IN ('sequence','campaign')`),
+  check("email_engagement_signal_chk", sql`${table.signal} IN ('open','click')`),
+]);
+
 // Frozen campaign-membership ledger and the durable queue owner. Queue items
 // have a composite FK to this ledger, so a queue cannot add a non-preview
 // contact even after the audience changes.
@@ -11609,6 +11620,8 @@ export const cro07VerifiedOutcomes = pgTable(
       t.receiptId,
       t.kind,
     ),
+    index("cro07_provider_engagement_exposure_idx").on(t.exposureId)
+      .where(sql`${t.receiptKind} = 'signed_provider' AND ${t.kind} IN ('open','click')`),
     check(
       "cro07_verified_outcomes_kind_check",
       sql`${t.kind} IN ('qualified_reply','reply','open','click','hard_bounce','complaint','opt_out','unknown','automated','ambiguous')`,

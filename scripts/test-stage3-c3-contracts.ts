@@ -19,7 +19,7 @@ const eq = <T>(a: T, b: T, message: string) => { assert.deepEqual(a, b, message)
 eq(leadOpsSections.length, 13, "13 Lead Ops keys retained");
 eq(stagingSections.length, 2, "2 staging selectors");
 eq(canonicalSections.length, 6, "6 canonical views");
-eq(outboundSelectors.length, 6, "6 outbound selectors");
+eq(outboundSelectors.length, 7, "7 outbound selectors including release review");
 eq(prospectingAreas.length, 5, "5 Prospecting areas");
 eq(campaignAreas.length, 4, "4 Campaigns areas");
 eq(leadOpsGroupedTabs.length, 14, "13 keys plus the grouped canonical entrance");
@@ -42,6 +42,7 @@ for (const tab of outboundSelectors) {
 }
 eq(campaignAreaForTab("analytics"), "results", "analytics belongs to Results");
 eq(campaignAreaForTab("prospects"), "audience", "re-engagement belongs to Audience");
+eq(campaignAreaForTab("release"), "manage", "release review belongs to Manage");
 
 // Outbound selector: valid, invalid, duplicate.
 for (const tab of outboundSelectors) eq(outboundSelectorState(`tab=${tab}`).value, tab, `outbound ${tab} round trip`);

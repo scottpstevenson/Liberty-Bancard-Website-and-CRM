@@ -13,6 +13,8 @@ import { getEmailSignatureHtml, getEmailSignaturePlainText, getStoredSignature }
 export const INTAKE_ACTIVATION_KEY = "intake_center_automation_enabled_at";
 export const intakeKinds = ["forms", "merchants", "applications", "introductions", "referrals", "merchant_referrals"] as const;
 export type IntakeKind = typeof intakeKinds[number];
+export const intakeTriageViews = ["recent", "attention", "unassigned", "due_today", "overdue", "delivery", "tests"] as const;
+export type IntakeTriageView = typeof intakeTriageViews[number];
 const canonicalSalesFormTypes = ["general_inquiry", "equipment_inquiry", "statement_upload"] as const;
 function usesInboundSalesTask(kind: IntakeKind, source: IntakeSource) {
  return kind === "forms" && canonicalSalesFormTypes.some(type => type === source.source_type);
@@ -41,15 +43,16 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 }
 
 /** A bounded triage view with the same role and source boundaries as the record drawer. */
-export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean) {
+export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent") {
  const filter = kind === "forms"
-  ? "WHERE source_class <> 'partner_application_request' AND ($3 OR source_class <> 'privacy_request')"
+  ? "WHERE source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
   : kind === "merchants" ? "WHERE submitted" : "";
+ const viewParam = kind === "forms" ? "$4" : "$3";
  const { rows } = await pool.query(`
-  WITH recent AS (
-   SELECT id, name, status, received_at, request_id FROM (${definitions[kind]}) source
-   ${filter} ORDER BY received_at DESC NULLS LAST, id DESC LIMIT 8
-  )
+  WITH source_rows AS (
+   SELECT id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source
+   ${filter}
+  ), triage AS (
   SELECT r.id, r.name, r.status, r.received_at,
     CASE WHEN review.id IS NOT NULL THEN reviewer.email
          ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to) END AS owner,
@@ -59,10 +62,12 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
            r.status IN ('pending_review', 'needs_info', 'review_required', 'pending', 'processing')
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
-    ack.state AS receipt_state, a.state AS staff_alert_state
-  FROM recent r
+    ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
+    COALESCE(contact.record_class='test',false) AS is_test
+  FROM source_rows r
   LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
+  LEFT JOIN contacts contact ON contact.id=COALESCE(request.contact_id,r.contact_id)
   LEFT JOIN inbound_request_work_links w ON w.request_id=request.id AND w.work_type='task'
   LEFT JOIN tasks t ON t.id=COALESCE(w.task_id,op.task_id) AND t.deleted_at IS NULL
   LEFT JOIN LATERAL (
@@ -78,8 +83,21 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
   ) ack ON true
   LEFT JOIN team_intake_alerts a ON a.event_key=(CASE WHEN $1='forms' AND request.source_type='appointment_booked'
     THEN 'ghl_booking' ELSE $2 END) || ':' || r.id
-  ORDER BY r.received_at DESC NULLS LAST, r.id DESC
- `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : [])]);
+  ), queue AS (
+    SELECT *,
+      (owner IS NULL AND (deadline_open OR status IN ('review_required','pending_review','needs_info','submitted','pending'))) AS unassigned,
+      (deadline_open AND due_at::timestamptz < now()) AS overdue,
+      (deadline_open AND (due_at::timestamptz AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date AND due_at::timestamptz>=now()) AS due_today,
+      (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain')) AS delivery
+    FROM triage
+  )
+  SELECT * FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT is_test AND CASE ${viewParam}
+      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery
+      WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'due_today' THEN due_today
+      WHEN 'delivery' THEN delivery ELSE false END)
+  ORDER BY CASE WHEN ${viewParam}<>'recent' AND overdue THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
+    received_at DESC NULLS LAST,id DESC LIMIT 24
+ `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view]);
  return rows;
 }
 

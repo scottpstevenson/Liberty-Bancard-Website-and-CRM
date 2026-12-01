@@ -5,7 +5,7 @@ import { requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { contacts, contactSourceEvents, followUpSequences, auditLogs, sequenceEnrollments } from "@shared/schema";
-import { eq, and, like, ilike } from "drizzle-orm";
+import { eq, and, like, ilike, sql as readinessSql } from "drizzle-orm";
 import { featureFlags } from "../services/feature-flags";
 import { sendGhlEmail } from "../services/ghl";
 import {
@@ -990,16 +990,14 @@ export function registerWizardRoutes(app: Express): void {
     // Additional checks beyond audit_log inspection
     const additionalChecks: Array<{ check: string; ok: boolean; severity: "blocker" | "warning" | "informational"; note: string }> = [];
 
-    // Check outboundGlobalPaused
-    const pausedRaw = await storage.getSystemSetting("outboundGlobalPaused");
-    const outboundGlobalPaused = pausedRaw === true || pausedRaw === "true";
+    const pause = await (await import("../services/outbound-pause-authority")).getPauseState();
     additionalChecks.push({
-      check: "outboundGlobalPaused is set",
-      ok: outboundGlobalPaused,
+      check: "Outbound control",
+      ok: pause.source === "database",
       severity: "blocker",
-      note: outboundGlobalPaused
-        ? "Kill switch is active — no bulk outbound will fire"
-        : "⚠️ Kill switch is OFF — bulk sequences will send if active sequences exist",
+      note: pause.source === "safe_default" ? "The control read is unavailable. Sending is held by default."
+        : pause.state === "unpaused" ? "Outbound is allowed. Each campaign still requires release and recipient eligibility."
+          : pause.state === "activating" ? "Outbound activation is in progress." : "Outbound is paused.",
     });
 
     // Check contact count
@@ -1048,14 +1046,31 @@ export function registerWizardRoutes(app: Express): void {
   // Structured readiness gate for each outbound channel. Saved in system_settings.
   app.get("/api/wizard/gonogo-report", requireRole("admin", "manager"), async (_req, res) => {
     const { isGhlConfigured } = await import("../services/ghl");
-    const { isSmtpConfigured } = await import("../services/smtp-email");
+    const { isSmtpConfigured, isSfpColdSmtpConfigured } = await import("../services/smtp-email");
+    const { getPauseState } = await import("../services/outbound-pause-authority");
+    const { describeCanonicalRelease } = await import("../services/sfp-canonical-release");
+    const { readSalesImapStatus } = await import("../services/sfp-sales-imap-reader");
+    const { readTeamIntakeAlertStatus } = await import("../services/team-intake-alerts");
 
     const ghlOk      = isGhlConfigured();
     const smtpOk     = isSmtpConfigured();
     const emailReady = ghlOk || smtpOk;
 
-    const pausedRaw = await storage.getSystemSetting("outboundGlobalPaused");
-    const outboundGlobalPaused = pausedRaw === true || pausedRaw === "true";
+    const [pause, release, mailbox, alerts, booking] = await Promise.allSettled([
+      getPauseState(), describeCanonicalRelease(), readSalesImapStatus(), readTeamIntakeAlertStatus(),
+      db.execute<{ canceled: number; accepted: number }>(readinessSql`
+        SELECT (SELECT count(*)::int FROM ghl_appointment_state WHERE status='canceled') AS canceled,
+               (SELECT count(*)::int FROM followup_effect_receipts WHERE owner_kind='ghl_booking_confirmation'
+                 AND channel='sms' AND state='accepted') AS accepted`),
+    ]);
+    const pauseState = pause.status === "fulfilled" && pause.value.source === "database" ? pause.value.state : "unavailable";
+    const outboundGlobalPaused = pauseState !== "unpaused";
+    const releaseState = release.status === "fulfilled" ? release.value : null;
+    const mailboxState = mailbox.status === "fulfilled" ? mailbox.value : null;
+    const bookingState = booking.status === "fulfilled" ? booking.value.rows[0] : null;
+    const bookingEnabled = process.env.GHL_BOOKING_CONFIRMATION_SMS_ENABLED === "true";
+    const alertCounts = alerts.status === "fulfilled" ? alerts.value.ghlCounts : null;
+    const acceptedAlert = (event: string) => Number(alertCounts?.find(row => row.event_kind === event && row.state === "sent")?.count ?? 0);
 
     const lastTestAt  = await storage.getSystemSetting("lastInternalTestEmailsAt");
     const lastAuditAt = await storage.getSystemSetting("lastFlowAuditAt");
@@ -1078,11 +1093,11 @@ export function registerWizardRoutes(app: Express): void {
 
     const gates: GoNoGoGate[] = [
       {
-        gate: "Website + CRM",
-        status: ghlOk ? "go" : "warning",
-        notes: ghlOk
-          ? "GHL CRM connected and healthy"
-          : "GHL not configured — contact sync and CRM pipeline unavailable",
+        gate: "HighLevel activity and staff email",
+        status: alertCounts && ghlOk && ["ghl_inbound_call", "ghl_inbound_sms", "ghl_appointment_booked"].every(event => acceptedAlert(event) > 0)
+          ? "go" : "warning",
+        notes: alertCounts ? `${ghlOk ? "HighLevel configured." : "HighLevel configuration is missing."} Recorded staff emails accepted by SMTP: ${acceptedAlert("ghl_inbound_call")} for calls, ${acceptedAlert("ghl_inbound_sms")} for texts and ${acceptedAlert("ghl_appointment_booked")} for bookings.`
+          : "Staff email evidence is unavailable.",
       },
       {
         gate: "Controlled email outbound (internal test only)",
@@ -1094,21 +1109,26 @@ export function registerWizardRoutes(app: Express): void {
             : "Email channel available but no internal test has been run yet — click 'Send Internal Test Emails' above",
       },
       {
-        gate: "Bulk sequence release (gated)",
-        // "blocked" = kill switch is ON — expected pre-launch state; counts as acceptable in overallGo.
-        // "no_go"   = kill switch is OFF with active sequences queued — bulk will fire, requires deliberate action.
-        // "warning" = kill switch is OFF but no active sequences — nothing will fire, but pause should be re-enabled.
-        status: outboundGlobalPaused ? "blocked" : activeSeqCount > 0 ? "no_go" : "warning",
-        notes: outboundGlobalPaused
-          ? `Kill switch is ON (outboundGlobalPaused=true) — ${activeSeqCount} active sequence(s) queued but cannot fire. Lift the pause deliberately when ready for live outbound.`
-          : activeSeqCount > 0
-          ? `Kill switch is OFF and ${activeSeqCount} active sequence(s) exist — bulk sequences will send. Re-enable outboundGlobalPaused until you are ready for live outbound.`
-          : "Kill switch is OFF but no active sequences exist — nothing will fire. Consider re-enabling outboundGlobalPaused for safety.",
+        gate: "Sales email and reply tracking",
+        status: isSfpColdSmtpConfigured() && mailboxState?.state === "current" ? "go" : "warning",
+        notes: `Sales SMTP ${isSfpColdSmtpConfigured() ? "configured" : "missing"}. Mailbox reader ${mailboxState?.state.replaceAll("_", " ") ?? "unavailable"}.`,
       },
       {
-        gate: "SMS",
-        status: "blocked",
-        notes: "Permanently blocked — A2P 10DLC registration not completed. No SMS sends will occur regardless of feature flags.",
+        gate: "Campaign release",
+        status: pauseState === "unavailable" || !releaseState ? "warning"
+          : outboundGlobalPaused || releaseState.sequenceReleasePending ? "blocked" : "go",
+        notes: [
+          pauseState === "unavailable" ? "Outbound control unavailable. Sending is held by default." : `Outbound is ${pauseState}.`,
+          releaseState ? `Recipient admission is ${releaseState.admissionOpen ? "open" : "closed"}. ${releaseState.live ? "A release still authorizes existing journeys." : "There is no current release authority."}` : "Release evidence is unavailable.",
+          releaseState?.sequenceReleasePending ? "Campaign sending also needs approval." : null,
+        ].filter(Boolean).join(" "),
+      },
+      {
+        gate: "Booking texts and cancellations",
+        status: !bookingEnabled ? "blocked" : bookingState?.accepted ? "go" : "warning",
+        notes: `Booking confirmations are ${bookingEnabled ? "enabled for eligible opted-in bookings" : "off"}. ${bookingState
+          ? `${bookingState.accepted} booking texts accepted by HighLevel and ${bookingState.canceled} canceled appointments recorded in the CRM. Carrier registration is managed in HighLevel.`
+          : "Delivery and cancellation evidence is unavailable."}`,
       },
       {
         gate: "Lead-list import",
@@ -1125,6 +1145,7 @@ export function registerWizardRoutes(app: Express): void {
       lastInternalTestEmailsAt: typeof lastTestAt === "string" ? lastTestAt : null,
       lastTestSummary,
       outboundGlobalPaused,
+      outboundState: pauseState,
       activeSequences: activeSeqCount,
       gates,
       overallGo: gates.every(g => g.status === "go" || g.status === "blocked"),
