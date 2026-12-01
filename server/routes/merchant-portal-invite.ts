@@ -10,7 +10,7 @@
  *   POST /api/deals/:id/resend-portal-invite
  */
 
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { users } from "@shared/models/auth";
 import { merchantProfiles } from "@shared/schema";
@@ -22,6 +22,8 @@ import { parseId } from "./helpers";
 import { sendMerchantPortalInvite } from "../services/merchant-portal-invite";
 import { storage } from "../storage";
 import { consumeAuthAction, isAuthActionValid } from "../services/auth-actions";
+import { AccountCommandError } from "../services/account-lifecycle";
+import { closeStaffMerchantPortalTest, issueStaffMerchantPortalTest, readStaffMerchantPortalTest } from "../services/staff-merchant-portal-test";
 
 function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store");
@@ -30,6 +32,22 @@ function authActionHeaders(res: any) {
 }
 
 export function registerMerchantPortalInviteRoutes(app: Express) {
+  const staffTestRoute = "/api/admin/merchant-portal-test";
+  const handleStaffTest = (run: (actorId: string) => Promise<unknown>) => async (req: Request, res: Response) => {
+    authActionHeaders(res);
+    const actorId = (req.user as { id?: string } | undefined)?.id;
+    if (!actorId) return res.status(401).json({ message: "Unauthorized" });
+    try {
+      return res.json(await run(actorId));
+    } catch (err) {
+      if (err instanceof AccountCommandError) return res.status(err.status).json({ message: err.message });
+      return serverError(res, err);
+    }
+  };
+  app.get(staffTestRoute, requireRole("admin"), handleStaffTest(readStaffMerchantPortalTest));
+  app.post(staffTestRoute, requireRole("admin"), handleStaffTest(issueStaffMerchantPortalTest));
+  app.post(`${staffTestRoute}/close`, requireRole("admin"), handleStaffTest(closeStaffMerchantPortalTest));
+
   // ── Validate invite token (called by the frontend before showing the form) ─
   app.post("/api/auth/portal-invite/validate", async (req, res) => {
     authActionHeaders(res);

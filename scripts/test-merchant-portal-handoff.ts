@@ -77,8 +77,55 @@ try {
   assert.deepEqual(payments.body.overview, { vol30: 200.5, tx30: 3, chargebacks30: null });
   assert.notEqual(payments.body.midMasked, mid);
   assert.equal((await fixture.request("admin", "GET", overviewPath)).status, 404);
+
+  const testPath = "/api/admin/merchant-portal-test";
+  assert.equal((await fixture.request("admin", "GET", testPath)).body.state, "idle");
+  assert.equal((await fixture.request("manager", "POST", testPath, {})).status, 403);
+  assert.equal((await fixture.request("guest", "GET", testPath)).status, 401);
+  assert.equal((await fixture.request("admin", "POST", testPath, {}, false)).status, 403);
+  const counts = () => fixture.pool.query(
+    "SELECT (SELECT count(*) FROM contacts) AS contacts, (SELECT count(*) FROM deals) AS deals, " +
+    "(SELECT count(*) FROM merchant_applications) AS applications, (SELECT count(*) FROM merchant_profiles) AS profiles",
+  ).then(result => result.rows[0]);
+  const beforeTest = await counts();
+  const issueTest = async () => {
+    const response = await fixture.request("admin", "POST", testPath, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert(response.body.activationPath.startsWith("/activate-portal#token="));
+    return new URLSearchParams(response.body.activationPath.split("#")[1]).get("token");
+  };
+  const firstTestToken = await issueTest();
+  const testToken = await issueTest();
+  const validateTest = (token: string | null) => fixture.request("guest", "POST", "/api/auth/portal-invite/validate", { token });
+  assert.equal((await validateTest(firstTestToken)).status, 400);
+  assert.equal((await validateTest(testToken)).status, 200);
+  const pendingTest = await fixture.request("admin", "GET", testPath);
+  assert.deepEqual(Object.keys(pendingTest.body).sort(), ["activatedAt", "expiresAt", "state"]);
+  assert.equal(pendingTest.body.state, "pending");
+  const testActivation = await fixture.request("guest", "POST", "/api/auth/portal-invite/activate",
+    { token: testToken, password: fixture.password });
+  assert.equal(testActivation.status, 200);
+  const testCookie = testActivation.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+  const testSession = { Cookie: testCookie };
+  assert.equal((await fixture.request("guest", "GET", "/api/auth/user", undefined, true, testSession)).body.role, "merchant");
+  assert.equal((await fixture.request("guest", "GET", overviewPath, undefined, true, testSession)).status, 404);
+  assert.equal((await fixture.request("guest", "GET", testPath, undefined, true, testSession)).status, 403);
+  assert.equal((await fixture.request("admin", "GET", testPath)).body.state, "activated");
+  assert.equal((await validateTest(testToken)).status, 400);
+  assert.equal((await fixture.request("admin", "POST", testPath, {})).status, 409);
+  assert.equal((await fixture.request("admin", "POST", `${testPath}/close`, {})).body.state, "closed");
+  assert.equal((await fixture.request("guest", "GET", "/api/auth/user", undefined, true, testSession)).status, 401);
+  const nextTestToken = await issueTest();
+  assert.equal((await validateTest(nextTestToken)).status, 200);
+  const oldSignin = await fixture.request("guest", "POST", "/api/auth/login",
+    { email: testActivation.body.user.email, password: fixture.password });
+  assert.equal(oldSignin.status, 401);
+  assert.equal((await fixture.request("admin", "POST", `${testPath}/close`, {})).body.state, "closed");
+  assert.equal((await validateTest(nextTestToken)).status, 400);
+  assert.deepEqual(await counts(), beforeTest);
   assert.equal(fixture.externalCalls(), 0);
-  console.log("Merchant portal invitation, activation, session, and recorded payments checks passed.");
+  console.log("Merchant portal invitation, activation, staff test isolation, session revocation, and recorded payments checks passed.");
 } finally {
   await fixture.close();
 }

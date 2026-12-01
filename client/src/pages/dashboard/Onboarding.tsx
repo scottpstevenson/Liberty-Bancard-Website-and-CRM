@@ -129,6 +129,77 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
   );
 }
 
+function StaffMerchantPortalTest() {
+  const { toast } = useToast();
+  const path = "/api/admin/merchant-portal-test";
+  const [activationPath, setActivationPath] = useState<string | null>(null);
+  const status = useQuery<{
+    state: "idle" | "pending" | "expired" | "activated" | "closed";
+    activatedAt: string | null;
+    expiresAt: string | null;
+  }>({
+    queryKey: [path],
+    refetchOnWindowFocus: true,
+    refetchInterval: query => query.state.data?.state === "pending" ? 5000 : false,
+  });
+  const action = useMutation({
+    mutationFn: async (operation: "issue" | "close") => {
+      const res = await apiRequest("POST", operation === "close" ? `${path}/close` : path, {});
+      if (operation === "close") {
+        setActivationPath(null);
+      } else {
+        const invite = await res.json();
+        setActivationPath(invite.activationPath);
+      }
+    },
+    onSuccess: () => { void status.refetch(); },
+    onError: (err: Error) => toast({ title: "Could not update the portal test", description: err.message, variant: "destructive" }),
+  });
+  async function copyActivationLink() {
+    if (!activationPath) return;
+    try {
+      await navigator.clipboard.writeText(new URL(activationPath, window.location.origin).href);
+      toast({ title: "Private activation link copied" });
+    } catch {
+      toast({ title: "Could not copy the activation link", variant: "destructive" });
+    }
+  }
+  const state = status.data?.state;
+  const testOpen = state === "pending" || state === "activated" || state === "expired";
+  return (
+    <Card data-testid="staff-merchant-portal-test">
+      <CardContent className="space-y-3 p-4">
+        <div className="space-y-1">
+          <h3 className="font-semibold">Staff-only merchant portal test</h3>
+          <p className="text-sm text-muted-foreground">
+            Create a private activation link for an isolated test login. Open it in a private browser window.
+          </p>
+        </div>
+        <p className="text-sm" role="status">
+          {status.isPending ? "Checking test status…" : status.isError ? "Test status is unavailable." :
+            state === "activated" ? "Test login activated." :
+            state === "pending" ? "Waiting for activation. The link is valid for 30 minutes." :
+            state === "expired" ? "The test invitation expired." :
+            state === "closed" ? "Test access closed." : "No portal test is open."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {status.isError && <Button variant="outline" size="sm" onClick={() => void status.refetch()}>Retry status</Button>}
+          {state !== "activated" && <Button variant="outline" size="sm" disabled={status.isPending || status.isError || action.isPending}
+            onClick={() => action.mutate("issue")}>
+            {state === "pending" ? "Replace test invitation" : "Create test invitation"}
+          </Button>}
+          {activationPath && state === "pending" && <Button size="sm" onClick={() => void copyActivationLink()}>
+            Copy activation link
+          </Button>}
+          {testOpen && <Button variant="outline" size="sm" disabled={action.isPending} onClick={() => action.mutate("close")}>
+            Close test access
+          </Button>}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Onboarding() {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -361,6 +432,8 @@ export default function Onboarding() {
           Onboarding Kickoff
         </a>
       </div>
+
+      {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4" data-testid="onboarding-summary-stats">
         <Card>

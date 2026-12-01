@@ -9,6 +9,10 @@
 
 Merchant applications, signatures and portal invitations follow the existing review and sending controls. Staff can complete the hosted process while the automated Payarc path is undergoing acceptance testing.
 
+## Staff-only portal activation test
+
+In Onboarding, an administrator can create and copy a private test invitation. Open it in a private browser window, set a test password, and wait for the Merchant Portal. The invitation expires after 30 minutes and can be used once. Each administrator has their own test login, with no customer profile or application. The Onboarding card reports activation. Use **Close test access** to revoke the link and end test sessions when finished.
+
 ## Co-branded Payarc dashboard
 
 The public Account sign in page and the Merchant Portal share `/merchant-payments`. It opens Payarc's published sign-in by default.
