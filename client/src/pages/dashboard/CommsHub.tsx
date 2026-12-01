@@ -37,6 +37,8 @@ import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState } from 
 import { buildInboxWorkspaceHref, inboxWorkspaceState } from "@/lib/crm-destination-state";
 import SentEmail from "./SentEmail";
 import SalesInbox from "./SalesInbox";
+import ScottGmail from "./ScottGmail";
+import { SCOTT_GMAIL_ADDRESS } from "@shared/scott-gmail";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -57,6 +59,7 @@ interface InboxItem {
   intentLabel: string | null;
   confidence: number | null;
   isRead: boolean | null;
+  detailAccess?: "authorized_read" | "unlinked_email_read" | "unmapped_contact";
   assignedTo?: string | null;
   aiIntent?: string | null;
   phone?: string;
@@ -200,6 +203,9 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
             </Badge>
             {item.companyName && (
               <span className="text-[10px] text-muted-foreground truncate">{item.companyName}</span>
+            )}
+            {item.detailAccess === "unlinked_email_read" && (
+              <span className="text-[10px] text-muted-foreground">No CRM contact</span>
             )}
           </div>
 
@@ -508,14 +514,19 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
             {!item.contactId ? (
               <div className="text-center py-8">
                 <Bot className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                <p className="text-sm text-muted-foreground">No contact linked — unable to load thread.</p>
+              <p className="mb-3 text-xs text-muted-foreground">Email from a sender without a CRM contact</p>
+              {item.body ? <p className="whitespace-pre-wrap break-words text-left text-sm" data-testid="selected-source-message">{item.body}</p>
+                : <p className="text-sm text-muted-foreground">The source did not supply an email body.</p>}
               </div>
             ) : threadLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
             ) : threadError ? (
-              <div className="py-8 text-center" role="alert"><p className="text-sm text-destructive">Communication history is unavailable.</p><Button variant="outline" className="mt-3" onClick={() => void retryThread()}>Retry history</Button></div>
+              <div className="py-4">
+                {item.body && <p className="mb-4 whitespace-pre-wrap break-words text-sm" data-testid="selected-source-message">{item.body}</p>}
+                <div role="alert"><p className="text-sm text-destructive">Earlier messages couldn’t be loaded.</p><Button variant="outline" className="mt-3" onClick={() => void retryThread()}>Retry history</Button></div>
+              </div>
             ) : (threadData?.timeline || []).length === 0 ? (
               <div className="text-center py-8">
                 <Inbox className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
@@ -526,6 +537,12 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               </div>
             ) : (
               <div className="space-y-3">
+                {item.body && !threadData?.timeline.some(event => event.body === item.body) && (
+                  <div className="rounded-xl border bg-card p-3">
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">Selected message</p>
+                    <p className="whitespace-pre-wrap break-words text-sm" data-testid="selected-source-message">{item.body}</p>
+                  </div>
+                )}
                 {(threadData?.timeline || []).map((event) => {
                   const isOut = event.direction === "outbound";
                   const chMeta = CHANNEL_META[event.channel as string] || CHANNEL_META.email;
@@ -677,7 +694,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
 
 /** Plain names for the inbox sources, used when a source is unavailable. */
 const SOURCE_LABELS: Record<string, string> = {
-  email_audit: "Email", ghl_sms: "SMS", ghl_chat: "Chat", ghl_voicemail: "Voicemail", live_chat: "Site chat",
+  email_audit: "CRM email records", ghl_sms: "HighLevel SMS", ghl_chat: "HighLevel email and chat", ghl_voicemail: "HighLevel voicemail", live_chat: "Site chat",
 };
 
 const CHANNEL_FILTERS: { key: ChannelType; label: string; icon: React.ReactNode }[] = [
@@ -694,10 +711,12 @@ export default function CommsHub() {
   const { user } = useAuth();
   const showSent = user?.role === "admin" || user?.role === "manager";
   const showSales = user?.role === "admin";
+  const showGmail = showSales && user?.email?.toLowerCase() === SCOTT_GMAIL_ADDRESS;
   const requested = new URLSearchParams(locationSearch).get("view");
-  const view = requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
+  const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
   const tabs = [
     { view: "inbox", label: "Inbox", icon: Inbox, href: "/dashboard/comms-hub" },
+    ...(showGmail ? [{ view: "gmail", label: "Scott’s Gmail", icon: Mail, href: "/dashboard/comms-hub?view=gmail" }] : []),
     ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
     { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
   ];
@@ -712,7 +731,7 @@ export default function CommsHub() {
           </Link>)}
         </nav>
       )}
-      {view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : <ContactInbox />}
+      {view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
     </>
   );
 }
@@ -766,11 +785,12 @@ function ContactInbox() {
   const pages = data?.pages ?? [];
   const allItems = pages.flatMap(page => page.items);
   const lastPage = pages.at(-1);
-  const inboxDegraded = pages.some(page => !page.complete || page.sourceStatus.some((source) => source.status === "failed"));
+  const inboxDegraded = Boolean(lastPage && !lastPage.complete);
   // Sources whose latest answer was a failure. An empty list from one of these is "unavailable", never "no messages".
   const failedSources = Array.from(new Set(
     (pages.at(-1)?.sourceStatus ?? []).filter((source) => source.status === "failed").map((source) => SOURCE_LABELS[source.source] ?? source.source),
   ));
+  const unconnectedSources = (lastPage?.sourceStatus ?? []).filter(source => source.status === "not_configured");
 
   // Client-side search filter
   const items = allItems.filter((item) => {
@@ -780,6 +800,8 @@ function ContactInbox() {
       (item.contactName || "").toLowerCase().includes(q) ||
       (item.companyName || "").toLowerCase().includes(q) ||
       (item.body || "").toLowerCase().includes(q) ||
+      (item.subject || "").toLowerCase().includes(q) ||
+      (item.preview || "").toLowerCase().includes(q) ||
       (item.phone || "").includes(q)
     );
   });
@@ -802,7 +824,8 @@ function ContactInbox() {
   // supply its current contact, channel, body or source identity.
   const selected: InboxItem | null = source ? {
     ...loaded, id: source.id, contactId: source.contactId,
-    contactName: source.contactName || "Unidentified contact",
+    contactName: source.detailAccess === "unlinked_email_read" && loaded?.detailAccess === "unlinked_email_read"
+      ? loaded.contactName : source.contactName || "Unidentified contact",
     companyName: source.companyName || "", channel: source.channel,
     body: source.body ?? "", direction: "inbound", receivedAt: source.receivedAt || "",
     subject: source.subject ?? loaded?.subject, preview: source.preview ?? undefined,
@@ -841,7 +864,7 @@ function ContactInbox() {
       {/* ── Page header ── */}
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap shrink-0">
         <div>
-          <CrmPageHeader title="Inbox" description="Source-aware conversations in your authorized scope." />
+          <CrmPageHeader title="Inbox" description="Incoming conversations captured by the CRM." />
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <Badge variant="destructive" className="text-xs" data-testid="badge-unread-count">
@@ -850,7 +873,9 @@ function ContactInbox() {
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            Email, SMS, voicemail, chat and website live chat in your authorized scope
+            View CRM email records, HighLevel messages and site chat.
+            {user?.role === "admin" && <> <a className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</a>{". "}
+              <a className="underline" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">Open Gmail</a></>}
           </p>
           <p className="text-xs text-muted-foreground" data-testid="text-site-scope">
             Site chat shows conversations visitors start in the website chat. Website forms and statement uploads are not chat messages; review them in Intake or your review tasks.
@@ -864,7 +889,8 @@ function ContactInbox() {
           )}
           {inboxDegraded && (
             <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="inbox-partial-state">
-              Partial inbox window — one or more sources are unavailable or sampled.
+              {unconnectedSources.length > 0 && `Sources not connected: ${unconnectedSources.map(source => SOURCE_LABELS[source.source] ?? source.source).join(", ")}. `}
+              {hasNextPage ? "Load more messages below." : "Showing messages from the sources that responded."}
             </p>
           )}
           {workspace.issues?.map((issue, index) => <p key={`${issue.key}-${index}`} className="mt-1 text-xs text-amber-700" role="status">{issue.reason}</p>)}
@@ -978,7 +1004,7 @@ function ContactInbox() {
               <div className="text-center py-12 px-4">
                 <Inbox className="w-8 h-8 mx-auto mb-3 text-muted-foreground/40" />
                 <p className="text-sm text-muted-foreground">
-                  {search ? "No loaded messages match your search" : "No messages on this loaded page"}
+                  {search ? "No loaded messages match your search" : "No messages in this view"}
                 </p>
               </div>
             ) : (
@@ -999,15 +1025,14 @@ function ContactInbox() {
           {!isLoading && items.length > 0 && (
             <div className="px-4 py-2 border-t border-border shrink-0">
               <p className="text-[10px] text-muted-foreground">
-                {items.length} matching messages loaded
-                {lastPage && !lastPage.totalIsExact ? " · total not exact" : lastPage ? ` · ${lastPage.knownFilteredCount} known in scope` : ""}
+                {items.length} {search ? "matching messages" : "messages"} loaded
               </p>
             </div>
           )}
           {(hasNextPage || isFetchNextPageError) && <div className="border-t p-2">
             {isFetchNextPageError && <p role="alert" className="mb-2 text-xs text-destructive">More source messages could not be loaded. Your current list is unchanged.</p>}
-            <Button className="w-full" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-              {isFetchingNextPage ? "Loading next window…" : isFetchNextPageError ? "Retry next window" : "Load next window"}
+              <Button className="w-full" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              {isFetchingNextPage ? "Loading messages…" : isFetchNextPageError ? "Retry loading more" : "Load more messages"}
             </Button>
           </div>}
         </Card>
@@ -1020,7 +1045,7 @@ function ContactInbox() {
           {workspace.thread && workspace.issues.length === 0 && selectedSource.isError ? (
             <div className="p-4">
               <CrmDataState state="unavailable"
-                message="Selected source message is missing, unmapped or outside current access. No loaded preview is substituted."
+                message="This message couldn’t be opened. Refresh the Inbox and try again."
                 onRetry={() => void selectedSource.refetch()} />
               <Button variant="outline" onClick={handleBack}>Clear unavailable selection</Button>
             </div>

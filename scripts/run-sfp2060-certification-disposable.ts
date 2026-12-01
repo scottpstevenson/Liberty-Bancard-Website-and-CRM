@@ -98,6 +98,7 @@ async function main(): Promise<void> {
       { name: "sms-recipient-authority", script: "scripts/certification/test-sms-recipient-authority.ts", database: true },
       { name: "sfp-launch-runner-e2e", script: "scripts/certification/test-sfp-launch-runner-e2e.ts", database: true },
       { name: "sales-inbox", script: "scripts/certification/test-sales-inbox.ts", database: true },
+      { name: "scott-gmail", script: "scripts/certification/test-scott-gmail.ts", database: true },
       { name: "sfp-launch-lifecycle-e2e", script: "scripts/certification/test-sfp-launch-lifecycle-e2e.ts", database: true },
       { name: "sfp-seed-test", script: "scripts/certification/test-sfp-seed-test.ts", database: true },
       { name: "paid-provider-controls-convergence", script: "scripts/test-paid-provider-controls-convergence.ts", database: true },

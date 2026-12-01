@@ -48,6 +48,16 @@ export async function rememberInboxSourceItem(data: InsertInboxItem & { sourceIt
   if (created) return created;
   const existing = await getInboxItem(`${normalized.sourceNamespace}::${normalized.sourceItemId}`);
   if (!existing) throw new Error("Inbox source identity conflict could not be resolved");
+  // The feed may first observe a shared email before its sender has a CRM
+  // contact. Only a later server-observed mapping may fill in the empty link.
+  if (existing.contactId === null && normalized.contactId && existing.sourceItemType === "email" &&
+      normalized.sourceItemType === "email" && existing.providerConversationId === (normalized.providerConversationId ?? null)) {
+    const [linked] = await db.update(inboxItems)
+      .set({ contactId: normalized.contactId, version: sql`${inboxItems.version} + 1`, updatedAt: new Date() })
+      .where(and(eq(inboxItems.id, existing.id), isNull(inboxItems.contactId)))
+      .returning();
+    if (linked) return linked;
+  }
   return existing;
 }
 

@@ -338,6 +338,7 @@ export type GmailSendFailureCode =
   | "OUTBOUND_PAUSED"
   | "PAUSE_GATE_ERROR"
   | "MIME_INVALID"
+  | "GMAIL_ACCOUNT_MISMATCH"
   | "GMAIL_REJECTED"
   | "GMAIL_TRANSPORT_UNCERTAIN";
 
@@ -367,6 +368,7 @@ export async function sendGmailEmail(params: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   /** Preferred: supply message category; From/Reply-To resolved from sender policy. */
   category?: MessageCategory;
   /** Only used when category is absent. */
@@ -386,6 +388,8 @@ export async function sendGmailEmail(params: {
   rfcMessageId?: string;
   /** Require the resolved From to be the connected account or an alias Google already accepted. */
   requireAcceptedAlias?: boolean;
+  /** Direct inbox reply bound to the OAuth mailbox that owns this thread. */
+  inboxReply?: { account: string; threadId: string; inReplyTo: string; references: string[] };
 }): Promise<GmailSendResult> {
   const purpose = params.commercialPurpose ?? "marketing_outreach";
   let renderedHtml: string;
@@ -463,8 +467,11 @@ export async function sendGmailEmail(params: {
       to: params.to,
       subject: params.subject,
       html: renderedHtml,
+      text: params.text,
       replyTo: replyToAddr,
       messageId: rfcMessageId,
+      inReplyTo: params.inboxReply?.inReplyTo,
+      references: params.inboxReply?.references,
       unsubscribeUrl: params.unsubscribeUrl,
       unsubscribeMailto: params.unsubscribeMailto,
     }).raw;
@@ -508,6 +515,17 @@ export async function sendGmailEmail(params: {
 
   try {
     const gmail = google.gmail({ version: "v1", auth: client });
+    if (params.inboxReply) {
+      try {
+        const profile = await gmail.users.getProfile({ userId: "me" });
+        if (profile.data.emailAddress?.toLowerCase() !== params.inboxReply.account ||
+            fromAddress.toLowerCase() !== params.inboxReply.account) {
+          return refused("GMAIL_ACCOUNT_MISMATCH", "The sending Gmail account changed.", identity);
+        }
+      } catch {
+        return refused("GMAIL_ACCOUNT_MISMATCH", "The sending Gmail account could not be verified.", identity);
+      }
+    }
 
     // Final epoch recheck immediately before network I/O (post-registration)
     const { recheckEpochFromDB } = await import("./outbound-pause-authority");
@@ -518,7 +536,7 @@ export async function sendGmailEmail(params: {
 
     const resp = await gmail.users.messages.send({
       userId: "me",
-      requestBody: { raw },
+      requestBody: { raw, ...(params.inboxReply ? { threadId: params.inboxReply.threadId } : {}) },
     });
 
     const messageId = resp.data.id    || undefined;

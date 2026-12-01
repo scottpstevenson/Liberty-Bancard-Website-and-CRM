@@ -410,15 +410,16 @@ try {
     await until(admin, `!!document.querySelector('${rowSel(rUnread)}')`, "Inbox populated for administrator", 300);
     for (const [label, id] of [["mapped unread", rUnread], ["unmapped", rUnmapped], ["foreign-owner", rForeign], ["mapped read", rRead]] as const)
       check(await exists(admin, rowSel(id)), `the administrator's Inbox lists the ${label} message`);
-    check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}')?.getAttribute('data-open-state')`)) === "unmapped"
-      && /Not linked to a contact/.test(await text(admin, `[data-testid="inbox-unmapped-${inboxId(rUnmapped)}"]`)), "an unmapped message states it is not linked to a contact and cannot be opened");
+    check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}')?.getAttribute('data-open-state')`)) === "openable"
+      && /No CRM contact/.test(await text(admin, rowSel(rUnmapped))), "an unlinked email is openable and identifies the missing contact");
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnread)}')?.getAttribute('data-open-state')`)) === "openable", "a mapped message is openable");
     check(await exists(admin, '[data-testid="inbox-partial-state"]') && !(await exists(admin, '[data-testid="inbox-failed-sources"]')),
       "unconfigured provider sources are labeled as a partial window, not as an all-clear and not as a failure");
     check(/\d+ on page/.test(await text(admin, '[data-testid="badge-unread-count"]')), "the unread badge says how many are on the loaded page, not a total");
     await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}').click()`);
-    await sleep(500);
-    check(!/thread=/.test(String(await admin.evaluate("location.search"))), "pressing an unmapped message does not select it");
+    await until(admin, `decodeURIComponent(location.search).includes(${JSON.stringify(inboxId(rUnmapped))})`, "unlinked email selected", 100);
+    await until(admin, `document.querySelector('[data-testid="selected-source-message"]')?.textContent?.includes("Inbound message with no linked contact")`, "unlinked email body loads", 200);
+    check(!(await exists(admin, '[data-testid="thread-reply-input"]')), "reading an unlinked email does not grant a reply action");
 
     // Keyboard: focus the first openable row and open it with Enter.
     await admin.evaluate(`document.querySelector('${rowSel(rUnread)}').focus()`);
@@ -441,7 +442,7 @@ try {
 
     admin.failRead("/api/inbox/items/audit");
     await admin.navigate(`/dashboard/comms-hub?thread=${encodeURIComponent(inboxId(rUnread))}`);
-    await until(admin, "/missing, unmapped or outside current access/.test(document.body.innerText)", "unavailable selected message", 300);
+    await until(admin, "document.body.innerText.includes('This message couldn’t be opened')", "unavailable selected message", 300);
     check(!/estimate timing/.test(await text(admin, '[data-testid="card-thread-panel"]')), "a failed selected-message read shows unavailable and substitutes no other message");
     admin.failRead(null);
 
@@ -469,7 +470,7 @@ try {
     }
     await staffLogin(asAgent, "agent");
     await asAgent.navigate(`/dashboard/comms-hub?thread=${encodeURIComponent(inboxId(rForeign))}`);
-    await until(asAgent, "/missing, unmapped or outside current access/.test(document.body.innerText)", "agent foreign selection unavailable", 300);
+    await until(asAgent, "document.body.innerText.includes('This message couldn’t be opened')", "agent foreign selection unavailable", 300);
     check(!(await pageText(asAgent)).includes("Foreign owner inbound"), "an agent who types the foreign message's URL sees the unavailable state, not its content");
 
     for (const failure of await auditWidths(admin, "Inbox (populated, selected thread)", `/dashboard/comms-hub?thread=${encodeURIComponent(inboxId(rUnread))}`, `!!document.querySelector('[data-testid="comms-hub"]') && !!document.querySelector('[data-testid="card-thread-panel"]')`)) failures.push(failure);

@@ -143,6 +143,7 @@ export function registerSentEmailRoutes(app: Express) {
             WHERE x.outbound_log_id=l.id AND receipt.receipt_kind='signed_provider' AND receipt.kind IN ('open','click')
           ) provider_engagement ON true
           WHERE l.channel IN ('email_gmail', 'email_ghl', 'email_smtp')
+            AND l.idempotency_key NOT LIKE 'scott-gmail:%'
             AND (l.sent_at IS NOT NULL OR l.status IN ('sent', 'delivered', 'bounced', 'failed', 'complained')
               OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
 

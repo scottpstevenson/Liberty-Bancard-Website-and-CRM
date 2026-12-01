@@ -169,12 +169,19 @@ export interface GmailMimeInput {
   replyTo?: string | null;
   /** RFC 5322 Message-ID including angle brackets, created by the application before provider I/O. */
   messageId: string;
+  inReplyTo?: string;
+  references?: string[];
   unsubscribeUrl?: string | null;
   unsubscribeMailto?: string | null;
   date?: Date;
 }
 
 const MESSAGE_ID = /^<[A-Za-z0-9._~!$&'()*+,;=:@-]+@[A-Za-z0-9.-]+>$/;
+const REPLY_MESSAGE_ID = /^<[!-;=?-~]+@[!-;=?-~]+>$/;
+
+export function isGmailReplyMessageId(value: string): boolean {
+  return value.length <= 250 && REPLY_MESSAGE_ID.test(value);
+}
 
 export function buildGmailMime(input: GmailMimeInput): { mime: string; raw: string; messageId: string } {
   if (!MESSAGE_ID.test(input.messageId)) throw new MimeError("INVALID_MESSAGE_ID");
@@ -196,6 +203,11 @@ export function buildGmailMime(input: GmailMimeInput): { mime: string; raw: stri
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "X-Mailer: Liberty-Bancard-OS/1.0",
   ];
+  if (input.inReplyTo) {
+    const references = [...new Set([...(input.references ?? []).filter(isGmailReplyMessageId), input.inReplyTo])].slice(-20);
+    if (!isGmailReplyMessageId(input.inReplyTo)) throw new MimeError("INVALID_IN_REPLY_TO");
+    headers.push(`In-Reply-To: ${input.inReplyTo}`, `References: ${references.join("\r\n ")}`);
+  }
   if (input.replyTo) headers.push(`Reply-To: ${assertSafeAddress(input.replyTo, "INVALID_REPLY_TO")}`);
   const unsub: string[] = [];
   if (input.unsubscribeMailto) unsub.push(`<mailto:${assertSafeAddress(input.unsubscribeMailto, "INVALID_UNSUBSCRIBE_MAILTO")}>`);

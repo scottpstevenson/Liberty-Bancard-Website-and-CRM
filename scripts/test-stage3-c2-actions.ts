@@ -262,9 +262,30 @@ try{
     cursor=page.nextCursor;
   }
   assert.equal(ids.size,4);assert.equal(cursor,null);
+  const unmappedAt=new Date(Date.now()-10000).toISOString();
+  nativeMessages.push({id:"unlinked-email",locationId:"fixture-location",conversationId:"unlinked-conversation",
+    contactId:"unlinked-provider-contact",messageType:"TYPE_EMAIL",direction:"inbound",dateAdded:unmappedAt,body:"Shared message without a contact."});
+  nativeMessages.push({id:"bad-email",locationId:"fixture-location",conversationId:"bad-conversation",
+    contactId:"unknown",messageType:"TYPE_EMAIL",direction:"ambiguous",dateAdded:unmappedAt,body:"Invalid provider occurrence."});
+  const mailFeed=await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"healthy email survives a failed provider message");
+  const unlinked=mailFeed.items.find((item:any)=>item.id.endsWith("::message:unlinked-email"));
+  assert.ok(unlinked);assert.equal(unlinked.detailAccess,"unlinked_email_read");assert.equal(unlinked.contactId,null);
+  assert.ok(mailFeed.sourceStatus.some((source:any)=>source.source==="ghl_chat" && source.errorCode==="MESSAGE_READ_FAILED"));
+  assert.equal(mailFeed.nextCursor,null,"failed sources cannot produce an endless continuation");
+  const unlinkedHref=`/api/inbox/items/${encodeURIComponent(unlinked.id)}`;
+  const unlinkedRead=await check("manager","GET",unlinkedHref,undefined,200,"managers can read the shared email without a contact");
+  assert.equal(unlinkedRead.body,"Shared message without a contact.");assert.equal(unlinkedRead.contactId,null);
+  await check("agent","GET",unlinkedHref,undefined,404,"agent cannot read the unlinked shared email");
+  await check("admin","POST","/api/inbox/reply",{sourceItemId:unlinked.id,body:"Must stay unsent"},404,"unlinked email read does not authorize replies");
+  nativeMessages.splice(nativeMessages.findIndex(message=>message.id==="bad-email"),1);
+  await h.pool.query("UPDATE contacts SET ghl_contact_id='unlinked-provider-contact' WHERE id=$1",[unassigned]);
+  await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"server observes the new verified contact mapping");
+  const linkedMail=await check("agent","GET",unlinkedHref,undefined,200,"new contact mapping restores normal contact-based access");
+  assert.equal(linkedMail.contactId,unassigned);
   providerFailure=true;
   const failed=await check("agent","GET","/api/inbox/items?channel=sms",undefined,200,"malformed provider not authoritative empty");
   assert.ok(failed.sourceStatus.some((s:any)=>s.status==="failed"));assert.equal(failed.complete,false);
+  assert.equal(failed.nextCursor,null,"retrying a failed source belongs to refresh, not pagination");
   fakeInbox=false;
   fakeAppointments=true;
   const nativeOwned=await check("agent","GET","/api/appointments",undefined,200,"native appointment exact local object scope");

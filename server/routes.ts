@@ -82,6 +82,7 @@ import { registerAcquisitionRoutes } from "./routes/acquisition";
 import { registerInboxRoutes } from "./routes/inbox";
 import { registerEmailEngagementRoutes, registerSentEmailRoutes } from "./routes/sent-email";
 import { registerSalesInboxRoutes } from "./routes/sales-inbox";
+import { registerScottGmailRoutes } from "./routes/scott-gmail";
 import { registerInformationFlowRoutes } from "./routes/information-flow";
 import { registerInboxOwnershipRoutes } from "./routes/inbox-ownership";
 import { registerStatementReviewRoutes } from "./routes/statement-review";
@@ -270,6 +271,7 @@ export async function registerRoutes(
   registerInboxRoutes(app);
   registerSentEmailRoutes(app);
   registerSalesInboxRoutes(app);
+  registerScottGmailRoutes(app);
   registerInformationFlowRoutes(app);
   registerInboxOwnershipRoutes(app);
   registerStatementReviewRoutes(app);

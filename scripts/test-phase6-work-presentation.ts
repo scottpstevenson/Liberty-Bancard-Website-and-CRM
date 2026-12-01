@@ -121,6 +121,7 @@ eq(inboxRowOpenState({ channel: "sms", contactId: null }), { openable: false, re
 eq(inboxRowOpenState({ channel: "sms", contactId: 4 }), { openable: true }, "a mapped row opens");
 eq(inboxRowOpenState({ channel: "site", contactId: null }), { openable: true }, "site rows open without a contact");
 eq(inboxRowOpenState({ channel: "email", contactId: 4, detailAccess: "readable" }), { openable: true }, "a readable server answer opens");
+eq(inboxRowOpenState({ channel: "email", contactId: null, detailAccess: "unlinked_email_read" }), { openable: true }, "an authorized unlinked email opens");
 const authority = read("server/services/notification-authority.ts");
 ok(authority.includes("task:`/dashboard/tasks-appointments?tab=tasks&taskId=${target.id}`"), "a task notification opens the exact selected task");
 ok(!authority.includes("authorized_list_fallback\",label:\"Open task list"), "the task list fallback label is retired");
