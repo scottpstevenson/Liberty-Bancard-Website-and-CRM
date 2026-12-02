@@ -13,7 +13,7 @@ function assert(condition: boolean, label: string, detail = "") {
   }
 }
 
-function createBrowserMocks() {
+function createBrowserMocks(path = "/") {
   const gtagCalls: Call[] = [];
   const fbqCalls: Call[] = [];
   const gtag = (...args: any[]) => gtagCalls.push(args);
@@ -27,7 +27,7 @@ function createBrowserMocks() {
     gtag,
     fbq: (...args: any[]) => fbqCalls.push(args),
     dataLayer: [],
-    location: { pathname: "/" },
+    location: new URL(path, "https://libertybancard.com"),
   };
   (globalThis as any).document = {
     head: { appendChild: (script: any) => { scripts.push(script); } },
@@ -41,8 +41,9 @@ function createBrowserMocks() {
   return { gtagCalls, fbqCalls };
 }
 
-async function loadTracking(scenario: string) {
-  const mocks = createBrowserMocks();
+async function loadTracking(scenario: string, path?: string) {
+  const mocks = createBrowserMocks(path);
+  process.env.VITE_GA4_MEASUREMENT_ID = "G-FIXTURE";
   process.env.VITE_FB_PIXEL_ID = "123456789";
   process.env.VITE_GOOGLE_ADS_LEAD_CONVERSION = "AW-123456/fixture_label";
   const tracking = await import(`../client/src/lib/tracking.ts?scenario=${scenario}`);
@@ -51,6 +52,11 @@ async function loadTracking(scenario: string) {
 
 function consentUpdate(calls: Call[]) {
   return calls.find((args) => args[0] === "consent" && args[1] === "update")?.[2];
+}
+
+function eventLocation(calls: Call[], event: string) {
+  const payload = calls.findLast((args) => args[0] === "event" && args[1] === event)?.[2];
+  return payload ? new URL(payload.page_location).searchParams : undefined;
 }
 
 async function runTests() {
@@ -103,6 +109,36 @@ async function runTests() {
     assert(fbqCalls.filter((args) => args[0] === "init").length === 1, "Repeated marketing grants initialize Meta Pixel only once");
     assert(fbqCalls.filter((args) => args[0] === "track" && args[1] === "PageView").length === 1, "Repeated marketing grants fire one Meta PageView");
   }
+
+  const paidSearch = "?utm_source=google&utm_medium=cpc&utm_campaign=1234567890&utm_content=9876543210&gclid=TesTER-123&token=private-fixture";
+  for (const path of ["/payment-processing", "/upload-statement"]) {
+    const analyticsOnly = await loadTracking(`analytics-only-${path}`, path + paidSearch);
+    analyticsOnly.tracking.applyConsentPreferences({ analytics: true, marketing: true });
+    const landing = eventLocation(analyticsOnly.gtagCalls, "page_view");
+    assert(
+      landing?.get("utm_campaign") === "1234567890" && landing.get("utm_id") === "1234567890" && landing.get("utm_content") === "9876543210",
+      `${path} preserves the Google Ads campaign and creative IDs`,
+    );
+    assert(landing && !landing.has("gclid") && !landing.has("token"), `${path} excludes click IDs without website ad consent and excludes private parameters`);
+    analyticsOnly.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
+    analyticsOnly.tracking.trackConversion("general_inquiry_submission", undefined, "fixture-late-consent");
+    assert(eventLocation(analyticsOnly.gtagCalls, "generate_lead")?.get("gclid") === "TesTER-123", `${path} includes the click ID in GA events after consent is granted`);
+    assert(analyticsOnly.gtagCalls.filter((args) => args[0] === "event" && args[1] === "page_view").length === 1, `${path} updates consent without duplicating the page view`);
+
+    const consented = await loadTracking(`with-ads-consent-${path}`, path + paidSearch);
+    consented.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
+    const consentedLanding = eventLocation(consented.gtagCalls, "page_view");
+    assert(consentedLanding?.get("gclid") === "TesTER-123" && !consentedLanding.has("token"), `${path} sends the valid click ID on the consented GA4 page view`);
+    assert(!consented.gtagCalls.some((args) => ["set", "config"].includes(args[0]) && JSON.stringify(args).includes("TesTER-123")), `${path} keeps click IDs out of persistent tag configuration`);
+    consented.tracking.applyConsentPreferences({ analytics: true, marketing: false });
+    consented.tracking.trackConversion("general_inquiry_submission", undefined, "fixture-revocation");
+    assert(eventLocation(consented.gtagCalls, "generate_lead")?.has("gclid") === false, `${path} drops the click ID after consent is revoked`);
+  }
+
+  const invalid = await loadTracking("invalid-attribution", "/payment-processing?utm_source=other&utm_medium=cpc&utm_campaign=1234567890&utm_content=9876543210&gclid=invalid%40example.com");
+  invalid.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
+  const invalidLanding = eventLocation(invalid.gtagCalls, "page_view");
+  assert(invalidLanding && !invalidLanding.has("utm_campaign") && !invalidLanding.has("utm_content") && !invalidLanding.has("gclid"), "The Google Ads exception excludes other numeric UTMs and malformed click IDs");
 
   console.log(`\nCookie consent tracking tests: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
