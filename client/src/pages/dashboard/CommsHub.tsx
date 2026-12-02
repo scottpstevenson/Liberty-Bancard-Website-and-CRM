@@ -59,7 +59,7 @@ interface InboxItem {
   intentLabel: string | null;
   confidence: number | null;
   isRead: boolean | null;
-  detailAccess?: "authorized_read" | "unlinked_email_read" | "unmapped_contact";
+  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unmapped_contact";
   assignedTo?: string | null;
   aiIntent?: string | null;
   phone?: string;
@@ -204,7 +204,7 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
             {item.companyName && (
               <span className="text-[10px] text-muted-foreground truncate">{item.companyName}</span>
             )}
-            {item.detailAccess === "unlinked_email_read" && (
+            {(item.detailAccess === "unlinked_email_read" || item.detailAccess === "unlinked_chat_read") && (
               <span className="text-[10px] text-muted-foreground">No CRM contact</span>
             )}
           </div>
@@ -514,9 +514,9 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
             {!item.contactId ? (
               <div className="text-center py-8">
                 <Bot className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-              <p className="mb-3 text-xs text-muted-foreground">Email from a sender without a CRM contact</p>
+              <p className="mb-3 text-xs text-muted-foreground">{item.channel === "email" ? "Email" : "Chat message"} from a sender without a CRM contact</p>
               {item.body ? <p className="whitespace-pre-wrap break-words text-left text-sm" data-testid="selected-source-message">{item.body}</p>
-                : <p className="text-sm text-muted-foreground">The source did not supply an email body.</p>}
+                : <p className="text-sm text-muted-foreground">{item.channel === "email" ? "The source did not supply an email body." : "The source did not supply message text."}</p>}
               </div>
             ) : threadLoading ? (
               <div className="flex items-center justify-center py-8">
@@ -694,7 +694,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
 
 /** Plain names for the inbox sources, used when a source is unavailable. */
 const SOURCE_LABELS: Record<string, string> = {
-  email_audit: "CRM email records", ghl_sms: "HighLevel SMS", ghl_chat: "HighLevel email and chat", ghl_voicemail: "HighLevel voicemail", live_chat: "Site chat",
+  email_audit: "CRM email records", ghl_sms: "HighLevel SMS", ghl_email: "HighLevel email", ghl_chat: "HighLevel web chat", ghl_voicemail: "HighLevel voicemail", live_chat: "Site chat",
 };
 
 const CHANNEL_FILTERS: { key: ChannelType; label: string; icon: React.ReactNode }[] = [
@@ -824,12 +824,13 @@ function ContactInbox() {
   // supply its current contact, channel, body or source identity.
   const selected: InboxItem | null = source ? {
     ...loaded, id: source.id, contactId: source.contactId,
-    contactName: source.detailAccess === "unlinked_email_read" && loaded?.detailAccess === "unlinked_email_read"
+    contactName: (source.detailAccess === "unlinked_email_read" || source.detailAccess === "unlinked_chat_read") &&
+      loaded?.detailAccess === source.detailAccess
       ? loaded.contactName : source.contactName || "Unidentified contact",
     companyName: source.companyName || "", channel: source.channel,
     body: source.body ?? "", direction: "inbound", receivedAt: source.receivedAt || "",
     subject: source.subject ?? loaded?.subject, preview: source.preview ?? undefined,
-    isRead: source.isRead, intentLabel: loaded?.intentLabel ?? null, confidence: loaded?.confidence ?? null,
+    isRead: source.isRead, detailAccess: source.detailAccess, intentLabel: loaded?.intentLabel ?? null, confidence: loaded?.confidence ?? null,
     ghlConversationId: typeof source.ghlConversationId === "string" ? source.ghlConversationId : undefined,
     liveChatSessionId: typeof source.liveChatSessionId === "string" ? source.liveChatSessionId : undefined,
     liveChatStatus: typeof source.liveChatStatus === "string" ? source.liveChatStatus : undefined,

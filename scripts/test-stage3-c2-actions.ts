@@ -9,6 +9,7 @@ const rows:Array<Record<string,unknown>>=[];
 let fakeInbox=false,providerFailure=false;
 let fakeAppointments=false,appointmentFailure=false;
 const nativeMessages:any[]=[];
+const emailDetails = new Map<string, any>();
 const h=await stage3BHttpFixture(async app=>{
   for(const [file,fn] of [
     ["contacts","registerContactsRoutes"],["activity","registerActivityRoutes"],
@@ -24,8 +25,14 @@ const h=await stage3BHttpFixture(async app=>{
       read:async(path:string)=>{
         if(providerFailure)return {conversations:{malformed:true}};
         const url=new URL(path,"https://fake.invalid");
+        if(url.pathname.startsWith("/conversations/messages/email/")){
+          return {emailMessage:emailDetails.get(decodeURIComponent(url.pathname.split("/").at(-1)!))};
+        }
         if(url.pathname.endsWith("/messages")){
           const conversationId=decodeURIComponent(url.pathname.split("/")[2]);
+          if(conversationId === "conversation-1") {
+            assert.equal(url.searchParams.get("type"), "TYPE_EMAIL", "HighLevel email must skip newer non-email activity");
+          }
           return {messages:{messages:nativeMessages.filter(m=>m.conversationId===conversationId).slice(0,1)}};
         }
         const type=url.searchParams.get("lastMessageType");
@@ -217,12 +224,25 @@ try{
     nativeMessages.push({id:`message-${index}`,locationId:"fixture-location",conversationId:`conversation-${index}`,
       contactId:"c2-owned-provider",messageType:type,direction:"inbound",dateAdded:new Date(Date.now()-index*1000).toISOString(),
       body:"Same body, four actual different messages"});
+  const emailThread = nativeMessages[1];
+  const { body, ...inboundEmail } = emailThread;
+  emailDetails.set("actual-email", { ...inboundEmail, id: "actual-email", threadId: emailThread.id,
+    subject: "Recovered email subject", body: "<p>" + body + "</p>", contentType: null });
+  emailDetails.set("outbound-email", { ...inboundEmail, id: "outbound-email", threadId: emailThread.id,
+    direction: "outbound", body: "This must not appear as incoming." });
+  emailThread.body = undefined;
+  emailThread.direction = undefined;
+  emailThread.meta = { email: { messageIds: ["actual-email", "outbound-email"] } };
   nativeMessages.push({id:"foreign-message",locationId:"fixture-location",conversationId:"foreign-conversation",
     contactId:"c2-foreign-provider",messageType:"TYPE_SMS",direction:"inbound",dateAdded:new Date(Date.now()-6000).toISOString(),body:"Foreign"});
   fakeInbox=true;
   const normalized=await check("agent","GET","/api/inbox/items?limit=50",undefined,200,"fake provider actual occurrence normalization");
   assert.deepEqual(new Set(normalized.items.map((i:any)=>i.channel)),new Set(["sms","email","ghl_chat","voicemail"]));
   assert.equal(normalized.items.length,4,"distinct same-body messages preserved; true IDs deduplicated");
+  const recoveredEmail = normalized.items.find((item:any)=>item.channel==="email");
+  assert.ok(recoveredEmail.id.endsWith("::message:actual-email"));
+  assert.equal(recoveredEmail.body, body);
+  assert.equal(recoveredEmail.subject, "Recovered email subject");
   const exactMessage=await check("agent","GET",`/api/inbox/items/${encodeURIComponent(normalized.items[0].id)}`,
     undefined,200,"exact message reader retains authorized source/channel/display identity for reload");
   assert.equal(exactMessage.id,normalized.items[0].id);
@@ -270,7 +290,7 @@ try{
   const mailFeed=await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"healthy email survives a failed provider message");
   const unlinked=mailFeed.items.find((item:any)=>item.id.endsWith("::message:unlinked-email"));
   assert.ok(unlinked);assert.equal(unlinked.detailAccess,"unlinked_email_read");assert.equal(unlinked.contactId,null);
-  assert.ok(mailFeed.sourceStatus.some((source:any)=>source.source==="ghl_chat" && source.errorCode==="MESSAGE_READ_FAILED"));
+  assert.ok(mailFeed.sourceStatus.some((source:any)=>source.source==="ghl_email" && source.errorCode==="MESSAGE_READ_FAILED"));
   assert.equal(mailFeed.nextCursor,null,"failed sources cannot produce an endless continuation");
   const unlinkedHref=`/api/inbox/items/${encodeURIComponent(unlinked.id)}`;
   const unlinkedRead=await check("manager","GET",unlinkedHref,undefined,200,"managers can read the shared email without a contact");
@@ -282,6 +302,15 @@ try{
   await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"server observes the new verified contact mapping");
   const linkedMail=await check("agent","GET",unlinkedHref,undefined,200,"new contact mapping restores normal contact-based access");
   assert.equal(linkedMail.contactId,unassigned);
+  nativeMessages.push({id:"unlinked-chat", locationId:"fixture-location",conversationId:"unlinked-chat-conversation",
+    contactId:"unlinked-chat-sender",messageType:"TYPE_WEBCHAT",direction:"inbound",dateAdded:unmappedAt,body:"Unlinked web chat text."});
+  const chatFeed = await check("admin","GET","/api/inbox/items?channel=ghl_chat",undefined,200,"chat has its own healthy feed");
+  assert.deepEqual(chatFeed.sourceStatus.map((source:any)=>[source.source,source.status]),[["ghl_chat","ok"]]);
+  const chat = chatFeed.items.find((item:any)=>item.id.endsWith("::message:unlinked-chat"));
+  assert.equal(chat?.detailAccess,"unlinked_chat_read");
+  const chatHref = `/api/inbox/items/${encodeURIComponent(chat.id)}`;
+  assert.equal((await check("manager","GET",chatHref,undefined,200,"shared chat opens without a contact")).body,"Unlinked web chat text.");
+  await check("agent","GET",chatHref,undefined,404,"agent cannot read the unlinked chat");
   providerFailure=true;
   const failed=await check("agent","GET","/api/inbox/items?channel=sms",undefined,200,"malformed provider not authoritative empty");
   assert.ok(failed.sourceStatus.some((s:any)=>s.status==="failed"));assert.equal(failed.complete,false);

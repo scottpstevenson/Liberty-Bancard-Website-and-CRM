@@ -18,7 +18,7 @@ import { serverError, safeMessage } from "../utils/server-error";
 import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, denyCrmObject } from "../services/crm-object-access";
 import { getInboxItem, rememberInboxSourceItem } from "../storage/inbox";
 import { applyConsentCommand } from "../services/consent-authority";
-import { normalizeGhlMessage } from "../services/ghl-message-normalization";
+import { normalizeGhlMessage, readGhlConversationEmail } from "../services/ghl-message-normalization";
 import { getPauseState } from "../services/outbound-pause-authority";
 import { FIRST_PARTY_BOOK_URL, resolveSalesBooking } from "../services/message-cta-contract";
 
@@ -61,7 +61,7 @@ async function ghlFetch(path: string, options: RequestInit = {}): Promise<any> {
   }
 }
 
-const INBOX_CURSOR_VERSION = 1;
+const INBOX_CURSOR_VERSION = 2;
 const MAX_INBOX_CURSOR_BYTES = 48 * 1024;
 const MAX_INBOX_CURSOR_REMAINDER = 10;
 type SourceCursor = { offset?: number; afterId?: string; afterCreatedAt?:string; highWater?: string; exhausted?: boolean };
@@ -138,13 +138,14 @@ export interface InboxItem {
   liveChatSessionId?: string | null;
   liveChatStatus?: string | null;
   pageUrl?: string | null;
-  /** Shared email can be read by staff even before it has a contact link. */
-  detailAccess?: "authorized_read" | "unlinked_email_read" | "unmapped_contact";
+  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unmapped_contact";
 }
 
-function isSharedInboxEmail(sourceId: string, locationId?: string) {
-  return /^audit:local::email:[1-9]\d*$/.test(sourceId) ||
-    (!!locationId && sourceId.startsWith(`ghl:${encodeURIComponent(locationId)}::message:`));
+function unlinkedInboxAccess(sourceId: string, channel: string | null, locationId?: string) {
+  const isProviderMessage = !!locationId && sourceId.startsWith(`ghl:${encodeURIComponent(locationId)}::message:`);
+  if (channel === "email" && (isProviderMessage || /^audit:local::email:[1-9]\d*$/.test(sourceId))) return "unlinked_email_read";
+  if (channel === "ghl_chat" && isProviderMessage) return "unlinked_chat_read";
+  return undefined;
 }
 
 /** Stable, gap-free merge. Provider continuations may advance through the
@@ -334,8 +335,8 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         }
       }
       const requestedSources = channel === "all"
-        ? ["email_audit", "ghl_sms", "ghl_chat", "ghl_voicemail", "live_chat"]
-        : channel==="email" ? ["email_audit","ghl_chat"] : [channel === "sms" ? "ghl_sms" : channel === "ghl_chat" ? "ghl_chat" : channel === "voicemail" ? "ghl_voicemail" : "live_chat"];
+        ? ["email_audit", "ghl_sms", "ghl_email", "ghl_chat", "ghl_voicemail", "live_chat"]
+        : channel === "email" ? ["email_audit", "ghl_email"] : [channel === "sms" ? "ghl_sms" : channel === "ghl_chat" ? "ghl_chat" : channel === "voicemail" ? "ghl_voicemail" : "live_chat"];
       // At most one overfetch item per source is needed for a stable merge, so
       // the signed remainder stays small even at the maximum API limit.
       const bufferedCount = cursorPayload?.remainder?.length || 0;
@@ -481,21 +482,36 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           sources.push({ source: "ghl_sms", status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
         }
 
-        // 3. GHL chat/email conversation messages
-        if ((channel === "all" || channel === "ghl_chat" || channel==="email") && sourceContinuations.ghl_chat?.exhausted!==true) {
+        // Each source has its own availability and continuation. These reads do not send.
+        for (const [source, messageChannel, messageType] of [
+          ["ghl_email", "email", "TYPE_EMAIL"],
+          ["ghl_chat", "ghl_chat", "TYPE_WEBCHAT"],
+        ] as const) {
+          const previous = sourceContinuations[source];
+          if (!requestedSources.includes(source) || previous?.exhausted) continue;
           try {
-            const result = await readProvider(
-              `/conversations/search?locationId=${config.locationId}&limit=${perSourceLimit}&lastMessageDirection=inbound${channel==="email"?"&lastMessageType=TYPE_EMAIL":channel==="ghl_chat"?"&lastMessageType=TYPE_WEBCHAT":""}${sourceContinuations.ghl_chat?.highWater ? `&startAfterDate=${encodeURIComponent(sourceContinuations.ghl_chat.highWater)}` : ""}`
-            );
-            const conversations = result?.conversations || result?.data || [];
-            if(!Array.isArray(conversations)) throw new Error("GHL_SEARCH_SHAPE_INVALID");
-            let missingMessage = false;
-            for (const c of conversations) {
-              const message = await occurrence(c).catch(() => {
-                missingMessage = true;
-                return null;
-              });
-              if(!message || !["email","ghl_chat"].includes(message.channel) || (channel!=="all" && message.channel!==channel)) continue;
+            const sourceLimit = Math.min(perSourceLimit, 12);
+            const query = new URLSearchParams({
+              locationId: config.locationId, limit: String(sourceLimit), lastMessageDirection: "inbound", lastMessageType: messageType,
+            });
+            if (previous?.highWater) query.set("startAfterDate", previous.highWater);
+            const result = await readProvider(`/conversations/search?${query}`);
+            const conversations = result?.conversations ?? result?.data;
+            if (!Array.isArray(conversations)) throw new Error("GHL_SEARCH_SHAPE_INVALID");
+            const reads = await Promise.allSettled(conversations.map(async c => {
+              if (typeof c?.id !== "string" || !c.id || (c.locationId && c.locationId !== config.locationId)) {
+                throw new Error("GHL_CONVERSATION_SCOPE_INVALID");
+              }
+              const message = messageChannel === "email"
+                ? await readGhlConversationEmail(config.locationId, c, readProvider)
+                : await occurrence(c);
+              return { c, message };
+            }));
+            let fetched = 0;
+            for (const read of reads) {
+              if (read.status !== "fulfilled") continue;
+              const { c, message } = read.value;
+              if (message?.channel !== messageChannel) continue;
               const lastMsg = message.body;
 
               let contactName = c.fullName || c.contactName || `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Unknown";
@@ -526,20 +542,23 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
                 isRead: c.unreadCount === 0,
                 ...message,
               });
+              fetched++;
             }
-            const chatPageLimit = perSourceLimit;
-            const chatLastId = result?.lastId || conversations[conversations.length - 1]?.id;
-            const chatExhausted = conversations.length < chatPageLimit && !result?.nextPage;
-            sourceContinuations.ghl_chat = { afterId: chatLastId, highWater: conversations.at(-1)?.lastMessageDate, exhausted: chatExhausted };
+            const last = conversations.at(-1);
+            const exhausted = conversations.length < sourceLimit && !result?.nextPage;
+            const highWater = last?.lastMessageDate != null ? String(last.lastMessageDate) : undefined;
+            const hasContinuation = !!highWater && highWater !== previous?.highWater;
+            const errorCode = reads.some(read => read.status === "rejected") ? "MESSAGE_READ_FAILED"
+              : !exhausted && !hasContinuation ? "CURSOR_UNAVAILABLE" : undefined;
+            sourceContinuations[source] = { highWater, exhausted };
             sources.push({
-              source: "ghl_chat", status: missingMessage ? "failed" : "ok",
-              fetched: items.filter(i => i.id.startsWith("ghl:") && (i.channel === "email" || i.channel === "ghl_chat")).length,
-              truncated: missingMessage || !chatExhausted,
-              ...(missingMessage ? { errorCode: "MESSAGE_READ_FAILED" } : {}),
+              source, status: errorCode ? "failed" : "ok", fetched,
+              truncated: !!errorCode || !exhausted,
+              ...(errorCode ? { errorCode } : {}),
             });
-          } catch (chatErr: any) {
-            console.warn("[Inbox] source_failed code=GHL_CHAT_PROVIDER_FAILED");
-            sources.push({ source: "ghl_chat", status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
+          } catch {
+            console.warn(`[Inbox] source_failed source=${source} code=PROVIDER_FAILED`);
+            sources.push({ source, status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
           }
         }
 
@@ -649,11 +668,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         }
       }
       if (!config) {
-        const unavailableProviderSources = [
-          ...(channel === "all" || channel === "sms" ? ["ghl_sms"] : []),
-          ...(channel === "all" || channel === "ghl_chat" || channel==="email" ? ["ghl_chat"] : []),
-          ...(channel === "all" || channel === "voicemail" ? ["ghl_voicemail"] : []),
-        ];
+        const unavailableProviderSources = requestedSources.filter(source => source.startsWith("ghl_"));
         for (const providerSource of unavailableProviderSources) {
           sourceContinuations[providerSource] = { ...sourceContinuations[providerSource], exhausted: false };
           sources.push({ source: providerSource, status: "not_configured", fetched: 0, truncated: true });
@@ -682,7 +697,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       // No mutation can rely on a browser-provided contact, channel, or body.
       // Do not materialize foreign source observations during an agent read.
       const role = (req.user as any)?.role;
-      const canReadSharedEmail = role === "admin" || role === "manager";
+      const canReadShared = role === "admin" || role === "manager";
       if (role === "agent") {
         const agentEmail = (req.user as any)?.email;
         const visibility = await Promise.all(items.map(async (item) => {
@@ -695,11 +710,10 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       for (const item of items) {
         item.detailAccess = item.channel === "site" || item.contactId !== null
           ? "authorized_read"
-          : canReadSharedEmail && item.channel === "email" && isSharedInboxEmail(item.id, config?.locationId)
-            ? "unlinked_email_read" : "unmapped_contact";
+          : (canReadShared ? unlinkedInboxAccess(item.id, item.channel, config?.locationId) : undefined) ?? "unmapped_contact";
       }
       await Promise.all(items
-        .filter((item) => item.contactId !== null || item.detailAccess === "unlinked_email_read")
+        .filter((item) => item.contactId !== null || item.detailAccess === "unlinked_email_read" || item.detailAccess === "unlinked_chat_read")
         .map((item) => rememberInboxSourceItem({
           sourceItemId: item.id,
           sourceItemType: item.channel,
@@ -797,13 +811,15 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         });
       }
       const role = (req.user as any)?.role;
-      if ((role === "admin" || role === "manager") && isSharedInboxEmail(sourceId, providerConfig()?.locationId)) {
+      if (role === "admin" || role === "manager") {
         const observed = await getInboxItem(sourceId);
-        if (observed?.contactId === null && observed.sourceItemType === "email") {
+        const access = observed?.contactId === null
+          ? unlinkedInboxAccess(sourceId, observed.sourceItemType, providerConfig()?.locationId) : undefined;
+        if (observed && access) {
           res.setHeader("Cache-Control", "no-store");
           return res.json({
             id: sourceId, contactId: null, contactName: "Unlinked sender", companyName: null,
-            channel: "email", detailAccess: "unlinked_email_read", body: observed.sourceBody,
+            channel: observed.sourceItemType, detailAccess: access, body: observed.sourceBody,
             subject: null, preview: null, isRead: null, receivedAt: observed.sourceReceivedAt,
             createdAt: observed.createdAt, updatedAt: observed.updatedAt,
           });

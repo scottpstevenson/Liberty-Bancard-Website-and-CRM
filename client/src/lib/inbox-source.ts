@@ -12,7 +12,7 @@ export const inboxSourceItemSchema = z.object({
   preview: z.string().nullable().optional(),
   body: z.string().nullable().optional(),
   isRead: z.boolean().nullable(),
-  detailAccess: z.enum(["authorized_read", "unlinked_email_read", "unmapped_contact"]).optional(),
+  detailAccess: z.enum(["authorized_read", "unlinked_email_read", "unlinked_chat_read", "unmapped_contact"]).optional(),
   receivedAt: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),
   updatedAt: z.string().nullable().optional(),
