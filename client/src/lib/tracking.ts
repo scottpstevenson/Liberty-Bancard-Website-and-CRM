@@ -58,12 +58,17 @@ let adsConfigured = false;
 let lastAnalyticsView = "";
 let lastMarketingView = "";
 let previousPublicLocation = "";
-function currentContext() {
+function currentContext(includeGoogleClickId = false) {
   // The verified production destinations must never receive local/dev acceptance traffic.
   if (typeof window !== "undefined"
     && (GA_ID === LIBERTY_TRACKING.VITE_GA4_MEASUREMENT_ID || ADS_DESTINATION === LIBERTY_TRACKING.VITE_GOOGLE_ADS_LEAD_CONVERSION)
     && !["libertybancard.com", "www.libertybancard.com"].includes(window.location.hostname)) return null;
-  return typeof window === "undefined" ? null : publicTrackingContext(window.location.pathname, window.location.search, window.location.origin);
+  return typeof window === "undefined" ? null : publicTrackingContext(window.location.pathname, window.location.search, window.location.origin, includeGoogleClickId);
+}
+
+function gaEventContext() {
+  // Keep the click ID out of persisted tag configuration, global settings and referrers.
+  return currentContext(websiteAdsConsent && !!ADS_TAG_ID);
 }
 function metaContextAllowed() {
   if (!currentContext()) return false;
@@ -258,8 +263,9 @@ function emitPageView() {
   if (!context) { lastAnalyticsView = ""; lastMarketingView = ""; return; }
   const key = context.page_location;
   if (GA_ID && analyticsConsent && lastAnalyticsView !== key) {
-    window.gtag?.("set", { ...context, page_referrer: previousPublicLocation || safeReferrer(document.referrer || "") });
-    window.gtag?.("event", "page_view", { send_to: GA_ID, ...context, page_referrer: previousPublicLocation || safeReferrer(document.referrer || "") });
+    const pageReferrer = previousPublicLocation || safeReferrer(document.referrer || "");
+    window.gtag?.("set", { ...context, page_referrer: pageReferrer });
+    window.gtag?.("event", "page_view", { send_to: GA_ID, ...gaEventContext(), page_referrer: pageReferrer });
     lastAnalyticsView = key;
   }
   if (FB_PIXEL_ID && marketingConsent && metaInitialized && lastMarketingView !== key) {
@@ -270,7 +276,7 @@ function emitPageView() {
 }
 
 function gtagEvent(...args: any[]) {
-  const context = currentContext();
+  const context = gaEventContext();
   if (analyticsConsent && context && typeof window !== "undefined" && window.gtag) {
     window.gtag("event", args[1], { ...cleanProperties(args[2]), ...context, send_to: GA_ID });
   }
