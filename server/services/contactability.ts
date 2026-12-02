@@ -336,6 +336,17 @@ export function evaluateContactability(input: ContactabilityInput): Promise<Cont
   return evaluateContactabilityPolicy(input);
 }
 
+/** The Gmail inbox passes the sender and reply address from its authenticated read of the original message. */
+export function evaluateGmailInboxReply(input: {
+  contactId: number;
+  recipient: string;
+  originalSender: string;
+}): Promise<ContactabilityResult> {
+  const request = { contactId: input.contactId, channel: "email", campaignType: "manual_reply", mode: "enforcement" } as const;
+  if (input.recipient !== input.originalSender) return evaluateContactability(request);
+  return evaluateContactabilityPolicy({ ...request, commercialPurpose: "transactional_response" }, input.recipient);
+}
+
 /** A direct Sales reply to the signed-in admin's own verified work mailbox is staff correspondence. */
 export async function evaluateSalesStaffReply(input: {
   contactId: number;
@@ -362,7 +373,7 @@ export async function evaluateSalesStaffReply(input: {
 
 async function evaluateContactabilityPolicy(
   input: ContactabilityInput,
-  verifiedStaffAddress?: string,
+  verifiedReplyAddress?: string,
 ): Promise<ContactabilityResult> {
   const {
     contactId,
@@ -594,7 +605,7 @@ async function evaluateContactabilityPolicy(
   if (!contact) {
     return blocked("Contact not found");
   }
-  const staffReply = !!verifiedStaffAddress && contact.email?.toLowerCase() === verifiedStaffAddress;
+  const directReply = !!verifiedReplyAddress && contact.email?.toLowerCase() === verifiedReplyAddress;
 
   // ── Step 1b: Commercial classification gate (BT-06) ────────────────────
   // Block outbound marketing for any contact whose commercial class is not
@@ -606,7 +617,7 @@ async function evaluateContactabilityPolicy(
       commercialPurpose !== "marketing_outreach" &&
       (
         commercialPurpose !== "transactional_response" ||
-        (campaignType !== "confirmation" && !campaignType?.startsWith("ghl_workflow:") && !warmFollowupVerified && !staffReply)
+        (campaignType !== "confirmation" && !campaignType?.startsWith("ghl_workflow:") && !warmFollowupVerified && !directReply)
       )
     ) {
       return blocked("COMMERCIAL_CLASS_UNKNOWN", {
@@ -730,7 +741,7 @@ async function evaluateContactabilityPolicy(
   //            e.g. a contact who unsubscribed from email also gets doNotAutoContact=true)
   if (
     channel === "email" &&
-    (contact.emailStatus === "opted_out" || contact.emailStatus === "unsubscribed" || (staffReply && contact.optedOutEmail))
+    (contact.emailStatus === "opted_out" || contact.emailStatus === "unsubscribed" || (directReply && contact.optedOutEmail))
   ) {
     return blocked("Contact has unsubscribed from email", {
       ...commonOpts,
@@ -841,9 +852,9 @@ async function evaluateContactabilityPolicy(
       "spam_trap",
       "abuse",
     ]);
-    // A verified requested follow-up replies to the address the person typed into their own request, so "never
-    // validated" is not a block for it. Every deliverability and safety status above remains a block.
-    if (warmFollowupVerified || staffReply) EMAIL_STATUS_BLOCK.delete("unvalidated");
+    // A verified requested follow-up or a direct reply has mailbox evidence from inbound traffic.
+    // Only the missing marketing validation can be skipped. Explicit safety and deliverability blocks still apply.
+    if (warmFollowupVerified || directReply) EMAIL_STATUS_BLOCK.delete("unvalidated");
     if (contact.emailStatus && EMAIL_STATUS_BLOCK.has(contact.emailStatus)) {
       return blocked(
         `Email channel blocked — email status: ${contact.emailStatus}`,

@@ -14,6 +14,7 @@ const { storage } = await import("../../server/storage");
 const { registerScottGmailRoutes } = await import("../../server/routes/scott-gmail");
 const { registerSentEmailRoutes } = await import("../../server/routes/sent-email");
 const { buildGmailMime } = await import("../../server/services/gmail-mime");
+const { evaluateContactability } = await import("../../server/services/contactability");
 const { default: express } = await import("express");
 const address = "unlinked-fixture@libertybancard.com";
 const message: gmail_v1.Schema$Message = {
@@ -140,6 +141,30 @@ try {
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM contacts WHERE email = $1", [address])).rows[0].n, 0);
   const receipt = (await pool.query("SELECT to_address, subject, status FROM outbound_send_log WHERE idempotency_key LIKE 'scott-gmail:%'")).rows[0];
   assert.deepEqual(receipt, { to_address: "", subject: null, status: "sent" });
+
+  const contactId = (await pool.query(`
+    INSERT INTO contacts (first_name, last_name, email, phone, record_class, email_status)
+    VALUES ('Staff', 'Fixture', $1, '+12025550150', 'production', 'unvalidated') RETURNING id
+  `, [address])).rows[0].id;
+  const outreach = await evaluateContactability({ contactId, channel: "email", campaignType: "manual_reply", mode: "enforcement" });
+  assert.equal(outreach.allowed, false);
+  assert.equal(outreach.reason, "Email channel blocked — email status: unvalidated");
+  const trackedContactReply = { ...request, requestId: randomUUID() };
+  assert.equal((await reply(trackedContactReply)).status, 200);
+  assert.equal((await reply(trackedContactReply)).status, 200);
+  assert.equal(sends, 2);
+  assert.equal((await pool.query("SELECT email_status FROM contacts WHERE id=$1", [contactId])).rows[0].email_status, "unvalidated");
+
+  await pool.query("UPDATE contacts SET opted_out_email=TRUE WHERE id=$1", [contactId]);
+  assert.equal((await reply({ ...request, requestId: randomUUID() })).status, 409);
+  await pool.query("UPDATE contacts SET opted_out_email=FALSE,email_status='bounced' WHERE id=$1", [contactId]);
+  assert.equal((await reply({ ...request, requestId: randomUUID() })).status, 409);
+  await pool.query("UPDATE contacts SET email_status='unvalidated' WHERE id=$1", [contactId]);
+  message.payload!.headers![0].value = "Different sender <different@fixture.test>";
+  message.payload!.headers!.push({ name: "Reply-To", value: address });
+  assert.equal((await reply({ ...request, requestId: randomUUID() })).status, 409);
+  assert.equal(sends, 2);
+
   assert.equal((await call("/api/inbox/sent-email")).data.items.length, 0);
   assert.equal(getBlockedCertificationNetworkAttemptCount(), 0);
   console.log("Scott Gmail HTTP, access, MIME, reply idempotency, privacy and pause checks passed.");

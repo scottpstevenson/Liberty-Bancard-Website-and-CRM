@@ -9,7 +9,7 @@ import {
 } from "@shared/scott-gmail";
 import { db } from "../db";
 import { authStorage, requireRole } from "../replit_integrations/auth";
-import { evaluateContactability } from "../services/contactability";
+import { evaluateGmailInboxReply } from "../services/contactability";
 import { htmlToPlainText, isGmailReplyMessageId, parseMailbox } from "../services/gmail-mime";
 import { getGmailReaderClient, sendGmailEmail } from "../services/gmail-oauth";
 import { authorize } from "../services/outbound-pause-authority";
@@ -44,12 +44,12 @@ function summarize(message: gmail_v1.Schema$Message): ScottGmailSummary {
   };
 }
 
-function replyAddress(message: gmail_v1.Schema$Message) {
+function replyEnvelope(message: gmail_v1.Schema$Message) {
   if (message.labelIds?.some(label => ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label))) return null;
   const from = parseMailbox(header(message.payload, "from"))?.address.toLowerCase();
   const to = parseMailbox(header(message.payload, "reply-to") || header(message.payload, "from"))?.address.toLowerCase();
   if (!from || !to || from === SCOTT_GMAIL_ADDRESS || to === SCOTT_GMAIL_ADDRESS) return null;
-  return to;
+  return { from, to };
 }
 
 function canThread(message: gmail_v1.Schema$Message): boolean {
@@ -167,7 +167,7 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
     return res.json({
       ...summarize({ ...message, id: id.data }),
       ...messageContent(message),
-      replyTo: canThread(message) ? replyAddress(message) : null,
+      replyTo: canThread(message) ? replyEnvelope(message)?.to ?? null : null,
       gmailUrl: SCOTT_GMAIL_URL + "#all/" + threadId,
     } satisfies ScottGmailMessage);
   }));
@@ -201,8 +201,9 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
     }
 
     const { data: message } = await gmail.users.messages.get({ userId: "me", id: id.data, format: "metadata", metadataHeaders: ["From", "Reply-To", "Subject", "Message-ID", "References"] });
-    const to = replyAddress(message);
-    if (!to || !canThread(message)) return res.status(409).json({ message: "Open this message in Gmail to reply." });
+    const envelope = replyEnvelope(message);
+    if (!envelope || !canThread(message)) return res.status(409).json({ message: "Open this message in Gmail to reply." });
+    const { from, to } = envelope;
     const allowedTest = typeof allowlist === "string" && allowlist.split(",").some(email => email.trim().toLowerCase() === to);
     if (enabled(guard) && !to.endsWith("@libertybancard.com") && !allowedTest) {
       return res.status(409).json({ message: "The current sending settings only allow staff and test recipients." });
@@ -210,7 +211,7 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
     const matchingContacts = await db.select({ id: contacts.id }).from(contacts)
       .where(and(eq(contacts.email, to), isNull(contacts.archivedAt)));
     for (const contact of matchingContacts) {
-      const decision = await evaluateContactability({ contactId: contact.id, channel: "email", campaignType: "manual_reply", mode: "enforcement" });
+      const decision = await evaluateGmailInboxReply({ contactId: contact.id, recipient: to, originalSender: from });
       if (!decision.allowed) return res.status(409).json({ message: "The current contact permissions block email to this recipient." });
     }
 
