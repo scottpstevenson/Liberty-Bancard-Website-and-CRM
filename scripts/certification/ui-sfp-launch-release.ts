@@ -132,9 +132,9 @@ try {
   check(/Miami-Dade/.test(page1) && /Automotive/.test(page1), "County and vertical breakdown is rendered");
   await waitPanel(/no release yet/);
   const p0 = await panelText();
-  check(/Sender capacity today: 2 admittable/.test(p0), "Panel shows the single sender capacity definition (2 admittable)");
+  check(/Sender capacity today: 2 new contacts can be released/.test(p0), "Panel shows the two available new-contact slots");
   check(/Journey period: none/.test(p0) && /days for count-based releases/.test(p0), "Journey period is shown separately from the admission window");
-  check(/Due in the next 24 hours/.test(p0) && /Room for new recipients today/.test(p0), "Panel shows queued work separately from new recipient capacity");
+  check(/Follow-ups due in the next 24 hours/.test(p0) && /Room for new contacts today/.test(p0), "Panel shows queued follow-ups separately from new-contact capacity");
   const { getPauseState } = await import("../../server/services/outbound-pause-authority");
   const pauseBeforeRelease = (await getPauseState()).state;
   await shot("01-admin-no-release");
@@ -142,7 +142,7 @@ try {
   // ── Preview → execute through the UI ───────────────────────────────────────
   await clickText("^Preview$");
   await waitPanel(/2 selected of 3 primary candidates/);
-  check(/2 messages of sender capacity/.test(await panelText()), "Preview is bounded by actual sender capacity, not an arbitrary count");
+  check(/room for 2 new contacts today/.test(await panelText()), "Preview shows the remaining new-contact allowance");
   const preview = (await h.request("admin", "POST", "/api/canonical-enrichment/release/preview", { limit: 50 })).body;
   check(preview.reviewRecipients?.length === 2 && preview.reviewRecipients.every((r: any) => r.name === "Maria Lopez" && r.email && r.sequence === prefix),
     "The roster exposes the selected contact, exact address and sequence to an administrator");

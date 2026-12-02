@@ -27,7 +27,7 @@ import {
   type QualifiedReadyHeldRecipient, type RecipientBinding,
 } from "./sfp-launch-inventory";
 import { preparedFactsCurrentSql } from "./canonical-recipient-preparation";
-import { readSenderCapacity, type SenderCapacity } from "./sfp-sender-capacity";
+import { readSenderCapacity, SENDER_COUNTER_CHANNEL, SFP_NEW_CONTACT_SCOPE, type CapacityReservation, type SenderCapacity } from "./sfp-sender-capacity";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 
 import { readReleaseReviewRecipients, type ReleaseReviewRecipient } from "./sfp-release-review";
@@ -360,11 +360,12 @@ async function selectForRelease(requestedLimit: number, policy: CanonicalRelease
   }
   const capacityDetail = deps ? null : await readSenderCapacity();
   const capacity = deps ? await deps.capacity() : capacityDetail!.remaining;
+  const mailboxRoom = capacityDetail ? capacityDetail.remainingIncludingFollowUps ?? requestedLimit : capacity;
   const enrollmentIds = exact && new Set(exact.enrollmentIds);
   if (newBatch && requestedLimit > capacity) {
     throw new CanonicalReleaseError("RELEASE_CAPACITY_CHANGED", 409, `Capacity covers ${capacity} more recipients today.`);
   }
-  if (exact && requestedLimit > capacity) {
+  if (exact && requestedLimit > mailboxRoom) {
     throw new CanonicalReleaseError("RELEASE_EXACT_CAPACITY", 409, "Sender capacity cannot cover every requested recipient today.");
   }
   let qualified: number;
@@ -384,7 +385,8 @@ async function selectForRelease(requestedLimit: number, policy: CanonicalRelease
       .slice(0, Math.min(requestedLimit, capacity));
   } else {
     const picked = await selectPrimaryRecipients({
-      limit: Math.min(requestedLimit, capacity), enrollmentIds, newBatch,
+      limit: Math.min(requestedLimit, mailboxRoom),
+      newRecipientLimit: capacity, enrollmentIds, newBatch,
       accept: r => sequenceHasLaunchReadyContent(r.sequenceId),
     });
     qualified = picked.primaryCandidates;
@@ -394,6 +396,9 @@ async function selectForRelease(requestedLimit: number, policy: CanonicalRelease
     throw new CanonicalReleaseError("RELEASE_NEW_RECIPIENTS_UNAVAILABLE", 409, `Only ${chosen.length} new recipients passed the checks.`);
   }
   if (exact && chosen.length !== requestedLimit) {
+    if (requestedLimit > capacity) {
+      throw new CanonicalReleaseError("RELEASE_EXACT_CAPACITY", 409, "The daily new-contact allowance cannot cover the requested first emails.");
+    }
     const selected = new Set(chosen.map(r => r.enrollmentId));
     const missing = exact.enrollmentIds.filter(id => !selected.has(id));
     throw new CanonicalReleaseError("RELEASE_EXACT_UNAVAILABLE", 409,
@@ -823,7 +828,7 @@ export async function recordUnsentRetry(enrollmentId: number, stepOrder: number)
 }
 
 /** Records the capacity reservation an uncertain send keeps, so an operator can later settle it truthfully. */
-export async function recordHeldReservation(enrollmentId: number, reservation: { day: string; identityId: number }, idempotencyKey: string) {
+export async function recordHeldReservation(enrollmentId: number, reservation: CapacityReservation, idempotencyKey: string) {
   await pool.query(
     `UPDATE sequence_enrollments SET metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object('canonicalRelease',
         COALESCE(metadata->'canonicalRelease','{}'::jsonb) || jsonb_build_object('heldReservation',$2::jsonb,'heldIdempotencyKey',$3::text))
@@ -859,15 +864,28 @@ export async function resolveCanonicalHold(
             WHERE idempotency_key=$1 AND sequence_enrollment_id=$2 AND status IN ('pending','dispatching','sent') RETURNING id`, [key, enrollmentId]);
         if (sent.rowCount !== 1) return refuse("HELD_ATTEMPT_NOT_SETTLEABLE");
       } else if (resolution === "not_delivered") {
+        const reservation: CapacityReservation | undefined = marker.heldReservation;
+        if (reservation && reservation.accountScope === undefined) {
+          // Old holds have no scope. A first email in dispatch may have seeded the new counter.
+          // Serialize with sender reservations before settling its old and new accounting together.
+          await client.query("SELECT id FROM sending_identities WHERE id=$1 FOR UPDATE", [reservation.identityId]);
+          await client.query(
+            `UPDATE outbound_send_counters SET count=GREATEST(0,count-1), updated_at=NOW()
+               WHERE date=$1::date AND channel=$2 AND scope=$3 AND EXISTS (
+                 SELECT 1 FROM outbound_send_log
+                  WHERE idempotency_key=$4 AND sequence_enrollment_id=$5
+                    AND channel='email_smtp' AND step_order=1 AND status='dispatching' AND sent_at IS NULL)`,
+            [reservation.day, SENDER_COUNTER_CHANNEL, SFP_NEW_CONTACT_SCOPE, key, enrollmentId]);
+        }
         const reopened = await client.query(
           `UPDATE outbound_send_log SET status='pending', claim_expires_at=NOW() - INTERVAL '1 second', updated_at=NOW(),
                   failure_reason='operator_confirmed_not_delivered'
             WHERE idempotency_key=$1 AND sequence_enrollment_id=$2 AND status IN ('pending','dispatching') RETURNING id`, [key, enrollmentId]);
         // A failure to reopen means the attempt is not provably unsent: the journey stays held and nothing is freed.
         if (reopened.rowCount !== 1) return refuse("HELD_ATTEMPT_NOT_REOPENABLE");
-        if (marker.heldReservation) {
+        if (reservation) {
           const { releaseSenderCapacity } = await import("./sfp-sender-capacity");
-          await releaseSenderCapacity(marker.heldReservation, client);
+          await releaseSenderCapacity(reservation, client);
         }
       } else return refuse("UNCERTAIN_DELIVERY_REQUIRES_DECISION");
     } else if (resolution !== "clear_hold") {

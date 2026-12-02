@@ -506,8 +506,8 @@ export async function computeSfpLaunchInventory(ctx?: LaunchReadContext): Promis
       ? "The selected sending address has no sending identity."
       : !senderCapacity.sender.usable
         ? "The selected sending identity is not switched on with a warm or warming state."
-        : `${senderCapacity.sender.emailAddress}: ${senderCapacity.identityLimit === null ? "account cap only"
-          : `${senderCapacity.identityRemaining} of ${senderCapacity.identityLimit} remain for the mailbox`}; account capacity ${senderCapacity.globalRemaining} of ${senderCapacity.globalCeiling}; ${senderCapacity.committedNext24h} already-released messages are due within 24 hours; ${remainingCapacity} can still be admitted.`,
+        : `${senderCapacity.sender.emailAddress}: ${senderCapacity.identityLimit === null ? "no mailbox limit"
+          : `${senderCapacity.identityRemaining} of ${senderCapacity.identityLimit} remain for the mailbox`}. ${remainingCapacity} new contacts can be released. ${senderCapacity.committedFirstEmails} first emails and ${senderCapacity.committedNext24h - senderCapacity.committedFirstEmails} follow-ups are due in the next 24 hours.`,
   });
 
   if (ctx) { ctx.phases.senderMs = Date.now() - senderStarted; ctx.phases.current = "done"; }
@@ -687,7 +687,7 @@ export async function listQualifiedPrimaryRecipients(
  * gate before that policy check.
  */
 export async function selectPrimaryRecipients(
-  opts: { limit?: number; enrollmentIds?: ReadonlySet<number>; newBatch?: { previousIds: number[] };
+  opts: { limit?: number; newRecipientLimit?: number; enrollmentIds?: ReadonlySet<number>; newBatch?: { previousIds: number[] };
     accept?: (row: { sequenceId: number }) => Promise<boolean> | boolean } = {},
 ): Promise<{ chosen: QualifiedReadyHeldRecipient[]; primaryCandidates: number }> {
   const lazy = opts.limit !== undefined || opts.enrollmentIds !== undefined || opts.accept !== undefined;
@@ -712,6 +712,7 @@ export async function selectPrimaryRecipients(
   const businesses = new Set<number>(busyBusinesses);
   const addresses = new Set<string>(busyAddresses);
   const chosen: Row[] = [];
+  let newRecipientsChosen = 0;
   const accepted = new Map<number, boolean>();
   const seenBusinesses = new Set<number>(busyBusinesses), seenAddresses = new Set<string>(busyAddresses);
   let primaryCandidates = 0;
@@ -723,6 +724,7 @@ export async function selectPrimaryRecipients(
     for (const r of candidates) {
       if (opts.limit !== undefined && chosen.length >= opts.limit) break;
       if (opts.enrollmentIds && !opts.enrollmentIds.has(r.enrollmentId!)) continue;
+      if (r.kind === "new" && opts.newRecipientLimit !== undefined && newRecipientsChosen >= opts.newRecipientLimit) continue;
       if (businesses.has(r.businessId) || addresses.has(r.emailHash)) continue;
       if (opts.accept) {
         if (!accepted.has(r.sequenceId!)) accepted.set(r.sequenceId!, await opts.accept({ sequenceId: r.sequenceId! }));
@@ -731,6 +733,7 @@ export async function selectPrimaryRecipients(
       // A recipient the shared policy refuses must not consume its business or address: an alternate may still qualify.
       if (lazy) { await applyContactPolicy(r); if (r.failure) continue; }
       businesses.add(r.businessId); addresses.add(r.emailHash); chosen.push(r);
+      if (r.kind === "new") newRecipientsChosen++;
     }
   };
   // Keep large first-touch previews on a fresh set of policy facts, using the

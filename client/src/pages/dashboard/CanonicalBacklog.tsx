@@ -271,7 +271,7 @@ interface ReleaseStatus {
   journeys: Record<string, number>; holds: Record<string, number>;
   heldEnrollments: Array<{ id: number; hold: string; holdAt: string | null }>;
   policy: { maxRecipientsPerRelease: number; maxAdmissionWindowHours: number; journeyDays: number };
-  capacity: { identityRemaining: number | null; identityLimit: number | null; globalRemaining: number; globalCeiling: number; committedNext24h: number; remaining: number; limitedBy: string; sender: { emailAddress: string; usable: boolean } | null; scheduledByDay?: Array<{ day: string; nextSteps: number }> } | null;
+  capacity: { identityRemaining: number | null; identityLimit: number | null; globalRemaining: number; globalCeiling: number; committedNext24h: number; committedFirstEmails: number; remaining: number; limitedBy: string; sender: { emailAddress: string; usable: boolean } | null; scheduledByDay?: Array<{ day: string; nextSteps: number }> } | null;
 }
 interface ReleasePreview {
   commandKey?: string; snapshotHash: string; size: number; dailyCapacityRemaining: number; qualifiedPrimaryRecipients: number;
@@ -381,10 +381,10 @@ export function ReleasePanel() {
     preview.reviewRecipients?.length === exactIds.length && exactIds.every(id =>
       exactPreview.enrollmentIds.includes(id) && preview.reviewRecipients?.some(recipient => recipient.enrollmentId === id)));
   const cap = status?.capacity ?? null;
-  const nextBatchSize = Math.min(150, maxSize, cap?.remaining ?? 0);
+  const nextBatchSize = Math.min(maxSize, cap?.remaining ?? 0);
   const excludedIds = excludedIdText.trim() ? parseEnrollmentIds(excludedIdText) : [];
-  const mailboxCapacity = cap?.identityLimit === null ? "account cap only"
-    : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)}` : "";
+  const mailboxCapacity = cap?.identityLimit === null ? "no mailbox limit"
+    : cap ? `${n(cap.identityRemaining ?? 0)} of ${n(cap.identityLimit ?? 0)} mailbox sends left` : "";
   const latest = status?.latest ?? null;
   const retryableFirstTouches = status?.retryableFirstTouches ?? [];
   return (
@@ -423,9 +423,9 @@ export function ReleasePanel() {
           {cap && <div className="mt-5 overflow-hidden rounded-xl bg-primary text-primary-foreground">
             <dl className="grid grid-cols-1 gap-px bg-primary-foreground/20 sm:grid-cols-3">
               {[
-                { label: "Due in the next 24 hours", value: cap.committedNext24h },
-                { label: "Room for new recipients today", value: cap.remaining },
-                { label: "Account limit per day", value: cap.globalCeiling },
+                { label: "Follow-ups due in the next 24 hours", value: cap.committedNext24h - cap.committedFirstEmails },
+                { label: "Room for new contacts today", value: cap.remaining },
+                { label: "Daily new-contact limit", value: cap.globalCeiling },
               ].map(metric => <div key={metric.label} className="bg-primary px-5 py-4">
                 <dt className="text-sm font-medium">{metric.label}</dt>
                 <dd className="mt-1 text-3xl font-semibold tabular-nums">{n(metric.value)}</dd>
@@ -448,7 +448,7 @@ export function ReleasePanel() {
             <div><dt className="inline text-muted-foreground">Journey period: </dt>
               <dd className="inline">{latest ? (latest.revokedAt ? "revoked" : status.live ? `ends ${when(latest.journeyExpiresAt)}` : `ended ${when(latest.journeyExpiresAt)}`) : "none"} ({status.policy.journeyDays} days for count-based releases)</dd></div>
             <div><dt className="inline text-muted-foreground">Sender capacity today: </dt>
-              <dd className="inline">{cap ? `${n(cap.remaining)} admittable (${cap.sender?.emailAddress ?? "no sender"}: ${mailboxCapacity}; account ${n(cap.globalRemaining)} of ${n(cap.globalCeiling)}; ${n(cap.committedNext24h)} already due)` : "unavailable"}</dd></div>
+              <dd className="inline">{cap ? `${n(cap.remaining)} new contacts can be released (${cap.sender?.emailAddress ?? "no sender"}: ${mailboxCapacity}; ${n(cap.globalRemaining)} of ${n(cap.globalCeiling)} first emails left, ${n(cap.committedFirstEmails)} already queued)` : "unavailable"}</dd></div>
             <div><dt className="inline text-muted-foreground">Journeys: </dt>
               <dd className="inline">{Object.keys(status.journeys).length === 0 ? "none" : Object.entries(status.journeys).map(([k, v]) => `${JOURNEY_LABELS[k] ?? k}: ${n(v)}`).join(" · ")}</dd></div>
           </dl>
@@ -520,14 +520,14 @@ export function ReleasePanel() {
                 setPreview(null);
                 previewMutation.mutate(useExactIds && exactIds ? { limit: exactIds.length, enrollmentIds: exactIds, expiresInHours: hours } : { limit });
               }} disabled={releaseBusy || (useExactIds && !exactInputValid)}>Preview</Button>
-              {preview && (!useExactIds || exactPreviewMatches) && (
+              {preview && !preview.additionalBatch && (!useExactIds || exactPreviewMatches) && (
                 <Button size="sm" onClick={() => executeMutation.mutate(preview)} disabled={releaseBusy || preview.size === 0}>
                   Release {n(preview.size)} recipient{preview.size === 1 ? "" : "s"}
                 </Button>
               )}
             </>)}
           </div>
-          {status.admissionOpen && nextBatchSize > 0 && (
+          {nextBatchSize > 0 && !useExactIds && (
             <div className="mt-3 flex flex-wrap items-end gap-3">
               <label className="text-sm">
                 <span className="mb-1 block text-xs text-muted-foreground">Skip flagged recipients (optional)</span>
@@ -556,7 +556,7 @@ export function ReleasePanel() {
                 {exactPreview ? `${n(preview.size)} exact enrollment IDs · ${exactPreview.journeyDays}-day journey`
                   : preview.additionalBatch ? `${n(preview.size)} new recipients · ${preview.additionalBatch.journeyDays}-day sequence`
                     : `${n(preview.size)} selected of ${n(preview.qualifiedPrimaryRecipients)} primary candidates`}
-                {preview.continuations > 0 ? ` (${n(preview.continuations)} continuing an earlier journey)` : ""}; {n(preview.dailyCapacityRemaining)} messages of sender capacity can still be admitted today.
+                {preview.continuations > 0 ? ` (${n(preview.continuations)} continuing an earlier journey)` : ""}; room for {n(preview.dailyCapacityRemaining)} new contacts today.
               </p>
               {preview.reviewRecipients && <ReleaseRecipientReview key={preview.commandKey} recipients={preview.reviewRecipients} />}
             </>

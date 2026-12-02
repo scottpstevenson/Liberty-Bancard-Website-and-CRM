@@ -47,13 +47,14 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
       policy: { maxRecipientsPerRelease: 500, maxAdmissionWindowHours: 72, journeyDays: 14 } };
     if (releaseMode === "none") return json({ ...base, latest: null, admissionOpen: false, live: false });
     if (releaseMode === "open") return json({ ...base, latest: rec("r1"), admissionOpen: true, live: true, sequenceReleasePending,
-      ...(nextBatchCapacity ? { capacity: { remaining: 150, identityLimit: null, globalRemaining: 151, globalCeiling: 200, committedNext24h: 1 } } : {}),
+      ...(nextBatchCapacity ? { capacity: { remaining: 200, identityLimit: null, globalRemaining: 200, globalCeiling: 200,
+        committedNext24h: 196, committedFirstEmails: 0 } } : {}),
     });
     if (releaseMode === "expired") return json({ ...base, latest: rec("r1"), admissionOpen: false, live: false });
     return json({ ...base, latest: rec("r1", { revokedAt: "2026-10-12T00:00:00Z" }), admissionOpen: false, live: false });
   }
   if (url.pathname === "/api/canonical-enrichment/release/preview" && nextBatchCapacity) {
-    return json({ snapshotHash: "next-preview", size: 150, dailyCapacityRemaining: 150, qualifiedPrimaryRecipients: 300,
+    return json({ snapshotHash: "next-preview", size: 200, dailyCapacityRemaining: 200, qualifiedPrimaryRecipients: 300,
       continuations: 0, notes: [], additionalBatch: { expiresInHours: 24, journeyDays: 24 } });
   }
   if (url.pathname === "/api/canonical-enrichment/release/preview") return json({ snapshotHash: "h1", size: 2, dailyCapacityRemaining: 30, qualifiedPrimaryRecipients: 2, continuations: 0, notes: [] });
@@ -199,12 +200,13 @@ requests.length = 0;
 releaseMode = "open";
 nextBatchCapacity = true;
 root = await mount();
-await waitFor(() => !!buttonByText("Preview next 150 recipients"), "another batch is available while the first is open");
-assert.ok(!buttonByText("Release 150 new recipients"), "sending requires preview");
-await act(async () => { buttonByText("Preview next 150 recipients")!.click(); });
-await waitFor(() => !!buttonByText("Release 150 new recipients"), "preview keeps the new batch available for approval");
+await waitFor(() => !!buttonByText("Preview next 200 recipients"), "a full batch is available with follow-ups already due");
+assert.match(text(), /Follow-ups due in the next 24 hours196/);
+assert.ok(!buttonByText("Release 200 new recipients"), "sending requires preview");
+await act(async () => { buttonByText("Preview next 200 recipients")!.click(); });
+await waitFor(() => !!buttonByText("Release 200 new recipients"), "preview keeps the new batch available for approval");
 assert.deepEqual(requests.find(r => r.path.endsWith("/release/preview"))?.body,
-  { limit: 150, expiresInHours: 24, additionalBatch: true });
+  { limit: 200, expiresInHours: 24, additionalBatch: true });
 assert.ok(!requests.some(r => r.path.endsWith("/release/execute")), "preview does not release recipients");
 await act(async () => root.unmount());
 
