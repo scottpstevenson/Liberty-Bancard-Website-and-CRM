@@ -774,16 +774,12 @@ export async function processSequenceEnrollments(
           continue;
         }
 
-        // ── Gate (daily-cap): Cold outreach email daily send cap ───────────────
-        // Fast-path read: if counter is already at/above cap, defer immediately
-        // without attempting GHL enrollment or send. The actual atomic reservation
-        // (which prevents race-condition overshoot) happens below, inside the
-        // isGhlConfigured() block — only when a real send is about to occur.
-        // Both checks read the same DB row; the fast-path is purely an optimisation
-        // to skip all the downstream work when the cap is visibly exhausted.
-        // Warmup mode overrides the configured cap with a ramp schedule (cannot
-        // be manually raised while warmup is active — safety property).
-        if (step.actionType === "email" && isColdOutreachSequence(sequence)) {
+        const sfpLaunchStep =
+          String(sequence.sequenceFamily ?? "").startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX) &&
+          (step.config as Record<string, unknown> | null)?.format === "plain_text";
+        // Released SFP emails use the atomic sender reservation below. The general
+        // cold counter is only a fast path for other sequences.
+        if (step.actionType === "email" && isColdOutreachSequence(sequence) && !(sfpLaunchStep && canonicalReleaseAdmitted)) {
           const { db: capDb } = await import("../db");
           const { outboundSendCounters } = await import("@shared/schema");
           const { eq, and } = await import("drizzle-orm");
@@ -1242,9 +1238,6 @@ export async function processSequenceEnrollments(
 
         // SFP launch steps use the shared deterministic renderer, the sender-policy
         // identity (never the contact's assigned rep) and a single sign-off.
-        const sfpLaunchStep =
-          String(sequence.sequenceFamily ?? "").startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX) &&
-          (step.config as Record<string, unknown> | null)?.format === "plain_text";
         const sfpContext = sfpLaunchRenderContext(contact);
         const renderSfpSubject = (text: string | null | undefined) => renderSfpLaunchSubject(text, sfpContext);
         const renderSfpBodyHtml = (text: string | null | undefined) => renderSfpLaunchBodyHtml(text, sfpContext);
@@ -1525,7 +1518,7 @@ export async function processSequenceEnrollments(
               // Reservation happens here — inside isGhlConfigured() — so counters
               // only tick when an actual GHL send is attempted.
               let coldCapReserved = false;
-              // Released SFP launch steps reserve against the ACTUAL selected sender and the global ceiling together.
+              // The account quota applies to first emails; all steps record sender usage.
               let senderReservation: CapacityReservation | null = null;
               const canonicalCapacityPath = sfpLaunchStep && canonicalReleaseAdmitted && useSmtpForThisStep;
               const releaseColdCapReservation = async (): Promise<void> => {
@@ -1552,7 +1545,7 @@ export async function processSequenceEnrollments(
               };
               if (canonicalCapacityPath) {
                 try {
-                  const reserved = await reserveSenderCapacity();
+                  const reserved = await reserveSenderCapacity(undefined, currentStep === 0 ? "first_email" : "follow_up");
                   if (!reserved.ok) {
                     // Exhausted capacity defers the step; the journey stays active and resumes when capacity returns.
                     await storage.createAuditLog({

@@ -213,6 +213,21 @@ try {
     "Gmail reader initializes through the normal poll");
   await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
 
+  const capacity = await import("../../server/services/sfp-sender-capacity");
+  const day = capacity.capacityDay();
+  await storage.setSystemSetting("outboundDailyEmailCap", 200);
+  const setAccountCounter = (scope: string, count: number) => pool.query(
+    `INSERT INTO outbound_send_counters (date, channel, scope, count) VALUES ($1,'email',$2,$3)
+     ON CONFLICT (date, channel, scope) DO UPDATE SET count=EXCLUDED.count`, [day, scope, count]);
+  await setAccountCounter(capacity.SFP_NEW_CONTACT_SCOPE, 200);
+  await setAccountCounter(capacity.GLOBAL_COLD_SCOPE, 200);
+  await processSequenceEnrollments({ canonicalReleaseOnly: true });
+  e = await enrollment();
+  check(captured.length === 0 && e.current_step === 0 && e.status === "active",
+    "A full new-contact counter defers the first email without advancing it");
+  await setAccountCounter(capacity.SFP_NEW_CONTACT_SCOPE, 0);
+  await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
+
   // Step 1 send.
   await processSequenceEnrollments({ canonicalReleaseOnly: true });
   e = await enrollment();
@@ -240,8 +255,15 @@ try {
   check(captured.length === 1, "A replayed tick sends nothing new");
   // Concurrent workers: lock keeps a single owner.
   await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
+  process.env.SFP_COLD_ACCOUNT_CAP_ONLY_FOR = SFP_SALES_ADDRESS;
+  const queuedFollowUp = await capacity.readSenderCapacity();
+  check(queuedFollowUp.committedNext24h === 1 && queuedFollowUp.committedFirstEmails === 0 && queuedFollowUp.remaining === 199,
+    "Scheduling a follow-up leaves all 199 unused new-contact slots available");
+  await setAccountCounter(capacity.SFP_NEW_CONTACT_SCOPE, 200);
   await Promise.all([processSequenceEnrollments({ canonicalReleaseOnly: true }), processSequenceEnrollments({ canonicalReleaseOnly: true })]);
   check(captured.length === 2, "Two concurrent workers produce exactly one touch-2 delivery");
+  check((await capacity.readSenderCapacity()).globalUsed === 200,
+    "The follow-up sends at the new-contact cap without incrementing it");
   const subject2 = captured[1].data.match(/^Subject: (.*)$/mi)?.[1];
   check(!!subject2 && !/^Re:/i.test(subject2), "Follow-up has no fake Re:");
   const followUp = captured[1].data.replace(/=\r\n/g, "").replace(/=3D/g, "=");
@@ -303,27 +325,32 @@ try {
     check(captured.length === 2, "No further touch is sent to an opted-out contact");
   }
 
-  const capacity = await import("../../server/services/sfp-sender-capacity");
-  process.env.SFP_COLD_ACCOUNT_CAP_ONLY_FOR = SFP_SALES_ADDRESS;
-  await storage.setSystemSetting("outboundDailyEmailCap", 200);
+  await pool.query("DELETE FROM outbound_send_counters WHERE date=$1 AND scope=$2", [day, capacity.SFP_NEW_CONTACT_SCOPE]);
+  const legacyDay = await capacity.readSenderCapacity();
+  check(legacyDay.globalUsed === 1 && legacyDay.remaining === 199,
+    "On the upgrade day the existing first-email receipt counts, while the existing follow-up and general counter do not");
   const selected = await capacity.readSelectedSender();
   assert(selected);
   await pool.query("UPDATE sending_identities SET warmup_status='warming', warmup_started_at=now(), daily_limit=30 WHERE id=$1", [selected.id]);
-  const day = capacity.capacityDay();
   const senderScope = capacity.senderScope(selected.id);
   await pool.query(`INSERT INTO outbound_send_counters (date, channel, scope, count)
     VALUES ($1,'email',$2,35), ($1,'email',$3,198)
-    ON CONFLICT (date, channel, scope) DO UPDATE SET count=EXCLUDED.count`, [day, senderScope, capacity.GLOBAL_COLD_SCOPE]);
+    ON CONFLICT (date, channel, scope) DO UPDATE SET count=EXCLUDED.count`, [day, senderScope, capacity.SFP_NEW_CONTACT_SCOPE]);
   const before = await capacity.readSenderCapacity();
   check(before.identityLimit === null && before.identityRemaining === null && before.remaining === 2 && before.limitedBy === "global_ceiling",
     "Sales uses the remaining account capacity even after exceeding both mailbox limits");
-  const reservations = await Promise.all(Array.from({ length: 6 }, () => capacity.reserveSenderCapacity()));
+  const reservations = await Promise.all(Array.from({ length: 6 }, () => capacity.reserveSenderCapacity(undefined, "first_email")));
   check(reservations.filter(result => result.ok).length === 2
     && reservations.filter(result => !result.ok && result.reason === "GLOBAL_DAILY_CEILING").length === 4,
     "Concurrent sends reach exactly the 200-account ceiling");
   const after = await capacity.readSenderCapacity();
   check(after.identityUsedByLaunch === 37 && after.globalUsed === 200 && after.remaining === 0,
     "Account cap violations roll back sender usage and zero capacity remains");
+  const followUpReservation = await capacity.reserveSenderCapacity(undefined, "follow_up");
+  assert(followUpReservation.ok);
+  await capacity.releaseSenderCapacity(followUpReservation.reservation);
+  check((await capacity.readSenderCapacity()).globalUsed === 200,
+    "Returning a proven-unsent follow-up does not restore a new-contact slot");
   await pool.query("UPDATE sending_identities SET is_active=false WHERE id=$1", [selected.id]);
   const disabled = await capacity.reserveSenderCapacity(new Date(Date.now() + 86_400_000));
   check(!disabled.ok && disabled.reason === "SENDER_UNUSABLE", "Account-cap-only configuration preserves sender eligibility");
