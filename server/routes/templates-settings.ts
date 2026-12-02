@@ -115,6 +115,78 @@ export function registerTemplatesSettingsRoutes(app: Express) {
     }
   });
 
+  // === OPEN APPLICATION REVIEW OWNERSHIP (dry run first; completed reviews and other owners are never touched) ===
+  app.post("/api/admin/application-review-ownership/repair", requireRole("admin"), async (req, res) => {
+    try {
+      const { repairApplicationReviewOwnership } = await import("../services/review-ownership");
+      res.json(await repairApplicationReviewOwnership(String((req.user as any)?.id ?? "admin"), { dryRun: req.body?.dryRun !== false }));
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // === STAFF TEST RECORDS (labelled test submissions leave production lists and queues; history is kept) ===
+  app.post("/api/admin/staff-test-records/reconcile", requireRole("admin"), async (req, res) => {
+    try {
+      const { reconcileStaffTestRecords } = await import("../services/staff-test-records");
+      res.json(await reconcileStaffTestRecords(String((req.user as any)?.id ?? "admin"), { dryRun: req.body?.dryRun !== false }));
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // === GHL CALL CAPTURE (the website number 786-375-9726; read-only provider reads -> one follow-up task per call) ===
+  app.get("/api/admin/ghl-calls/status", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const { getGhlCallCaptureStatus } = await import("../services/ghl-call-followups");
+      res.json(await getGhlCallCaptureStatus());
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  app.post("/api/admin/ghl-calls/poll", requireRole("admin"), async (req, res) => {
+    try {
+      const { pollGhlCalls, auditGhlCallPollRequest, getGhlCallCaptureStatus } = await import("../services/ghl-call-followups");
+      const tally = await pollGhlCalls({ trigger: "admin" });
+      await auditGhlCallPollRequest(String((req.user as any)?.id ?? "admin"), tally);
+      res.json({ tally, status: await getGhlCallCaptureStatus() });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // === GOOGLE VOICE CALL CAPTURE (read-only mailbox notifications -> follow-up tasks) ===
+  app.get("/api/admin/google-voice/status", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const { getGoogleVoiceCaptureStatus } = await import("../services/google-voice-calls");
+      res.json(await getGoogleVoiceCaptureStatus());
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  app.post("/api/admin/google-voice/poll", requireRole("admin"), async (req, res) => {
+    try {
+      const { pollGoogleVoiceNotifications, auditVoicePollRequest, getGoogleVoiceCaptureStatus } = await import("../services/google-voice-calls");
+      const tally = await pollGoogleVoiceNotifications();
+      await auditVoicePollRequest(String((req.user as any)?.id ?? "admin"), tally);
+      res.json({ tally, status: await getGoogleVoiceCaptureStatus() });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // === BOOKING NOTIFICATION STATUS (read-only; GoHighLevel-native confirmations/reminders are reported as unverified here) ===
+  app.get("/api/admin/booking-notifications/status", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const { readBookingNotificationStatus } = await import("../services/booking-notification-status");
+      res.json(await readBookingNotificationStatus());
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
   // === MESSAGE TEMPLATES ===
   app.get("/api/message-templates", isAuthenticated, async (req, res) => {
     try {

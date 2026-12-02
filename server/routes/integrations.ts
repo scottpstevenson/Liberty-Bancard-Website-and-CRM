@@ -289,6 +289,11 @@ export function registerIntegrationsRoutes(app: Express) {
       await handleGhlWebhook(req.body);
       const staffActivity = ed25519Sig || legacySig ? getGhlStaffActivity(req.body) : null;
       if (staffActivity) await enqueueVerifiedGhlActivityAlert(staffActivity);
+      // A verified call event only asks for an immediate read; the follow-up task comes from the provider's message record.
+      if (staffActivity?.channel === "call") {
+        const { requestGhlCallReadFromWebhook } = await import("../services/ghl-call-followups");
+        void requestGhlCallReadFromWebhook();
+      }
       res.json({ success: true });
     } catch (err: any) {
       console.error("GHL webhook error:", err.message);

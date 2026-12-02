@@ -20,7 +20,7 @@ import {
   resolveApplicationConsent,
   resolveMarketingDisclosure,
 } from "../services/partner-application";
-import { completePartnerApplicationLocal, resumePartnerApplication } from "../services/partner-application-intake";
+import { completePartnerApplicationLocal, notifyStaffOfRefusedApplication, resumePartnerApplication } from "../services/partner-application-intake";
 import {
   approveReferralPolicy,
   createReferralPolicyDraft,
@@ -106,6 +106,7 @@ export function registerPartnerProgramRoutes(app: Express) {
         // application. The precise reason stays on the occurrence for staff.
         const reason = created.kind === "refused" ? `APPLICATION_REFUSED_${created.reason}` : `APPLICATION_INVALID_${created.reason}`;
         await setInboundRequestLifecycle(inbound.id, "failed", reason).catch(() => undefined);
+        if (created.kind === "refused") await notifyStaffOfRefusedApplication(inbound.id, created.reason);
         return res.status(created.kind === "invalid" ? 400 : 409).json({ code: "APPLICATION_NOT_ACCEPTED", message: PARTNER_NOT_ACCEPTED_ONLINE });
       }
 

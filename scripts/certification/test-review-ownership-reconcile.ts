@@ -89,6 +89,23 @@ check((await policy.getReviewQueueStatus()).partner_application_request.recorded
 await assert.rejects(policy.setReviewPolicy({partner_application_request:{ownerUserId:adminB,dueHours:48,dueBusinessDays:0}}, "cert"), /INVALID_REVIEW_BUSINESS_DAYS/);
 checks++;
 await pool.query(`DELETE FROM system_settings WHERE key=$1`, [policy.INBOUND_REVIEW_POLICY_KEY]);
+
+// Fallback owner: with no usable recorded policy, partner applications go to the Scott account with a two-business-day
+// deadline; privacy requests are NOT given a fallback (they stay visibly unassigned).
+const scott = (await pool.query(`INSERT INTO users(id,email,role) VALUES($1,'scott@libertybancard.com','admin') ON CONFLICT (email) DO UPDATE SET role='admin', account_state='active' RETURNING id`, [randomUUID()])).rows[0].id as string;
+const sat = new Date("2026-11-21T15:33:07.123Z");
+const fb = await policy.resolveReviewAssignment("partner_application_request", sat);
+check(fb.policy === "fallback" && fb.ownerUserId === scott && fb.dueAt === "2026-11-24T15:33:07.123Z", "With no recorded policy a partner application falls back to Scott with a two-business-day deadline");
+const fbPrivacy = await policy.resolveReviewAssignment("privacy_request", sat);
+check(fbPrivacy.policy === "not_configured" && fbPrivacy.ownerUserId === null, "A privacy request never receives the fallback owner");
+const partner2 = await storage.createPartner({ companyName: `ROR2 ${id}`, contactName: "R2", email: `ror-p2-${id}@fixture.invalid`, phone: "+15550002222", partnerType: "referral", affiliateCode: `rob${id}`, status: "pending", commissionPercent: 10 } as any);
+const r3 = await policy.reconcileReviewAssignments("cert");
+const n3 = (await notice("partnerId", partner2.id))[0];
+check(n3.metadata.reviewOwnerUserId === scott && n3.metadata.reviewPolicy === "fallback" && typeof n3.metadata.reviewDueAt === "string" && r3.created === 1, "Reconcile gives a new partner application notice the fallback owner and deadline");
+await pool.query(`UPDATE users SET account_state='deactivated' WHERE id=$1`, [scott]);
+const fbGone = await policy.resolveReviewAssignment("partner_application_request", sat);
+check(fbGone.policy === "not_configured" && fbGone.ownerUserId === null, "A deactivated Scott account is never assigned work; the item stays visibly unassigned");
+await pool.query(`DELETE FROM system_settings WHERE key=$1`, [policy.INBOUND_REVIEW_POLICY_KEY]);
 console.log(`REVIEW_OWNERSHIP_RECONCILE_PASS (${checks} checks)`);
 await pool.end();
 process.exit(0);

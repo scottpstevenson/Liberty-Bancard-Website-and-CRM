@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { InboundRequestList, type InboundRequestRow } from "./InboundRequestList";
+import { GoogleVoiceCaptureCard } from "./GoogleVoiceCaptureCard";
+import { GhlCallCaptureCard } from "./GhlCallCaptureCard";
 const SOURCE_CLASSES = ["all", "sales_request", "support_request", "fulfillment_request", "partner_application_request", "privacy_request", "content_reputation", "marketing_opt_in", "imported_provider_event"];
 const LIFECYCLES = ["all", "claimed", "processing", "accepted", "completed", "failed", "cancelled", "review_required"];
 /** Shared worklist: both intake entrances read the same retained requests and review actions. */
@@ -78,6 +80,9 @@ export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=
   const inboundRequests = inboundRequestsQuery.data || [];
 
   return (
+    <div className="space-y-4">
+      {(user?.role === "admin" || user?.role === "manager") && <GhlCallCaptureCard />}
+      {(user?.role === "admin" || user?.role === "manager") && <GoogleVoiceCaptureCard />}
       <Card className="shadow-sm" data-testid="card-inbound-operations">
         <CardHeader className="pb-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -214,6 +219,6 @@ export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=
           </div>
         </div>
       </Card>
-
+    </div>
   );
 }

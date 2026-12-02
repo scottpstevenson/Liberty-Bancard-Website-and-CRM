@@ -146,6 +146,11 @@ interface AppointmentDetail {
   };
   lastObservation: null | { eventAt: string; recordedAt: string };
   commands: Array<{ operation: string; state: "pending" | "accepted" | "unknown" | "refused"; startedAt: string; settledAt: string | null }>;
+  notifications?: {
+    confirmationSms: { state: string; recordedAt: string | null; note: string };
+    confirmationEmail: { note: string };
+    reminders: { note: string };
+  };
 }
 
 const COMMAND_STATE_COPY: Record<AppointmentDetail["commands"][number]["state"], string> = {
@@ -1096,6 +1101,24 @@ function AppointmentDrawerBody({ item, contactName, contactLookupFailed, provide
                 </ul>
               )}
           </section>
+
+          {detail.data && !detail.data.denied && detail.data.notifications && (
+            <section aria-labelledby="drawer-notifications-h" className="space-y-2" data-testid="drawer-notifications">
+              <h3 id="drawer-notifications-h" className="text-sm font-semibold">Confirmation and reminders</h3>
+              <ul className="space-y-2 text-sm">
+                <li className="rounded-md border p-2" data-testid="drawer-notification-sms">
+                  <span className="font-medium">Confirmation text (sent by the CRM)</span>
+                  <span className="block text-xs capitalize">{detail.data.notifications.confirmationSms.state.replace(/_/g, " ")}</span>
+                  <span className="block text-xs text-muted-foreground">{detail.data.notifications.confirmationSms.note}</span>
+                </li>
+                <li className="rounded-md border p-2" data-testid="drawer-notification-email">
+                  <span className="font-medium">Confirmation email and reminders</span>
+                  <span className="block text-xs">Managed in GoHighLevel — not verified here</span>
+                  <span className="block text-xs text-muted-foreground">{detail.data.notifications.confirmationEmail.note}</span>
+                </li>
+              </ul>
+            </section>
+          )}
 
           {item.contactId && (role === "admin" || role === "manager") && !detail.data?.denied && (
             <BookingCommandPanel

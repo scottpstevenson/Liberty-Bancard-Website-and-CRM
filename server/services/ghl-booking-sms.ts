@@ -238,3 +238,15 @@ export async function processGhlBookingConfirmationSms() {
   }
   return { state: "active", staffPilot: config.pilotPhone !== undefined, checked: rows.length, ...counts };
 }
+
+/**
+ * Read-only description of the CRM's own booking-confirmation text sender (no send, no write). The same three gates as
+ * processGhlBookingConfirmationSms, reported by name so staff can see what is still missing.
+ */
+export async function describeGhlBookingConfirmationSms(): Promise<{ state: "disabled" | "unconfigured" | "carrier_approval_required" | "active"; staffPilot: boolean }> {
+  if (process.env.GHL_BOOKING_CONFIRMATION_SMS_ENABLED !== "true") return { state: "disabled", staffPilot: false };
+  const config = senderConfig();
+  if (!config) return { state: "unconfigured", staffPilot: false };
+  if (!await getLatestAttestation(config.attestationKey)) return { state: "carrier_approval_required", staffPilot: config.pilotPhone !== undefined };
+  return { state: "active", staffPilot: config.pilotPhone !== undefined };
+}

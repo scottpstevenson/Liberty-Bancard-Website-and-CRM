@@ -20,6 +20,8 @@ import { orchestrateInboundRequest, setInboundRequestLifecycle } from "./inbound
 import type { InboundRequest } from "@shared/schema";
 import { describeAckReceiptState } from "./inbound-acknowledgement";
 import { resolveReviewAssignment, reviewMetadata } from "./inbound-review-policy";
+import { stampFromAssignment } from "./review-ownership";
+import { markIfStaffTest } from "./staff-test-records";
 import { logOperationalDiagnostic } from "../utils/server-error";
 import { recoverPartnerIntroductions } from "./partner-introductions";
 
@@ -132,6 +134,13 @@ async function completeLocked(
   }
 
   const assignment = await resolveReviewAssignment("partner_application_request", inbound.sourceReceivedAt ?? new Date());
+  // The request itself carries the owner and deadline staff work from (guarded: an existing owner is never replaced).
+  // The notification metadata below is only the display copy of the same decision.
+  await stampFromAssignment(inbound.id, assignment).catch((err) => logOperationalDiagnostic("partner_application_review", err, "owner_stamp_failed", { partnerId: partner.id }));
+  // An explicitly labelled staff test keeps its history but stays out of production application lists and queues.
+  if (application) {
+    await markIfStaffTest("applications", application.id, { texts: [partner.companyName, partner.contactName, JSON.stringify(application.answers ?? {})] });
+  }
   const label = (partner.companyName || partner.contactName || "A new applicant").toString().trim().slice(0, 120);
   let reviewNotified = false;
   let emailReceipt: "queued" | "not_enabled" = "not_enabled";
@@ -291,7 +300,19 @@ export function startPartnerApplicationRecovery(): void {
       let bookingConfirmationSms: unknown;
       try { bookingConfirmationSms = await (await import("./ghl-booking-sms")).processGhlBookingConfirmationSms(); }
       catch (err) { bookingConfirmationSms = { error: err instanceof Error ? err.name : "NonError" }; }
-      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
+      let googleVoice: unknown;
+      try { googleVoice = await (await import("./google-voice-calls")).tickGoogleVoiceCapture(); }
+      catch (err) { googleVoice = { error: err instanceof Error ? err.name : "NonError" }; }
+      let reviewOwnership: unknown;
+      try { reviewOwnership = await (await import("./review-ownership")).tickReviewOwnershipConvergence(); }
+      catch (err) { reviewOwnership = { error: err instanceof Error ? err.name : "NonError" }; }
+      let staffTests: unknown;
+      try { staffTests = await (await import("./staff-test-records")).tickStaffTestConvergence(); }
+      catch (err) { staffTests = { error: err instanceof Error ? err.name : "NonError" }; }
+      let ghlCalls: unknown;
+      try { ghlCalls = await (await import("./ghl-call-followups")).tickGhlCallCapture(); }
+      catch (err) { ghlCalls = { error: err instanceof Error ? err.name : "NonError" }; }
+      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
     } catch (err) {
       await storage.setSystemSetting("partner_application_recovery_heartbeat", {
         at: new Date().toISOString(), outcome: "error", errorName: err instanceof Error ? err.name : "NonError", intervalMs: RECOVERY_INTERVAL_MS,
@@ -302,4 +323,31 @@ export function startPartnerApplicationRecovery(): void {
   if (typeof timer.unref === "function") timer.unref();
   const initial = setTimeout(() => void tick(), 15_000);
   if (typeof initial.unref === "function") initial.unref();
+}
+
+const REFUSAL_WHY: Record<string, string> = {
+  OPEN_APPLICATION: "an application from this mailbox is already waiting for review",
+  PRIOR_APPLICATION: "this mailbox already has a decided application",
+  PARTNER_EXISTS: "this mailbox already has a partner record, usually its own earlier application",
+  USER_EXISTS: "this mailbox already belongs to a user account",
+};
+
+/**
+ * Staff see that a repeat submission was refused and why. The original application is untouched and the applicant's
+ * answer stays identical for every refusal. No email address or name goes into the notice. One notice per occurrence.
+ */
+export async function notifyStaffOfRefusedApplication(inboundRequestId: string, reason: string): Promise<void> {
+  try {
+    await storage.createNotification({
+      channel: "internal",
+      title: "Repeat partner application refused",
+      message: `A new partner application was refused because ${REFUSAL_WHY[reason] ?? "this mailbox has a prior application"}. The original application was not changed.`,
+      type: "info",
+      inboundRequestId,
+      commandKey: `inbound:${inboundRequestId}:refusal-notice`,
+      metadata: { eventType: "partner_application_refused", reason, link: "/dashboard/referral-program", audienceRoles: ["admin", "manager"] },
+    } as any);
+  } catch (err) {
+    logOperationalDiagnostic("partner_application_sync", err, "refusal_notice_failed", { inboundRequestId });
+  }
 }

@@ -7,6 +7,9 @@ import { claimInboundRequest, linkInboundRequest, orchestrateInboundRequest } fr
 import { ackContentHash, brandedIntakeEmail, getAckCapability, setAckCapability, ACK_PRESENTATION_VERSION } from "./inbound-acknowledgement";
 import { resolveDefaultOwnerEmail } from "./inbound-default-owner";
 import { reviewBusinessDayDeadline } from "./inbound-review-policy";
+import { stampInboundReviewOwner } from "./review-ownership";
+import { isStaffTestRecord, markIfStaffTest } from "./staff-test-records";
+import { isStaffTestSubmission, STAFF_TEST_TASK_SOURCE } from "../../shared/staff-test-label";
 import { enqueueTeamIntakeAlert } from "./team-intake-alerts";
 import { getEmailSignatureHtml, getEmailSignaturePlainText, getStoredSignature } from "./email-signatures";
 
@@ -63,7 +66,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
     ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
-    COALESCE(contact.record_class='test',false) AS is_test
+    (COALESCE(contact.record_class='test',false) OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
   FROM source_rows r
   LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
@@ -151,8 +154,12 @@ async function ensureOperations(kind:IntakeKind,source:IntakeSource) {
   const owner=(await pool.query(`SELECT email FROM users WHERE lower(email)='scott@libertybancard.com' AND account_state='active' AND role IN ('admin','manager')`)).rows;
   const assignedTo = await resolveDefaultOwnerEmail() ?? (owner.length === 1 ? owner[0].email : undefined);
   const dueDate = reviewBusinessDayDeadline(new Date(source.received_at), 2);
-  const task = await storage.createAuthorityTask({title,description:`${link}\nRecord reference: ${source.id}`,assignedTo,dueDate,status:'pending',priority:'normal',source:'intake_center',automationKey:`intake:${kind}:${source.id}`},{producer:'intake_center',commandKey:`intake:${kind}:${source.id}:task`,issueKey:`intake:${kind}:${source.id}`,context:{kind,sourceId:source.id,requestId}});
+  // A labelled staff test keeps its review task (history stays reachable) but outside production queues.
+  const staffTest = await markIfStaffTest(kind, source.id, {texts:[source.name]}) || await isStaffTestRecord(kind, source.id);
+  const task = await storage.createAuthorityTask({title,description:`${link}\nRecord reference: ${source.id}`,assignedTo,dueDate,status:'pending',priority:'normal',source:staffTest?STAFF_TEST_TASK_SOURCE:'intake_center',automationKey:`intake:${kind}:${source.id}`},{producer:'intake_center',commandKey:`intake:${kind}:${source.id}:task`,issueKey:`intake:${kind}:${source.id}`,context:{kind,sourceId:source.id,requestId}});
   taskId = task.id;
+  // The request carries the owner and deadline too, so it never reads "waiting for an owner" beside an assigned task.
+  if (assignedTo && (kind === 'merchants' || kind === 'applications')) await stampInboundReviewOwner(requestId, {ownerEmail:assignedTo,dueAt:dueDate}, `intake_review_task:${kind}`);
  }
  let notificationId:number;
  const prior=(await pool.query(`SELECT id FROM notifications WHERE inbound_request_id=$1 ORDER BY id LIMIT 1`,[requestId])).rows[0];
@@ -256,7 +263,12 @@ export async function createIntakeFollowupTask(kind:IntakeKind,id:string) {
   const task = taskId == null ? null : await storage.getTaskById(taskId);
   return task?.deletedAt ? null : task;
  }
- const task=await storage.createAuthorityTask({title:'Review intake submission',description:intakeRecordHref(kind,id),status:'pending',priority:'normal',source:'intake_center',automationKey:`intake:${kind}:${id}`},{producer:'intake_center',commandKey:`intake:${kind}:${id}:task`,issueKey:`intake:${kind}:${id}`,context:{kind,sourceId:id}});
+ // An explicit staff action on an older record: assigned and dated like every other review task, never left unowned.
+ const ownerRow=(await pool.query(`SELECT email FROM users WHERE lower(email)='scott@libertybancard.com' AND account_state='active' AND role IN ('admin','manager')`)).rows;
+ const assignedTo=await resolveDefaultOwnerEmail() ?? (ownerRow.length===1?ownerRow[0].email:undefined);
+ const dueDate=reviewBusinessDayDeadline(new Date(source.received_at),2);
+ const staffTest=isStaffTestSubmission({texts:[source.name]}) || await isStaffTestRecord(kind,id);
+ const task=await storage.createAuthorityTask({title:'Review intake submission',description:intakeRecordHref(kind,id),assignedTo,dueDate,status:'pending',priority:'normal',source:staffTest?STAFF_TEST_TASK_SOURCE:'intake_center',automationKey:`intake:${kind}:${id}`},{producer:'intake_center',commandKey:`intake:${kind}:${id}:task`,issueKey:`intake:${kind}:${id}`,context:{kind,sourceId:id}});
  await db.execute(sql`INSERT INTO intake_operations(source_kind,source_id,task_id) VALUES(${kind},${id},${task.id}) ON CONFLICT(source_kind,source_id) DO UPDATE SET task_id=EXCLUDED.task_id,updated_at=now()`);
  return task;
 }

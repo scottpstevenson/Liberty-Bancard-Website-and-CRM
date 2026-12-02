@@ -22,6 +22,7 @@ import { deriveCanonicalBusinessSafeNextAction } from "../services/canonical-bus
 import { buildCanonicalBusinessEmailDisplay } from "../services/canonical-business-email-display";
 import { sanitizeAuditPayload } from "../services/audit-sanitizer";
 import { backgroundJobs, contacts, inboundAcknowledgements, inboundAssignmentDecisions, inboundRequestEffects, inboundRequestWorkLinks, sdrMerchants, tasks } from "@shared/schema";
+import { readInboundRowEvidence } from "../services/inbound-row-evidence";
 import { retiredPilotEntrance } from "../services/pilot-entrance-retirement";
 import { safeSfpFailureDiagnostics } from "../services/cro03/sfp-failure-diagnostics";
 import { registerSfpReadyHeldOperatorRoutes } from "./sfp-ready-held-operator";
@@ -160,12 +161,21 @@ export function registerLeadOpsRoutes(app: Express) {
         ? await db.select({
           requestId: inboundRequestWorkLinks.requestId, workType: inboundRequestWorkLinks.workType,
           taskId: inboundRequestWorkLinks.taskId, ticketId: inboundRequestWorkLinks.ticketId,
-          taskTitle: tasks.title, taskStatus: tasks.status, taskAssignedTo: tasks.assignedTo,
+          taskTitle: tasks.title, taskStatus: tasks.status, taskAssignedTo: tasks.assignedTo, taskDueAt: tasks.dueDate,
         }).from(inboundRequestWorkLinks)
           .leftJoin(tasks, sql`${tasks.id} = ${inboundRequestWorkLinks.taskId}`)
           .where(inArray(inboundRequestWorkLinks.requestId, requestIds))
         : [];
       const workByRequest = new Map(workLinks.map((link) => [link.requestId, link]));
+      // Evidence recorded elsewhere (intake ledger task, canonical application, staff alert) so the badges never read
+      // "waiting" or "none" over recorded facts.
+      const evidence = await readInboundRowEvidence(requestIds);
+      for (const [requestId, link] of evidence.work) {
+        if (!workByRequest.has(requestId)) {
+          workByRequest.set(requestId, { requestId, workType: "intake_center", taskId: link.taskId, ticketId: null,
+            taskTitle: link.title, taskStatus: link.status, taskAssignedTo: link.assignedTo, taskDueAt: link.dueAt });
+        }
+      }
       const receipts = requestIds.length
         ? await db.select({ requestId: inboundAcknowledgements.requestId, state: inboundAcknowledgements.state, blockedReason: inboundAcknowledgements.blockedReason })
             .from(inboundAcknowledgements).where(inArray(inboundAcknowledgements.requestId, requestIds))
@@ -220,9 +230,11 @@ export function registerLeadOpsRoutes(app: Express) {
         processingNeedsAttention: row.sourceType === "statement_upload" && Boolean(statementReview)
           && (statementReview!.state === "held" || statementReview!.state === "failed"),
         work: work
-          ? { taskId: work.taskId, ticketId: work.ticketId, title: work.taskTitle ?? null, status: work.taskStatus ?? null, assignedTo: work.taskAssignedTo ?? null }
+          ? { taskId: work.taskId, ticketId: work.ticketId, title: work.taskTitle ?? null, status: work.taskStatus ?? null, assignedTo: work.taskAssignedTo ?? null, dueAt: work.taskDueAt ?? null }
           : null,
         receipt: receipt ? { state: receipt.state, reason: receipt.blockedReason } : null,
+        application: evidence.application.get(row.id) ?? null,
+        teamAlert: evidence.teamAlert.get(row.id) ?? null,
         sourceClass: row.sourceClass,
         sourceCategory: row.sourceCategory,
         sourceType: row.sourceType,

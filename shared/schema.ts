@@ -12046,3 +12046,33 @@ export const payarcCorrectionCommands=pgTable('payarc_correction_commands',{
  state:text('state').notNull().default('pending'),createdBy:text('created_by').notNull(),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
  startedAt:timestamp('started_at',{withTimezone:true}),settledAt:timestamp('settled_at',{withTimezone:true}),
 },t=>[check('payarc_correction_commands_state_check',sql`${t.state} IN ('pending','attempting','updated','uncertain','failed')`),uniqueIndex('payarc_correction_active_idx').on(t.dealId).where(sql`state IN ('pending','attempting','uncertain')`)]);
+
+// A labelled staff-test submission keeps its history but stays out of production application lists and queues.
+export const staffTestRecords = pgTable("staff_test_records", {
+  sourceKind: text("source_kind").notNull(), sourceId: text("source_id").notNull(),
+  reason: text("reason").notNull(), markedBy: text("marked_by").notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+}, t => [primaryKey({columns:[t.sourceKind,t.sourceId]}),check("staff_test_records_kind_check",sql`${t.sourceKind} IN ('forms','merchants','applications','introductions','referrals','merchant_referrals','contacts')`)]);
+
+// Incoming call records (Google Voice notifications and GoHighLevel calls). Two unique keys de-duplicate repeated delivery of one message and the same
+// call arriving as two different messages.
+export const voiceCallEvents = pgTable("voice_call_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: text("provider").notNull().default("google_voice"),
+  providerMessageId: text("provider_message_id").notNull(),
+  callKey: text("call_key").notNull(),
+  calledNumber: text("called_number").notNull(),
+  callerNumber: text("caller_number"), callerName: text("caller_name"),
+  callState: text("call_state").notNull(),
+  occurredAt: timestamp("occurred_at", {withTimezone:true}).notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  contactId: integer("contact_id").references(() => contacts.id),
+  taskId: integer("task_id").references(() => tasks.id),
+  providerStatus: text("provider_status"), durationSeconds: integer("duration_seconds"),
+}, t => [
+  unique("voice_call_events_message_uidx").on(t.provider, t.providerMessageId),
+  unique("voice_call_events_call_key_uidx").on(t.provider, t.callKey),
+  index("voice_call_events_occurred_idx").on(t.occurredAt.desc()),
+  check("voice_call_events_state_check",sql`${t.callState} IN ('missed','voicemail','answered','unknown')`),
+  check("voice_call_events_provider_check",sql`${t.provider} IN ('google_voice','ghl')`),
+]);

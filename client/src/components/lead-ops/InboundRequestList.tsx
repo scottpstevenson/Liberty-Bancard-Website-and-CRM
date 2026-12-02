@@ -16,8 +16,12 @@ export interface InboundRequestRow {
   shortRef: string;
   businessName: string | null;
   processingNeedsAttention: boolean;
-  work: { taskId: number | null; ticketId: number | null; title: string | null; status: string | null; assignedTo?: string | null } | null;
+  work: { taskId: number | null; ticketId: number | null; title: string | null; status: string | null; assignedTo?: string | null; dueAt?: string | null } | null;
   receipt: { state: string; reason: string | null } | null;
+  /** The canonical partner application behind this request, when there is one. */
+  application?: { reviewStatus: string } | null;
+  /** The staff notification for this request, when one was recorded. */
+  teamAlert?: { state: string; dispatchedAt: string | null } | null;
   sourceClass: string;
   sourceCategory: string;
   sourceType: string;
@@ -97,7 +101,7 @@ const ASSIGNMENT_LABEL: Record<string, string> = {
   assigned: "Assigned", pending: "Waiting for an owner", unassigned_policy_missing: "No owner policy", review_required: "Needs review",
 };
 const RECEIPT_LABEL: Record<string, string> = {
-  prepared: "Receipt prepared", sent: "Receipt sent", blocked: "Receipt blocked", failed: "Receipt failed",
+  prepared: "Receipt prepared", sent: "Receipt sent (accepted by mail server)", blocked: "Receipt held — not sent", failed: "Receipt failed",
   suppressed: "Receipt not sent (suppressed)", pending: "Receipt waiting", sending: "Receipt sending",
 };
 const EFFECT_LABEL: Record<string, string> = {
@@ -226,8 +230,42 @@ function Diagnostics({ row }: { row: InboundRequestRow }) {
   );
 }
 
+/**
+ * The owner badge never says "waiting" over recorded facts: an owned review task or a decided application is shown as
+ * what it is. With no such evidence it keeps the stored assignment state (including an explicit "no owner policy").
+ */
+export function ownerBadgeFor(row: Pick<InboundRequestRow, "assignmentStatus" | "assignedTo" | "work" | "application">): { text: string; tone: string } {
+  if (row.assignedTo) return { text: label(ASSIGNMENT_LABEL, row.assignmentStatus), tone: row.assignmentStatus };
+  if (row.application && row.application.reviewStatus !== "pending_review") {
+    return { text: `Review decided (${row.application.reviewStatus.replace(/_/g, " ")})`, tone: "completed" };
+  }
+  if (row.assignmentStatus === "pending" && row.work?.assignedTo) return { text: "Owned through its review task", tone: "assigned" };
+  return { text: label(ASSIGNMENT_LABEL, row.assignmentStatus), tone: row.assignmentStatus };
+}
+
+/**
+ * The deadline a row shows: the request's own recorded deadline, else the due date of the review task already recorded
+ * for it, so a row never says "No deadline set" over a review task that has one.
+ */
+export function rowDueFor(row: Pick<InboundRequestRow, "slaDueAt" | "work">): string | null {
+  return row.slaDueAt || row.work?.dueAt || null;
+}
+
+/** Receipt wording for a request with no CRM receipt row; never "waiting" when the provider path owns the confirmation. */
+export function receiptEvidenceFor(row: Pick<InboundRequestRow, "receipt" | "sourceType" | "teamAlert">): string | null {
+  if (row.receipt) return null;
+  if (row.sourceType === "appointment_booked") {
+    return "No CRM receipt: the booking confirmation and reminders come from GoHighLevel's own booking notifications, which this page does not track."
+      + (row.teamAlert?.state === "sent" ? " The staff alert was sent." : "");
+  }
+  return row.teamAlert?.state === "sent" ? "No applicant receipt on record. The staff alert was sent." : null;
+}
+
 function StatusBadges({ row }: { row: InboundRequestRow }) {
-  const due = dueState(row.slaDueAt);
+  const dueValue = rowDueFor(row);
+  const reviewClosed = !dueValue && !!row.application && row.application.reviewStatus !== "pending_review" && row.application.reviewStatus !== "needs_info";
+  const due = reviewClosed ? { text: "Review closed; no deadline applies", tone: "none" as const } : dueState(dueValue);
+  const ownerBadge = ownerBadgeFor(row);
   return (
     <div className="flex flex-col items-start gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -239,7 +277,7 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
         )}
       </div>
       <div className="text-xs">
-        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(row.assignmentStatus)}`}>{label(ASSIGNMENT_LABEL, row.assignmentStatus)}</Badge>
+        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(ownerBadge.tone)}`} data-testid={`badge-owner-${row.shortRef}`}>{ownerBadge.text}</Badge>
         {(row.assignedTo || row.assignmentReason) && <span className="ml-1.5 text-muted-foreground break-words">{row.assignedTo || row.assignmentReason}</span>}
         {!row.assignedTo && row.work?.assignedTo && (
           <div className="mt-1 text-muted-foreground">Review task assigned to {row.work.assignedTo}.</div>
@@ -257,7 +295,7 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
 }
 
 function ReceiptLine({ row }: { row: InboundRequestRow }) {
-  if (!row.receipt) return <span className="text-xs text-muted-foreground">No receipt on record</span>;
+  if (!row.receipt) return <span className="text-xs text-muted-foreground" data-testid={`text-receipt-evidence-${row.shortRef}`}>{receiptEvidenceFor(row) ?? "No receipt on record"}</span>;
   return (
     <div className="text-xs space-y-0.5">
       <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(row.receipt.state)}`}>{label(RECEIPT_LABEL, row.receipt.state)}</Badge>

@@ -1,5 +1,5 @@
-- [Phase 8 failed-check dispositions](../../docs/certification/phase8/check-repairs.md) — `/Users/matt/Developer/liberty-phase8-check-repairs-final`, branch `codex/phase8-check-repairs-final`. 61 failed checks: 11 suites exposed shared product defects, 50 test/harness-only. Each original check has a passing execution; broader full CI is incomplete and expanded historical checks were curtailed. No push/Publish/production change; cap $50 and outbound controls untouched. Exact sources and incomplete gates are in the repair report; do not call this 61 bugs or Phase 8 release acceptance.
-- [Phase 8 current implementation and gates](../../docs/certification/phase8/owner-handoff.md) — local Cleanup & Hardening branch; seven new suites pass, full required gate 252/313 with 61 failures; no merge/Publish/cutover. Outbound paused and CRM Outscraper cap $50. Historical notes below are not current release acceptance.
+- [Phase 8 failed-check dispositions](../../docs/certification/phase8/check-repairs.md) — 61 failed checks: 11 shared product defects, 50 test-only; not release acceptance; no push/Publish; outbound paused, $50 cap untouched.
+- [Phase 8 current implementation and gates](../../docs/certification/phase8/owner-handoff.md) — local branch; required gate 252/313; no merge/Publish/cutover; outbound paused, CRM Outscraper cap $50.
 - [Mailbox lock before row lock](mailbox-lock-before-row-lock.md) — email paths lock mailbox first; amounts report partial, not zero. See [partner DTO allowlist](partner-response-allowlist.md).
 - [Canonical consolidation completion](canonical-consolidation-scope.md) — Finish independent work; owner-approved intake closure defers production acceptance rather than claiming it passed.
 - [Provider place ownership](provider-place-ownership.md) — Namespace-local source uniqueness is not global ownership; share resolver locks and audit each mirrored identity.
@@ -28,7 +28,7 @@
 - [Compliance scanner allowlist design](compliance-scanner-allowlist.md) — Require per-site CALL_SITE_ALLOWLIST; skip definition lines and classify non-email sends.
 - [Discovery vertical classification mapping](discovery-vertical-mapping.md) — coarse classifyVertical() bucket and canonical normalizeDiscoveryVertical() output are separate on purpose.
 - [Audit-only approval-gate pattern](audit-only-approval-gate.md) — Recheck checklist server-side; audit-log only; never access process.env or Secrets APIs.
-- [CSRF for manual API testing](csrf-manual-api-testing.md) — Manual curl POST needs session + CSRF token; PEWC also needs disclosureVersion and consentedPhone.
+- [CSRF for manual API testing](csrf-manual-api-testing.md) — Manual curl POST needs session + CSRF token; PEWC also needs disclosureVersion and consentedPhone. Also [Call follow-up SMS/email test isolation](call-follow-up-sequence-side-effect.md): Send route enrolls OUTCOME_TO_SEQUENCE.
 - [OpenAI max_tokens param rejected](openai-max-tokens-param.md) — gpt-5 needs `max_completion_tokens`, and a big enough budget or reasoning tokens silently eat all output.
 - [CSV import row accounting](csv-import-row-accounting.md) — onConflictDoNothing() silently drops rows without throwing; diff batch vs result length to count it.
 - [Immutable provider imports](immutable-provider-imports.md) — preserve original observations on recovery; add versioned raw evidence to the same source subject without duplicating candidates.
@@ -37,7 +37,6 @@
 - [Truthful state signals](truthful-state-signals.md) — external-provider actions (SMS/email/digest) need enum states (sent/not_configured/failed/skipped), not a single boolean.
 - [SSRF-safe webhook testing](blaze-ssrf-webhook-testing.md) — role-gate + DNS-resolve/block private ranges + no auto-redirects, needed for ANY "test connection" button fetching a user URL.
 - [PUT routes with raw string dates](date-string-update-coercion.md) — storage.updateDeal/updateCalendarEvent 500 on JSON date strings; coerce string→Date before db.update() on timestamp columns.
-- [Call follow-up SMS/email test isolation](call-follow-up-sequence-side-effect.md) — Send route enrolls OUTCOME_TO_SEQUENCE; a paused sequence can cause 500.
 - [CAN-SPAM footer injection](can-spam-footer-injection.md) — Keep HMAC secrets and contacts schema aligned; worker channel gate must fail closed before custom gates.
 - [Collateral packet manual override](collateral-packet-override.md) — override precedence (explicit > auto-match > fallback); watch for "resolved name left null on failure" truthful-state bugs.
 - [Express route collision on same-shape paths](express-route-collision-same-shape-path.md) — Same-shape routes collide silently; first registration wins. Verify with curl.
@@ -50,13 +49,10 @@
 - [Merchant portal access gaps](merchant-portal-access-gaps.md) — Redirect merchants via ProtectedRoute; onboarding uses isAuthenticated plus ownership.
 - [GHL client pitfalls](ghl-fetch-timeout.md) — AbortController per fetch (20s, retryable); email-422s sanitize to terminal skips; pause enforced at each client's fetch helper.
 - [tsx hot-reload stale route registration](tsx-stale-route.md) — new Express routes may 404 until a full server restart; probe with curl and restart to confirm.
-- [Communication Events Model](communication-events-model.md) — migration 0119; recordOutboundSend/recordInboundEvent are the only write paths; wired sites documented.
-- [Arbitration fail-closed](arbitration-fail-closed.md) — arbitration catch block returns suppressed:true on error (was fail-open); ARBITRATION_ERROR audit log written.
-- [AI Memory Architecture](ai-memory-arch.md) — AI memory tables and /api/ai-memory routes; AI Learning Center is in OperatorDashboard.
-- [Save Cases auto-open](save-cases-auto-open.md) — openSaveCaseIfNeeded() fires after High/Critical nightly churn score; partial unique index prevents duplicate open cases per contact.
+- [Communication Events Model](communication-events-model.md) — migration 0119; recordOutboundSend/recordInboundEvent are the only write paths; wired sites documented. Also [Arbitration fail-closed](arbitration-fail-closed.md): arbitration catch block returns suppressed:true on error (was fail-open).
+- [AI Memory Architecture](ai-memory-arch.md) — AI memory tables and /api/ai-memory routes; AI Learning Center is in OperatorDashboard. Also [Save Cases auto-open](save-cases-auto-open.md): openSaveCaseIfNeeded() fires after High/Critical nightly churn score.
 - [Test fixture isolation](test-contact-prefixes.md) — Prefix/FK rules; [unique phones/EINs](test-phone-isolation.md) and [GHL cleanup](ghl-test-contact-cleanup.md). See also [mutated-fixture reuse](cert-fixture-mutation-reuse.md), [shared SFP fixtures](sfp-shared-cert-fixtures.md).
-- [Processor boarding authority pattern](processor-boarding-authority.md) — activation snapshot is the single gate for all provider I/O; MIDs masked in every response.
-- [Equipment Shipments Device Fields](equipment-shipments-device-fields.md) — device_type/serial_number; POST/PATCH/GET /api/boarding/equipment CRUD; merchant_mids IS the master MID registry.
+- [Processor boarding authority pattern](processor-boarding-authority.md) — activation snapshot is the single gate for all provider I/O; MIDs masked in every response. Also [Equipment Shipments Device Fields](equipment-shipments-device-fields.md): device_type/serial_number.
 - [Outbound Pause Authority](outbound-pause-authority.md) — canonical pause authority must initialize successfully before workers start.
 - [Queue Coordinator & Hold Ledger](queue-coordinator-hold-ledger.md) — durable holds retain pause causality; unpause recovery must not bypass physical actuation boundaries.
 - [ZeroBounce validation safety](zerobounce-validation-safety.md) — Canonical predicates and retryable-failure guard; attempts table is claim/source of truth.
@@ -201,3 +197,4 @@
 - [Public site lessons](public-claims-preflight-lessons.md) / [shell](public-shell-hubs-lessons.md) / [W-C closure](wc-closure-correction-lessons.md) / [lab](public-perf-lab-lessons.md) / [title/h1 parity](server-hydrated-parity.md) / [post-Publish pass](wd-post-publish-pv-lessons.md) — lab can't reproduce field CLS; preview re-adds .replit port; Vary: User-Agent.
 - [Territory business counts method](territory-business-counts-method.md) — county is TS-only: group production SQL by geography signature + bit-coded facts, evaluate with resolveBusinessCounty.
 - [CRM repair patterns](crm-workflow-repair-patterns.md) / [Phase 6 closure lessons](phase6-closure-lessons.md) / [QA removal](qa-removal-and-classification-limits.md) / [sandboxed preview images](sandboxed-preview-cross-origin-assets.md) — exact reads, unavailable-never-zero, object guards, baselines, inlined sandbox images.
+- [Staff-test separation, review owner, call capture](staff-test-voice-review-ownership.md) — marker table not reclassification (incl. staff contacts); Scott fallback for partner class; GHL calls polled, Voice via notification email.

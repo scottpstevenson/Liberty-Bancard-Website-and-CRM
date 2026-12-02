@@ -2,6 +2,7 @@ import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import { tasks } from "@shared/schema";
 import { db } from "../db";
 import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
+import { STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 
 export type TaskReadScope = {
   actor?: { role?: string; email?: string | null };
@@ -39,6 +40,8 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
     ${agent ? sql`AND ${sql.raw(`${alias}.assigned_to`)}=${owner}` : sql``}`;
   return and(
     scope.includeDeletedForCommand ? undefined : sql`${tasks.deletedAt} IS NULL`,
+    // Work created for a labelled staff-test submission keeps its history but never shows in production queues.
+    recordClass === "production" ? sql`COALESCE(${tasks.source}, '') <> ${STAFF_TEST_TASK_SOURCE}` : undefined,
     sql`(${tasks.contactId} IS NULL OR EXISTS(SELECT 1 FROM contacts tc
       WHERE tc.id=${tasks.contactId} AND ${contactFilter("tc")}))`,
     sql`(${tasks.dealId} IS NULL OR EXISTS(SELECT 1 FROM deals td WHERE td.id=${tasks.dealId}

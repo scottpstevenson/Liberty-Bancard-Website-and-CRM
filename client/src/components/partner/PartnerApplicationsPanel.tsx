@@ -386,6 +386,7 @@ export function PartnerApplicationsPanel() {
   const [path, setPath] = useUrlParam("appPath", "", oneOf(["", ...PARTNER_PATH_IDS]), { history: "replace" });
   const [profession, setProfession] = useUrlParam("appProfession", "", oneOf(["", ...PARTNER_PROFESSIONS.map((p) => p.id)]), { history: "replace" });
   const [owner, setOwner] = useUrlParam("appOwner", "", oneOf(["", "assigned", "unassigned"]), { history: "replace" });
+  const [tests, setTests] = useUrlParam("appTests", "", oneOf(["", "include", "only"]), { history: "replace" });
   const [page, setPage] = useUrlParam("appPage", 1, (raw) => (/^\d{1,4}$/.test(raw) && Number(raw) >= 1 ? Number(raw) : undefined), { history: "replace" });
   const [openId, setOpenId] = useUrlParam("application", "", (raw) => (/^[0-9a-f-]{36}$/i.test(raw) ? raw : undefined), { history: "push" });
 
@@ -395,10 +396,11 @@ export function PartnerApplicationsPanel() {
     if (path) params.set("path", path);
     if (profession) params.set("profession", profession);
     if (owner) params.set("owner", owner);
+    if (tests) params.set("tests", tests);
     params.set("page", String(page));
     params.set("pageSize", "25");
     return `/api/partner-applications?${params.toString()}`;
-  }, [status, path, profession, owner, page]);
+  }, [status, path, profession, owner, tests, page]);
   const list = useQuery<ListResponse>({ queryKey: [listKey], staleTime: 0 });
 
   const columns: CrmDataColumn<ListRow>[] = [
@@ -417,7 +419,7 @@ export function PartnerApplicationsPanel() {
   ];
 
   const selectClass = "min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm";
-  const reset = () => { setStatus("pending_review"); setPath(""); setProfession(""); setOwner(""); setPage(1); };
+  const reset = () => { setStatus("pending_review"); setPath(""); setProfession(""); setOwner(""); setTests(""); setPage(1); };
   const data = list.data;
 
   return (
@@ -453,13 +455,20 @@ export function PartnerApplicationsPanel() {
                 <option value="unassigned">Unassigned</option>
               </select>
             </label>
+            <label className="text-xs text-muted-foreground">Staff test records
+              <select className={selectClass} value={tests} onChange={(e) => { setTests(e.target.value); setPage(1); }} data-testid="filter-application-tests">
+                <option value="">Hidden (real applications only)</option>
+                <option value="include">Show with real applications</option>
+                <option value="only">Test records only</option>
+              </select>
+            </label>
             <div className="flex items-end"><Button type="button" variant="outline" className="min-h-11 w-full" onClick={reset} data-testid="filter-application-reset">Reset filters</Button></div>
           </form>
 
           {list.isLoading ? <CrmDataState state="loading" /> : list.isError || !data ? (
             <CrmDataState state="unavailable" message="Applications could not be loaded." onRetry={() => void list.refetch()} />
           ) : data.rows.length === 0 ? (
-            <CrmDataState state={status !== "all" || path || profession || owner ? "no-match" : "empty"} message={status !== "all" || path || profession || owner ? undefined : "No applications have been submitted yet."} />
+            <CrmDataState state={status !== "all" || path || profession || owner || tests ? "no-match" : "empty"} message={status !== "all" || path || profession || owner || tests ? undefined : "No applications have been submitted yet."} />
           ) : (
             <CrmDataTable<ListRow>
               testId="applications-table"

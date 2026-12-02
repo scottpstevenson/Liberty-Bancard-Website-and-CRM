@@ -6,6 +6,7 @@
  * request occurrence. It does not send, enroll, sync, create contacts/deals,
  * or replace any existing domain authority.
  */
+import { isStaffTestSubmission, STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -1055,6 +1056,10 @@ export async function orchestrateInboundRequest(input: {
       const statementCopy = request.sourceType === "statement_upload"
         ? await statementReviewCopy(request.id, input.contactId ?? request.contactId)
         : inquiryReviewCopy(request);
+      // An explicitly labelled staff test keeps its follow-up task (history stays reachable) outside production queues.
+      const staffTestForm = isStaffTestSubmission({
+        texts: [statementCopy?.title, statementCopy?.description],
+      });
       try {
       sales = await db.transaction(async tx => {
       const assignment = await evaluateInboundAssignment({
@@ -1080,7 +1085,7 @@ export async function orchestrateInboundRequest(input: {
         dueDate: slaDueAt ?? undefined,
         status: "pending",
         priority: "normal",
-        source: "inbound_request",
+        source: staffTestForm ? STAFF_TEST_TASK_SOURCE : "inbound_request",
         automationKey: `inbound-sales:${request.id}`,
       }, {
         producer: "inbound_request",
@@ -1114,6 +1119,10 @@ export async function orchestrateInboundRequest(input: {
         }
       }
       const link = await linkInboundWork({ requestId: request.id, workType: "task", taskId: task.id },tx);
+      if (staffTestForm) {
+        await tx.execute(sql`INSERT INTO staff_test_records(source_kind, source_id, reason, marked_by)
+          VALUES ('forms', ${request.id}, 'explicit_staff_test_label', 'system') ON CONFLICT DO NOTHING`);
+      }
       if (!link?.taskId || link.taskId !== task.id) throw new Error("INBOUND_SALES_WORK_LINK_FAILED");
       // Occurrence replay must not overwrite a later human deadline.
       const [taskWithDueDate] = await tx.select({

@@ -10,6 +10,7 @@ import { db, pool } from "../db";
 import { sql } from "drizzle-orm";
 import { deals, agents, dailyFunnelMetrics, executiveGoals } from "@shared/schema";
 import { recordAggregateLineage } from "./commercial-classification-authority";
+import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
 
 
 export interface RepBreakdown {
@@ -138,7 +139,7 @@ export async function buildExecutiveSnapshot(
       WHERE d.stage = 'Closed Won'
         AND d.archived_at IS NULL
         AND d.record_class = 'production'
-         AND (d.contact_id IS NULL OR linked_contact.record_class = 'production')
+         AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
         AND (d.closed_at >= $1 OR (d.closed_at IS NULL AND d.updated_at >= $1))
         AND (d.closed_at <= $2 OR (d.closed_at IS NULL AND d.updated_at <= $2))
     `, [weekStart, weekEnd]),
@@ -150,7 +151,7 @@ export async function buildExecutiveSnapshot(
       WHERE d.stage = 'Closed Won'
         AND d.archived_at IS NULL
         AND d.record_class = 'production'
-         AND (d.contact_id IS NULL OR linked_contact.record_class = 'production')
+         AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
         AND (d.closed_at >= $1 OR (d.closed_at IS NULL AND d.updated_at >= $1))
         AND (d.closed_at <= $2 OR (d.closed_at IS NULL AND d.updated_at <= $2))
     `, [prevWeekStart, prevWeekEnd]),
@@ -165,7 +166,7 @@ export async function buildExecutiveSnapshot(
        WHERE d.stage NOT IN ('Closed Won', 'Closed Lost')
          AND d.archived_at IS NULL
          AND d.record_class = 'production'
-         AND (d.contact_id IS NULL OR linked_contact.record_class = 'production')
+         AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
       GROUP BY stage
       ORDER BY deal_count DESC
     `),

@@ -2828,6 +2828,27 @@
       "when": 1800400330014,
       "tag": "0400_email_engagement_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1800400330015,
+      "tag": "0401_staff_test_records_and_voice_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1800400330016,
+      "tag": "0402_ghl_call_followups",
+      "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1800400330017,
+      "tag": "0403_staff_test_contacts",
+      "breakpoints": true
     }
   ]
 }

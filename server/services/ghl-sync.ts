@@ -31,6 +31,7 @@ import { auditChange } from "./audit-change";
 import { writeContact, upsertContactSourceEvent, PROVENANCE_FIELDS } from "./contact-writer";
 import { enqueuePromotionalEnrollment } from "./promotional-enrollment-eligibility";
 import { eq, sql, and, isNull, desc } from "drizzle-orm";
+import { isVoiceCallTask, isNativeCallWorkflowTaskTitle } from "../../shared/voice-call-task";
 import { GO_LIVE_GATE_STAGES, checkGoLiveReadiness } from "./go-live-gate";
 import { canExecute } from "./outbound-queue-coordinator";
 import { markGhlDispatch, classifyGhlOperation, GhlAmbiguousDispatchError, withGhlDispatchRecorder, summarizeDispatches, type GhlDispatchHooks } from "./ghl-dispatch-recorder";
@@ -1627,6 +1628,12 @@ export async function syncCompanyToGhl(companyId: number): Promise<{ success: bo
 
 export async function syncTaskToGhl(taskId: number): Promise<{ success: boolean; error?: string }> {
   try {
+    // A call follow-up task is the website CRM's own record. GoHighLevel's published incoming-call workflow already creates
+    // the native task for the same call, so pushing this one would give Scott two native tasks.
+    const callTask = await storage.getTaskById(taskId);
+    if (callTask && (isVoiceCallTask(callTask) || String(callTask.automationKey ?? "").startsWith("voice:"))) {
+      return { success: false, error: "EXPORT_NOT_ELIGIBLE: call follow-up tasks stay in the website CRM; GoHighLevel's native workflow creates its own" };
+    }
     if (!isGhlConfigured()) return { success: false, error: "GHL not configured" };
     const config = getConfig();
     if (!config) return { success: false, error: "GHL not configured" };
@@ -1775,6 +1782,9 @@ export async function syncNoteToGhl(noteId: number): Promise<{ success: boolean;
 }
 
 export async function syncTaskFromGhl(ghlTask: any, ghlContactId: string): Promise<{ success: boolean; taskId?: number; error?: string }> {
+  // The native incoming-call workflow's task is GoHighLevel's own record of the call. The website CRM already holds the one
+  // follow-up task for that call (made from the call record), so mirroring this one would create a second task.
+  if (isNativeCallWorkflowTaskTitle(ghlTask?.title)) return { success: true };
   // Wave B1: GHL CRM decoupling guard
   const { checkGhlCrmSyncAllowed, logGhlShadowIntent } = await import("./ghl-crm-sync-guard");
   const guard = checkGhlCrmSyncAllowed("syncTaskFromGhl", { success: true });

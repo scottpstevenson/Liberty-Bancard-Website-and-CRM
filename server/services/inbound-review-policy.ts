@@ -1,9 +1,14 @@
 /**
  * Review ownership and due time for restricted inbound work (partner applications, privacy requests).
  *
- * The owner and the due-hours come only from an administrator-recorded policy in system_settings. Nothing is invented:
- * when no valid policy exists the assignment is reported as not_configured (owner and due time null) so the review item
- * says so instead of implying a promise. The owner must be an existing admin or manager account.
+ * The owner and the due-hours come from an administrator-recorded policy in system_settings. The owner must be an
+ * existing, active admin or manager account.
+ *
+ * Partner/agent applications additionally have a recorded fallback (owner decision): when no valid policy owner exists
+ * the item goes to the recorded default owner, else to scott@libertybancard.com (when that account is an active admin or
+ * manager), due two New York business days after receipt. The assignment says `fallback` and why, so a stand-in is never
+ * presented as an administrator-recorded policy. Privacy requests have no fallback: with no valid policy they stay
+ * `not_configured` (owner and due time null) so the item says so instead of implying a promise.
  */
 import { pool } from "../db";
 import { storage } from "../storage";
@@ -15,8 +20,13 @@ export type ReviewPolicyClass = (typeof REVIEW_POLICY_CLASSES)[number];
 
 export interface ReviewPolicyEntry { ownerUserId: string; dueHours: number; dueBusinessDays?: number }
 export type ReviewPolicy = Partial<Record<ReviewPolicyClass, ReviewPolicyEntry>>;
+export const REVIEW_FALLBACK_OWNER_EMAIL = "scott@libertybancard.com";
+export const REVIEW_FALLBACK_BUSINESS_DAYS = 2;
+/** Classes whose review may fall back to the default owner or Scott. Privacy requests deliberately do not. */
+export const REVIEW_FALLBACK_CLASSES: readonly ReviewPolicyClass[] = ["partner_application_request"];
+
 export interface ReviewAssignment {
-  policy: "configured" | "not_configured";
+  policy: "configured" | "fallback" | "not_configured";
   ownerUserId: string | null;
   dueAt: string | null;
   reason?: string;
@@ -78,12 +88,37 @@ export function reviewBusinessDayDeadline(receivedAt: Date, days: number): Date 
   return new Date(due.getTime() + receivedAt.getUTCSeconds() * 1000 + receivedAt.getUTCMilliseconds());
 }
 
-/** Owner and due time for one request, derived from its receipt time and the recorded policy. */
+/** The stand-in reviewer: the recorded default owner when valid, else the Scott account when it is an active admin/manager. */
+export async function resolveFallbackReviewer(): Promise<{ id: string; email: string; via: "default_owner" | "fallback_owner" } | null> {
+  const { getRecordedDefaultOwnerId } = await import("./inbound-default-owner");
+  const recorded = await getRecordedDefaultOwnerId();
+  if (recorded && (await reviewerState(recorded)) === "ok") {
+    const { rows } = await pool.query(`SELECT id, email FROM users WHERE id = $1`, [recorded]);
+    if (rows[0]?.email) return { id: rows[0].id, email: rows[0].email, via: "default_owner" };
+  }
+  const { rows } = await pool.query(
+    `SELECT id, email FROM users WHERE lower(email) = $1 AND account_state = 'active' AND role IN ('admin', 'manager')`,
+    [REVIEW_FALLBACK_OWNER_EMAIL]);
+  return rows.length === 1 ? { id: rows[0].id, email: rows[0].email, via: "fallback_owner" } : null;
+}
+
+/** Owner and due time for one request, derived from its receipt time and the recorded policy (or the recorded fallback). */
 export async function resolveReviewAssignment(cls: ReviewPolicyClass, receivedAt: Date): Promise<ReviewAssignment> {
   const entry = (await getReviewPolicy())[cls];
-  if (!entry) return { policy: "not_configured", ownerUserId: null, dueAt: null, reason: "no_policy_recorded" };
-  if (!(await ownerIsReviewer(entry.ownerUserId))) return { policy: "not_configured", ownerUserId: null, dueAt: null, reason: "owner_not_a_reviewer" };
-  return { policy: "configured", ownerUserId: entry.ownerUserId, dueAt: (entry.dueBusinessDays !== undefined ? reviewBusinessDayDeadline(receivedAt, entry.dueBusinessDays) : new Date(receivedAt.getTime() + entry.dueHours * 3600_000)).toISOString() };
+  let gap = "no_policy_recorded";
+  if (entry) {
+    if (await ownerIsReviewer(entry.ownerUserId)) {
+      return { policy: "configured", ownerUserId: entry.ownerUserId, dueAt: (entry.dueBusinessDays !== undefined ? reviewBusinessDayDeadline(receivedAt, entry.dueBusinessDays) : new Date(receivedAt.getTime() + entry.dueHours * 3600_000)).toISOString() };
+    }
+    gap = "owner_not_a_reviewer";
+  }
+  if (REVIEW_FALLBACK_CLASSES.includes(cls)) {
+    const fallback = await resolveFallbackReviewer();
+    if (fallback) {
+      return { policy: "fallback", ownerUserId: fallback.id, dueAt: reviewBusinessDayDeadline(receivedAt, REVIEW_FALLBACK_BUSINESS_DAYS).toISOString(), reason: `${gap}:${fallback.via}` };
+    }
+  }
+  return { policy: "not_configured", ownerUserId: null, dueAt: null, reason: gap };
 }
 
 export function reviewMetadata(a: ReviewAssignment) {
@@ -206,12 +241,12 @@ export async function reconcileReviewAssignments(actor: string): Promise<Reconci
         [item.cls === "privacy_request" ? "Privacy request needs review" : "Partner application to review", message, commandKey,
          JSON.stringify({ [idKey]: item.recordId, link: item.link, eventType, audienceRoles: ["admin"], reconciledBy: actor, ...reviewMetadata(assignment) })]);
       out.created++;
-      if (assignment.policy !== "configured") out.stillUnassigned++;
+      if (assignment.policy === "not_configured") out.stillUnassigned++;
       continue;
     }
     const ownerOk = item.assignedOwner ? (await reviewerState(item.assignedOwner)) === "ok" : false;
     if (ownerOk) { out.preserved++; continue; }
-    if (assignment.policy !== "configured") { out.stillUnassigned++; continue; }
+    if (assignment.policy === "not_configured") { out.stillUnassigned++; continue; }
     await pool.query(`UPDATE notifications SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb WHERE id = $1`,
       [item.notificationId, JSON.stringify({ ...reviewMetadata(assignment), reviewReconciledBy: actor, ...(item.assignedOwner ? { reviewPreviousOwnerUserId: item.assignedOwner } : {}) })]);
     if (item.assignedOwner) out.reassigned++; else out.assigned++;

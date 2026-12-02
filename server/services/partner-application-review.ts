@@ -14,7 +14,7 @@
  * application is not marketing consent and starts no sequence, campaign or outbound activity.
  */
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { db } from "../db";
+import { db, pool } from "../db";
 import { contactSourceEvents, notifications, partnerApplications, partnerApprovalDeliveries, partners } from "@shared/schema";
 import type { PartnerApplication, PartnerApprovalDelivery, Partner } from "@shared/schema";
 import { updatePartnerWithApproval } from "./partner-approval-delivery";
@@ -36,6 +36,8 @@ export interface ApplicationListFilters {
   profession?: string;
   /** `assigned`: the intake notification recorded an owner; `unassigned`: no owner was resolved (no assignment policy, or held). */
   owner?: "assigned" | "unassigned";
+  /** Labelled staff-test applications are hidden by default; `include` shows them beside real ones, `only` shows just them. */
+  tests?: "include" | "only";
   page?: number;
   pageSize?: number;
 }
@@ -74,6 +76,7 @@ export function normalizeApplicationFilters(query: Record<string, unknown>): App
     path: path && (PARTNER_PATH_IDS as readonly string[]).includes(path) ? path : undefined,
     profession: str(query.profession),
     owner: query.owner === "assigned" || query.owner === "unassigned" ? query.owner : undefined,
+    tests: query.tests === "include" || query.tests === "only" ? query.tests : undefined,
     page: clampPage(num(query.page)),
     pageSize: clampSize(num(query.pageSize)),
   };
@@ -92,9 +95,14 @@ export async function listPartnerApplications(filters: ApplicationListFilters): 
       WHERE n.inbound_request_id = ${partnerApplications.inboundRequestId}
         AND n.metadata->>'eventType' = 'partner_application_received'
         AND COALESCE(n.metadata->>'reviewOwnerUserId', '') <> ''
+    ) OR EXISTS (
+      SELECT 1 FROM inbound_requests ir WHERE ir.id = ${partnerApplications.inboundRequestId} AND ir.assigned_to IS NOT NULL
     )`;
     conditions.push(filters.owner === "assigned" ? hasOwner : sql`NOT ${hasOwner}`);
   }
+  const isTest = sql`EXISTS (SELECT 1 FROM staff_test_records stm WHERE stm.source_kind = 'applications' AND stm.source_id = ${partnerApplications.id}::text)`;
+  if (filters.tests === "only") conditions.push(isTest);
+  else if (filters.tests !== "include") conditions.push(sql`NOT ${isTest}`);
   const where = conditions.length ? and(...conditions) : undefined;
 
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(partnerApplications).where(where);
@@ -123,7 +131,19 @@ export async function listPartnerApplications(filters: ApplicationListFilters): 
       .where(and(inArray(notifications.inboundRequestId, requestIds), sql`${notifications.metadata}->>'eventType' = 'partner_application_received'`))
     : [];
   const byRequest = new Map(carriers.map((c) => [c.inboundRequestId, (c.metadata ?? {}) as Record<string, unknown>]));
-  const ownerNames = await staffDisplayNames(carriers.map((c) => ((c.metadata ?? {}) as Record<string, unknown>).reviewOwnerUserId as string | undefined));
+  // The request itself carries the owner and deadline staff work from; the notification is a display copy that can lag.
+  const requestOwners = requestIds.length
+    ? (await pool.query<{ id: string; owner_id: string | null; sla_due_at: Date | null }>(
+      `SELECT r.id::text AS id, u.id AS owner_id, r.sla_due_at FROM inbound_requests r
+       LEFT JOIN users u ON lower(u.email) = lower(r.assigned_to)
+       WHERE r.id = ANY($1::uuid[])`, [requestIds])).rows
+    : [];
+  const requestOwnerById = new Map(requestOwners.map((o) => [o.id, o]));
+  const ownerOf = (requestId: string): string | null => {
+    const fromNotification = (byRequest.get(requestId) ?? {}).reviewOwnerUserId;
+    return typeof fromNotification === "string" ? fromNotification : requestOwnerById.get(requestId)?.owner_id ?? null;
+  };
+  const ownerNames = await staffDisplayNames(requestIds.map(ownerOf).filter((id): id is string => id !== null));
 
   return {
     total: Number(total),
@@ -143,9 +163,9 @@ export async function listPartnerApplications(filters: ApplicationListFilters): 
         region: typeof answers.region === "string" ? answers.region : null,
         reviewStatus: r.reviewStatus,
         revision: r.revision,
-        assignedOwner: typeof meta.reviewOwnerUserId === "string" ? meta.reviewOwnerUserId : null,
-        assignedOwnerName: typeof meta.reviewOwnerUserId === "string" ? ownerNames.get(meta.reviewOwnerUserId) ?? null : null,
-        dueAt: typeof meta.reviewDueAt === "string" ? meta.reviewDueAt : null,
+        assignedOwner: ownerOf(r.inboundRequestId),
+        assignedOwnerName: ownerOf(r.inboundRequestId) ? ownerNames.get(ownerOf(r.inboundRequestId)!) ?? null : null,
+        dueAt: typeof meta.reviewDueAt === "string" ? meta.reviewDueAt : requestOwnerById.get(r.inboundRequestId)?.sla_due_at?.toISOString() ?? null,
         reviewPolicy: typeof meta.reviewPolicy === "string" ? meta.reviewPolicy : null,
         termsState: r.commissionPercent === null || r.commissionPercent === undefined ? "pending" : "recorded",
         partnerStatus: r.partnerStatus ?? null,
@@ -426,6 +446,10 @@ export async function reopenPartnerApplication(id: string, input: ReopenInput, a
 
 export async function countOpenApplications(): Promise<number> {
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(partnerApplications)
-    .where(inArray(partnerApplications.reviewStatus, ["pending_review", "needs_info"]));
+    .where(and(
+      inArray(partnerApplications.reviewStatus, ["pending_review", "needs_info"]),
+      // Staff test applications never inflate the production open-review count (they stay listed under the tests view).
+      sql`NOT EXISTS (SELECT 1 FROM staff_test_records stm WHERE stm.source_kind = 'applications' AND stm.source_id = ${partnerApplications.id}::text)`,
+    ));
   return Number(n);
 }

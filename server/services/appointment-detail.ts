@@ -4,6 +4,7 @@ import { contacts } from "@shared/schema";
 import { canAccessOwner } from "./crm-object-access";
 import { calendarPurposeOf, type CalendarPurpose } from "./ghl-calendar-purpose";
 import { deriveCurrentAppointmentId, readOpenAppointments } from "./ghl-appointment-events";
+import { readAppointmentNotifications } from "./booking-notification-status";
 
 /**
  * Read-only appointment detail for the Calendar drawer. Everything here comes from recorded state, never from a
@@ -22,6 +23,8 @@ export interface AppointmentDetail {
   };
   lastObservation: null | { eventAt: string; recordedAt: string };
   commands: Array<{ operation: string; state: CommandState; startedAt: string; settledAt: string | null }>;
+  /** Confirmation/reminder delivery as recorded: the CRM text by receipt, everything else as managed in GoHighLevel and unverified here. */
+  notifications: Awaited<ReturnType<typeof readAppointmentNotifications>>;
 }
 
 export const APPOINTMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -57,7 +60,8 @@ export async function readAppointmentDetail(
     startedAt: iso(row.created_at) ?? "",
     settledAt: iso(row.settled_at),
   }));
-  if (!state) return { appointmentId, recorded: false, occurrence: null, lastObservation: null, commands };
+  const notifications = await readAppointmentNotifications(appointmentId);
+  if (!state) return { appointmentId, recorded: false, occurrence: null, lastObservation: null, commands, notifications };
   const purpose = calendarPurposeOf(state.calendar_id);
   let currentAppointmentId: string | null = null;
   if (state.ghl_contact_id) {
@@ -70,6 +74,6 @@ export async function readAppointmentDetail(
       rescheduleCount: Number(state.reschedule_count ?? 0), current: currentAppointmentId === appointmentId, currentAppointmentId,
     },
     lastObservation: { eventAt: iso(state.last_event_at) ?? "", recordedAt: iso(state.updated_at) ?? "" },
-    commands,
+    commands, notifications,
   };
 }
