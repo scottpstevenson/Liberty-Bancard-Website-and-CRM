@@ -71,24 +71,30 @@ export async function repairApplicationReviewOwnership(actorUserId: string | nul
       : undefined;
     if (assignment.policy === "not_configured" || !owner) { out.skippedNoReviewer++; continue; }
 
+    // The review task(s) for this application. due_date is a UTC wall-clock timestamp, so it is read back as an instant.
+    const { rows: allTasks } = await pool.query<{ id: number; authority_fence: number; assigned_to: string | null; due_date: Date | null; due_at: Date | null }>(`
+      SELECT DISTINCT t.id, t.authority_fence, t.assigned_to, t.due_date, (t.due_date AT TIME ZONE 'UTC') AS due_at FROM tasks t
+      WHERE t.deleted_at IS NULL AND t.authority_state IN ('open','in_progress')
+        AND (t.id IN (SELECT o.task_id FROM intake_operations o WHERE o.source_kind='applications' AND o.source_id=$1 AND o.task_id IS NOT NULL)
+          OR t.id IN (SELECT w.task_id FROM inbound_request_work_links w WHERE w.request_id=$2::uuid AND w.task_id IS NOT NULL))
+      ORDER BY t.id`, [app.app_id, app.request_id]);
+    // An existing review task deadline (including one a person chose) is the deadline of record: the request carries the same
+    // one so the Intake row and the task never disagree. Only a review with no deadline anywhere gets the policy deadline.
+    const taskDeadline = allTasks.find((t) => t.due_at)?.due_at ?? null;
+
     // 1. The inbound request: owner and deadline, only when it has none.
     if (app.assigned_to) out.skippedHasOwner++;
     else {
       out.requestsStamped++; out.stampedRequestIds.push(app.request_id);
-      if (!dryRun) await stampInboundReviewOwner(app.request_id, { ownerEmail: owner, dueAt: assignment.dueAt }, "repair_open_application", actorUserId);
+      if (!dryRun) await stampInboundReviewOwner(app.request_id, { ownerEmail: owner, dueAt: taskDeadline ?? assignment.dueAt }, "repair_open_application", actorUserId);
     }
 
-    // 2. The review task(s) for this application: fill a missing assignee or due date; never replace either.
-    const { rows: tasks } = await pool.query<{ id: number; authority_fence: number; assigned_to: string | null; due_date: Date | null }>(`
-      SELECT DISTINCT t.id, t.authority_fence, t.assigned_to, t.due_date FROM tasks t
-      WHERE t.deleted_at IS NULL AND t.authority_state IN ('open','in_progress')
-        AND (t.id IN (SELECT o.task_id FROM intake_operations o WHERE o.source_kind='applications' AND o.source_id=$1 AND o.task_id IS NOT NULL)
-          OR t.id IN (SELECT w.task_id FROM inbound_request_work_links w WHERE w.request_id=$2::uuid AND w.task_id IS NOT NULL))
-        AND (t.assigned_to IS NULL OR t.due_date IS NULL)`, [app.app_id, app.request_id]);
+    // 2. Fill a missing assignee or due date on the review task(s); never replace either.
+    const tasks = allTasks.filter((t) => !t.assigned_to || !t.due_date);
     for (const task of tasks) {
       const updates: Record<string, unknown> = {};
       if (!task.assigned_to) updates.assignedTo = owner;
-      if (!task.due_date) updates.dueDate = reviewBusinessDayDeadline(new Date(app.received_at), assignment.policy === "fallback" ? REVIEW_FALLBACK_BUSINESS_DAYS : 2);
+      if (!task.due_date) updates.dueDate = taskDeadline ?? (assignment.dueAt ? new Date(assignment.dueAt) : reviewBusinessDayDeadline(new Date(app.received_at), REVIEW_FALLBACK_BUSINESS_DAYS));
       if (!Object.keys(updates).length) continue;
       if (dryRun) { if (updates.assignedTo) out.tasksAssigned++; if (updates.dueDate) out.tasksDueDateSet++; out.updatedTaskIds.push(task.id); continue; }
       try {

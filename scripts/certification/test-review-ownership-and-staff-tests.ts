@@ -262,6 +262,21 @@ check((await rows(`SELECT count(*)::int n FROM notifications`))[0].n === notific
 const sysAudit = await rows(`SELECT actor_type, user_id FROM audit_logs WHERE action='application_review_ownership_repaired' AND details->>'automatic'='true'`);
 check(sysAudit.length === 1 && sysAudit[0].actor_type === "system" && sysAudit[0].user_id === null, "The automatic change is audited once, as a system action, and an unchanged pass writes no audit row");
 
+// ── An existing review-task deadline (even one a person chose) is the deadline of record for the request too ───────
+// (the open production application whose task was dated by hand while its request still read "No deadline").
+const dated = await makeApp("dated", `Ros Dated Co ${id}`);
+const tDated = await legacyTask(dated.appId, dated.reqId, SCOTT);
+const chosenDue = new Date(Date.now() + 9 * 24 * 3_600_000 + 17 * 60_000); // not a policy deadline
+await pool.query(`UPDATE tasks SET due_date=$2::timestamp WHERE id=$1`, [tDated, chosenDue.toISOString().replace("Z", "")]);
+const datedDry = await ownership.repairApplicationReviewOwnership(null, { dryRun: true, skipNotificationReconcile: true });
+check(datedDry.stampedRequestIds.includes(dated.reqId) && (await reqRow(dated.reqId)).sla_due_at === null, "Fixture: the hand-dated review has a task deadline but its request still has none (a dry run writes nothing)");
+await ownership.repairApplicationReviewOwnership(null, { skipNotificationReconcile: true });
+const datedReq = await reqRow(dated.reqId), datedTask = await taskRow(tDated);
+check(datedReq.assigned_to === SCOTT && Math.abs(new Date(datedReq.sla_due_at).getTime() - chosenDue.getTime()) < 1000, "The request takes the task's existing deadline instead of a different policy deadline");
+check(Math.abs(new Date(datedTask.due_date).getTime() - chosenDue.getTime()) < 1000 && datedTask.assigned_to === SCOTT, "The task's own deadline is not replaced");
+const datedEv = await evidenceSvc.readInboundRowEvidence([dated.reqId]);
+check(new Date(datedEv.work.get(dated.reqId)!.dueAt!).getTime() === new Date(datedReq.sla_due_at).getTime(), "The operator list reports the same deadline as the task");
+
 console.log(`REVIEW_OWNERSHIP_AND_STAFF_TESTS_PASS (${checks} checks)`);
 await pool.end();
 process.exit(0);
