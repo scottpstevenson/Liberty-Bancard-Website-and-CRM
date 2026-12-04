@@ -17,6 +17,7 @@
  *
  * Permitted capability group names (defined in WORKER_CAPABILITY_GROUPS):
  *   critical-commands   — deal-stage-effects, chargeback-commands, statement-upload
+ *   deal-stage-effects  — deal-stage-effects only
  *   statement-upload    — statement-upload only (narrow; excludes the rest of critical-commands)
  *   ghl-integration     — ghl-sync, ghl-enrollment-recovery, voicemail-sync
  *   ghl-sync-only       — GHL CRM reconciliation queue only; no workflows or voicemail
@@ -72,6 +73,7 @@ export const WORKER_CAPABILITY_GROUPS = {
     "chargeback-commands",
     "statement-upload",
   ],
+  "deal-stage-effects": ["deal-stage-effects"],
   /**
    * Narrow capability: ONLY the physical `statement-upload` queue and its consumer. A public statement upload is
    * accepted by the web process but executed by this consumer; without it the producer has no queue and the upload
