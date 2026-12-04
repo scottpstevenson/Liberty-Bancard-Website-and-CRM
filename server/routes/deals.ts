@@ -13,7 +13,7 @@ import { generateDealBlueprint } from "../services/deal-blueprint";
 import { estimateFromContact, estimateFromDeal, estimateFromProspect, definedFields } from "../services/volume-estimator";
 import { createPreferenceAwareNotification, sendCriticalEmailNotification } from "../services/digest-service";
 import { sendGhlEmailForMerchant, isGhlConfigured } from "../services/ghl";
-import { advanceDealStage, DealStageConflictError, DealStageIllegalTransitionError, readDealStageTransitionOptions } from "../services/deal-stage-service";
+import { advanceDealStage, DealStageConflictError, DealStageIllegalTransitionError, hasClosedWonPayarcApproval, readDealStageTransitionOptions } from "../services/deal-stage-service";
 import { classifyAiError, logAiCredentialError } from "../services/ai-audit-logger";
 import { updateContactLocalFirst } from "../services/contact-writer";
 import { parse } from "csv-parse/sync";
@@ -187,12 +187,24 @@ export function registerDealsRoutes(app: Express) {
       // REV-05A: `mid` must never be written via the generic deal PUT — all MID changes must go
       // through assignMerchantMidToCanonical() via PUT /api/admin/merchants/:id/mid. Strip it here
       // so a dashboard user cannot bypass the canonical MID service.
-      const { stage: newStageRaw, overrideReason, expectedStage, mid: _strippedMid, ...otherFields } = req.body as Record<string, unknown>;
+      const { stage: newStageRaw, overrideReason, expectedStage, payarcApprovalReference, mid: _strippedMid, ...otherFields } = req.body as Record<string, unknown>;
       if(expectedStage!==undefined && (typeof expectedStage!=="string" || !expectedStage.trim())) {
         return res.status(400).json({message:"expectedStage must be the displayed stage"});
       }
       const newStage = typeof newStageRaw === "string" ? newStageRaw : undefined;
       const stageChanging = newStage !== undefined && newStage !== old.stage;
+      let payarcApproval: { actorId: string; reference: string } | undefined;
+      if (payarcApprovalReference !== undefined) {
+        const actorRole = (req.user as any)?.role;
+        if (!userId || (actorRole !== "admin" && actorRole !== "manager")) {
+          return res.status(403).json({ message: "Only admins and managers can record a verified Payarc approval." });
+        }
+        const reference = z.string().trim().regex(/^\d{4,12}$/).safeParse(payarcApprovalReference);
+        if (!reference.success || newStage !== "Closed Won" || old.pipeline !== "sales" || !old.contactId || !expectedStage) {
+          return res.status(400).json({ message: "Record a Payarc ticket number when closing a sales deal with a linked contact." });
+        }
+        payarcApproval = { actorId: userId, reference: reference.data };
+      }
 
       // ── Go-Live Gate (HTTP layer) ──────────────────────────────────────────
       // For user-initiated stage changes to Go-Live or later on the onboarding
@@ -255,7 +267,7 @@ export function registerDealsRoutes(app: Express) {
             if (merged) updated = merged;
           }
         } else {
-          updated = await advanceDealStage(dealId, newStage!, "put_route", goLiveOverrideCtx, expectedStage as string|undefined);
+          updated = await advanceDealStage(dealId, newStage!, "put_route", goLiveOverrideCtx, expectedStage as string|undefined, payarcApproval);
           if (!updated) return res.status(404).json({ message: "Not found" });
           if (Object.keys(otherFields).length > 0) {
             updated = await storage.updateDeal(dealId, otherFields, { userId }) ?? updated;
@@ -264,6 +276,8 @@ export function registerDealsRoutes(app: Express) {
       }
 
       if (stageChanging) {
+        const skipLegacyApplicationAutomation = updated.stage === "Closed Won" &&
+          (payarcApproval !== undefined || await hasClosedWonPayarcApproval(updated));
         await storage.createAuditLog({ action: "deal_stage_changed", entityType: "deal", entityId: updated.id, details: { from: old.stage, to: updated.stage } });
         await createPreferenceAwareNotification({ channel: "internal", title: "Deal Stage Changed", message: `Deal #${updated.id} moved from "${old.stage}" to "${updated.stage}"`, type: "info", metadata: { dealId: updated.id, eventType: "deal_stage_changed" } }, "deal_stage_changed");
         sendPushToAllReps({ title: "Deal Stage Changed", body: `Deal #${updated.id} moved from "${old.stage}" → "${updated.stage}"`, url: "/mobile/pipeline" }).catch(() => {});
@@ -308,7 +322,8 @@ export function registerDealsRoutes(app: Express) {
         }
 
         try {
-          const matchingRules = await storage.getMatchingStageRules(updated.pipeline, old.stage, updated.stage);
+          const matchingRules = skipLegacyApplicationAutomation ? []
+            : await storage.getMatchingStageRules(updated.pipeline, old.stage, updated.stage);
           for (const rule of matchingRules) {
             const ruleActions = (rule.actions as any[]) || [];
             for (const action of ruleActions) {
@@ -385,20 +400,22 @@ export function registerDealsRoutes(app: Express) {
           console.error("Volume estimate recalc error:", volErr);
         }
 
-        autoEnrollFromTrigger("deal_stage_changed", {
-          contactId: updated.contactId || undefined,
-          dealId: updated.id,
-          toStage: updated.stage,
-          fromStage: old.stage,
-          pipeline: updated.pipeline,
-        } as any).catch(err => console.error("Auto-enroll on stage change error:", err));
+        if (!skipLegacyApplicationAutomation) {
+          autoEnrollFromTrigger("deal_stage_changed", {
+            contactId: updated.contactId || undefined,
+            dealId: updated.id,
+            toStage: updated.stage,
+            fromStage: old.stage,
+            pipeline: updated.pipeline,
+          } as any).catch(err => console.error("Auto-enroll on stage change error:", err));
 
-        triggerWorkflowsByEvent("deal_stage_changed", {
-          entityType: "deal",
-          entityId: updated.id,
-          contactId: updated.contactId || undefined,
-          dealId: updated.id,
-        }, { toStage: updated.stage, fromStage: old.stage }).catch(err => console.error("Workflow trigger error:", err));
+          triggerWorkflowsByEvent("deal_stage_changed", {
+            entityType: "deal",
+            entityId: updated.id,
+            contactId: updated.contactId || undefined,
+            dealId: updated.id,
+          }, { toStage: updated.stage, fromStage: old.stage }).catch(err => console.error("Workflow trigger error:", err));
+        }
 
         // GHL sync is handled by advanceDealStage (which was called above for the stage transition).
       }

@@ -157,6 +157,28 @@ export interface StageTransitionOutcome {
   blockedMissing: string[];
 }
 
+type RecordedPayarcApproval = { actorId: string; reference: string };
+
+/** Provider-observed approvals and staff-recorded external approvals are scoped to the exact sale. */
+export async function hasClosedWonPayarcApproval(deal: Pick<Deal, "id" | "contactId">): Promise<boolean> {
+  if (!deal.contactId) return false;
+  const { rows } = await db.execute<{ approved: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM payarc_cases p JOIN deals d ON d.id = p.deal_id
+      WHERE (d.id = ${deal.id} OR (d.sales_deal_id = ${deal.id} AND d.pipeline = 'onboarding'))
+        AND d.contact_id = ${deal.contactId} AND d.archived_at IS NULL
+        AND p.environment = 'production' AND p.phase IN ('boarded', 'processing_ready')
+        AND p.last_polled_at IS NOT NULL
+    ) OR EXISTS (
+      SELECT 1 FROM audit_logs
+      WHERE entity_type = 'deal' AND entity_id = ${deal.id}
+        AND action = 'closed_won_payarc_approval_confirmed' AND actor_type = 'user' AND user_id IS NOT NULL
+        AND details->>'contactId' = ${String(deal.contactId)}
+    ) AS approved
+  `);
+  return rows[0]?.approved === true;
+}
+
 /**
  * The transactional core of a stage transition: lock the deal row, validate, update, record effect intents and
  * the audit row — all on the CALLER's transaction. Used directly by commands that must commit a stage move
@@ -170,6 +192,7 @@ export async function advanceDealStageInTx(
   trigger: string,
   overrideContext?: { reason: string; actor: string; expectedStage?: string },
   displayedStage?: string,
+  payarcApproval?: RecordedPayarcApproval,
 ): Promise<StageTransitionOutcome> {
   let stagedDeal: Deal | null = null;
   let applied = false;
@@ -196,6 +219,9 @@ export async function advanceDealStageInTx(
     if (!isLegalTransition(dealRow.pipeline, dealRow.stage, newStage)) {
       throw new DealStageIllegalTransitionError(dealId, dealRow.stage, newStage);
     }
+    if (payarcApproval && (dealRow.pipeline !== "sales" || newStage !== "Closed Won" || !dealRow.contact_id)) {
+      throw new DealStageIllegalTransitionError(dealId, dealRow.stage, newStage);
+    }
 
     if ((GO_LIVE_GATE_STAGES as readonly string[]).includes(newStage) && dealRow.pipeline === "onboarding") {
       const clResult = await tx.execute(sql`
@@ -218,14 +244,20 @@ export async function advanceDealStageInTx(
       }
     }
 
-    const transitioned = await tx.execute(sql`
-      UPDATE deals SET stage = ${newStage}, updated_at = NOW()
-      WHERE id = ${dealId} AND stage = ${dealRow.stage}
-      RETURNING *
-    `);
-    stagedDeal = ((transitioned.rows ?? transitioned)[0] as Deal | undefined) ?? null;
+    const [transitioned] = await tx.update(deals)
+      .set({ stage: newStage, updatedAt: sql`NOW()` })
+      .where(and(eq(deals.id, dealId), eq(deals.stage, dealRow.stage)))
+      .returning();
+    stagedDeal = transitioned ?? null;
     if (!stagedDeal) throw new DealStageConflictError(dealId, dealRow.stage, "changed concurrently");
     applied = true;
+    if (payarcApproval) {
+      await tx.execute(sql`
+        INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, user_id, details, created_at)
+        VALUES ('closed_won_payarc_approval_confirmed', 'deal', ${dealId}, 'user', ${payarcApproval.actorId},
+          ${JSON.stringify({ contactId: dealRow.contact_id, reference: payarcApproval.reference })}::jsonb, NOW())
+      `);
+    }
     const transitionKey = `${dealId}:${dealRow.stage}:${newStage}`;
     for (const effectType of materialEffectTypes(newStage, dealRow.contact_id)) {
       await tx.insert(dealStageEffectIntents).values({
@@ -272,10 +304,11 @@ export async function advanceDealStage(
   trigger: string,
   overrideContext?: { reason: string; actor: string; expectedStage?: string },
   displayedStage?: string,
+  payarcApproval?: RecordedPayarcApproval,
 ): Promise<Deal | null> {
   let outcome: StageTransitionOutcome = { stagedDeal: null, applied: false, gateBlocked: false, blockedMissing: [] };
   await db.transaction(async (tx) => {
-    outcome = await advanceDealStageInTx(tx, dealId, newStage, trigger, overrideContext, displayedStage);
+    outcome = await advanceDealStageInTx(tx, dealId, newStage, trigger, overrideContext, displayedStage, payarcApproval);
   });
   const { stagedDeal, applied, gateBlocked, blockedMissing } = outcome;
 
@@ -346,6 +379,7 @@ async function ensureOnboardingSLATasks(
   contactId: number | null | undefined,
   owner: string | null | undefined,
   baseDate: Date,
+  payarcApproved = false,
 ): Promise<void> {
   // Pre-fetch existing titles to skip obvious no-ops (performance shortcut —
   // the unique index is the authoritative guard for concurrent writes).
@@ -356,6 +390,7 @@ async function ensureOnboardingSLATasks(
   const existingTitles = new Set(existing.map((t) => t.title));
 
   for (const slaTask of CLOSED_WON_SLA_TASKS) {
+    if (payarcApproved && (slaTask.title === "Submit application to processor" || slaTask.title === "Collect KYC documents")) continue;
     if (existingTitles.has(slaTask.title)) continue;
     try {
       await storage.createAuthorityTask({
@@ -478,6 +513,7 @@ async function claimWelcomeDispatch(salesDealId: number, contactId: number): Pro
 export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void> {
   try {
     const closedWonAt = salesDeal.updatedAt ? new Date(salesDeal.updatedAt) : new Date();
+    const payarcApproved = await hasClosedWonPayarcApproval(salesDeal);
 
     // ── 1. Find or create the onboarding deal ─────────────────────────────
     const [existingOnboardingDeal] = await db
@@ -526,7 +562,7 @@ export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void>
           const onboardingDeal = await storage.createDeal({
             contactId: salesDeal.contactId ?? undefined,
             pipeline: "onboarding",
-            stage: "Application Submitted",
+            stage: payarcApproved ? "Approved" : "Application Submitted",
             offerPath: salesDeal.offerPath ?? undefined,
             owner: salesDeal.owner ?? undefined,
             leadSource: "closed_won",
@@ -628,12 +664,20 @@ export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void>
       salesDeal.contactId,
       salesDeal.owner,
       closedWonAt,
+      payarcApproved,
     );
 
     // ── 4. Merchant welcome — atomic claim-then-dispatch ──────────────────
     // sendMerchantWelcomeEmail handles GHL contact upsert and SMTP fallback
     // internally; do NOT gate on contact.ghlContactId — call it for any contact.
-    if (salesDeal.contactId) {
+    if (payarcApproved) {
+      await storage.createAuditLog({
+        action: "merchant_application_email_skipped",
+        entityType: "deal",
+        entityId: salesDeal.id,
+        details: { reason: "payarc_already_approved" },
+      });
+    } else if (salesDeal.contactId) {
       const contact = await storage.getContact(salesDeal.contactId);
       if (contact) {
         // claimWelcomeDispatch acquires a per-deal advisory lock and writes a
