@@ -1603,6 +1603,7 @@ function PipelineWorkspace() {
   // #537 — Won/lost reason prompt
   const [closeReasonOpen, setCloseReasonOpen] = useState(false);
   const [closeReasonDraft, setCloseReasonDraft] = useState("");
+  const [payarcApprovalReference, setPayarcApprovalReference] = useState("");
   // #361 — Pipeline board vertical filter
   const [verticalFilter, setVerticalFilter] = useState("");
   // #405 — Pipeline board offer path filter
@@ -2253,6 +2254,9 @@ function PipelineWorkspace() {
     if (!selectedDeal) return;
     const updates: Record<string, unknown> = {};
     if (editStage && editStage !== selectedDeal.stage) updates.stage = editStage;
+    if (updates.stage === "Closed Won" && payarcApprovalReference.trim()) {
+      updates.payarcApprovalReference = payarcApprovalReference.trim();
+    }
     if (editNotes !== (selectedDeal.notes || "")) updates.notes = editNotes;
     else if (reason) updates.notes = reason; // embed reason in notes when no other note change
     if (editFollowUp) updates.nextFollowUp = new Date(editFollowUp).toISOString();
@@ -2328,6 +2332,7 @@ function PipelineWorkspace() {
     });
     setCloseReasonOpen(false);
     setCloseReasonDraft("");
+    setPayarcApprovalReference("");
   };
 
   const handleUpdateDeal = () => {
@@ -2335,6 +2340,7 @@ function PipelineWorkspace() {
     // If stage is changing to Closed Won / Closed Lost, require a reason
     if (editStage && editStage !== selectedDeal.stage &&
         (editStage === "Closed Won" || editStage === "Closed Lost")) {
+      setPayarcApprovalReference("");
       setCloseReasonOpen(true);
       return;
     }
@@ -3605,6 +3611,22 @@ function PipelineWorkspace() {
                       rows={3}
                       data-testid="textarea-close-reason"
                     />
+                    {editStage === "Closed Won" && selectedDeal.pipeline === "sales" && selectedDeal.contactId &&
+                      (user?.role === "admin" || user?.role === "manager") && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="payarc-approval-reference">Verified Payarc approval ticket (optional)</Label>
+                        <Input
+                          id="payarc-approval-reference"
+                          inputMode="numeric"
+                          maxLength={12}
+                          value={payarcApprovalReference}
+                          onChange={event => setPayarcApprovalReference(event.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Enter the Payarc ticket number if you verified this merchant was already approved. The CRM skips the application email.
+                        </p>
+                      </div>
+                    )}
                   </div>
                   <div className="flex justify-end gap-2">
                     <Button variant="outline" onClick={() => { setCloseReasonOpen(false); setCloseReasonDraft(""); }} data-testid="button-close-reason-cancel">
@@ -3612,7 +3634,7 @@ function PipelineWorkspace() {
                     </Button>
                     <Button
                       onClick={() => submitDealUpdateWithReason(closeReasonDraft || undefined)}
-                      disabled={updateDealMutation.isPending}
+                      disabled={updateDealMutation.isPending || (!!payarcApprovalReference.trim() && !/^\d{4,12}$/.test(payarcApprovalReference.trim()))}
                       data-testid="button-close-reason-save"
                     >
                       {updateDealMutation.isPending ? "Saving…" : `Save as ${editStage}`}
