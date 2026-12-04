@@ -1873,6 +1873,8 @@ export class QueueManager {
               // The narrow statement-upload capability owns exactly this physical queue; the broader critical-commands
               // group (which also contains it) keeps working unchanged.
               || (queueName === QUEUE_NAMES.STATEMENT_UPLOAD && _activeGroups.includes("statement-upload" as any))
+              || (queueName === QUEUE_NAMES.DEAL_STAGE_EFFECTS && _job.name === "dispatch"
+                && _jobGroup === "critical-commands" && _activeGroups.includes("deal-stage-effects"))
               || (queueName === QUEUE_NAMES.SEQUENCES && _activeGroups.includes("canonical-sequences"));
           if (!_profileSelected || !_groupSelected) {
             console.info(JSON.stringify({
