@@ -167,6 +167,23 @@ console.log(`LAUNCH_READINESS_CONTRACTS_PASS ${checks}`);
   browser.window.location.search = '?utm_source=google&utm_medium=cpc&utm_campaign=gads_123456789012&utm_content=ad_987654321012';
   api.captureUTMParams();
   check(api.getStoredUTMParams().utmCampaign === 'gads_123456789012' && api.getStoredUTMParams().utmContent === 'ad_987654321012', 'Google ValueTrack campaign and creative identifiers survive attribution validation');
+  for (const path of ['/payment-processing', '/upload-statement']) {
+    api.clearUTMParams();
+    browser.window.location.pathname = path;
+    browser.window.location.search = '?utm_source=google&utm_medium=cpc&utm_campaign=123456789012&utm_content=987654321012&utm_term=123456789000&gclid=fixture-click';
+    api.captureUTMParams();
+    browser.window.location.search = '';
+    const intake = api.getStoredUTMParams();
+    const first = api.getFirstTouchUTMParams();
+    const booking = new URL(api.buildAttributedBookingUrl('https://example.test/book'));
+    check(intake.utmCampaign === '123456789012' && intake.utmContent === '987654321012'
+      && first.utmCampaign === intake.utmCampaign && first.utmContent === intake.utmContent
+      && booking.searchParams.get('utm_campaign') === intake.utmCampaign
+      && booking.searchParams.get('utm_content') === intake.utmContent,
+    `Bare ValueTrack IDs survive ${path} and carry into intake and booking after navigation`);
+    check(!intake.utmTerm && !intake.gclid && !intake.adsMeasurementConsent,
+      `Numeric term and click tracking remain restricted on ${path} with analytics consent alone`);
+  }
   api.saveCookieConsent('essential', { necessary: true, functional: false, analytics: false, marketing: false });
   check(Object.keys(api.getStoredUTMParams()).length === 0, 'Rejecting measurement clears campaign persistence');
   api.applyConsentPreferences({ analytics: false, marketing: false });

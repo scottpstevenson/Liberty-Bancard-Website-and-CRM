@@ -16,7 +16,8 @@ const CAMPAIGN_KEYS = [
 const GOOGLE_ADS_NUMERIC_ID = /^[0-9]{1,24}$/;
 const GOOGLE_CLICK_ID = /^[A-Za-z0-9_-]{1,500}$/;
 // Campaigns use machine-readable labels; free text, addresses, tokens and arbitrary queries are not attribution.
-export function safeCampaignValue(value: unknown): string | undefined {
+export function safeCampaignValue(value: unknown, allowGoogleAdsId = false): string | undefined {
+  if (allowGoogleAdsId && typeof value === "string" && GOOGLE_ADS_NUMERIC_ID.test(value)) return value;
   return typeof value === "string" &&
     /^[a-zA-Z0-9][a-zA-Z0-9_.+ -]{0,119}$/.test(value) &&
     (!/\d{7,}/.test(value) || /^(?:gads|campaign|ad|ag|kw)_[0-9]{4,24}$/.test(value))
@@ -42,22 +43,13 @@ export function publicTrackingContext(
     return null;
   const params = new URLSearchParams(search),
     clean = new URLSearchParams();
+  const isGoogleAds = params.get("utm_source") === "google" && params.get("utm_medium") === "cpc";
   for (const key of CAMPAIGN_KEYS) {
-    const value = safeCampaignValue(params.get(key));
+    const value = safeCampaignValue(params.get(key), isGoogleAds && (key === "utm_campaign" || key === "utm_content"));
     if (value) clean.set(key, value);
   }
-  if (clean.get("utm_source") === "google" && clean.get("utm_medium") === "cpc") {
-    // Liberty's Google Ads URLs expand ValueTrack IDs as bare numbers.
-    const campaignId = params.get("utm_campaign");
-    const creativeId = params.get("utm_content");
-    if (campaignId && GOOGLE_ADS_NUMERIC_ID.test(campaignId)) {
-      clean.set("utm_campaign", campaignId);
-      clean.set("utm_id", campaignId);
-    }
-    if (creativeId && GOOGLE_ADS_NUMERIC_ID.test(creativeId)) {
-      clean.set("utm_content", creativeId);
-    }
-  }
+  const campaignId = clean.get("utm_campaign");
+  if (isGoogleAds && campaignId && GOOGLE_ADS_NUMERIC_ID.test(campaignId)) clean.set("utm_id", campaignId);
   const clickId = includeGoogleClickId ? params.get("gclid") : null;
   if (clickId && GOOGLE_CLICK_ID.test(clickId)) clean.set("gclid", clickId);
   return {
