@@ -5,6 +5,13 @@ const UTM_STORAGE_KEY = "lb_utm_params";
 const LANDING_PAGE_KEY = "lb_landing_page";
 const CLICK_IDS_KEY = "lb_click_ids";
 const BOOKING_TRACKING_ID_KEY = "lb_booking_tracking_id";
+const CAMPAIGN_FIELDS = [
+  ["utm_source", "utmSource"],
+  ["utm_medium", "utmMedium"],
+  ["utm_campaign", "utmCampaign"],
+  ["utm_content", "utmContent"],
+  ["utm_term", "utmTerm"],
+] as const;
 
 export interface UTMParams {
   utmSource?: string;
@@ -33,15 +40,22 @@ function write(key: string, value: string) { try { sessionStorage.setItem(key, v
 function remove(key: string) { try { sessionStorage.removeItem(key); } catch { /* Best effort. */ } }
 const FIRST_TOUCH_KEY = "lb_first_utm_params";
 
+function readCampaignFields(get: (query: string, field: string) => unknown): UTMParams {
+  const isGoogleAds = get("utm_source", "utmSource") === "google" && get("utm_medium", "utmMedium") === "cpc";
+  const fields: UTMParams = {};
+  for (const [query, field] of CAMPAIGN_FIELDS) {
+    const value = safeCampaignValue(get(query, field), isGoogleAds && (field === "utmCampaign" || field === "utmContent"));
+    if (value) fields[field] = value;
+  }
+  return fields;
+}
+
 export function captureUTMParams(): void {
   const allowed = consent();
   if (!allowed.analytics && !allowed.marketing) { clearUTMParams(); return; }
   if (!publicTrackingContext(window.location.pathname)) return;
   const params = new URLSearchParams(window.location.search);
-  const touch: UTMParams = {};
-  for (const [query, field] of [["utm_source", "utmSource"], ["utm_medium", "utmMedium"], ["utm_campaign", "utmCampaign"], ["utm_content", "utmContent"], ["utm_term", "utmTerm"]] as const) {
-    const value = safeCampaignValue(params.get(query)); if (value) touch[field] = value;
-  }
+  const touch = readCampaignFields((query) => params.get(query));
   if (Object.keys(touch).length) {
     write(UTM_STORAGE_KEY, JSON.stringify(touch));
     if (!read(FIRST_TOUCH_KEY)) write(FIRST_TOUCH_KEY, JSON.stringify(touch));
@@ -58,9 +72,8 @@ export function getStoredUTMParams(): UTMParams {
   const allowed = consent();
   if (!allowed.analytics && !allowed.marketing) return {};
   try {
-    const params: UTMParams = {};
     const stored = JSON.parse(read(UTM_STORAGE_KEY) || "{}");
-    for (const field of ["utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm"] as const) { const value = safeCampaignValue(stored[field]); if (value) params[field] = value; }
+    const params = readCampaignFields((_, field) => stored[field]);
     const landing = read(LANDING_PAGE_KEY); if (landing && publicTrackingContext(landing)) params.landingPage = landing;
     if (allowed.marketing) {
       const ids = JSON.parse(read(CLICK_IDS_KEY) || "{}");
@@ -76,7 +89,7 @@ export function getStoredUTMParams(): UTMParams {
 
 export function getFirstTouchUTMParams(): UTMParams {
   if (!consent().analytics && !consent().marketing) return {};
-  try { const raw = JSON.parse(read(FIRST_TOUCH_KEY) || "{}"); return Object.fromEntries(Object.entries(raw).filter(([, value]) => safeCampaignValue(value))); } catch { return {}; }
+  try { const raw = JSON.parse(read(FIRST_TOUCH_KEY) || "{}"); return readCampaignFields((_, field) => raw[field]); } catch { return {}; }
 }
 
 export function clearUTMParams(): void {
