@@ -217,6 +217,7 @@ export function registerLeadOpsRoutes(app: Express) {
       res.json(rows.map((row) => {
         const rowEffects = effectsByRequest.get(row.id) || [];
         const inquiryContext = readInquiryContext(row.attributionRefs);
+        const tracking = inquiryContext?.attribution;
         const truth = statementTruth?.byRequest.get(row.id) ?? null;
         const statementReview = rowEffects.find((e) => e.effectKey === "statement_review");
         const work = workByRequest.get(row.id);
@@ -250,6 +251,14 @@ export function registerLeadOpsRoutes(app: Express) {
         // The decision revision an operator must have seen to continue a retained review.
         reviewRevision: revisionByRequest.get(row.id) ?? null,
         effects: effectsByRequest.get(row.id) || [],
+        acquisition: tracking?.utmSource?.toLowerCase() === "google"
+          && tracking.utmMedium?.toLowerCase() === "cpc" ? {
+            channel: "google_ads",
+            campaignId: /^\d+$/.test(tracking.utmCampaign ?? "") ? tracking.utmCampaign : null,
+            creativeId: /^\d+$/.test(tracking.utmContent ?? "") ? tracking.utmContent : null,
+            keyword: tracking.utmTerm ?? null,
+            googleClickIdPresent: tracking.gclidPresent === true,
+          } : null,
         // Frozen server-owned context of an equipment or general inquiry. Absent for every other source.
         inquiry: inquiryContext ? {
           mode: inquiryContext.mode,
@@ -339,7 +348,13 @@ export function registerLeadOpsRoutes(app: Express) {
     try {
       const result = await resumeInboundSalesRequestForActor({ requestId: receipt, actorId, expectedReviewRevision: revision });
       if (result.outcome === "blocked") {
-        return res.status(result.status).json({ outcome: "blocked", reason: result.reason, message: result.message, reviewRevision: result.reviewRevision });
+        return res.status(result.status).json({
+          outcome: "blocked",
+          reason: result.reason,
+          code: result.mayClassifyDeal ? "DEAL_CLASSIFICATION_REVIEW_REQUIRED" : result.reason,
+          message: result.message,
+          reviewRevision: result.reviewRevision,
+        });
       }
       return res.status(200).json(result);
     } catch (error) {

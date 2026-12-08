@@ -20,6 +20,8 @@ interface SalesIntelPanelProps {
     importBatchId?: string | null;
     leadSource?: string | null;
     sourceCategory?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
   };
   nextFollowUp?: string | Date | null; // from first deal
 }
@@ -58,6 +60,7 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
   const days = daysSince(contact.lastContactedAt);
   const engagePct = Math.min(100, Math.max(0, contact.engagementScore ?? 0));
   const nextFollowUpStr = nextFollowUp instanceof Date ? nextFollowUp.toISOString() : nextFollowUp;
+  const googlePaidSearch = contact.utmSource?.toLowerCase() === "google" && contact.utmMedium?.toLowerCase() === "cpc";
   const source = contact.importBatchId
     ? `Batch ${contact.importBatchId.slice(0, 8)}`
     : contact.leadSource
@@ -139,6 +142,11 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
       label: "Source",
       icon: <Zap className="h-3.5 w-3.5 text-yellow-400" />,
       value: <span className="text-xs text-foreground truncate max-w-[80px]">{source}</span>,
+    }] : []),
+    ...(googlePaidSearch ? [{
+      label: "Acquisition",
+      icon: <Zap className="h-3.5 w-3.5" />,
+      value: <Badge variant="outline" className="text-xs">Google Ads · Paid Search</Badge>,
     }] : []),
   ];
 

@@ -715,7 +715,7 @@ export default function CommsHub() {
   const requested = new URLSearchParams(locationSearch).get("view");
   const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
   const tabs = [
-    { view: "inbox", label: "Inbox", icon: Inbox, href: "/dashboard/comms-hub" },
+    { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub" },
     ...(showGmail ? [{ view: "gmail", label: "Scott’s Gmail", icon: Mail, href: "/dashboard/comms-hub?view=gmail" }] : []),
     ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
     { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
