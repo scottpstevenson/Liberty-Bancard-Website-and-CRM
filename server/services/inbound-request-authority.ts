@@ -883,7 +883,7 @@ export type InboundResumeOutcome =
       taskId: number | null; reviewRevision: number | null }
   | { outcome: "already_continued"; requestReceipt: string; lifecycleState: string; assignmentStatus: string | null; assignedTo: string | null;
       taskId: number | null; reviewRevision: number | null }
-  | { outcome: "blocked"; reason: string; message: string; status: 404 | 409 | 422; reviewRevision: number | null };
+  | { outcome: "blocked"; reason: string; message: string; status: 404 | 409 | 422; reviewRevision: number | null; mayClassifyDeal?: boolean };
 
 /** Latest assignment-decision ordinal: the revision an operator must have seen to act on a retained review. */
 export async function currentInboundReviewRevision(requestId: string): Promise<number | null> {
@@ -942,7 +942,14 @@ export async function resumeInboundSalesRequestForActor(input: {
     }
     if (deal.archivedAt) return blocked("DEAL_ARCHIVED", "The retained deal is archived.");
     if (deal.recordClass !== "production") {
-      return blocked("DEAL_NOT_CLASSIFIED_PRODUCTION", `The retained deal is classified ${deal.recordClass}; it must be production first.`, 422);
+      return {
+        outcome: "blocked",
+        reason: "DEAL_NOT_CLASSIFIED_PRODUCTION",
+        message: `The retained deal is classified ${deal.recordClass}; it must be production first.`,
+        status: 422,
+        reviewRevision: revision,
+        mayClassifyDeal: deal.recordClass === "unknown",
+      };
     }
   }
   const [workLink] = await db.select({ taskId: inboundRequestWorkLinks.taskId }).from(inboundRequestWorkLinks).where(and(

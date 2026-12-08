@@ -40,6 +40,13 @@ export interface InboundRequestRow {
   createdAt: string;
   terminalReason: string | null;
   reviewRevision?: number | null;
+  acquisition?: {
+    channel: "google_ads";
+    campaignId?: string | null;
+    creativeId?: string | null;
+    keyword: string | null;
+    googleClickIdPresent: boolean;
+  } | null;
   /** Frozen context of an equipment or general inquiry (null for every other source). */
   inquiry?: {
     mode: "equipment_inquiry" | "general_inquiry";
@@ -197,7 +204,11 @@ function Actions({ row, isAdmin }: { row: InboundRequestRow; isAdmin: boolean })
       <IntakeRecordActions kind="forms" id={row.requestReceipt} />
       {isAdmin && row.sourceType === "statement_upload" && row.processingNeedsAttention && <StatementRecoveryAction requestReceipt={row.requestReceipt} />}
       {row.sourceClass === "sales_request" && row.lifecycleState === "review_required" && row.contactId && (
-        <InboundResumeAction requestReceipt={row.requestReceipt} reviewRevision={row.reviewRevision ?? null} />
+        <InboundResumeAction
+          requestReceipt={row.requestReceipt}
+          reviewRevision={row.reviewRevision ?? null}
+          classifiableDealId={isAdmin && row.sourceCategory === "website_form" ? row.dealId : null}
+        />
       )}
     </div>
   );
@@ -210,6 +221,14 @@ function Diagnostics({ row }: { row: InboundRequestRow }) {
       <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-3">
         <div className="break-all"><span className="text-muted-foreground">Full receipt: </span><span className="font-mono">{row.requestReceipt}</span></div>
         <div><span className="text-muted-foreground">Source: </span>{row.sourceCategory} / {row.sourceType}</div>
+        {row.acquisition?.channel === "google_ads" && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 break-words">
+            <dt className="text-muted-foreground">Campaign ID</dt><dd>{row.acquisition.campaignId ?? "Unavailable"}</dd>
+            <dt className="text-muted-foreground">Creative ID</dt><dd>{row.acquisition.creativeId ?? "Unavailable"}</dd>
+            <dt className="text-muted-foreground">Keyword</dt><dd>{row.acquisition.keyword ?? "Unavailable"}</dd>
+            <dt className="text-muted-foreground">Google click ID</dt><dd>{row.acquisition.googleClickIdPresent ? "Captured" : "Unavailable"}</dd>
+          </dl>
+        )}
         {row.terminalReason && <div className="break-words"><span className="text-muted-foreground">Reason on record: </span>{row.terminalReason}</div>}
         <div className="space-y-1">
           {row.effects.length === 0 ? <div className="text-muted-foreground">No steps reported</div> : row.effects.map((effect) => (
@@ -318,6 +337,9 @@ function Title({ row }: { row: InboundRequestRow }) {
     <div className="min-w-0">
       <div className="font-medium break-words">{row.businessName ?? "Business name not provided"}</div>
       <div className="text-xs text-muted-foreground">{inboundSourceLabel(row)}</div>
+      {row.acquisition?.channel === "google_ads" && (
+        <Badge variant="outline" className="my-1 text-xs">Google Ads · Paid Search</Badge>
+      )}
       <div className="text-xs text-muted-foreground">Ref <span className="font-mono">{row.shortRef}</span> · {when(row.createdAt)}</div>
       <RequestDetails row={row} />
     </div>
