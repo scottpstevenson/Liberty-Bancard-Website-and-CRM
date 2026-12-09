@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -90,15 +91,16 @@ function SectionView({ page, section, index }: { page: OverviewPage; section: Ov
  * sections, closing contact action. All wording comes from the OverviewPage record, which is shared with
  * the server renderer, so this component writes no copy of its own.
  */
-export function OverviewPageView({ page }: { page: OverviewPage }) {
+export function OverviewPageView({ page, heroAside }: { page: OverviewPage; heroAside?: ReactNode }) {
   return (
     <>
       <section className="marketing-surface public-section public-section--light border-b border-border" data-testid="section-overview-hero">
-        <div className="public-container">
+        <div className={heroAside ? "public-container grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-12" : "public-container"}>
           <div className="max-w-3xl">
             <h1 className="public-h1 public-h1--page text-foreground" data-testid="text-overview-heading">{page.h1}</h1>
             <p className="public-body public-secondary mt-4 lg:text-lg" data-testid="text-overview-intro">{page.intro}</p>
           </div>
+          {heroAside}
         </div>
       </section>
       {page.sections.map((section, i) => (
