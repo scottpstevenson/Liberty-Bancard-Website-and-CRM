@@ -16,7 +16,8 @@ type ResumeResult = { outcome: "review_task"; taskId: number } | {
 /**
  * Continue ONE retained sales review in context. The server re-checks identity, classification, archive state, the
  * decision revision this row was loaded with and the task state, and answers with the real blocked reason. The action
- * opens the existing staff task for an unclassified website inquiry and otherwise runs the sales handoff.
+ * opens the existing staff task when a website inquiry's contact or deal is unclassified. Fully classified records
+ * continue through the sales handoff.
  */
 export function InboundResumeAction({ requestReceipt, reviewRevision, classifiableDealId }: {
   requestReceipt: string;
