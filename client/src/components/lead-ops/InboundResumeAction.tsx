@@ -1,26 +1,29 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiRequest, parseApiRequestError, queryClient } from "@/lib/queryClient";
+import { taskSelectionHref } from "@/lib/crm-destination-state";
 
-interface ResumeResult {
+type ResumeResult = { outcome: "review_task"; taskId: number } | {
   outcome: "continued" | "already_continued";
   lifecycleState: string;
   assignmentStatus: string | null;
   assignedTo: string | null;
-}
+};
 
 /**
  * Continue ONE retained sales review in context. The server re-checks identity, classification, archive state, the
  * decision revision this row was loaded with and the task state, and answers with the real blocked reason. The action
- * never classifies the contact or picks an owner by itself, and external sends stay held.
+ * opens the existing staff task for an unclassified website inquiry and otherwise runs the sales handoff.
  */
 export function InboundResumeAction({ requestReceipt, reviewRevision, classifiableDealId }: {
   requestReceipt: string;
   reviewRevision: number | null;
   classifiableDealId: number | null;
 }) {
+  const [, navigate] = useLocation();
   const [message, setMessage] = useState<{ tone: "ok" | "blocked"; text: string } | null>(null);
   const [classificationRequired, setClassificationRequired] = useState(false);
   const [classificationReason, setClassificationReason] = useState("");
@@ -28,6 +31,10 @@ export function InboundResumeAction({ requestReceipt, reviewRevision, classifiab
     mutationFn: async () => (await apiRequest("POST", `/api/lead-ops/inbound-requests/${requestReceipt}/resume`, { reviewRevision })).json() as Promise<ResumeResult>,
     onSuccess: (result) => {
       setClassificationRequired(false);
+      if (result.outcome === "review_task") {
+        navigate(taskSelectionHref(result.taskId));
+        return;
+      }
       const owner = result.assignedTo ? `owner ${result.assignedTo}` : "no owner elected yet";
       setMessage({
         tone: "ok",

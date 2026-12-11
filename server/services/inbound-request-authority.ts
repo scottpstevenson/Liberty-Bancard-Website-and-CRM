@@ -883,6 +883,7 @@ export type InboundResumeOutcome =
       taskId: number | null; reviewRevision: number | null }
   | { outcome: "already_continued"; requestReceipt: string; lifecycleState: string; assignmentStatus: string | null; assignedTo: string | null;
       taskId: number | null; reviewRevision: number | null }
+  | { outcome: "review_task"; taskId: number }
   | { outcome: "blocked"; reason: string; message: string; status: 404 | 409 | 422; reviewRevision: number | null; mayClassifyDeal?: boolean };
 
 /** Latest assignment-decision ordinal: the revision an operator must have seen to act on a retained review. */
@@ -897,7 +898,8 @@ export async function currentInboundReviewRevision(requestId: string): Promise<n
  * archive, ownership, revision and task precondition is re-read now; a failed precondition returns its real reason and
  * changes nothing. It never classifies a record, never elects an owner on its own (the existing assignment authority
  * decides from current ownership), never reopens completed human work or a terminal request, and leaves every external
- * effect held. Repeating it after success is a read-only "already continued".
+ * effect held. A website inquiry with an unclassified contact can open its existing staff task without running
+ * sales assignment. Repeating a completed sales continuation is a read-only "already continued".
  */
 export async function resumeInboundSalesRequestForActor(input: {
   requestId: string;
@@ -931,7 +933,8 @@ export async function resumeInboundSalesRequestForActor(input: {
   if (request.submittedEmail && contact.email?.trim().toLowerCase() !== request.submittedEmail) {
     return blocked("CONTACT_IDENTITY_CHANGED", "The retained contact no longer matches the email captured with this request.");
   }
-  if (contact.recordClass !== "production") {
+  const openStaffReview = request.sourceCategory === "website_form" && contact.recordClass === "unknown";
+  if (contact.recordClass !== "production" && !openStaffReview) {
     return blocked("CONTACT_NOT_CLASSIFIED_PRODUCTION", `The retained contact is classified ${contact.recordClass}; the classification review must make it production first.`, 422);
   }
   if (request.dealId) {
@@ -941,7 +944,7 @@ export async function resumeInboundSalesRequestForActor(input: {
       return blocked("DEAL_LINKED_TO_ANOTHER_OCCURRENCE", "The retained deal belongs to a different request or contact.");
     }
     if (deal.archivedAt) return blocked("DEAL_ARCHIVED", "The retained deal is archived.");
-    if (deal.recordClass !== "production") {
+    if (deal.recordClass !== "production" && !(openStaffReview && deal.recordClass === "unknown")) {
       return {
         outcome: "blocked",
         reason: "DEAL_NOT_CLASSIFIED_PRODUCTION",
@@ -952,13 +955,27 @@ export async function resumeInboundSalesRequestForActor(input: {
       };
     }
   }
-  const [workLink] = await db.select({ taskId: inboundRequestWorkLinks.taskId }).from(inboundRequestWorkLinks).where(and(
-    eq(inboundRequestWorkLinks.requestId, request.id), eq(inboundRequestWorkLinks.workType, "task"))).limit(1);
-  if (workLink?.taskId) {
-    const [task] = await db.select({ status: tasks.status, completedAt: tasks.completedAt }).from(tasks).where(eq(tasks.id, workLink.taskId));
-    if (task && (task.completedAt || ["completed", "cancelled", "canceled"].includes(task.status ?? ""))) {
-      return blocked("HUMAN_WORK_ALREADY_TERMINAL", "The review task was already completed or cancelled; it is not reopened.");
+  const [task] = await db.select({ id: tasks.id, status: tasks.status, completedAt: tasks.completedAt,
+    deletedAt: tasks.deletedAt, commandKey: tasks.commandKey })
+    .from(inboundRequestWorkLinks).innerJoin(tasks, eq(tasks.id, inboundRequestWorkLinks.taskId)).where(and(
+      eq(inboundRequestWorkLinks.requestId, request.id), eq(inboundRequestWorkLinks.workType, "task"))).limit(1);
+  if (task && (task.completedAt || ["completed", "cancelled", "canceled"].includes(task.status ?? ""))) {
+    return blocked("HUMAN_WORK_ALREADY_TERMINAL", "The review task was already completed or cancelled; it is not reopened.");
+  }
+  if (openStaffReview) {
+    const [evidence] = await db.select({ id: contactSourceEvents.id }).from(contactSourceEvents).where(and(
+      eq(contactSourceEvents.contactId, contact.id),
+      eq(contactSourceEvents.sourceCategory, request.sourceCategory),
+      eq(contactSourceEvents.sourceType, request.sourceType),
+      eq(contactSourceEvents.eventKey, `form:${request.sourceType}:${request.id}`),
+    )).limit(1);
+    if (!evidence) {
+      return blocked("INBOUND_REVIEW_SOURCE_UNVERIFIED", "The retained website request could not be matched to the contact's submission.");
     }
+    if (!task || task.deletedAt || task.commandKey !== `inbound:${request.id}:task`) {
+      return blocked("INBOUND_REVIEW_TASK_UNAVAILABLE", "The original review task is unavailable. Open the request details to review it.");
+    }
+    return { outcome: "review_task", taskId: task.id };
   }
   const resumed = await orchestrateInboundRequest({ requestId: request.id, contactId: request.contactId, dealId: request.dealId });
   await auditChange({ actorType: "user", userId: input.actorId, action: "inbound_review_resumed", entityType: "inbound_request",

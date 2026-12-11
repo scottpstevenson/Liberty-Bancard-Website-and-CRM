@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
+import { sanitizeEntityKey } from "../server/services/audit-sanitizer";
 
 process.env.INBOUND_RECOVERY_LEASE_MS = "60000";
 const h = await stage3BHttpFixture(async app => {
@@ -253,9 +254,11 @@ try {
   }
 
   // ---- 10. F01-B: scoped review continuation through the real lead-ops route -------------------------------------
-  const freshReview = async (label: string) => {
+  const freshReview = async (label: string, source: "estimate" | "general_inquiry" = "estimate") => {
     const email = `${randomUUID()}@example.test`;
-    const response = await post("/api/public/estimate", estimateBody(email), randomUUID());
+    const response = source === "general_inquiry"
+      ? await post("/api/public/get-started", { mode: source, name: "Cafe Owner", businessName: "Cafe Fixture", email, intent: "equipment" }, randomUUID())
+      : await post("/api/public/estimate", estimateBody(email), randomUUID());
     eq(response.status, 201, `${label}: fresh review request (${JSON.stringify(response.body)})`);
     const receipt = response.body.requestReceipt as string;
     const s = await snapshot(receipt, email);
@@ -272,7 +275,7 @@ try {
     events: (await q("SELECT count(*)::int n FROM task_authority_events"))[0].n,
   });
   {
-    const f = await freshReview("resume");
+    const f = await freshReview("resume", "general_inquiry");
     const list = await h.request("admin", "GET", "/api/lead-ops/inbound-requests?sourceClass=sales_request&limit=200");
     eq(list.status, 200, "resume: list readable by admin");
     const row = (list.body as any[]).find(r => r.requestReceipt === f.receipt);
@@ -289,11 +292,22 @@ try {
     eq((await h.request("admin", "POST", resumePath(randomUUID()), { reviewRevision: 0 })).status, 404, "resume: unknown receipt");
     const untouched = await totals();
 
-    // Missing classification: contact still unknown. Real blocked reason, nothing changed, no forced reclassification.
+    // An unclassified website inquiry opens the original staff task through the same admin/manager route.
+    for (const role of ["admin", "manager"]) {
+      const review = await h.request(role, "POST", resumePath(f.receipt), { reviewRevision: 0 });
+      eq([review.status, review.body], [200, { outcome: "review_task", taskId: f.taskId }], `${role}: opens the retained staff review task`);
+    }
+    eq(await totals(), untouched, "resume: opening a review creates no task, decision, or event");
+    const beforeClassification = await snapshot(f.receipt, f.email);
+    eq([beforeClassification.contacts[0].record_class, beforeClassification.deals[0].record_class], ["unknown", "unknown"],
+      "resume: staff review leaves both record classifications intact");
+    eq([beforeClassification.request.lifecycle_state, beforeClassification.request.assigned_to], ["review_required", null],
+      "resume: opening the task does not complete the sales handoff");
+    ok(beforeClassification.externalEffects.every(effect => effect.state === "held"), "resume: opening review releases no external effect");
+
+    await q("UPDATE contacts SET record_class='demo' WHERE id=$1", [f.contactId]);
     const blockedClass = await h.request("admin", "POST", resumePath(f.receipt), { reviewRevision: 0 });
-    eq([blockedClass.status, blockedClass.body.reason], [422, "CONTACT_NOT_CLASSIFIED_PRODUCTION"], `resume: unclassified is blocked with its reason (${JSON.stringify(blockedClass.body)})`);
-    eq(await totals(), untouched, "resume: blocked attempts changed nothing");
-    eq((await q("SELECT record_class FROM contacts WHERE id=$1", [f.contactId]))[0].record_class, "unknown", "resume: contact not reclassified by the click");
+    eq([blockedClass.status, blockedClass.body.reason], [422, "CONTACT_NOT_CLASSIFIED_PRODUCTION"], "resume: an explicitly nonproduction contact is blocked");
 
     await classify(f);
     const stale = await h.request("admin", "POST", resumePath(f.receipt), { reviewRevision: 7 });
@@ -308,7 +322,7 @@ try {
     eq(state.tasks.length, 1, "resume: still exactly one task");
     ok(state.externalEffects.every(e => e.state === "held"), "resume: external effects remain held");
     eq((await q("SELECT count(*)::int n FROM task_authority_events WHERE task_id=$1 AND event_type='inbound_class_review_resolved'", [f.taskId]))[0].n, 1, "resume: continuation recorded once");
-    eq((await q("SELECT user_id FROM audit_logs WHERE action='inbound_review_resumed' AND entity_key=$1", [f.receipt])).map(r => r.user_id), [h.userId("admin")], "resume: exactly one actor audit entry for the acting admin");
+    eq((await q("SELECT user_id FROM audit_logs WHERE action='inbound_review_resumed' AND entity_key=$1", [sanitizeEntityKey(f.receipt)])).map(r => r.user_id), [h.userId("admin")], "resume: exactly one actor audit entry for the acting admin");
     const afterDone = await totals();
     const again = await h.request("admin", "POST", resumePath(f.receipt), { reviewRevision: 0 });
     eq([again.status, again.body.outcome], [200, "already_continued"], "resume: repeated resume is a read-only no-op");
@@ -378,6 +392,6 @@ try {
   const denied = h.externalCalls();
   console.log(`PASS Stage 5 F01-A/B intake recovery: ${checks} checks. Real HTTP failure injection after contact, consent, deal, bind and notification, ` +
     `same-key replay, lost response, concurrent replay, stale lease, malformed 400, scoped review resume (admin/manager/forbidden roles, stale, ` +
-    `unclassified, terminal task, archived, identity change, foreign linkage, repeat, lost response). Provider attempts denied by fixture: ${denied}, completed: 0.`);
+    `staff review for unclassified website inquiries, terminal task, archived, identity change, foreign linkage, repeat, lost response). Provider attempts denied by fixture: ${denied}, completed: 0.`);
   console.log("NOT EXERCISED: BullMQ workers, GHL/SMTP/SMS transport, browser UI (separate suite), multipart statement-upload adapter.");
 } finally { await h.close(); }
