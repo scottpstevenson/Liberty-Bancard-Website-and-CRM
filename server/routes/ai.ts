@@ -16,6 +16,7 @@ import { createHash } from "crypto";
 import { assistantChat, getOrCreateSession, type Audience } from "../services/chat-assistant";
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { authorizeTicketScope } from "./tickets-tasks";
+import { ADVISOR_DEPARTMENTS, normalizeAdvisorIndustry } from "@shared/sales-advisor-guidance";
 
 // Public proposal token endpoints are bearer-token authenticated with no session —
 // bound to per-IP to blunt brute-force token guessing (#2021).
@@ -63,7 +64,7 @@ export function registerAiRoutes(app: Express) {
   // === AI ADVISOR ===
   app.post("/api/ai/chat", isAuthenticated, async (req, res) => {
     try {
-      const { messages, sessionId: requestedSessionId, contactId } = req.body;
+      const { messages, sessionId: requestedSessionId, contactId, department, vertical } = req.body;
       const lastUserMessage = Array.isArray(messages)
         ? [...messages].reverse().find((message: any) => message?.role === "user")?.content
         : undefined;
@@ -76,13 +77,23 @@ export function registerAiRoutes(app: Express) {
       const audience: Audience = ["admin", "manager", "agent"].includes(role)
         ? "staff"
         : role === "merchant" ? "merchant" : "public";
+      const contact = audience === "staff" && typeof contactId === "number"
+        ? await authorizeContactAccess(req, res, contactId)
+        : undefined;
+      if (contact === false) return;
+      const advisorDepartment = ADVISOR_DEPARTMENTS.find(value => value === department);
+      const advisor = audience === "staff" && advisorDepartment ? {
+        department: advisorDepartment,
+        vertical: normalizeAdvisorIndustry(vertical) ?? normalizeAdvisorIndustry(contact?.vertical),
+      } : undefined;
       const session = await getOrCreateSession({
         sessionId: typeof requestedSessionId === "string" ? requestedSessionId : undefined,
         audience,
         userId: user?.id == null ? undefined : String(user.id),
         authenticated: req.isAuthenticated(),
         capabilityToken: req.cookies?.kas_cap,
-        contactId: typeof contactId === "number" ? contactId : undefined,
+        contactId: contact?.id,
+        advisorScope: advisor ? JSON.stringify([advisor.department, advisor.vertical, contact?.id]) : undefined,
         ip: req.ip,
       });
       if (!session) return res.status(404).json({ error: "Not found" });
@@ -94,11 +105,13 @@ export function registerAiRoutes(app: Express) {
         userId: user?.id == null ? undefined : String(user.id),
         userRole: role,
         ip: req.ip,
+        advisor,
       });
       res.json({
         response: result.answer,
         answer: result.answer,
         sources: result.sources,
+        references: result.references,
         lowConfidence: result.lowConfidence,
         sessionId: result.sessionId,
       });

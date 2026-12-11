@@ -11,6 +11,7 @@
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import crypto from "crypto";
+import { OpenAI } from "openai";
 
 export interface KnowledgeSource {
   id: number;
@@ -102,7 +103,6 @@ function cosineSimilarity(a: number[], b: number[]): number {
 }
 
 function getOpenAI() {
-  const { OpenAI } = require("openai");
   const apiKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
   const baseURL = process.env.AI_INTEGRATIONS_OPENAI_BASE_URL;
   if (!apiKey) throw new Error("OPENAI_NOT_CONFIGURED");

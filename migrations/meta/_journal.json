@@ -2828,6 +2828,13 @@
       "when": 1800400330014,
       "tag": "0400_email_engagement_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1800400330018,
+      "tag": "0404_employee_training_progress",
+      "breakpoints": true
     }
   ]
 }
