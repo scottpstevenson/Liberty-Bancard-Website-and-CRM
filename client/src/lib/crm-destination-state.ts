@@ -55,7 +55,7 @@ export function retainedSelection<T extends string>(search:string,key:string,all
   return selectValue(input,key,allowed,fallback);
 }
 /** C5 route-owned selectors. Each key is registered once here and in the C1 generator's query policy. */
-export const trainingViews = ["docs", "practice", "coaching"] as const;
+export const trainingViews = ["docs", "scripts", "practice", "coaching"] as const;
 export const knowledgeAdminViews = ["sources", "unanswered", "feedback"] as const;
 export const integrationsViews = ["ghl-workflows", "sending-identities", "processor-adapters", "linkedin", "zerobounce"] as const;
 /** Proposed Administration area key (Section 5). `tab` stays the retained child selector. */

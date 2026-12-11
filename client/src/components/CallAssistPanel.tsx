@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { AdvisorReference } from "@shared/sales-advisor-guidance";
 import { Textarea } from "@/components/ui/textarea";
 
 type Phase = "pre_call" | "objection" | "follow_up" | "statement_request";
@@ -9,7 +10,9 @@ type Result = {
   available: boolean;
   reason?: string;
   answer?: string;
-  sources?: Array<{ title: string; revisionId: number | null; relevance: number }>;
+  references?: AdvisorReference[];
+  scriptTitle?: string;
+  tailored?: boolean;
   lowConfidence?: boolean;
 };
 
@@ -46,7 +49,7 @@ export default function CallAssistPanel({ contactId, className = "" }: { contact
       </div>
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor="call-assist-phase">Phase</label>
-        <select id="call-assist-phase" value={phase} onChange={(e) => setPhase(e.target.value as Phase)}
+        <select id="call-assist-phase" value={phase} disabled={loading} onChange={(e) => setPhase(e.target.value as Phase)}
           className="w-full rounded-md border bg-background px-3 py-2 text-sm">
           <option value="pre_call">Pre-call</option>
           <option value="objection">Objection</option>
@@ -56,26 +59,31 @@ export default function CallAssistPanel({ contactId, className = "" }: { contact
       </div>
       {phase === "objection" && (
         <div className="space-y-2">
-          <Input placeholder="Objection category" value={category} onChange={(e) => setCategory(e.target.value)} />
-          <Textarea placeholder="Notes (max 500 characters)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-          <div className="text-right text-xs text-muted-foreground">{note.length}/500</div>
+          <Input aria-label="Objection category" maxLength={100} placeholder="Objection category" value={category} onChange={(e) => setCategory(e.target.value)} />
+          <Textarea aria-label="What the merchant said" placeholder="What the merchant said" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+            <span>Leave out account numbers and personal details.</span><span>{note.length}/500</span>
+          </div>
         </div>
       )}
-      <Textarea placeholder="Optional question" value={question} onChange={(e) => setQuestion(e.target.value)} />
+      <Textarea aria-label="Optional question" maxLength={1000} placeholder="Optional question" value={question} onChange={(e) => setQuestion(e.target.value)} />
+      <a className="block text-sm font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">Open the script library</a>
       <Button onClick={submit} disabled={loading || (phase === "objection" && !category.trim())}>
         {loading ? "Preparing…" : "Get guidance"}
       </Button>
       {result && (result.available ? (
         <div className="space-y-3 rounded-md bg-muted/40 p-3">
-          {result.lowConfidence && <p className="text-sm font-medium text-amber-700">Low confidence: limited matching staff knowledge.</p>}
+          <p className="text-sm font-semibold">{result.tailored ? "Suggested wording" : result.scriptTitle}</p>
+          {result.reason === "PROVIDER_FALLBACK" && <p className="text-xs text-muted-foreground">Tailored guidance is unavailable. Use the library script below.</p>}
+          {result.reason === "UNSAFE_INPUT" && <p className="text-xs text-muted-foreground">Rephrase the notes to request a tailored suggestion.</p>}
           <p className="whitespace-pre-wrap text-sm">{result.answer}</p>
-          {!!result.sources?.length && (
-            <div><p className="text-xs font-medium">Sources</p><ul className="list-disc pl-5 text-xs text-muted-foreground">
-              {result.sources.map((source, i) => <li key={`${source.revisionId ?? "source"}-${i}`}>{source.title}</li>)}
-            </ul></div>
+          {!!result.references?.length && (
+            <ul className="flex flex-wrap gap-x-3 gap-y-1 border-t pt-2 text-xs">
+              {result.references.map(ref => <li key={ref.href}><a href={ref.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">{ref.title}</a></li>)}
+            </ul>
           )}
         </div>
-      ) : <p className="text-sm text-muted-foreground">Call Assist unavailable: {result.reason?.replaceAll("_", " ").toLowerCase()}.</p>)}
+      ) : <p role="status" className="text-sm text-muted-foreground">{result.reason === "CONTACT_NOT_ELIGIBLE" ? "This contact is currently ineligible for a manual call." : "Call Assist couldn’t load. Try again or open the script library."}</p>)}
     </div>
   );
 }

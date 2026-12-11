@@ -3085,7 +3085,7 @@ function ContactDetailRecord() {
         </TabsContent>
         {(user?.role === "agent" || user?.role === "manager" || user?.role === "admin") && (
           <TabsContent value="call-assist" data-testid="tab-content-call-assist">
-            <CallAssistPanel contactId={contact.id} />
+            <CallAssistPanel key={contact.id} contactId={contact.id} />
           </TabsContent>
         )}
 

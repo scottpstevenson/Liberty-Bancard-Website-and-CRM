@@ -6,6 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import type { AdvisorReference } from "@shared/sales-advisor-guidance";
 import { getCsrfToken } from "@/lib/queryClient";
 
 interface Source {
@@ -20,6 +21,7 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   sources?: Source[];
+  references?: AdvisorReference[];
   lowConfidence?: boolean;
   handoffSuggested?: boolean;
   rating?: "thumbs_up" | "thumbs_down";
@@ -37,6 +39,7 @@ async function apiPost(path: string, body: unknown) {
 }
 
 const SUGGESTIONS = [
+  "Show me The 5-Minute Comparison Call Script",
   "How do I handle a chargeback?",
   "What are the onboarding steps for a new merchant?",
   "Explain the 0% processing program",
@@ -102,6 +105,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
           role: "assistant",
           content: data.answer,
           sources: data.sources ?? [],
+          references: data.references ?? [],
           lowConfidence: data.lowConfidence ?? false,
           handoffSuggested: data.handoffSuggested ?? false,
         }]);
@@ -227,12 +231,21 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
           {messages.map((msg, i) => (
             <div key={`${msg.id}-${i}`} className={cn("flex flex-col gap-1", msg.role === "user" && "items-end")}>
               <div className={cn(
-                "rounded-xl px-3 py-2 text-xs max-w-[90%] break-words leading-relaxed",
+                "rounded-xl px-3 py-2 text-xs max-w-[90%] whitespace-pre-wrap break-words leading-relaxed",
                 msg.role === "user"
                   ? "bg-primary text-primary-foreground rounded-br-sm"
                   : "bg-muted border border-border/50 rounded-bl-sm"
               )} data-testid={`msg-internal-${i}`}>
                 {msg.content}
+                {!!msg.references?.length && (
+                  <ul className="mt-2 space-y-1 border-t pt-2">
+                    {msg.references.map(ref => (
+                      <li key={ref.href}>
+                        <a className="font-medium text-primary underline underline-offset-2" href={ref.href} target="_blank" rel="noreferrer">{ref.title}</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (

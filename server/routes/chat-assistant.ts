@@ -98,6 +98,9 @@ export function registerChatAssistantRoutes(app: Express) {
       if (!message || typeof message !== "string" || !message.trim()) {
         return res.status(400).json({ error: "message is required." });
       }
+      if (!(await ownsSession(req, sessionId))) {
+        return res.status(404).json({ error: "Not found" });
+      }
 
       const audience = resolveAudience(req);
       const user = req.user as any;
@@ -126,6 +129,7 @@ export function registerChatAssistantRoutes(app: Express) {
       res.json({
         answer: result.answer,
         sources: result.sources,
+        references: result.references,
         messageId: result.messageId,
         sessionId: result.sessionId,
         lowConfidence: result.lowConfidence,
@@ -209,7 +213,7 @@ async function ownsSession(req: Request, sessionId: string): Promise<boolean> {
   const result = await db.execute(sql`
     SELECT user_id, capability_token_hash
     FROM assistant_sessions
-    WHERE id = ${sessionId}
+    WHERE id = ${sessionId} AND metadata->>'advisorScope' IS NULL
     LIMIT 1
   `);
   if (!result.rows.length) return false;

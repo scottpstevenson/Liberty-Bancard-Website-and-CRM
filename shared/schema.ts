@@ -6768,6 +6768,21 @@ export const MERCHANT_REFERRAL_STATUSES = [
   "expired",
 ] as const;
 
+export const employeeTrainingProgress = pgTable("employee_training_progress", {
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  guideId: text("guide_id").notNull().$type<import("./employee-training").TrainingGuideId>(),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }),
+  assignedBy: varchar("assigned_by"),
+  dueOn: date("due_on"),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  signedOffAt: timestamp("signed_off_at", { withTimezone: true }),
+  signedOffBy: varchar("signed_off_by"),
+}, table => [
+  primaryKey({ columns: [table.userId, table.guideId], name: "employee_training_progress_pkey" }),
+  check("employee_training_progress_guide_chk", sql`${table.guideId} IN ('prospecting', 'how-to-sell', 'statement-review', 'closing', 'onboarding', 'quick-start')`),
+  check("employee_training_progress_signoff_chk", sql`${table.signedOffAt} IS NULL OR ${table.completedAt} IS NOT NULL`),
+]);
+
 // ── AI Roleplay Sessions ──────────────────────────────────────────────────────
 export const roleplaySessions = pgTable("roleplay_sessions", {
   id: serial("id").primaryKey(),
@@ -6803,6 +6818,9 @@ export const roleplayExchanges = pgTable("roleplay_exchanges", {
   clarityScore: integer("clarity_score"),
   objectionAddressed: boolean("objection_addressed"),
   feedback: text("feedback"),
+  scoringStatus: text("scoring_status").notNull().default("pending"),
+  scoringErrorCode: text("scoring_error_code"),
+  rawResponseHash: text("raw_response_hash"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => [
   index("roleplay_exchanges_session_id_idx").on(table.sessionId),

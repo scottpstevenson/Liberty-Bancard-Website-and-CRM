@@ -4,6 +4,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
+import { SalesScriptLibrary } from "@/components/dashboard/SalesScriptLibrary";
+import { TeamGuideTracking, useEmployeeGuideProgress } from "@/components/dashboard/EmployeeGuideTracking";
+import type { TrainingGuideId } from "@shared/employee-training";
 import { ResourcesNav } from "@/components/dashboard/ResourcesNav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,7 +54,7 @@ import {
 // ── Training content ─────────────────────────────────────────────────────────
 
 interface TrainingModule {
-  key: string;
+  key: TrainingGuideId;
   name: string;
   icon: React.ElementType;
   colorClass: string;
@@ -900,37 +903,11 @@ function ContentRenderer({ content }: { content: string }) {
 
 function TrainingDocViewer() {
   const [activeKey, setActiveKey] = useState(TRAINING_MODULES[0].key);
-  const [readModules, setReadModules] = useState<Set<string>>(() => {
-    try {
-      const stored = localStorage.getItem("training_read_modules");
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch { return new Set(); }
-  });
+  const progress = useEmployeeGuideProgress();
   const contentRef = useRef<HTMLDivElement>(null);
-
   const activeModule = TRAINING_MODULES.find(m => m.key === activeKey) || TRAINING_MODULES[0];
-
-  const markRead = (key: string) => {
-    setReadModules(prev => {
-      const next = new Set(prev);
-      next.add(key);
-      try { localStorage.setItem("training_read_modules", JSON.stringify([...next])); } catch {}
-      return next;
-    });
-  };
-
-  // Mark as read when scrolled to bottom
-  useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) {
-        markRead(activeKey);
-      }
-    };
-    el.addEventListener("scroll", onScroll);
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [activeKey]);
+  const readModules = new Set(progress.data?.filter(record => record.completedAt).map(record => record.guideId));
+  const activeProgress = progress.data?.find(record => record.guideId === activeKey);
 
   // Scroll to top when module changes
   useEffect(() => {
@@ -940,9 +917,9 @@ function TrainingDocViewer() {
   const completedCount = TRAINING_MODULES.filter(m => readModules.has(m.key)).length;
 
   return (
-    <div className="flex gap-0 rounded-xl border border-border overflow-hidden" style={{ minHeight: "640px" }}>
+    <div className="flex min-h-[640px] flex-col overflow-hidden rounded-xl border border-border md:flex-row">
       {/* Sidebar */}
-      <div className="w-64 shrink-0 border-r border-border bg-muted/30 flex flex-col">
+      <div className="flex shrink-0 flex-col border-b border-border bg-muted/30 md:w-64 md:border-b-0 md:border-r">
         {/* Progress header */}
         <div className="px-4 py-3.5 border-b border-border">
           <p className="text-xs font-semibold text-foreground">Training Progress</p>
@@ -952,11 +929,13 @@ function TrainingDocViewer() {
               style={{ width: `${(completedCount / TRAINING_MODULES.length) * 100}%` }}
             />
           </div>
-          <p className="text-xs text-muted-foreground mt-1.5">{completedCount} of {TRAINING_MODULES.length} completed</p>
+          {progress.isSuccess && <p className="text-xs text-muted-foreground mt-1.5">{completedCount} of {TRAINING_MODULES.length} completed</p>}
+          {progress.isPending && <p role="status" className="mt-1 text-xs text-muted-foreground">Loading your progress…</p>}
+          {progress.isError && <Button variant="ghost" size="sm" onClick={() => progress.refetch()}>Retry progress</Button>}
         </div>
 
         {/* Module list */}
-        <nav className="flex-1 overflow-y-auto py-2">
+        <nav aria-label="Training guides" className="grid grid-cols-2 py-2 md:block md:flex-1 md:overflow-y-auto">
           {TRAINING_MODULES.map((mod) => {
             const isActive = mod.key === activeKey;
             const isRead = readModules.has(mod.key);
@@ -965,6 +944,7 @@ function TrainingDocViewer() {
               <button
                 key={mod.key}
                 onClick={() => setActiveKey(mod.key)}
+                aria-current={isActive ? "page" : undefined}
                 className={`w-full text-left px-3 py-2.5 flex items-start gap-3 transition-colors hover:bg-background/60 ${
                   isActive ? "bg-background shadow-sm border-r-2 border-primary" : ""
                 }`}
@@ -992,7 +972,7 @@ function TrainingDocViewer() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Module header */}
         <div className={`px-6 py-4 border-b border-border ${activeModule.accentBg} bg-opacity-30`}>
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className={`p-2 rounded-lg ${activeModule.accentBg}`}>
                 <activeModule.icon className={`w-5 h-5 ${activeModule.colorClass}`} />
@@ -1006,23 +986,29 @@ function TrainingDocViewer() {
               {readModules.has(activeModule.key) ? (
                 <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-0">
                   <Check className="w-3 h-3 mr-1" />
-                  Completed
+                  {activeProgress?.signedOffAt ? "Signed off" : "Completed"}
                 </Badge>
               ) : (
                 <Button
                   size="sm"
                   variant="outline"
                   className="h-7 text-xs"
-                  onClick={() => markRead(activeModule.key)}
+                  disabled={!progress.isSuccess || progress.complete.isPending}
+                  onClick={() => progress.complete.mutate(activeModule.key)}
                 >
                   <BookMarked className="w-3 h-3 mr-1" />
-                  Mark complete
+                  {progress.complete.isPending ? "Saving…" : "Mark complete"}
                 </Button>
               )}
             </div>
           </div>
         </div>
 
+        {activeProgress?.assignedAt && activeProgress.dueOn && (
+          <p className="border-b bg-muted/20 px-6 py-2 text-xs text-muted-foreground">
+            Assigned · Due {new Date(activeProgress.dueOn + "T12:00:00").toLocaleDateString()}
+          </p>
+        )}
         {/* Scrollable content */}
         <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-5">
           <ContentRenderer content={activeModule.content} />
@@ -1059,7 +1045,8 @@ function TrainingDocViewer() {
 
 // ── ScoreBar ──────────────────────────────────────────────────────────────────
 
-function ScoreBar({ label, score, max = 10 }: { label: string; score: number; max?: number }) {
+function ScoreBar({ label, score, max = 10 }: { label: string; score: number | null; max?: number }) {
+  if (score === null) return <p className="flex justify-between text-xs"><span>{label}</span><span className="text-muted-foreground">Unscored</span></p>;
   const pct = Math.round((score / max) * 100);
   return (
     <div className="space-y-1">
@@ -1117,10 +1104,12 @@ interface CoachingSummary {
   strengths: string[];
   gaps: string[];
   suggestedPhrasing: string[];
-  overallScore: number;
-  avgTone: number;
-  avgClarity: number;
-  objectionRate: number;
+  overallScore: number | null;
+  avgTone: number | null;
+  avgClarity: number | null;
+  objectionRate: number | null;
+  scoredTurns: number;
+  unscoredTurns: number;
 }
 
 const SCENARIOS = [
@@ -1170,7 +1159,6 @@ function RoleplayPractice() {
   const [currentSession, setCurrentSession] = useState<RoleplaySession | null>(null);
   const [repMessage, setRepMessage] = useState("");
   const [exchanges, setExchanges] = useState<(Exchange & { score?: ScoreData })[]>([]);
-  const [conversationHistory, setConversationHistory] = useState<{ role: string; content: string }[]>([]);
   const [coachingSummary, setCoachingSummary] = useState<CoachingSummary | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [selectedHistorySession, setSelectedHistorySession] = useState<RoleplaySession | null>(null);
@@ -1198,7 +1186,6 @@ function RoleplayPractice() {
       setSelectedDifficulty(payload.difficulty);
       setCurrentSession(session);
       setExchanges([]);
-      setConversationHistory([]);
       setCoachingSummary(null);
       setRepMessage("");
     },
@@ -1231,18 +1218,12 @@ function RoleplayPractice() {
       const res = await apiRequest("POST", "/api/training/roleplay/exchange", {
         sessionId: currentSession!.id,
         repMessage,
-        conversationHistory,
       });
       return res.json();
     },
     onSuccess: (data) => {
       const newExchange = { ...data.exchange, score: data.score };
       setExchanges(prev => [...prev, newExchange]);
-      setConversationHistory(prev => [
-        ...prev,
-        { role: "user", content: repMessage },
-        { role: "assistant", content: data.merchantReply },
-      ]);
       setRepMessage("");
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
     },
@@ -1276,7 +1257,6 @@ function RoleplayPractice() {
   const resetSession = () => {
     setCurrentSession(null);
     setExchanges([]);
-    setConversationHistory([]);
     setCoachingSummary(null);
     setRepMessage("");
     setSelectedScenario("");
@@ -1329,6 +1309,7 @@ function RoleplayPractice() {
                             {session.overallScore}/10
                           </Badge>
                         )}
+                        {session.status === "completed" && session.overallScore === null && <Badge variant="outline">Unscored</Badge>}
                         <Badge variant={session.status === "completed" ? "secondary" : "outline"} className="text-xs">
                           {session.status === "completed" ? "Done" : "Active"}
                         </Badge>
@@ -1347,7 +1328,7 @@ function RoleplayPractice() {
                     </CardHeader>
                     <CardContent className="space-y-3 text-sm">
                       <p className="text-muted-foreground">{selectedHistorySession.coachingSummary}</p>
-                      {selectedHistorySession.overallScore !== null && (
+                      {selectedHistorySession.status === "completed" && (
                         <ScoreBar label="Overall Score" score={selectedHistorySession.overallScore} />
                       )}
                       {selectedHistorySession.strengths && selectedHistorySession.strengths.length > 0 && (
@@ -1601,12 +1582,15 @@ function RoleplayPractice() {
                             exchangeMutation.mutate();
                           }
                         }}
+                        aria-label="Your practice reply"
+                        maxLength={2000}
                         data-testid="textarea-rep-message"
                       />
                       <Button
                         className="self-end"
                         disabled={!repMessage.trim() || exchangeMutation.isPending}
                         onClick={() => exchangeMutation.mutate()}
+                        aria-label="Send practice reply"
                         data-testid="button-send-message"
                       >
                         {exchangeMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -1655,6 +1639,9 @@ function RoleplayPractice() {
                       <ScoreBar label="Overall Score" score={coachingSummary.overallScore} />
                       <ScoreBar label="Avg Tone" score={coachingSummary.avgTone} />
                       <ScoreBar label="Avg Clarity" score={coachingSummary.avgClarity} />
+                      {coachingSummary.unscoredTurns > 0 && (
+                        <p className="text-xs text-muted-foreground">{coachingSummary.scoredTurns} scored · {coachingSummary.unscoredTurns} unscored</p>
+                      )}
                     </div>
                     <p className="text-muted-foreground text-xs leading-relaxed">{coachingSummary.summary}</p>
                     {coachingSummary.strengths.length > 0 && (
@@ -1871,7 +1858,7 @@ function CoachingDashboard() {
             <CardContent className="space-y-3 text-sm">
               <p className="text-muted-foreground">{selectedSession.coachingSummary}</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {selectedSession.overallScore !== null && <ScoreBar label="Overall" score={selectedSession.overallScore} />}
+                {selectedSession.status === "completed" && <ScoreBar label="Overall" score={selectedSession.overallScore} />}
                 {selectedSession.avgTone !== null && <ScoreBar label="Avg Tone" score={Math.round(selectedSession.avgTone)} />}
                 {selectedSession.avgClarity !== null && <ScoreBar label="Avg Clarity" score={Math.round(selectedSession.avgClarity)} />}
               </div>
@@ -1998,6 +1985,7 @@ function CoachingDashboard() {
                         {s.overallScore}/10
                       </Badge>
                     )}
+                    {s.status === "completed" && s.overallScore === null && <Badge variant="outline">Unscored</Badge>}
                     <Badge variant={s.status === "completed" ? "secondary" : "outline"} className="text-xs">
                       {s.status === "completed" ? "Done" : "Active"}
                     </Badge>
@@ -2112,6 +2100,10 @@ export default function Training() {
             <BookOpen className="w-4 h-4 mr-2" />
             Training Guides
           </TabsTrigger>
+          <TabsTrigger value="scripts" data-testid="tab-scripts">
+            <BookMarked className="w-4 h-4 mr-2" />
+            Sales Scripts
+          </TabsTrigger>
           <TabsTrigger value="practice" data-testid="tab-practice">
             <Brain className="w-4 h-4 mr-2" />
             AI Practice
@@ -2128,12 +2120,17 @@ export default function Training() {
           <TrainingDocViewer />
         </TabsContent>
 
+        <TabsContent value="scripts">
+          <SalesScriptLibrary />
+        </TabsContent>
+
         <TabsContent value="practice">
           <RoleplayPractice />
         </TabsContent>
 
         {canManageHub && (
           <TabsContent value="coaching">
+            <TeamGuideTracking guides={TRAINING_MODULES} />
             <CoachingDashboard />
           </TabsContent>
         )}

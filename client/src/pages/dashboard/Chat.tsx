@@ -18,10 +18,12 @@ import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { safeParams } from "@/lib/crm-destination-state";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import type { Contact } from "@shared/schema";
+import { ADVISOR_INDUSTRIES, normalizeAdvisorIndustry, type AdvisorReference } from "@shared/sales-advisor-guidance";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
+  references?: AdvisorReference[];
 }
 
 const departments = [
@@ -34,53 +36,17 @@ const departments = [
   { id: "executive", label: "Executive", icon: BarChart3, description: "KPIs, bottlenecks, strategy" },
 ];
 
-const VERTICALS = [
-  { slug: "med_spa", label: "Med Spa" },
-  { slug: "dental", label: "Dental" },
-  { slug: "auto_repair", label: "Auto Repair" },
-  { slug: "salon", label: "Salon / Beauty" },
-  { slug: "gym", label: "Gym / Fitness" },
-  { slug: "hotel", label: "Hotel / Lodging" },
-  { slug: "landscaping", label: "Landscaping" },
-  { slug: "construction", label: "Construction" },
-  { slug: "legal", label: "Legal" },
-];
+const VERTICALS = ADVISOR_INDUSTRIES.map(([slug, label]) => ({ slug, label }));
 
-function normalizeSlug(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[\s\/\-]+/g, "_")
-    .replace(/[^a-z0-9_]/g, "");
-}
-
-function matchContactVertical(contactVertical: string | null | undefined): string | null {
-  if (!contactVertical) return null;
-  const slug = normalizeSlug(contactVertical);
-  const supportedSlugs = VERTICALS.map(v => v.slug);
-  if (supportedSlugs.includes(slug)) return slug;
-  const mapping: Record<string, string> = {
-    medical_dental_medspa: "med_spa",
-    medicaldentalmedspa: "med_spa",
-    medspa: "med_spa",
-    med_spa: "med_spa",
-    dental: "dental",
-    automotive: "auto_repair",
-    auto_repair: "auto_repair",
-    salon: "salon",
-    beauty: "salon",
-    gym: "gym",
-    fitness: "gym",
-    hotel: "hotel",
-    lodging: "hotel",
-    hospitality: "hotel",
-    landscaping: "landscaping",
-    landscape: "landscaping",
-    construction: "construction",
-    legal: "legal",
-    law: "legal",
-  };
-  return mapping[slug] || null;
-}
+const SALES_CALL_PROMPTS = [
+  ["Call opener", "Give me a short call opener and one discovery question."],
+  ["Contract objection", "The merchant says they’re locked into a contract. What should I say?"],
+  ["Secure statement request", "Give me a short line to ask for a statement and include the secure upload link."],
+  ["POS compatibility", "What should I verify if the merchant wants to keep their current POS?"],
+  ["Fleet-card verification", "What should I ask about fleet cards before promising support?"],
+  ["CRM next step", "A merchant sent their statement. What CRM stage and review task should I use?"],
+  ["Effective-rate calculator", "How do I calculate the effective rate?"],
+] as const;
 
 const VERTICAL_SUGGESTIONS: Record<string, [string, string][]> = {
   med_spa: [
@@ -142,8 +108,10 @@ export default function Chat() {
   const selectedContact = exactContact.data?.contact ?? null;
   const contextKey = JSON.stringify([protectedScope(user), selectedContactId, department, vertical,clearSerial]);
   const currentContext = useRef(contextKey);
+  const advisorSession = useRef<{ context: string; id: string } | null>(null);
   currentContext.current = contextKey;
   useEffect(() => {
+    advisorSession.current = null;
     setMessages([]); setInputValue(""); setIsLoading(false);
   }, [contextKey]);
   useEffect(() => {
@@ -153,7 +121,7 @@ export default function Chat() {
     const params = new URLSearchParams(search);
     const vParam = params.get("vertical");
     if (vParam) {
-      const matched = matchContactVertical(vParam);
+      const matched = normalizeAdvisorIndustry(vParam);
       if (matched) setVertical(matched);
     }
   }, [search]);
@@ -169,8 +137,8 @@ export default function Chat() {
     scrollToBottom();
   }, [messages]);
 
-  const handleSend = async () => {
-    const text = inputValue.trim();
+  const handleSend = async (prompt = inputValue) => {
+    const text = prompt.trim();
     if (!text || isLoading || capability.blocked || (selectedContactId && !exactContact.isSuccess)) return;
     const submittedContext = contextKey;
 
@@ -183,16 +151,22 @@ export default function Chat() {
     try {
       const res = await apiRequest("POST", "/api/ai/chat", {
         department,
-        messages: updatedMessages,
+        messages: [userMessage],
+        sessionId: advisorSession.current?.context === submittedContext ? advisorSession.current.id : undefined,
         vertical: vertical || undefined,
         contactId: selectedContact?.id ?? undefined,
       });
       const data = await res.json();
       if (currentContext.current !== submittedContext) return;
+      if (typeof data.sessionId === "string") advisorSession.current = { context: submittedContext, id: data.sessionId };
       if (data?.error) {
         setMessages(prev => [...prev, { role: "assistant", content: data.message || "The AI assistant is temporarily unavailable. Please try again later." }]);
       } else {
-        setMessages(prev => [...prev, { role: "assistant", content: data.response || "No response generated." }]);
+        setMessages(prev => [...prev, {
+          role: "assistant",
+          content: data.response || "No response generated.",
+          references: data.references,
+        }]);
       }
     } catch (err: any) {
       if (currentContext.current !== submittedContext) return;
@@ -213,10 +187,12 @@ export default function Chat() {
     setSelectedContactId(String(contact.id));
     const params = safeParams(search, ["contactId", "vertical"]);
     params.set("contactId", String(contact.id));
+    const mapped = normalizeAdvisorIndustry(contact.vertical);
+    if (mapped) params.set("vertical", mapped);
+    else params.delete("vertical");
+    setVertical(mapped ?? "");
     setLocation(`/dashboard/chat?${params.toString()}`);
-    const mapped = matchContactVertical(contact.vertical);
     if (mapped) {
-      setVertical(mapped);
       setLoadedFromContact(`${contact.firstName} ${contact.lastName}${contact.companyName ? ` — ${contact.companyName}` : ""}`);
     } else {
       setLoadedFromContact(`${contact.firstName} ${contact.lastName} (no matching vertical)`);
@@ -228,8 +204,7 @@ export default function Chat() {
   const handleClearVertical = () => {
     setVertical("");
     setSelectedContactId("");
-    const params = safeParams(search, ["vertical"]);
-    setLocation(`/dashboard/chat${params.size ? `?${params}` : ""}`);
+    setLocation("/dashboard/chat");
     setLoadedFromContact(null);
   };
 
@@ -309,7 +284,7 @@ export default function Chat() {
                   </CommandEmpty>
                   <CommandGroup>
                     {filteredContacts.map(c => {
-                      const mapped = matchContactVertical(c.vertical);
+                      const mapped = normalizeAdvisorIndustry(c.vertical);
                       return (
                         <CommandItem
                           key={c.id}
@@ -379,6 +354,28 @@ export default function Chat() {
           )}
         </div>
 
+        {department === "sales" && (
+          <section className="border-b px-4 py-3" aria-label="Sales call guidance">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-foreground">Help during a call</p>
+              <a className="text-xs font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">View all scripts</a>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {SALES_CALL_PROMPTS.map(([label, prompt]) => (
+                <Button
+                  key={label}
+                  variant="outline"
+                  size="sm"
+                  disabled={isLoading || capability.blocked || (!!selectedContactId && !exactContact.isSuccess)}
+                  onClick={() => void handleSend(prompt)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <ScrollArea className="flex-1 p-4">
           {messages.length === 0 && (
             <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center text-muted-foreground" data-testid="chat-empty-state">
@@ -388,7 +385,7 @@ export default function Chat() {
               <p className="font-medium text-foreground mb-1">Ask me anything about Liberty Bancard operations</p>
               <p className="text-sm max-w-md">
                 {activeVertical
-                  ? `${activeVertical.label} vertical context is loaded. Every response will be tailored to this industry's pain points, objections, and compliance rules.`
+                  ? `Using ${activeVertical.label} as the industry context.`
                   : `I can help with ${activeDept?.description.toLowerCase()}. Select a department above, choose a vertical for industry-specific advice, or load context from a tagged contact.`
                 }
               </p>
@@ -451,6 +448,17 @@ export default function Chat() {
                   : "bg-muted text-foreground"
               )}>
                 <div className="whitespace-pre-wrap">{msg.content}</div>
+                {!!msg.references?.length && (
+                  <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                    {msg.references.map(({ title, href }) => (
+                      <li key={href}>
+                        <a className="font-medium text-primary underline underline-offset-4" href={href} target="_blank" rel="noopener noreferrer">
+                          {title}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               {msg.role === "user" && (
                 <div className="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0 mt-1">
@@ -476,9 +484,10 @@ export default function Chat() {
         </ScrollArea>
 
         {selectedContactId && exactContact.isError && <CrmDataState state="unavailable" message="Selected contact unavailable or denied." onRetry={() => exactContact.refetch()} />}
-        <p role="status" className="px-4 py-2 text-sm" data-testid="chat-capability-reason">{capability.reason}</p>
+        {capability.blocked && <p role="status" className="px-4 py-2 text-sm" data-testid="chat-capability-reason">{capability.reason}</p>}
         <div className="p-4 border-t flex items-center gap-2">
           <Input
+            aria-label="Message for the advisor"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder={activeVertical ? `Ask the ${activeDept?.label || ''} advisor about ${activeVertical.label}...` : `Ask the ${activeDept?.label || ''} advisor...`}
@@ -488,7 +497,7 @@ export default function Chat() {
             data-testid="input-chat-message"
           />
           <Button
-            onClick={handleSend}
+            onClick={() => void handleSend()}
             size="icon"
             aria-label="Send message"
             disabled={!inputValue.trim() || isLoading || capability.blocked || (!!selectedContactId && !exactContact.isSuccess)}

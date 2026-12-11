@@ -107,6 +107,7 @@ export async function logAiCredentialError(params: {
 }
 
 const MODEL_COSTS: Record<string, { inputCentsPerToken: number; outputCentsPerToken: number }> = {
+  "gpt-6-luna": { inputCentsPerToken: 0.00001, outputCentsPerToken: 0.00005 },
   "gpt-5": { inputCentsPerToken: 0.00025, outputCentsPerToken: 0.001 },
   "gpt-4o-mini": { inputCentsPerToken: 0.000015, outputCentsPerToken: 0.00006 },
   "gpt-4o": { inputCentsPerToken: 0.00025, outputCentsPerToken: 0.001 },
@@ -118,6 +119,7 @@ const MODEL_COSTS: Record<string, { inputCentsPerToken: number; outputCentsPerTo
 /** Fixed per-call reservation in cents to pre-reserve before each model's dispatch.
  *  Conservative upper bound; actual cost is reconciled after the call completes. */
 const MODEL_MAX_RESERVATION_CENTS: Record<string, number> = {
+  "gpt-6-luna": 1,
   "gpt-5": 20,        // ~20K tokens worst-case at gpt-5 rates
   "gpt-4o": 10,       // ~5K out + 5K in at gpt-4o rates
   "gpt-4-turbo": 50,  // higher rate model
