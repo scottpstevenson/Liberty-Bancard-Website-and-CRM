@@ -898,8 +898,8 @@ export async function currentInboundReviewRevision(requestId: string): Promise<n
  * archive, ownership, revision and task precondition is re-read now; a failed precondition returns its real reason and
  * changes nothing. It never classifies a record, never elects an owner on its own (the existing assignment authority
  * decides from current ownership), never reopens completed human work or a terminal request, and leaves every external
- * effect held. A website inquiry with an unclassified contact can open its existing staff task without running
- * sales assignment. Repeating a completed sales continuation is a read-only "already continued".
+ * effect held. A website inquiry with an unclassified contact or deal can open its existing staff task without
+ * running sales assignment. Repeating a completed sales continuation is a read-only "already continued".
  */
 export async function resumeInboundSalesRequestForActor(input: {
   requestId: string;
@@ -933,7 +933,8 @@ export async function resumeInboundSalesRequestForActor(input: {
   if (request.submittedEmail && contact.email?.trim().toLowerCase() !== request.submittedEmail) {
     return blocked("CONTACT_IDENTITY_CHANGED", "The retained contact no longer matches the email captured with this request.");
   }
-  const openStaffReview = request.sourceCategory === "website_form" && contact.recordClass === "unknown";
+  const isWebsiteInquiry = request.sourceCategory === "website_form";
+  let openStaffReview = contact.recordClass === "unknown" && isWebsiteInquiry;
   if (contact.recordClass !== "production" && !openStaffReview) {
     return blocked("CONTACT_NOT_CLASSIFIED_PRODUCTION", `The retained contact is classified ${contact.recordClass}; the classification review must make it production first.`, 422);
   }
@@ -944,7 +945,9 @@ export async function resumeInboundSalesRequestForActor(input: {
       return blocked("DEAL_LINKED_TO_ANOTHER_OCCURRENCE", "The retained deal belongs to a different request or contact.");
     }
     if (deal.archivedAt) return blocked("DEAL_ARCHIVED", "The retained deal is archived.");
-    if (deal.recordClass !== "production" && !(openStaffReview && deal.recordClass === "unknown")) {
+    if (deal.recordClass === "unknown" && isWebsiteInquiry) {
+      openStaffReview = true;
+    } else if (deal.recordClass !== "production") {
       return {
         outcome: "blocked",
         reason: "DEAL_NOT_CLASSIFIED_PRODUCTION",

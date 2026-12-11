@@ -305,6 +305,13 @@ try {
       "resume: opening the task does not complete the sales handoff");
     ok(beforeClassification.externalEffects.every(effect => effect.state === "held"), "resume: opening review releases no external effect");
 
+    await q("UPDATE contacts SET record_class='production' WHERE id=$1", [f.contactId]);
+    const partialClass = await h.request("admin", "POST", resumePath(f.receipt), { reviewRevision: 0 });
+    eq([partialClass.status, partialClass.body], [200, { outcome: "review_task", taskId: f.taskId }],
+      "resume: a classified website contact with a still-unclassified deal opens the same review task");
+    eq((await snapshot(f.receipt)).deals[0].record_class, "unknown", "resume: opening review does not classify the deal");
+    eq(await totals(), untouched, "resume: partially classified review does not run assignment or recreate work");
+
     await q("UPDATE contacts SET record_class='demo' WHERE id=$1", [f.contactId]);
     const blockedClass = await h.request("admin", "POST", resumePath(f.receipt), { reviewRevision: 0 });
     eq([blockedClass.status, blockedClass.body.reason], [422, "CONTACT_NOT_CLASSIFIED_PRODUCTION"], "resume: an explicitly nonproduction contact is blocked");
