@@ -227,7 +227,10 @@ try {
       if(role==="manager"){
         await browser.waitFor(/forbidden/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
-        assert.ok(!browser.requests.slice(before).some(r=>/operator|heartbeats/.test(r.url)));
+        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
+        assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
+        // Readiness can request the shared admin/manager heartbeat summary.
+        assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
         await browser.waitFor(/Worker Heartbeats/i);
         assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('tab')"),"monitor");
