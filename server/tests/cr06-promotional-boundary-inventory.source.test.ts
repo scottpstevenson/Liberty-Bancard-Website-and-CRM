@@ -82,7 +82,7 @@ const warmLane = read("server/services/website-email-lane-store.ts");
 assert.match(warmLane, /boundary: "creation"/);
 assert.match(warmLane, /INSERT INTO website_lifecycle_admissions/);
 assert.match(warmLane, /website_admission_id/);
-assert.match(read("server/services/sequence-worker.ts"), /filter\(\(enrollment\) => enrollment.websiteAdmissionId == null\)/);
+assert.match(read("server/services/sequence-worker.ts"), /filter\(\s*(?:\(enrollment\)|enrollment)\s*=>\s*enrollment\.websiteAdmissionId\s*==\s*null\s*(?:&&\s*\(\s*!opts\.canonicalReleaseOnly\s*\|\||\))/);
 const enrollmentMutationInventory = Object.keys(enrollmentMutationCounts).sort();
 
 const mutationPattern =
