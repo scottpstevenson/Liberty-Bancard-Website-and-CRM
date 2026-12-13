@@ -17,7 +17,8 @@ import {
 } from "../services/wizard-flag-overrides";
 import { analyzeStatementBuffer } from "../services/statement-analyzer";
 import { writeContact } from "../services/contact-writer";
-import { getQueueManager } from "../services/queue-manager";
+import { authorize, getPauseState } from "../services/outbound-pause-authority";
+import { canExecute } from "../services/outbound-queue-coordinator";
 import { serverError, safeMessage } from "../utils/server-error";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 
@@ -732,9 +733,10 @@ export function registerWizardRoutes(app: Express): void {
     const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
     const { sendGhlEmail, isGhlConfigured } = await import("../services/ghl");
 
-    // Read kill-switch state — included in every test email for transparency
-    const pausedRaw = await storage.getSystemSetting("outboundGlobalPaused");
-    const outboundGlobalPaused = pausedRaw === true || pausedRaw === "true";
+    const outboundGlobalPaused = !(await authorize({})).allowed;
+    if (outboundGlobalPaused || !await canExecute("sequences")) {
+      return res.status(409).json({ ok: false, detail: "Sequence test emails are held by outbound controls." });
+    }
 
     // Determine send route upfront
     const smtpAvailable = isSmtpConfigured();
@@ -783,7 +785,6 @@ export function registerWizardRoutes(app: Express): void {
   <strong>Action type:</strong> ${step.actionType}<br>
   <strong>Route:</strong> ${route}<br>
   <strong>Sender policy applied:</strong> internal_ops → accounts@libertybancard.com<br>
-  <strong>outboundGlobalPaused:</strong> ${outboundGlobalPaused}<br>
   <strong>Test recipient:</strong> ${TEST_EMAIL}<br>
   <strong>Timestamp:</strong> ${new Date().toISOString()}<br>
 </div>`;
@@ -804,6 +805,10 @@ export function registerWizardRoutes(app: Express): void {
             sentAt: null,
           });
           continue;
+        }
+
+        if (!(await authorize({})).allowed || !await canExecute("sequences")) {
+          return res.status(409).json({ ok: false, detail: "Outbound controls changed during the test.", results });
         }
 
         try {
@@ -990,7 +995,7 @@ export function registerWizardRoutes(app: Express): void {
     // Additional checks beyond audit_log inspection
     const additionalChecks: Array<{ check: string; ok: boolean; severity: "blocker" | "warning" | "informational"; note: string }> = [];
 
-    const pause = await (await import("../services/outbound-pause-authority")).getPauseState();
+    const pause = await getPauseState();
     additionalChecks.push({
       check: "Outbound control",
       ok: pause.source === "database",
@@ -1047,7 +1052,6 @@ export function registerWizardRoutes(app: Express): void {
   app.get("/api/wizard/gonogo-report", requireRole("admin", "manager"), async (_req, res) => {
     const { isGhlConfigured } = await import("../services/ghl");
     const { isSmtpConfigured, isSfpColdSmtpConfigured } = await import("../services/smtp-email");
-    const { getPauseState } = await import("../services/outbound-pause-authority");
     const { describeCanonicalRelease } = await import("../services/sfp-canonical-release");
     const { readSalesImapStatus } = await import("../services/sfp-sales-imap-reader");
     const { readTeamIntakeAlertStatus } = await import("../services/team-intake-alerts");
