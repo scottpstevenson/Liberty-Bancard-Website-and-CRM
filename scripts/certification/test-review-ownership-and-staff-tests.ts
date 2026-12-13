@@ -75,7 +75,7 @@ const legacyTask = async (appId: string, reqId: string, assignedTo?: string) => 
   return task.id as number;
 };
 const reqRow = async (reqId: string) => (await rows(`SELECT assigned_to, assignment_status, sla_due_at FROM inbound_requests WHERE id=$1`, [reqId]))[0];
-const taskRow = async (taskId: number) => (await rows(`SELECT assigned_to, due_date, source, authority_state FROM tasks WHERE id=$1`, [taskId]))[0];
+const taskRow = async (taskId: number) => (await rows(`SELECT assigned_to, due_date AT TIME ZONE 'UTC' AS due_date, source, authority_state FROM tasks WHERE id=$1`, [taskId]))[0];
 
 // ── Fixtures ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const real1 = await makeApp("real1", `Ros Real Co ${id}`);
