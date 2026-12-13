@@ -4,6 +4,9 @@
  * its server and public artifacts without ever logging matched secret values.
  */
 import { spawnSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { writeCandidateIdentity, captureCandidateSource } from "./fixtures/candidate-build-identity";
 
 function run(command: string, args: string[]): void {
@@ -21,9 +24,14 @@ function run(command: string, args: string[]): void {
   }
 }
 
+let typecheckDir: string | undefined;
 try {
   const source=await captureCandidateSource();
-  run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]);
+  typecheckDir = await mkdtemp(join(tmpdir(), "liberty-release-typecheck-"));
+  // The staged CI checkout has no reusable TypeScript cache and resolves the
+  // full program. Keep its cache out of the shared node_modules directory.
+  run(process.execPath, ["--max-old-space-size=6144", "node_modules/typescript/bin/tsc", "--noEmit",
+    "--tsBuildInfoFile", join(typecheckDir, "release.tsbuildinfo")]);
   run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build"]);
   run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/inventory-artifact-dependencies.ts", "--output", "dist/dependency-inventory.json"]);
   run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/scan-build-artifacts.ts"]);
@@ -36,4 +44,6 @@ try {
     `release-artifact-gate: FAIL — ${error instanceof Error ? error.message : "release artifact gate failed"}`,
   );
   process.exitCode = 1;
+} finally {
+  if (typecheckDir) await rm(typecheckDir, { recursive: true, force: true });
 }
