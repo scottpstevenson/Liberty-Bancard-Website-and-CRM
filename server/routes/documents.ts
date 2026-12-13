@@ -558,32 +558,39 @@ export function registerDocumentsRoutes(app: Express) {
   });
 
   // GET /api/merchant-documents/serve/:token - serve a file via signed token
-  app.get("/api/merchant-documents/serve/:token", async (req, res) => {
+  app.get("/api/merchant-documents/serve/:token", isAuthenticated, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       let payload;
       try {
-        payload = verifyDocumentToken(req.params.token);
+        const token = req.params.token;
+        if (typeof token !== "string") return res.status(401).json({ message: "Invalid token" });
+        payload = verifyDocumentToken(token);
       } catch (err: any) {
         return res.status(401).json({ message: err.message || "Invalid or expired token" });
       }
 
+      const actor = req.user as { id?: string } | undefined;
+      if (!actor?.id || String(actor.id) !== payload.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
       const doc = await storage.getDocumentById(payload.documentId);
       if (!doc) return res.status(404).json({ message: "Document not found" });
 
       // A token identifies the user it was issued to, but does not replace the
       // current ownership/scope check (roles or assignments may have changed).
-      const user = await authStorage.getUser(payload.userId);
-      if (!user || !await canAccessContactDocs(user, doc.contactId) || !canAccessDocument(user, doc)) {
+      const user = await authStorage.getUser(actor.id);
+      if (!user || doc.status === "archived" || !await canAccessContactDocs(user, doc.contactId) || !canAccessDocument(user, doc)) {
         return res.status(403).json({ message: "Access denied" });
       }
 
       storage.createDocumentAccessLog({
         documentId: doc.id,
-        userId: payload.userId,
+        userId: actor.id,
         ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket.remoteAddress || null,
       }).catch(err => console.error("[doc-access-log] failed to write:", err));
 
-      logDocumentAccess(payload.userId, doc.id, 'download');
+      logDocumentAccess(actor.id, doc.id, 'download', user.role ?? undefined);
 
       if (isProtectedObjectRef(doc.storageKey)) {
         // Authorization context is derived only after token/user/document
@@ -605,6 +612,7 @@ export function registerDocumentsRoutes(app: Express) {
 
   // GET /api/merchant-documents/:id/access-token - issue a short-lived signed download URL
   app.get("/api/merchant-documents/:id/access-token", isAuthenticated, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const user = req.user as any;
       const accessTokenDocId = parseId(req.params.id);
@@ -616,7 +624,7 @@ export function registerDocumentsRoutes(app: Express) {
         return res.status(403).json({ message: "Access denied" });
       }
       // Document-level check: verify scope/category/status for restricted roles
-      if (!canAccessDocument(user, doc)) {
+      if (doc.status === "archived" || !canAccessDocument(user, doc)) {
         return res.status(403).json({ message: "Access denied to this document" });
       }
 

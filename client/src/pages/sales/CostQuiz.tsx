@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { trackPhoneCallClick } from "@/lib/analytics";
+import { CALC_PATH } from "@shared/public-cost-calculator";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle,
   DollarSign,
   CreditCard,
-  TrendingDown,
   Building2,
   AlertTriangle,
   Percent,
@@ -31,8 +31,6 @@ import {
   Wrench,
   ShoppingCart,
   MoreHorizontal,
-  Zap,
-  Shield,
   Clock,
   FileText,
 } from "lucide-react";
@@ -89,19 +87,19 @@ const industryOptions = [
 ];
 
 const volumeOptions = [
-  { value: "under-5k", label: "Under $5,000", monthlyMid: 2500 },
-  { value: "5k-15k", label: "$5,000 - $15,000", monthlyMid: 10000 },
-  { value: "15k-50k", label: "$15,000 - $50,000", monthlyMid: 32500 },
-  { value: "50k-150k", label: "$50,000 - $150,000", monthlyMid: 100000 },
-  { value: "150k-plus", label: "$150,000+", monthlyMid: 200000 },
+  { value: "under-5k", label: "Under $5,000" },
+  { value: "5k-15k", label: "$5,000 - $15,000" },
+  { value: "15k-50k", label: "$15,000 - $50,000" },
+  { value: "50k-150k", label: "$50,000 - $150,000" },
+  { value: "150k-plus", label: "$150,000+" },
 ];
 
 const ticketOptions = [
-  { value: "under-25", label: "Under $25", mid: 15 },
-  { value: "25-75", label: "$25 - $75", mid: 50 },
-  { value: "75-200", label: "$75 - $200", mid: 137 },
-  { value: "200-500", label: "$200 - $500", mid: 350 },
-  { value: "500-plus", label: "$500+", mid: 750 },
+  { value: "under-25", label: "Under $25" },
+  { value: "25-75", label: "$25 - $75" },
+  { value: "75-200", label: "$75 - $200" },
+  { value: "200-500", label: "$200 - $500" },
+  { value: "500-plus", label: "$500+" },
 ];
 
 const processorOptions = [
@@ -114,12 +112,12 @@ const processorOptions = [
 ];
 
 const rateOptions = [
-  { value: "under-2", label: "Under 2.0%", rate: 1.8 },
-  { value: "2-2.5", label: "2.0% - 2.5%", rate: 2.25 },
-  { value: "2.5-3", label: "2.5% - 3.0%", rate: 2.75 },
-  { value: "3-3.5", label: "3.0% - 3.5%", rate: 3.25 },
-  { value: "3.5-plus", label: "3.5%+", rate: 3.75 },
-  { value: "not-sure", label: "Not sure", rate: 2.9 },
+  { value: "under-2", label: "Under 2.0%" },
+  { value: "2-2.5", label: "2.0% - 2.5%" },
+  { value: "2.5-3", label: "2.5% - 3.0%" },
+  { value: "3-3.5", label: "3.0% - 3.5%" },
+  { value: "3.5-plus", label: "3.5%+" },
+  { value: "not-sure", label: "Not sure" },
 ];
 
 const painPointOptions = [
@@ -130,111 +128,6 @@ const painPointOptions = [
   { value: "outdated-equipment", label: "Outdated equipment", icon: Monitor },
   { value: "no-transparency", label: "No pricing transparency", icon: FileText },
 ];
-
-interface QuizResults {
-  estimatedOverpayment: number;
-  annualOverpayment: number;
-  recommendedProgram: string;
-  programDescription: string;
-  recommendedTerminal: string;
-  terminalDescription: string;
-  savingsEstimate: string;
-  effectiveRate: number;
-  targetRate: number;
-}
-
-function calculateResults(
-  volume: string,
-  ticket: string,
-  processor: string,
-  rate: string,
-  painPoints: string[],
-  industry: string
-): QuizResults {
-  const volumeData = volumeOptions.find((v) => v.value === volume);
-  const rateData = rateOptions.find((r) => r.value === rate);
-  const ticketData = ticketOptions.find((t) => t.value === ticket);
-
-  const monthlyVolume = volumeData?.monthlyMid || 25000;
-  const currentRate = rateData?.rate || 2.9;
-  const avgTicket = ticketData?.mid || 50;
-
-  const isFlatRate = ["square", "stripe"].includes(processor);
-  const isHighVolume = monthlyVolume >= 50000;
-  const isLowTicket = avgTicket < 30;
-  const isCashDiscountFriendly =
-    ["restaurant", "automotive", "home-services", "retail"].includes(industry) &&
-    avgTicket >= 25;
-
-  let targetRate: number;
-  let recommendedProgram: string;
-  let programDescription: string;
-
-  if (isCashDiscountFriendly && !isLowTicket) {
-    targetRate = 0;
-    recommendedProgram = "Cash Discount / Dual Pricing";
-    programDescription =
-      "Based on your industry and average ticket size, a compliant cash discount program could eliminate your processing costs entirely. Customers who pay with cash get the listed price; card payments include a small, clearly disclosed service fee. We handle disclosures, receipt formatting, and compliance.";
-  } else if (isFlatRate || isHighVolume || currentRate > 2.5) {
-    targetRate = isHighVolume ? 1.6 : 1.85;
-    recommendedProgram = "Interchange-Plus Pricing";
-    programDescription =
-      "You're likely overpaying with bundled or flat-rate pricing. Interchange-plus gives you the actual card brand cost plus a small, transparent markup. No hidden fees, no padded rates. Most merchants in your volume range save 20-40% on processing costs.";
-  } else {
-    targetRate = 1.95;
-    recommendedProgram = "Interchange-Plus Pricing";
-    programDescription =
-      "Even at your current rate, there may be hidden fees inflating your effective cost. Interchange-plus pricing eliminates the guesswork and shows you exactly what you're paying for every transaction.";
-  }
-
-  const currentMonthlyCost = (monthlyVolume * currentRate) / 100;
-  const targetMonthlyCost = (monthlyVolume * targetRate) / 100;
-  const monthlyOverpayment = Math.max(0, currentMonthlyCost - targetMonthlyCost);
-  const annualOverpayment = monthlyOverpayment * 12;
-
-  let recommendedTerminal: string;
-  let terminalDescription: string;
-
-  if (industry === "restaurant") {
-    recommendedTerminal = "Clover Flex 3";
-    terminalDescription =
-      "Handheld POS with built-in printer, perfect for tableside service. Tip adjustment, kitchen printing, and full Clover app ecosystem.";
-  } else if (industry === "retail" || industry === "ecommerce") {
-    recommendedTerminal = "Clover Station Duo";
-    terminalDescription =
-      "Full POS system with dual screens, cash drawer, and inventory management. Ideal for retail environments with high transaction volume.";
-  } else if (industry === "home-services" || industry === "automotive") {
-    recommendedTerminal = "Dejavoo QD4";
-    terminalDescription =
-      "Rugged mobile terminal with all-day battery, 4G LTE, and built-in printer. Drop-tested and built for field work.";
-  } else if (industry === "healthcare") {
-    recommendedTerminal = "Clover Mini 3";
-    terminalDescription =
-      "Compact countertop terminal with customer-facing display. Ideal for co-pay collection with fingerprint staff login for security.";
-  } else {
-    recommendedTerminal = "PAX A920";
-    terminalDescription =
-      "Versatile smart terminal with 5-inch HD display, all-day battery, and support for all payment types including QR codes.";
-  }
-
-  const savingsPercent = currentRate > 0 ? Math.round(((currentRate - targetRate) / currentRate) * 100) : 0;
-  const savingsEstimate =
-    targetRate === 0
-      ? "Up to 100% savings with cash discount"
-      : `Estimated ${savingsPercent}% reduction in processing costs`;
-
-  return {
-    estimatedOverpayment: Math.round(monthlyOverpayment),
-    annualOverpayment: Math.round(annualOverpayment),
-    recommendedProgram,
-    programDescription,
-    recommendedTerminal,
-    terminalDescription,
-    savingsEstimate,
-    effectiveRate: currentRate,
-    targetRate,
-  };
-}
 
 function buildShareUrl(
   industry: string,
@@ -366,10 +259,6 @@ export default function CostQuiz() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const results = showResults
-    ? calculateResults(volume, ticket, processor, rate, painPoints, industry)
-    : null;
-
   const stepHeadings = [
     "What industry are you in?",
     "What's your approximate monthly card volume?",
@@ -379,12 +268,12 @@ export default function CostQuiz() {
     "What frustrates you most about your current processor?",
   ];
 
-  if (showResults && results) {
+  if (showResults) {
     return (
       <div className="min-h-screen flex flex-col font-body">
         <SEO
           title="Your Processing Cost Results"
-          description="See your personalized payment processing savings estimate and recommended program."
+          description="Use your answers to prepare for a statement review or compare a written quote."
           path="/quiz/processing-cost"
           noindex={true}
         />
@@ -403,109 +292,38 @@ export default function CostQuiz() {
                 className="text-3xl md:text-4xl font-display font-bold text-white mb-2"
                 data-testid="text-quiz-results-heading"
               >
-                Your Personalized Results
+                Your processing review
               </h1>
               <p className="text-white/70">
-                Based on your answers, here's what we found.
+                Use your answers to prepare for a fee and equipment review.
               </p>
             </div>
           </section>
 
           <section className="bg-muted/30 py-12" data-testid="section-quiz-results">
             <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-                <Card data-testid="card-overpayment-monthly">
-                  <CardContent className="p-5 text-center">
-                    <TrendingDown className="w-8 h-8 text-red-500 mx-auto mb-2" />
-                    <p className="text-2xl font-display font-bold text-foreground" data-testid="text-monthly-overpayment">
-                      ${results.estimatedOverpayment.toLocaleString()}
-                    </p>
-                    <p className="text-sm text-muted-foreground">Est. monthly overpayment</p>
-                  </CardContent>
-                </Card>
-                <Card data-testid="card-overpayment-annual">
-                  <CardContent className="p-5 text-center">
-                    <DollarSign className="w-8 h-8 text-red-500 mx-auto mb-2" />
-                    <p className="text-2xl font-display font-bold text-foreground" data-testid="text-annual-overpayment">
-                      ${results.annualOverpayment.toLocaleString()}
-                    </p>
-                    <p className="text-sm text-muted-foreground">Est. annual overpayment</p>
-                  </CardContent>
-                </Card>
-                <Card data-testid="card-rate-comparison">
-                  <CardContent className="p-5 text-center">
-                    <Percent className="w-8 h-8 text-primary mx-auto mb-2" />
-                    <p className="text-2xl font-display font-bold text-foreground" data-testid="text-rate-comparison">
-                      {results.effectiveRate}% → {results.targetRate}%
-                    </p>
-                    <p className="text-sm text-muted-foreground">Current vs. target rate</p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <Card className="mb-6" data-testid="card-recommended-program">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-12 h-12 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
-                      {results.recommendedProgram.includes("Cash") ? (
-                        <Percent className="w-6 h-6 text-primary" />
-                      ) : (
-                        <Shield className="w-6 h-6 text-primary" />
-                      )}
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-primary uppercase tracking-wider">
-                        Recommended Program
-                      </div>
-                      <h2
-                        className="text-xl font-display font-bold text-foreground"
-                        data-testid="text-recommended-program"
-                      >
-                        {results.recommendedProgram}
-                      </h2>
-                    </div>
-                  </div>
-                  <p className="text-muted-foreground leading-relaxed mb-4" data-testid="text-program-description">
-                    {results.programDescription}
+              <Card className="mb-6" data-testid="card-quote-guidance">
+                <CardContent className="space-y-4 p-6">
+                  <h2 className="text-xl font-semibold">Compare your current fees with a written quote</h2>
+                  <p className="text-muted-foreground">
+                    Your answers help focus the review. A cost comparison needs your current statement and a written quote with transaction, monthly and equipment charges.
                   </p>
-                  <Badge variant="secondary" data-testid="badge-savings-estimate">
-                    <Zap className="w-3 h-3 mr-1" />
-                    {results.savingsEstimate}
-                  </Badge>
-                </CardContent>
-              </Card>
-
-              <Card className="mb-6" data-testid="card-recommended-terminal">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-12 h-12 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
-                      <Monitor className="w-6 h-6 text-primary" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-primary uppercase tracking-wider">
-                        Recommended Terminal
-                      </div>
-                      <h2
-                        className="text-xl font-display font-bold text-foreground"
-                        data-testid="text-recommended-terminal"
-                      >
-                        {results.recommendedTerminal}
-                      </h2>
-                    </div>
-                  </div>
-                  <p className="text-muted-foreground leading-relaxed" data-testid="text-terminal-description">
-                    {results.terminalDescription}
-                  </p>
+                  {painPoints.length > 0 && (
+                    <ul className="space-y-1 pl-5 text-sm text-muted-foreground list-disc">
+                      {painPointOptions.filter(point => painPoints.includes(point.value)).map(point => <li key={point.value}>{point.label}</li>)}
+                    </ul>
+                  )}
+                  <Button variant="outline" asChild><Link href={CALC_PATH}>Compare a written quote</Link></Button>
                 </CardContent>
               </Card>
 
               <Card className="mb-8" data-testid="card-cta">
                 <CardContent className="p-6">
                   <h3 className="text-lg font-display font-bold text-foreground mb-2">
-                    Ready to see your exact savings?
+                    Need a written comparison?
                   </h3>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Upload your most recent processing statement for a free, line-by-line analysis. No obligation, no contract required.
+                    Upload a recent statement for a free review or ask for a quote if you are setting up payments for the first time.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-3">
                     <Button size="lg" className="gap-2 w-full" asChild>
@@ -513,6 +331,9 @@ export default function CostQuiz() {
                         <Upload className="w-4 h-4" />
                         Upload Statement for Free Review
                       </Link>
+                    </Button>
+                    <Button size="lg" variant="outline" className="gap-2 w-full" asChild>
+                      <Link href="/get-started">Request a processing quote</Link>
                     </Button>
                     <Button size="lg" variant="outline" className="gap-2 w-full" asChild>
                       <a href="tel:7863759726" data-testid="link-quiz-call" onClick={() => trackPhoneCallClick({ sourcePage: "/sales/cost-quiz" })}>
@@ -550,7 +371,7 @@ export default function CostQuiz() {
               </div>
 
               <p className="text-xs text-muted-foreground text-center" data-testid="text-quiz-disclaimer">
-                Estimates are based on industry averages and the information you provided. Actual savings depend on your statement details, card mix, and eligibility. Eligibility, underwriting, card brand rules, and applicable laws apply. No savings claims without statement review.
+                Eligibility, underwriting and applicable card brand rules apply.
               </p>
             </div>
           </section>
@@ -564,8 +385,8 @@ export default function CostQuiz() {
   return (
     <div className="min-h-screen flex flex-col font-body">
       <SEO
-        title="Processing Cost Quiz - Are You Overpaying?"
-        description="Take our 60-second quiz to find out if you're overpaying on credit card processing. Get a personalized savings estimate and program recommendation."
+        title="Processing review quiz"
+        description="Answer six questions to prepare for a Liberty Bancard statement review or a written processing quote."
         path="/quiz/processing-cost"
         noindex={true}
       />
@@ -583,10 +404,10 @@ export default function CostQuiz() {
               className="text-3xl md:text-4xl font-display font-bold text-white mb-2"
               data-testid="text-quiz-heading"
             >
-              Are You <span className="text-sky-400">Overpaying</span> on Processing?
+              What should you review in your processing setup?
             </h1>
             <p className="text-white/70 mb-5" data-testid="text-quiz-subheadline">
-              Answer 6 quick questions. We'll show you exactly where your money goes.
+              Answer six questions about your processing setup so you know what to bring to a review.
             </p>
             <QuizShareButton />
           </div>

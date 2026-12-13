@@ -297,6 +297,8 @@ app.get("/api/csrf-token", csrfTokenEndpoint);
 registerPublicRoutes(app);
 registerLeadOpsRoutes(app);
 registerBoardingRoutes(app);
+(await import("../../server/routes/ai")).registerAiRoutes(app);
+(await import("../../server/routes/documents")).registerDocumentsRoutes(app);
 const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
 const url = `http://127.0.0.1:${(server.address() as any).port}`;
 let ipCounter = 40;
@@ -909,28 +911,24 @@ try {
     const deny = await import("../certification-provider-deny");
     const blockedBefore = deny.getBlockedCertificationNetworkAttemptCount();
 
-    const fake = { blueprint: "ok" as "ok" | "error", extraction: "ok" as "ok" | "provider_error" | "garbage" | "empty" | "schema", calls: [] as string[] };
-    const validExtraction = { processorName: "Fixture Processor", monthlyVolume: 50000, totalFees: 1500, fixedFees: 10, authFees: 20, batchFees: 5, pciFees: 0, cardMix: { visa: 50 }, topCostDrivers: ["Interchange"] };
+    const sentinel = "PRIVATE-STATEMENT-CERTIFICATION-MARKER";
+    const fake = { blueprint: "ok" as "ok" | "error", calls: [] as string[], containsStatement: false };
     const blueprint = { recommendedProgram: "Fixture program", hardwarePackage: "Fixture terminal", estMonthlyRevenue: "$100", underwritingPath: "standard", competitivePositioning: "Fixture", repBriefing: "Fixture", repOpener: "Fixture", likelyObjections: ["Fixture"], keyFindings: ["Fixture"], riskFlags: [] };
     const provider = nodeHttp.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (chunk: Buffer) => chunks.push(chunk));
       req.on("end", () => {
         let model = "unknown";
-        try { model = JSON.parse(Buffer.concat(chunks).toString()).model ?? "unknown"; } catch { /* unreadable body */ }
+        const body = Buffer.concat(chunks).toString();
+        fake.containsStatement ||= body.includes(sentinel);
+        try { model = JSON.parse(body).model ?? "unknown"; } catch { /* unreadable body */ }
         fake.calls.push(model);
         const reply = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
         const completion = (content: string) => reply(200, { id: "chatcmpl-fixture", object: "chat.completion", created: 1, model, choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } });
         // A 400 is not retried by the client library, so a refusal is immediate and deterministic.
         const refuse = () => reply(400, { error: { message: "fixture provider refusal", type: "invalid_request_error" } });
         if (model.startsWith("gpt-4o-mini")) return fake.blueprint === "error" ? refuse() : completion(JSON.stringify(blueprint));
-        switch (fake.extraction) {
-          case "provider_error": return refuse();
-          case "garbage": return completion("this is not json");
-          case "empty": return completion("");
-          case "schema": return completion(JSON.stringify({ monthlyVolume: -5, totalFees: "not a number" }));
-          default: return completion(JSON.stringify(validExtraction));
-        }
+        return refuse();
       });
     });
     await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", () => resolve()));
@@ -941,12 +939,12 @@ try {
       deny.installCertificationLocalAiConstructorEnvironment();
       process.env.AI_INTEGRATIONS_OPENAI_BASE_URL = providerBase;
       process.env.OPENAI_BASE_URL = providerBase;
-      // The fixture-extraction shortcut would hide the real extraction path, so it must be off for this section.
+      // Exercise the real blueprint call while the statement parser stays local.
       delete process.env.TEST_MODE;
       delete process.env.SKIP_AI;
 
       const workerSteps = [done(4, "File attached"), done(5, "AI analysis queued"), done(6, "Rep notified")];
-      const statementText = "Merchant statement fixture. Processor: Fixture Processor. Monthly volume 50000 dollars. Total fees 1500 dollars. Interchange pass-through, assessments and monthly fixed fees listed below.";
+      const statementText = `${sentinel}\nMonthly Volume: $50,000.00\nTotal Fees: $1,500.00`;
       const upload1 = async (label: string, opts: { minutesAgo: number; sharedDealId?: number; text?: string; storageKey?: string }) => {
         const seeded = await seedStatement(label, { lifecycle: "completed", terminal: null, command: "succeeded", steps: workerSteps, dealAnalysis: opts.sharedDealId ? undefined : "pending", sharedDealId: opts.sharedDealId, minutesAgo: opts.minutesAgo });
         const contactId = (await pool.query(`SELECT contact_id FROM deals WHERE id=$1`, [seeded.dealId])).rows[0].contact_id as number;
@@ -976,26 +974,31 @@ try {
       const proposalStatus = async (dealId: number) => (await pool.query(`SELECT status FROM statement_proposals WHERE deal_id=$1`, [dealId])).rows[0]?.status as string | undefined;
 
       // 1. The blueprint finishes, then the structured extraction fails or is unusable: no completion is recorded and neither surface says completed.
-      for (const mode of ["provider_error", "garbage", "empty", "schema"] as const) {
-        fake.blueprint = "ok"; fake.extraction = mode; fake.calls.length = 0;
-        const upload = await upload1(`pv04w-${mode}`, { minutesAgo: 20 });
+      const rejectedTexts = {
+        missing_fees: `${sentinel}\nMonthly Volume: $50,000.00`,
+        duplicate_volume: `${statementText}\nTotal Processing Volume: $48,000.00`,
+        zero_volume: `${sentinel}\nMonthly Volume: $0.00\nTotal Fees: $1,500.00`,
+        malformed_fee: `${sentinel}\nMonthly Volume: $50,000.00\nTotal Fees: $1,50.00`,
+      };
+      for (const [mode, text] of Object.entries(rejectedTexts)) {
+        fake.blueprint = "ok"; fake.calls.length = 0;
+        const upload = await upload1(`pv04w-${mode}`, { minutesAgo: 20, text });
         await run(upload.dealId);
         const rows = await records(upload.dealId);
-        check(await dealStatus(upload.dealId) === "complete" && fake.calls.includes("gpt-4o-mini") && fake.calls.includes("gpt-4o"),
+        check(await dealStatus(upload.dealId) === "complete" && fake.calls.includes("gpt-4o-mini") && !fake.calls.includes("gpt-4o"),
           `[${mode}] The blueprint ran and left the deal status at 'complete' even though the structured extraction then failed (the precondition of the false completion)`);
         check(rows.length === 1 && rows[0].action === "statement_analysis_failed" && String(rows[0].details.documentId) === String(upload.documentId) && await proposalStatus(upload.dealId) === "failed",
           `[${mode}] The analyzer recorded exactly one failure that names the retained document, and no completion record exists`);
         check(await agree(upload.shortRef, "failed"), `[${mode}] Inbound Operations and the handoff view both say 'failed', never 'completed'`);
       }
       // A blueprint that itself failed still leaves the status at complete; a structured failure after it is still the upload's own failure.
-      fake.blueprint = "error"; fake.extraction = "provider_error";
-      const noBlueprint = await upload1("pv04w-noblueprint", { minutesAgo: 20 });
+      fake.blueprint = "error";
+      const noBlueprint = await upload1("pv04w-noblueprint", { minutesAgo: 20, text: rejectedTexts.missing_fees });
       await run(noBlueprint.dealId);
       check(await dealStatus(noBlueprint.dealId) === "complete" && await agree(noBlueprint.shortRef, "failed"), "Even when the blueprint produced nothing and the extraction failed, a deal status of complete is not read as a completed analysis");
       fake.blueprint = "ok";
 
       // 2. A failure that is thrown (not recorded by the analyzer itself) is tagged with the document and recorded by the worker, once.
-      fake.extraction = "ok";
       const legacy = await upload1("pv04w-legacy", { minutesAgo: 20, storageKey: "/uploads/legacy/statement.txt" });
       await run(legacy.dealId);
       const legacyRows = await records(legacy.dealId);
@@ -1007,28 +1010,78 @@ try {
       check((await records(unreadable.dealId)).length === 1 && await agree(unreadable.shortRef, "failed"), "A retained file with no readable text is a document-bound failure, never a completion");
 
       // 3. Genuine success: the analyzer's own result record names the matching document.
-      fake.extraction = "ok"; fake.calls.length = 0;
+      fake.calls.length = 0;
       const genuine = await upload1("pv04w-genuine", { minutesAgo: 20 });
       await run(genuine.dealId);
       const genuineRows = await records(genuine.dealId);
       check(genuineRows.length === 1 && genuineRows[0].action === "statement_analysis_complete" && String(genuineRows[0].details.documentId) === String(genuine.documentId) && await proposalStatus(genuine.dealId) === "analyzed"
-        && fake.calls.filter((model) => model === "gpt-4o").length === 1,
-        "A successful extraction writes one completion record that names its document, and the transport saw exactly one extraction request");
+        && fake.calls.length === 1 && fake.calls[0] === "gpt-4o-mini" && !fake.containsStatement,
+        "A successful extraction writes one completion record that names its document, and only the blueprint reached the loopback transport");
       check(await agree(genuine.shortRef, "completed"), "A genuine matching-document completion is 'completed' on both surfaces");
 
+      const access = await get("admin", `/api/merchant-documents/${genuine.documentId}/access-token`);
+      const { url: download } = await access.json() as { url?: string };
+      assert(download);
+      check(access.status === 200 && access.headers.get("cache-control") === "private, no-store",
+        "The staff file link is issued without cache storage");
+      const owned = await get("admin", download);
+      check(owned.status === 200 && (await owned.text()).includes(sentinel),
+        "The authorized issuer reads the retained fixture file");
+      check((await get(null, download)).status === 401 && (await get("manager", download)).status === 403,
+        "A signed file link requires its issuing staff session");
+      await pool.query("UPDATE documents SET status='archived' WHERE id=$1", [genuine.documentId]);
+      check((await get("admin", download)).status === 403,
+        "Archiving a statement revokes a previously issued download link");
+
+      const csrfResponse = await get("admin", "/api/csrf-token");
+      const { token: csrfToken } = await csrfResponse.json() as { token: string };
+      const cookie = [sessions.admin.cookie, ...csrfResponse.headers.getSetCookie().map((value) => value.split(";")[0])].join("; ");
+      const saveQuote = (quote: unknown) => fetch(`${url}/api/ai/generate-proposal`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json", "x-csrf-token": csrfToken },
+        body: JSON.stringify({ dealId: genuine.dealId, quote }),
+      });
+      const writtenQuote = {
+        monthlyVolume: "50000.00", currentRate: "3.00", avgTicket: "50", proposedBasis: "all_in",
+        proposedRate: "3.10", proposedPerTransaction: "0.10", proposedMonthlyFees: "10", proposedEquipmentMonthly: "0",
+        writtenTermsReviewed: true,
+      };
+      check((await saveQuote({ ...writtenQuote, currentRate: "" })).status === 422
+        && (await saveQuote({ ...writtenQuote, proposedBasis: "markup" })).status === 422,
+        "Unknown current rate or network costs cannot generate a proposal");
+      const savedQuote = await saveQuote(writtenQuote);
+      check(savedQuote.status === 200, `A reviewed quote can be saved through the staff endpoint (HTTP ${savedQuote.status})`);
+      const savedBody = await savedQuote.json() as { plans: Array<{ monthlyFees: number; monthlySavings: number; annualSavings: number }> };
+      check(savedBody.plans[0].monthlyFees === 1660 && savedBody.plans[0].monthlySavings === -160
+        && savedBody.plans[0].annualSavings === -1920, "The quoted rate and fees calculate an exact higher cost");
+      const quoteDeal = (await pool.query("SELECT proposal_status, proposal_token FROM deals WHERE id=$1", [genuine.dealId])).rows[0];
+      check(quoteDeal.proposal_status === "pending_review"
+        && (await get(null, `/api/public/proposal/${quoteDeal.proposal_token}`)).status === 404,
+        "A saved draft is available to staff and remains private until sent");
+      check((await saveQuote({ ...writtenQuote, proposedRate: "2.00" })).status === 409,
+        "A second save cannot overwrite the existing quoted terms");
+
       // 4. Latest record for a document wins: a failed run, a retry that succeeds, then a later failure.
-      const retry = await upload1("pv04w-retry", { minutesAgo: 20 });
-      fake.extraction = "provider_error"; await run(retry.dealId);
+      const retry = await upload1("pv04w-retry", { minutesAgo: 20, text: rejectedTexts.missing_fees });
+      const replaceFixture = async (text: string) => {
+        const { rows } = await pool.query("SELECT contact_id FROM deals WHERE id=$1", [retry.dealId]);
+        const { objectRef } = await protectedObjects.putProtectedObject({
+          bytes: Buffer.from(text), mimeType: "text/plain", fileName: "retry.txt", tenantScope: `contact:${rows[0].contact_id}`,
+        });
+        await pool.query("UPDATE documents SET storage_key=$2 WHERE id=$1", [retry.documentId, objectRef]);
+      };
+      await run(retry.dealId);
       const afterFail = await agree(retry.shortRef, "failed");
-      fake.extraction = "ok"; await run(retry.dealId);
+      await replaceFixture(statementText);
+      await run(retry.dealId);
       const afterRetry = await agree(retry.shortRef, "completed");
-      fake.extraction = "garbage"; await run(retry.dealId);
+      await replaceFixture(rejectedTexts.malformed_fee);
+      await run(retry.dealId);
       const afterLater = await agree(retry.shortRef, "failed");
       check(afterFail && afterRetry && afterLater, "The newest durable outcome for the document decides: failed, then completed after a successful retry, then failed again after a later failed run");
 
       // 5. Several uploads on one deal, processed out of order. The analyzer always reads the NEWEST retained document, so a late run for
       //    an older upload can never complete that older upload.
-      fake.extraction = "ok";
       const older = await upload1("pv04w-older", { minutesAgo: 120 });
       const newer = await upload1("pv04w-newer", { minutesAgo: 30, sharedDealId: older.dealId });
       await pool.query(`UPDATE deals SET analysis_status='pending' WHERE id=$1`, [older.dealId]);
@@ -1042,18 +1095,21 @@ try {
         "The newer upload is 'completed'; the older upload, never analysed itself, stays 'not recorded' even though the deal status says complete");
 
       // 6. An upload analysed first stays completed after a newer upload queues behind it and then fails.
-      fake.extraction = "ok";
       const first = await upload1("pv04w-first", { minutesAgo: 60 });
       await run(first.dealId);
       await pool.query(`UPDATE deals SET analysis_status='pending' WHERE id=$1`, [first.dealId]);
-      const second = await upload1("pv04w-second", { minutesAgo: 5, sharedDealId: first.dealId });
+      const second = await upload1("pv04w-second", { minutesAgo: 5, sharedDealId: first.dealId, text: rejectedTexts.zero_volume });
       check(await agree(first.shortRef, "completed") && await agree(second.shortRef, "queued"), "A completed upload stays 'completed' (bound to its document) while a newer upload on the same deal is 'queued'");
-      fake.extraction = "provider_error";
       await run(first.dealId);
       check(await dealStatus(first.dealId) === "complete" && await agree(first.shortRef, "completed") && await agree(second.shortRef, "failed"),
         "When the newer upload's extraction then fails, only the newer upload is 'failed'; the earlier completion is unchanged and the deal status is still 'complete'");
 
-      check(deny.getBlockedCertificationNetworkAttemptCount() === blockedBefore, "The whole worker section reached only the loopback fake transport (no blocked external attempt)");
+      check(!fake.containsStatement && deny.getBlockedCertificationNetworkAttemptCount() === blockedBefore,
+        "No statement text reached the loopback provider or an external transport");
+      const derived = (await pool.query("SELECT effective_rate, savings_estimate, notes FROM statement_proposals WHERE deal_id=$1", [genuine.dealId])).rows[0];
+      check(derived?.effective_rate === "3.00%" && !derived?.savings_estimate?.includes("$")
+        && !String(derived?.notes).includes(sentinel) && !JSON.stringify(genuineRows).includes(sentinel),
+        "Statement totals produce a measured rate without guessed savings or raw statement text in durable records");
     } finally {
       await new Promise<void>((resolve) => provider.close(() => resolve()));
       for (const key of envKeys) {

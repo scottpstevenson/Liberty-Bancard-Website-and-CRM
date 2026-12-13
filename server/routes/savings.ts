@@ -261,6 +261,7 @@ export function registerSavingsRoutes(app: Express) {
   );
 
   app.get("/api/savings/:token", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     try {
       const token = req.params.token;
       if (!token || token.length !== 64) {
@@ -282,11 +283,9 @@ export function registerSavingsRoutes(app: Express) {
         .where(eq(deals.shareToken, token));
 
       let affiliateCode: string | null = null;
-      let contactEmail: string | null = null;
       if (deal.contactId) {
         const [contact] = await db.select().from(contacts).where(eq(contacts.id, deal.contactId));
         if (contact?.email) {
-          contactEmail = contact.email;
           const [partner] = await db.select().from(partners).where(eq(partners.email, contact.email.toLowerCase()));
           if (partner?.affiliateCode && partner.status === "approved") {
             affiliateCode = partner.affiliateCode;
@@ -305,7 +304,6 @@ export function registerSavingsRoutes(app: Express) {
       res.json({
         ...shareData,
         affiliateCode,
-        contactEmail,
         referralLink,
         shareUrl: `${baseUrl}/savings/${token}`,
       });

@@ -25,7 +25,7 @@ const steps = [
   {
     num: "3",
     title: "Widget appears instantly",
-    desc: "The calculator renders automatically, styled to fit your site. Visitors enter their monthly volume and current rate to see their estimated savings.",
+    desc: "The widget matches your selected theme and links visitors to the written-quote calculator and statement review.",
     code: null,
   },
   {
@@ -106,7 +106,7 @@ export default function PartnerEmbedWidget() {
               Add a Savings Calculator to Your Site — One Script Tag
             </h1>
             <p className="text-lg text-muted-foreground leading-relaxed mb-8 max-w-2xl">
-              Give your website visitors an instant estimate of how much they could save on payment processing. Visitors who continue are sent to Liberty Bancard with your referral code attached.
+              Help visitors compare a written processing quote or request a statement review. Both links carry your referral code to Liberty Bancard.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button size="lg" className="gap-2 w-full sm:w-auto" data-testid="button-hero-portal" asChild>

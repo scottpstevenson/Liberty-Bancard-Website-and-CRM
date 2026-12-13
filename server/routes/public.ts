@@ -5,7 +5,6 @@ import { and, isNull, sql } from "drizzle-orm";
 import { verifyUnsubscribeToken, verifySeedUnsubscribeToken } from "../services/unsubscribe-token";
 import { sendGhlEmail, sendGhlSms } from "../services/ghl";
 import { generateDealBlueprint } from "../services/deal-blueprint";
-import { autoGenerateProposal } from "../services/proposal-engine";
 import { ingestBusinessFromContact } from "../services/sdr/dedupe";
 import { writeContact, upsertContactSourceEvent } from "../services/contact-writer";
 import { processExistingPublicFormSubmission } from "../services/public-form-submission";

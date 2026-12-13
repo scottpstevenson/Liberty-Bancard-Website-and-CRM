@@ -1,10 +1,12 @@
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
-import { contacts } from "@shared/schema";
-import { and } from "drizzle-orm";
+import { contacts, deals } from "@shared/schema";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { db } from "../db";
+import { auditChange } from "../services/audit-change";
 import { notifyRepWithBriefing, sendProposalEmail } from "../services/proposal-engine";
-import { logAiCall, classifyAiError, logAiCredentialError, isAiPaused, getDailySpendCents, checkAiGate } from "../services/ai-audit-logger";
+import { logAiCall, classifyAiError, logAiCredentialError, isAiPaused, getDailySpendCents, checkAiGate, isProtectedAiAuditTrigger } from "../services/ai-audit-logger";
 import { parse } from "csv-parse/sync";
 import path from "path";
 import type { ProposalData, ProposalPlan } from "./helpers";
@@ -17,6 +19,7 @@ import { assistantChat, getOrCreateSession, type Audience } from "../services/ch
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { authorizeTicketScope } from "./tickets-tasks";
 import { ADVISOR_DEPARTMENTS, normalizeAdvisorIndustry } from "@shared/sales-advisor-guidance";
+import { calculateCosts } from "@shared/public-cost-calculator";
 
 // Public proposal token endpoints are bearer-token authenticated with no session —
 // bound to per-IP to blunt brute-force token guessing (#2021).
@@ -32,6 +35,24 @@ const publicProposalRateLimit = rateLimit({
 function fingerprintProposalToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
+
+function aiAuditForDisplay<T extends { triggerType: string }>(row: T) {
+  return isProtectedAiAuditTrigger(row.triggerType)
+    ? { ...row, rawPrompt: null, rawResponse: null, responseSummary: null, promptHash: null, error: null }
+    : row;
+}
+
+const statementTotals = z.object({
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  monthlyVolume: z.number().positive().max(1_000_000_000),
+  totalFees: z.number().nonnegative().max(1_000_000_000),
+  transactionCount: z.number().int().nonnegative().max(100_000_000).optional(),
+  interchange: z.number().nonnegative().max(1_000_000_000).optional(),
+  assessments: z.number().nonnegative().max(1_000_000_000).optional(),
+  processorFees: z.number().nonnegative().max(1_000_000_000).optional(),
+  recurringFees: z.number().nonnegative().max(1_000_000_000).optional(),
+  equipmentFees: z.number().nonnegative().max(1_000_000_000).optional(),
+}).strict();
 
 export function registerAiRoutes(app: Express) {
   /**
@@ -625,12 +646,19 @@ Respond ONLY with valid JSON.`
   app.post("/api/ai/analyze-statement", isDashboardUser, async (req, res) => {
     try {
       const { contactId, dealId, statementData, vertical: verticalParam } = req.body;
-      if (!statementData) return res.status(400).json({ message: "statementData required" });
+      const totals = statementTotals.safeParse(statementData);
+      if (!totals.success) {
+        return res.status(422).json({ message: "Provide the reviewed statement totals as structured amounts. Use manual review for raw statements." });
+      }
 
       // Body-supplied IDs bypass crmObjectAccessGuard (URL-path only) — enforce
       // ownership here before any AI call, read, or mutation (#2021).
       if (contactId && !await authorizeContactAccess(req, res, Number(contactId))) return;
-      if (dealId && !await authorizeDealAccess(req, res, Number(dealId))) return;
+      const statementDeal = dealId ? await authorizeDealAccess(req, res, Number(dealId)) : null;
+      if (dealId && !statementDeal) return;
+      if (statementDeal && contactId && statementDeal.contactId !== Number(contactId)) {
+        return res.status(422).json({ message: "The selected contact does not match the deal." });
+      }
 
       let resolvedVertical: string | null = verticalParam && isVerticalSupported(verticalParam) ? verticalParam : null;
 
@@ -676,14 +704,13 @@ Return JSON with:
 - nextSteps: array of recommended next steps
 - overallAssessment: 2-3 sentence summary${verticalBlock}`
         },
-        { role: "user" as const, content: `Statement Data:\n${typeof statementData === 'string' ? statementData : JSON.stringify(statementData)}` }
+        { role: "user" as const, content: `Statement totals:\n${JSON.stringify(totals.data)}` }
       ];
       const { completion, flagged: stmtFlagged, reviewQueueId: stmtReviewId } = await logAiCall(
         {
           triggerType: "statement-analysis",
           actorType: (req as any).user?.role || "agent",
           actorId: (req as any).user?.id?.toString(),
-          rawPrompt: JSON.stringify(stmtMessages),
         },
         () => openai.chat.completions.create({
           model: "gpt-5",
@@ -694,12 +721,17 @@ Return JSON with:
 
       const raw = completion.choices[0]?.message?.content || "";
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      const analysis = jsonMatch ? JSON.parse(jsonMatch[0]) : { overallAssessment: raw };
+      let analysis: Record<string, unknown>;
+      try {
+        analysis = jsonMatch ? JSON.parse(jsonMatch[0]) : { overallAssessment: raw };
+      } catch {
+        return res.status(502).json({ message: "The explanation could not be read. Review the statement totals manually." });
+      }
+      const measuredRate = `${(totals.data.totalFees / totals.data.monthlyVolume * 100).toFixed(2)}%`;
 
       if (dealId && !stmtFlagged) {
         await storage.updateDeal(Number(dealId), {
-          effectiveRate: analysis.effectiveRate,
-          recommendedPath: analysis.recommendedPath,
+          effectiveRate: measuredRate,
         }, { actorType: "ai", actorId: "statement-analyzer", userId: null });
       } else if (dealId && stmtFlagged) {
         console.warn(`[AI Governance] Statement analysis flagged (reviewQueueId=${stmtReviewId}) — skipping deal auto-update for deal ${dealId} pending review`);
@@ -711,256 +743,111 @@ Return JSON with:
         entityId: dealId ? Number(dealId) : (contactId ? Number(contactId) : undefined),
         actorType: "ai",
         actorId: "statement-analyzer",
-        details: analysis,
+        details: { flagged: stmtFlagged, reviewQueueId: stmtReviewId },
       });
 
-      res.json({ ...analysis, _flagged: stmtFlagged, _reviewQueueId: stmtReviewId, _vertical: resolvedVertical });
+      res.json({ ...analysis, effectiveRate: measuredRate, monthlyVolume: totals.data.monthlyVolume, _flagged: stmtFlagged, _reviewQueueId: stmtReviewId, _vertical: resolvedVertical });
     } catch (err: any) {
       await handleAiRouteError(res, err, "statement-analysis", (req as any).user?.role, (req as any).user?.id?.toString());
     }
   });
 
-  app.post("/api/ai/generate-proposal", isAuthenticated, async (req, res) => {
+  app.post("/api/ai/generate-proposal", isDashboardUser, async (req, res) => {
     try {
-      const { dealId, statementData } = req.body;
-      if (!dealId) return res.status(400).json({ message: "dealId required" });
+      const dealId = Number(req.body.dealId);
+      if (!Number.isSafeInteger(dealId) || dealId <= 0) {
+        return res.status(400).json({ message: "Choose a valid deal." });
+      }
+      const deal = await authorizeDealAccess(req, res, dealId);
+      if (!deal) return;
+      if (deal.savingsProposal) {
+        return res.status(409).json({ message: "This deal already has a proposal. Open the existing proposal to review it." });
+      }
+      const entry = z.object({
+        monthlyVolume: z.string().max(32),
+        currentRate: z.string().max(32),
+        avgTicket: z.string().max(32),
+        proposedBasis: z.enum(["all_in", "markup"]),
+        proposedRate: z.string().max(32),
+        proposedPerTransaction: z.string().max(32),
+        proposedPassThrough: z.string().max(32).default(""),
+        proposedMonthlyFees: z.string().max(32),
+        proposedEquipmentMonthly: z.string().max(32),
+        writtenTermsReviewed: z.literal(true),
+      }).strict().safeParse(req.body.quote);
+      if (!entry.success) {
+        return res.status(422).json({ message: "Enter the statement and written quote amounts, then confirm that you reviewed the source terms." });
+      }
 
-      // dealId is body-supplied and bypasses crmObjectAccessGuard — enforce
-      // ownership before any AI call, read, or mutation (#2021).
-      if (!await authorizeDealAccess(req, res, Number(dealId))) return;
-
-      const deal = await storage.getDeal(Number(dealId));
-      if (!deal) return res.status(404).json({ message: "Deal not found" });
+      const amounts = calculateCosts(entry.data);
+      if (amounts.status !== "ok" || amounts.monthlyDifferenceUsd === null || amounts.annualDifferenceUsd === null
+        || amounts.proposedMonthlyUsd === null || amounts.proposedEffectiveRatePct === null) {
+        return res.status(422).json({ message: "Complete all applicable fee lines with verified amounts before saving. Enter zero only where the written quote shows no charge." });
+      }
 
       const contact = deal.contactId ? await storage.getContact(deal.contactId) : null;
-
-      const volume = parseFloat((statementData?.monthlyVolume || deal.totalVolume || "0").toString().replace(/[^0-9.]/g, ""));
-      const effectiveRate = parseFloat((statementData?.effectiveRate || deal.effectiveRate || "3.0").toString().replace(/[^0-9.]/g, ""));
-      const avgTicket = parseFloat((statementData?.avgTicket || deal.avgTicket || "50").toString().replace(/[^0-9.]/g, ""));
-      const currentMonthlyFees = volume * (effectiveRate / 100);
-
-      // Guard: reject proposals when key data is missing to prevent garbage output (#905)
-      if (volume <= 0) {
-        return res.status(400).json({
-          message: "A monthly volume greater than zero is required to generate a proposal. Upload a statement or enter volume manually on the deal before continuing.",
-          code: "insufficient_data",
-        });
-      }
-
-      const { OpenAI } = await import("openai");
-      const openai = new OpenAI({ apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY, baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL });
-
-      // Load configurable pricing rules from system_settings (#1401)
-      const storedPricingRules = await storage.getSystemSetting("ai_pricing_rules");
-      const pricingRules = {
-        discountRangeLow: 20, discountRangeHigh: 30,
-        targetMarginBpsLow: 15, targetMarginBpsHigh: 25,
-        maxSavingsPercent: 40,
-        ...(typeof storedPricingRules === "object" && storedPricingRules !== null ? storedPricingRules as object : {}),
-      } as Record<string, number>;
-
-      const proposalMessages = [
-        {
-          role: "system" as const,
-          content: `You are Liberty Bancard's AI Pricing Strategist. Generate a competitive savings proposal for a merchant.
-
-BUSINESS CONTEXT:
-- Liberty Bancard is a merchant payment processor offering better rates
-- Goal: Show the merchant EXACTLY where they save and how much per year
-- Pricing should be ${pricingRules.discountRangeLow}-${pricingRules.discountRangeHigh}% lower than their current processing fees
-- Liberty Bancard still needs healthy margin (target ${pricingRules.targetMarginBpsLow}-${pricingRules.targetMarginBpsHigh} basis points net profit on volume)
-- Never claim more than ${pricingRules.maxSavingsPercent}% savings (keeps claims credible and compliant)
-- Generate THREE pricing plans the sales rep can present
-
-PLAN TYPES:
-1. "Cash Discount / Compliant Surcharging" - Merchant effectively pays 0% processing. Customer pays a small service fee at point of sale. Liberty Bancard earns from the surcharge program management fee.
-2. "Interchange Plus" - Transparent pricing: interchange cost + small fixed markup. Merchant still saves significantly vs their current tiered/bundled pricing. This is the "honest" plan.
-3. "Tiered Reduction" - Simplified tiered pricing but with rates 20-30% lower than current. Good for merchants who want simplicity.
-
-RULES:
-- All savings must be realistic and mathematically sound
-- Include disclaimer: "Eligibility, underwriting, card brand rules, and applicable laws apply. Savings estimates based on statement data provided. Actual results may vary."
-- Never promise exact savings without full underwriting
-- Be specific with dollar amounts
-- Include strong urgency CTAs
-
-Return valid JSON with this exact structure:
-{
-  "merchantName": "string",
-  "currentState": {
-    "monthlyVolume": number,
-    "effectiveRate": "string (e.g. 3.2%)",
-    "monthlyFees": number,
-    "annualFees": number,
-    "avgTicket": number,
-    "topIssues": ["string array of 3-5 specific fee problems found"]
-  },
-  "plans": [
-    {
-      "name": "Cash Discount / Compliant Surcharging",
-      "shortName": "cashDiscount",
-      "headline": "string - compelling one-liner",
-      "effectiveRate": "string (e.g. 0.00%)",
-      "monthlyFees": number,
-      "monthlySavings": number,
-      "annualSavings": number,
-      "savingsPercent": number,
-      "howItWorks": "string - 2-3 sentence explanation",
-      "pros": ["string array"],
-      "cons": ["string array"],
-      "bestFor": "string",
-      "libertyMarginBps": number,
-      "libertyMonthlyRevenue": number
-    },
-    {
-      "name": "Interchange Plus",
-      "shortName": "interchangePlus",
-      "headline": "string",
-      "effectiveRate": "string",
-      "monthlyFees": number,
-      "monthlySavings": number,
-      "annualSavings": number,
-      "savingsPercent": number,
-      "howItWorks": "string",
-      "pros": ["string array"],
-      "cons": ["string array"],
-      "bestFor": "string",
-      "libertyMarginBps": number,
-      "libertyMonthlyRevenue": number
-    },
-    {
-      "name": "Tiered Reduction",
-      "shortName": "tieredReduction",
-      "headline": "string",
-      "effectiveRate": "string",
-      "monthlyFees": number,
-      "monthlySavings": number,
-      "annualSavings": number,
-      "savingsPercent": number,
-      "howItWorks": "string",
-      "pros": ["string array"],
-      "cons": ["string array"],
-      "bestFor": "string",
-      "libertyMarginBps": number,
-      "libertyMonthlyRevenue": number
-    }
-  ],
-  "recommendedPlan": "shortName of best plan for this merchant",
-  "recommendedReason": "string - why this plan is best",
-  "urgencyCtas": ["3 strong CTA messages to close the deal ASAP"],
-  "complianceDisclaimer": "string",
-  "feeBreakdown": {
-    "currentInterchange": "string estimate",
-    "currentMarkup": "string estimate",
-    "currentMonthlyFees": "string estimate",
-    "currentPciFees": "string estimate",
-    "hiddenFees": ["string array of fees they're overpaying"]
-  }
-}`
+      const month = new Date();
+      const planName = entry.data.proposedBasis === "markup" ? "Written interchange-plus quote" : "Written all-in quote";
+      const proposal: ProposalData = {
+        merchantName: contact?.companyName || "Your business",
+        generatedAt: month.toISOString(),
+        currentState: {
+          monthlyVolume: Number(entry.data.monthlyVolume.trim().replace(/,/g, "")),
+          effectiveRate: `${entry.data.currentRate.trim()}%`,
+          monthlyFees: amounts.currentMonthlyUsd,
+          annualFees: Math.round(amounts.currentMonthlyUsd * 1200) / 100,
+          avgTicket: Number(entry.data.avgTicket.trim().replace(/,/g, "")),
+          topIssues: [],
         },
-        {
-          role: "user" as const,
-          content: `Generate a savings proposal for this merchant:
-Merchant: ${contact?.companyName || contact?.firstName + " " + contact?.lastName || "Unknown Business"}
-Industry: ${contact?.vertical || "General Retail"}
-Monthly Volume: $${volume.toLocaleString()}
-Current Effective Rate: ${effectiveRate}%
-Current Monthly Fees: $${currentMonthlyFees.toFixed(2)}
-Average Ticket: $${avgTicket.toFixed(2)}
-Current Provider: ${contact?.currentProvider || "Unknown"}
-Additional Statement Data: ${statementData ? JSON.stringify(statementData) : "None provided"}
-Notes: ${deal.notes || "None"}`
-        }
-      ];
-      const { completion, flagged: proposalFlagged, reviewQueueId: proposalReviewId } = await logAiCall(
-        {
-          triggerType: "proposal",
-          actorType: (req as any).user?.role || "agent",
-          actorId: (req as any).user?.id?.toString(),
-          rawPrompt: JSON.stringify(proposalMessages),
-        },
-        () => openai.chat.completions.create({
-          model: "gpt-5",
-          messages: proposalMessages,
-          max_completion_tokens: 8000,
-        }));
-
-      const raw = completion.choices[0]?.message?.content || "";
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        return res.status(500).json({ message: "Failed to generate structured proposal" });
-      }
-
-      let proposal: any;
-      try {
-        proposal = JSON.parse(jsonMatch[0]);
-      } catch (parseErr) {
-        return res.status(500).json({ message: "AI returned malformed JSON. Please try again." });
-      }
-
-      if (!proposal.plans || !Array.isArray(proposal.plans) || proposal.plans.length === 0) {
-        return res.status(500).json({ message: "Proposal missing required plan data. Please try again." });
-      }
-
-      for (const plan of proposal.plans) {
-        plan.monthlySavings = typeof plan.monthlySavings === "number" ? plan.monthlySavings : 0;
-        plan.annualSavings = typeof plan.annualSavings === "number" ? plan.annualSavings : plan.monthlySavings * 12;
-        plan.savingsPercent = typeof plan.savingsPercent === "number" ? plan.savingsPercent : 0;
-        plan.libertyMarginBps = typeof plan.libertyMarginBps === "number" ? plan.libertyMarginBps : 0;
-        plan.libertyMonthlyRevenue = typeof plan.libertyMonthlyRevenue === "number" ? plan.libertyMonthlyRevenue : 0;
-      }
-
-      if (!proposal.currentState) {
-        proposal.currentState = { monthlyVolume: volume, effectiveRate: `${effectiveRate}%`, monthlyFees: currentMonthlyFees, annualFees: currentMonthlyFees * 12, avgTicket, topIssues: [] };
-      }
-
-      proposal.generatedAt = new Date().toISOString();
-      proposal.dealId = deal.id;
-
-      const bestPlan = proposal.plans?.find((p: any) => p.shortName === proposal.recommendedPlan) || proposal.plans?.[0];
-
-      const crypto = await import("crypto");
-      const proposalToken = deal.proposalToken || crypto.randomBytes(24).toString("hex");
-
-      await storage.updateDeal(deal.id, {
-        savingsProposal: proposal,
-        proposalGeneratedAt: new Date(),
-        proposalToken,
-        proposalStatus: "generated",
-        recommendedPath: bestPlan?.name || deal.recommendedPath,
-        effectiveRate: deal.effectiveRate || `${effectiveRate}%`,
-        totalVolume: deal.totalVolume || `$${volume.toLocaleString()}`,
-        totalFees: deal.totalFees || `$${currentMonthlyFees.toFixed(2)}`,
-        avgTicket: deal.avgTicket || `$${avgTicket.toFixed(2)}`,
-        estimatedGrossProfitBps: bestPlan?.libertyMarginBps || deal.estimatedGrossProfitBps,
-        estimatedGrossProfitMonthly: bestPlan?.libertyMonthlyRevenue ? `$${bestPlan.libertyMonthlyRevenue.toFixed(2)}` : deal.estimatedGrossProfitMonthly,
-        lastStatementReviewDate: new Date(),
-      }, { actorType: "ai", actorId: "proposal-generator", userId: null });
-
-      await storage.createAuditLog({
-        action: "proposal_generated",
-        entityType: "deal",
-        entityId: deal.id,
-        actorType: "ai",
-        actorId: "proposal-generator",
-        details: {
-          recommendedPlan: proposal.recommendedPlan,
-          plans: proposal.plans?.map((p: any) => ({ name: p.name, annualSavings: p.annualSavings, savingsPercent: p.savingsPercent })),
-        },
+        plans: [{
+          name: planName,
+          shortName: "written_quote",
+          headline: amounts.direction === "lower" ? "Lower modeled monthly cost" : amounts.direction === "higher" ? "Higher modeled monthly cost" : "Same modeled monthly cost",
+          effectiveRate: `${amounts.proposedEffectiveRatePct}%`,
+          monthlyFees: amounts.proposedMonthlyUsd,
+          monthlySavings: amounts.monthlyDifferenceUsd,
+          annualSavings: amounts.annualDifferenceUsd,
+          savingsPercent: amounts.currentMonthlyUsd === 0 ? 0 : Math.round(amounts.monthlyDifferenceUsd / amounts.currentMonthlyUsd * 1000) / 10,
+          howItWorks: "Calculated from your reviewed statement and written quote at the same monthly card volume.",
+          pros: [],
+          cons: [],
+          bestFor: "A like-for-like fee review",
+        }],
+        recommendedPlan: "written_quote",
+        recommendedReason: "Compare costs and confirm the payment workflow, fees, and equipment terms before proceeding.",
+        recommendedTerminal: "",
+        urgencyCtas: [],
+        complianceDisclaimer: "Comparison uses the entered monthly terms and assumes the same card volume. Review one-time costs, term and exit charges separately. Eligibility and underwriting apply.",
+      };
+      const actorId = String((req.user as any)?.id ?? "");
+      const proposalToken = deal.proposalToken || (await import("node:crypto")).randomBytes(24).toString("hex");
+      const updated = await db.transaction(async (tx) => {
+        const [row] = await tx.update(deals).set({
+          savingsProposal: { ...proposal, pricingBasisVersion: "written-quote-v1", dealId, quoteInputs: entry.data },
+          proposalGeneratedAt: month,
+          proposalToken,
+          proposalStatus: "pending_review",
+          updatedAt: month,
+        }).where(and(eq(deals.id, dealId), isNull(deals.savingsProposal), isNull(deals.archivedAt),
+          sql`${deals.owner} is not distinct from ${deal.owner}`,
+          sql`${deals.contactId} is not distinct from ${deal.contactId}`)).returning({ id: deals.id });
+        if (!row) return false;
+        await auditChange({
+          action: "proposal_generated",
+          entityType: "deal",
+          entityId: deal.id,
+          actorType: "user",
+          actorId,
+          userId: actorId,
+          details: { pricingBasisVersion: "written-quote-v1", basis: entry.data.proposedBasis, decision: "pending_review" },
+        }, tx);
+        return true;
       });
+      if (!updated) return res.status(409).json({ message: "The deal or proposal changed. Reload before continuing." });
 
-      await storage.createNotification({
-        channel: "internal",
-        title: "Savings Proposal Generated",
-        message: `Proposal ready for ${contact?.companyName || contact?.firstName || "Unknown"} - recommended: ${bestPlan?.name || "N/A"}, annual savings: $${bestPlan?.annualSavings?.toLocaleString() || "N/A"}`,
-        type: "info",
-        metadata: { dealId: deal.id, contactId: deal.contactId },
-      });
-
-      res.json({ ...proposal, _flagged: proposalFlagged, _reviewQueueId: proposalReviewId });
-    } catch (err: any) {
-      console.error("Proposal generation error:", err);
-      await handleAiRouteError(res, err, "proposal", (req as any).user?.role, (req as any).user?.id?.toString());
+      res.json({ ...proposal, dealId, pricingBasisVersion: "written-quote-v1" });
+    } catch (err: unknown) {
+      serverError(res, err);
     }
   });
 
@@ -989,7 +876,10 @@ Notes: ${deal.notes || "None"}`
       const { eq } = await import("drizzle-orm");
       const [deal] = await db.select().from(deals).where(eq(deals.proposalToken, token)).limit(1);
 
-      if (!deal || !deal.savingsProposal) return res.status(404).json({ message: "Proposal not found" });
+      if (!deal || !deal.savingsProposal || deal.archivedAt
+        || ((deal.savingsProposal as { pricingBasisVersion?: string }).pricingBasisVersion === "written-quote-v1" && !deal.proposalEmailSentAt)) {
+        return res.status(404).json({ message: "Proposal not found" });
+      }
       const contact = deal.contactId ? await storage.getContact(deal.contactId) : null;
       const proposal = deal.savingsProposal as ProposalData;
 
@@ -1058,7 +948,10 @@ Notes: ${deal.notes || "None"}`
       const { eq } = await import("drizzle-orm");
       const [deal] = await db.select().from(deals).where(eq(deals.proposalToken, token)).limit(1);
 
-      if (!deal || !deal.savingsProposal) return res.status(404).json({ message: "Proposal not found" });
+      if (!deal || !deal.savingsProposal || deal.archivedAt
+        || ((deal.savingsProposal as { pricingBasisVersion?: string }).pricingBasisVersion === "written-quote-v1" && !deal.proposalEmailSentAt)) {
+        return res.status(404).json({ message: "Proposal not found" });
+      }
 
       // Idempotent — already accepted
       if (deal.proposalStatus === "accepted") {
@@ -1108,7 +1001,10 @@ Notes: ${deal.notes || "None"}`
       if (!deal.savingsProposal) return res.status(400).json({ message: "No proposal to edit" });
 
       const { plans, recommendedPlan, recommendedReason, recommendedTerminal } = req.body;
-      const existing = deal.savingsProposal as ProposalData;
+      const existing = deal.savingsProposal as ProposalData & { pricingBasisVersion?: string };
+      if (existing.pricingBasisVersion === "written-quote-v1" && (plans !== undefined || recommendedPlan !== undefined)) {
+        return res.status(409).json({ message: "Calculated amounts are fixed to the reviewed written quote." });
+      }
 
       if (plans && Array.isArray(plans)) {
         for (let i = 0; i < plans.length && i < existing.plans.length; i++) {
@@ -1739,7 +1635,7 @@ Based on the above, generate the evidence packet. For the evidenceChecklist, che
         storage.getAiAuditLogs(filters),
         storage.getAiAuditLogTotals(totalsFilters),
       ]);
-      res.json({ logs, totals });
+      res.json({ logs: logs.map(aiAuditForDisplay), totals });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1782,7 +1678,7 @@ Based on the above, generate the evidence packet. For the evidenceChecklist, che
     try {
       const log = await storage.getAiAuditLog(Number(req.params.id));
       if (!log) return res.status(404).json({ message: "Log not found" });
-      res.json(log);
+      res.json(aiAuditForDisplay(log));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1797,6 +1693,7 @@ Based on the above, generate the evidence packet. For the evidenceChecklist, che
 
       const log = await storage.getAiAuditLog(Number(req.params.id));
       if (!log) return res.status(404).json({ message: "Log not found" });
+      if (isProtectedAiAuditTrigger(log.triggerType)) return res.status(403).json({ message: "This analysis cannot be replayed." });
       if (!log.rawPrompt) return res.status(400).json({ message: "No raw prompt stored for this log entry. Replay requires prompt storage." });
 
       const { OpenAI } = await import("openai");

@@ -1,15 +1,15 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams } from "wouter";
 import { SEO } from "@/components/SEO";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { CALC_PATH } from "@shared/public-cost-calculator";
 import {
   Loader2, CheckCircle, ArrowRight, UploadCloud, Calculator,
-  FileText, Star, DollarSign, TrendingDown, ArrowLeft,
+  FileText, Star, DollarSign, ArrowLeft,
 } from "lucide-react";
 
 interface OrgBranding {
@@ -21,20 +21,6 @@ interface OrgBranding {
 }
 
 type ViewMode = "landing" | "get-started" | "upload" | "calculator" | "success";
-
-const INDUSTRIES = [
-  { value: "restaurant", label: "Restaurant / Food Service", avgRate: 3.2 },
-  { value: "retail", label: "Retail / Brick & Mortar", avgRate: 2.9 },
-  { value: "healthcare", label: "Healthcare / Medical", avgRate: 3.1 },
-  { value: "salon", label: "Salon / Spa / Beauty", avgRate: 3.3 },
-  { value: "auto", label: "Auto Repair / Automotive", avgRate: 3.4 },
-  { value: "professional", label: "Professional Services", avgRate: 3.5 },
-  { value: "ecommerce", label: "E-Commerce / Online", avgRate: 3.6 },
-  { value: "construction", label: "Construction / Trades", avgRate: 3.4 },
-  { value: "other", label: "Other", avgRate: 3.2 },
-];
-
-const LIBERTY_RATE = 1.95;
 
 export default function PartnerBrandedPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -56,12 +42,6 @@ export default function PartnerBrandedPage() {
   // Idempotency key for statement upload: generated once per mount, reused on retry, rotated on success.
   const [uploadIdempotencyKey, setUploadIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
-  // Calculator state
-  const [calcVolume, setCalcVolume] = useState("");
-  const [calcRate, setCalcRate] = useState("");
-  const [calcTicket, setCalcTicket] = useState("");
-  const [calcIndustry, setCalcIndustry] = useState("restaurant");
-
   useEffect(() => {
     if (!slug) return;
     fetch(`/api/partner-org/${slug}/branding`)
@@ -72,22 +52,6 @@ export default function PartnerBrandedPage() {
 
   const primaryColor = org?.primaryColor || "#2563eb";
 
-  const savings = useMemo(() => {
-    const volume = parseFloat(calcVolume) || 0;
-    const rate = parseFloat(calcRate) || 0;
-    const ticket = parseFloat(calcTicket) || 0;
-    if (volume === 0) return null;
-    const industryData = INDUSTRIES.find(i => i.value === calcIndustry) || INDUSTRIES[0];
-    const effectiveRate = rate > 0 ? rate : industryData.avgRate;
-    if (effectiveRate <= LIBERTY_RATE) return null;
-    const currentFees = Math.round(volume * effectiveRate / 100);
-    const libertyFees = Math.round(volume * LIBERTY_RATE / 100);
-    const monthly = currentFees - libertyFees;
-    const txns = ticket > 0 ? Math.round(volume / ticket) : null;
-    return { currentFees, libertyFees, monthly, annual: monthly * 12, effectiveRate, txns };
-  }, [calcVolume, calcRate, calcTicket, calcIndustry]);
-
-  // One key per attempt; kept across network errors so a retry is a replay, rotated after any server answer.
   const submissionKey = useRef<string | null>(null);
   const handleSubmit = async () => {
     if (!form.firstName || !form.email || !form.phone) {
@@ -282,7 +246,7 @@ export default function PartnerBrandedPage() {
             {/* Feature cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-14">
               {[
-                { icon: Calculator, title: "Instant Savings Estimate", desc: "Enter your volume and current rate — see your savings in seconds.", action: () => setView("calculator"), cta: "Try Calculator" },
+                { icon: Calculator, title: "Compare processing costs", desc: "Use a recent statement and a written quote to compare fees.", action: () => setView("calculator"), cta: "Try Calculator" },
                 { icon: FileText, title: "Statement Review", desc: "Upload your current processor statement and we'll find every hidden fee.", action: () => setView("upload"), cta: "Upload Statement" },
                 { icon: CheckCircle, title: "Guided Switch", desc: "We walk you through the transition step by step and review your agreement terms with you.", action: () => setView("get-started"), cta: "Get Started" },
               ].map(({ icon: Icon, title, desc, action, cta }) => (
@@ -345,157 +309,24 @@ export default function PartnerBrandedPage() {
                 {org.name}
               </div>
               <h2 className="text-3xl font-bold text-gray-900 mb-2">Savings Calculator</h2>
-              <p className="text-gray-500 text-sm">Enter your processing details to see how much you could save.</p>
+              <p className="text-gray-500 text-sm">Compare what you pay today with the terms in a written quote.</p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Input card */}
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-6 space-y-5">
-                  <h3 className="font-semibold text-gray-900">Your Processing Details</h3>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="calc-volume">Monthly Card Volume ($)</Label>
-                    <div className="relative">
-                      <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                      <Input
-                        id="calc-volume"
-                        type="number"
-                        inputMode="decimal"
-                        placeholder="e.g. 25,000"
-                        value={calcVolume}
-                        onChange={e => setCalcVolume(e.target.value)}
-                        className="pl-9"
-                        data-testid="input-calc-volume"
-                      />
-                    </div>
-                    <p className="text-xs text-gray-400">Total credit/debit card sales per month</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="calc-ticket">Average Ticket Size ($) <span className="text-gray-400">(optional)</span></Label>
-                    <div className="relative">
-                      <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                      <Input
-                        id="calc-ticket"
-                        type="number"
-                        inputMode="decimal"
-                        placeholder="e.g. 45"
-                        value={calcTicket}
-                        onChange={e => setCalcTicket(e.target.value)}
-                        className="pl-9"
-                        data-testid="input-calc-ticket"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="calc-rate">Current Effective Rate (%) <span className="text-gray-400">(optional)</span></Label>
-                    <Input
-                      id="calc-rate"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      placeholder="e.g. 3.2"
-                      value={calcRate}
-                      onChange={e => setCalcRate(e.target.value)}
-                      data-testid="input-calc-rate"
-                    />
-                    <p className="text-xs text-gray-400">Leave blank to use your industry average</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Industry</Label>
-                    <Select value={calcIndustry} onValueChange={setCalcIndustry}>
-                      <SelectTrigger data-testid="select-calc-industry">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {INDUSTRIES.map(ind => (
-                          <SelectItem key={ind.value} value={ind.value}>
-                            {ind.label} (avg {ind.avgRate}%)
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Results card */}
-              <div className="space-y-5">
-                {savings ? (
-                  <>
-                    <Card className="border-0 shadow-sm" style={{ borderTop: `3px solid ${primaryColor}` }}>
-                      <CardContent className="p-6 space-y-4">
-                        <h3 className="font-semibold text-gray-900">Your Estimated Savings</h3>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="bg-gray-50 rounded-lg p-4">
-                            <p className="text-xs text-gray-500 mb-1">Current Monthly Fees</p>
-                            <p className="text-2xl font-bold text-gray-900">${savings.currentFees.toLocaleString()}</p>
-                            <p className="text-xs text-gray-400">at {savings.effectiveRate}%</p>
-                          </div>
-                          <div className="bg-gray-50 rounded-lg p-4">
-                            <p className="text-xs text-gray-500 mb-1">With Liberty Bancard*</p>
-                            <p className="text-2xl font-bold text-green-600">${savings.libertyFees.toLocaleString()}</p>
-                            <p className="text-xs text-gray-400">at ~{LIBERTY_RATE}%</p>
-                          </div>
-                        </div>
-                        <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-center" data-testid="result-savings-summary">
-                          <div className="flex items-center justify-center gap-2 mb-1">
-                            <TrendingDown className="w-4 h-4 text-green-600" />
-                            <p className="text-sm font-semibold text-green-700">Estimated Monthly Savings</p>
-                          </div>
-                          <p className="text-3xl font-bold text-green-600" data-testid="text-calc-monthly-savings">
-                            ${savings.monthly.toLocaleString()}
-                          </p>
-                          <p className="text-sm font-semibold text-green-600/80 mt-1" data-testid="text-calc-annual-savings">
-                            ${savings.annual.toLocaleString()} per year
-                          </p>
-                          {savings.txns && (
-                            <p className="text-xs text-gray-400 mt-2">~{savings.txns.toLocaleString()} transactions/month</p>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-gray-400 leading-relaxed">
-                          *Illustrative estimate. Actual rates depend on card mix, transaction types, and underwriting. No savings claims without a statement review.
-                        </p>
-                      </CardContent>
-                    </Card>
-
-                    <button
-                      className={`${brandedBtn} w-full py-3`}
-                      style={{ backgroundColor: primaryColor }}
-                      onClick={() => setView("get-started")}
-                      data-testid="button-calc-cta"
-                    >
-                      Get My Exact Savings Analysis <ArrowRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      className="w-full text-sm text-gray-500 underline hover:text-gray-700 text-center"
-                      onClick={() => setView("upload")}
-                      data-testid="button-calc-upload"
-                    >
-                      Or upload your statement for an exact breakdown
-                    </button>
-                  </>
-                ) : (
-                  <Card className="border-0 shadow-sm h-full" data-testid="card-calc-empty">
-                    <CardContent className="p-8 text-center flex flex-col items-center justify-center h-full min-h-[280px]">
-                      <div
-                        className="w-14 h-14 rounded-full flex items-center justify-center mb-4"
-                        style={{ backgroundColor: `${primaryColor}15` }}
-                      >
-                        <Calculator className="w-7 h-7" style={{ color: primaryColor }} />
-                      </div>
-                      <h3 className="text-lg font-semibold text-gray-900 mb-2">Enter Your Details</h3>
-                      <p className="text-sm text-gray-500">
-                        Fill in your monthly card volume to see how much you could save with Liberty Bancard's interchange-plus pricing.
-                      </p>
-                    </CardContent>
-                  </Card>
-                )}
-              </div>
-            </div>
+            <Card className="mx-auto max-w-xl border-0 shadow-sm">
+              <CardContent className="space-y-4 p-6">
+                <p className="text-sm text-muted-foreground">
+                  Use a recent statement and a written quote to compare monthly costs, including transaction, software and equipment charges.
+                </p>
+                <a href={`${CALC_PATH}?${new URLSearchParams({utm_source: "partner_portal", utm_campaign: org.slug})}`}
+                  className={`${brandedBtn} w-full py-3`} style={{ backgroundColor: primaryColor }} data-testid="link-partner-written-quote">
+                  Compare a written quote <ArrowRight className="h-4 w-4" />
+                </a>
+                <div className="flex flex-wrap gap-3">
+                  <Button variant="outline" onClick={() => setView("upload")}>Request a statement review</Button>
+                  <Button variant="outline" onClick={() => setView("get-started")}>Request a quote</Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
 

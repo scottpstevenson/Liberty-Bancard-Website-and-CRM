@@ -283,15 +283,15 @@ export default function ProposalViewer() {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="text-center p-3 rounded-lg border bg-emerald-50 border-emerald-100">
-                        <div className="text-xs text-slate-500">Monthly Savings</div>
+                        <div className="text-xs text-slate-500">{plan.monthlySavings < 0 ? "Additional monthly cost" : "Monthly savings"}</div>
                         <div className="text-lg font-bold text-emerald-600" data-testid={`text-pub-monthly-savings-${plan.shortName}`}>
-                          {formatCurrency(plan.monthlySavings)}
+                          {formatCurrency(Math.abs(plan.monthlySavings))}
                         </div>
                       </div>
                       <div className="text-center p-3 rounded-lg border bg-emerald-50 border-emerald-100">
-                        <div className="text-xs text-slate-500">Annual Savings</div>
+                        <div className="text-xs text-slate-500">{plan.annualSavings < 0 ? "Additional annual cost" : "Annual savings"}</div>
                         <div className="text-lg font-bold text-emerald-600" data-testid={`text-pub-annual-savings-${plan.shortName}`}>
-                          {formatCurrency(plan.annualSavings)}
+                          {formatCurrency(Math.abs(plan.annualSavings))}
                         </div>
                       </div>
                     </div>
@@ -299,7 +299,7 @@ export default function ProposalViewer() {
                     <div className="text-center">
                       <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 gap-1">
                         <TrendingDown className="w-3 h-3" />
-                        {plan.savingsPercent}% Lower Fees
+                        {plan.savingsPercent === 0 ? "Same modeled fees" : `${Math.abs(plan.savingsPercent)}% ${plan.savingsPercent < 0 ? "higher" : "lower"} fees`}
                       </Badge>
                     </div>
 

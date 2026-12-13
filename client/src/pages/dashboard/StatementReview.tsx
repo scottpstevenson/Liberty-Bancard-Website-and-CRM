@@ -1,3 +1,4 @@
+import { EMPTY_CALC_INPUTS, type CalcInputs } from "@shared/public-cost-calculator";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState,useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -626,6 +627,7 @@ interface PlanData {
 }
 
 interface Proposal {
+  pricingBasisVersion?: string;
   merchantName: string;
   generatedAt: string;
   dealId: number;
@@ -680,10 +682,13 @@ const planColors: Record<string, string> = {
 export default function StatementReview() {
   const { toast } = useToast();
   const [selectedDealId, setSelectedDealId] = useState<string>("");
-  const [manualVolume, setManualVolume] = useState("");
-  const [manualRate, setManualRate] = useState("");
-  const [manualTicket, setManualTicket] = useState("");
-  const [manualVertical, setManualVertical] = useState("");
+  const [quote, setQuote] = useState<CalcInputs>(EMPTY_CALC_INPUTS);
+  const [writtenTermsReviewed, setWrittenTermsReviewed] = useState(false);
+  const editQuote = (field: keyof CalcInputs, value: string) => {
+    setQuote(current => ({ ...current, [field]: value }));
+    setWrittenTermsReviewed(false);
+  };
+
   const [activeProposal, setActiveProposal] = useState<Proposal | null>(null);
 
   const { data: dealsRes, isLoading: dealsLoading } = useQuery<{ data: Deal[]; total: number }>({
@@ -750,7 +755,7 @@ export default function StatementReview() {
   };
 
   const generateMutation = useMutation({
-    mutationFn: async (params: { dealId: number; statementData?: any }) => {
+    mutationFn: async (params: { dealId: number; quote: CalcInputs & { writtenTermsReviewed: boolean } }) => {
       const res = await apiRequest("POST", "/api/ai/generate-proposal", params);
       return res.json();
     },
@@ -761,7 +766,7 @@ export default function StatementReview() {
       }
       setActiveProposal(data);
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Proposal Generated", description: `Savings proposal ready for ${data.merchantName}` });
+      toast({ title: "Proposal saved for review", description: `Written quote comparison for ${data.merchantName}` });
     },
     onError: (err: Error) => {
       toast({ title: "Generation Failed", description: err.message, variant: "destructive" });
@@ -775,12 +780,7 @@ export default function StatementReview() {
     }
     generateMutation.mutate({
       dealId: Number(selectedDealId),
-      statementData: (manualVolume || manualVertical) ? {
-        monthlyVolume: manualVolume || undefined,
-        effectiveRate: manualRate || undefined,
-        avgTicket: manualTicket || undefined,
-        vertical: manualVertical || undefined,
-      } : undefined,
+      quote: { ...quote, writtenTermsReviewed },
     });
   };
 
@@ -806,7 +806,7 @@ export default function StatementReview() {
           Statement Review & Savings Proposals
         </PageTitle>
         <p className="text-muted-foreground">
-          Analyze merchant statements and generate competitive pricing proposals with real savings breakdowns.
+          Review merchant statements and prepare a cost comparison from written pricing terms.
         </p>
       </div>
 
@@ -824,7 +824,7 @@ export default function StatementReview() {
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label>Select Deal</Label>
-              <Select value={selectedDealId} onValueChange={setSelectedDealId}>
+              <Select value={selectedDealId} onValueChange={(value) => { setSelectedDealId(value); setQuote(EMPTY_CALC_INPUTS); setWrittenTermsReviewed(false); }}>
                 <SelectTrigger data-testid="select-deal">
                   <SelectValue placeholder="Choose a deal..." />
                 </SelectTrigger>
@@ -838,55 +838,44 @@ export default function StatementReview() {
               </Select>
             </div>
 
+            <p className="text-sm text-muted-foreground">Use a recent statement and a written quote. Enter 0 only for charges that are explicitly absent.</p>
             <div className="space-y-2">
-              <Label>Merchant Vertical</Label>
-              <Select value={manualVertical} onValueChange={(v) => setManualVertical(v === "_none" ? "" : v)}>
-                <SelectTrigger data-testid="select-proposal-vertical">
-                  <SelectValue placeholder="Select vertical (optional)" />
-                </SelectTrigger>
+              <Label htmlFor="proposal-price-basis">Written quote type</Label>
+              <Select value={quote.proposedBasis} onValueChange={value => editQuote("proposedBasis", value)}>
+                <SelectTrigger id="proposal-price-basis"><SelectValue placeholder="Choose the pricing basis" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="_none">No vertical</SelectItem>
-                  {["Restaurant", "Retail", "Healthcare", "Dental", "Med Spa", "Auto Repair", "Salon/Beauty", "Gym/Fitness", "Hotel/Lodging", "Landscaping", "Construction", "Legal"].map(v => (
-                    <SelectItem key={v} value={v} data-testid={`option-proposal-vertical-${v.toLowerCase().replace(/\W+/g, "-")}`}>{v}</SelectItem>
-                  ))}
+                  <SelectItem value="all_in">All-in pricing</SelectItem>
+                  <SelectItem value="markup">Interchange-plus markup</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-
-            <div className="space-y-2">
-              <Label>Monthly Volume ($)</Label>
-              <Input
-                placeholder="e.g. 50000"
-                value={manualVolume}
-                onChange={(e) => setManualVolume(e.target.value)}
-                data-testid="input-proposal-volume"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>Effective Rate (%)</Label>
-                <Input
-                  placeholder="e.g. 3.2"
-                  value={manualRate}
-                  onChange={(e) => setManualRate(e.target.value)}
-                  data-testid="input-proposal-rate"
-                />
+            {([
+              ["monthlyVolume", "Monthly card volume ($)", "input-proposal-volume"],
+              ["currentRate", "Current effective rate (%)", "input-proposal-rate"],
+              ["avgTicket", "Average ticket ($), if per-transaction fees apply", "input-proposal-ticket"],
+              ["proposedRate", "Written quote rate or markup (%)", "input-proposal-quote-rate"],
+              ["proposedPerTransaction", "Per-transaction charge ($)", "input-proposal-quote-per-txn"],
+              ["proposedMonthlyFees", "Recurring service and software charges ($/month)", "input-proposal-quote-monthly"],
+              ["proposedEquipmentMonthly", "Equipment charges ($/month)", "input-proposal-quote-equipment"],
+              ...(quote.proposedBasis === "markup"
+                ? [["proposedPassThrough", "Card-network costs ($/month)", "input-proposal-quote-network"] as const]
+                : []),
+            ] as const).map(([field, label, testId]) => (
+              <div key={field} className="space-y-2">
+                <Label htmlFor={testId}>{label}</Label>
+                <Input id={testId} value={quote[field]} onChange={event => editQuote(field, event.target.value)}
+                  inputMode="decimal" maxLength={32} data-testid={testId} />
               </div>
-              <div className="space-y-2">
-                <Label>Avg Ticket ($)</Label>
-                <Input
-                  placeholder="e.g. 45"
-                  value={manualTicket}
-                  onChange={(e) => setManualTicket(e.target.value)}
-                  data-testid="input-proposal-ticket"
-                />
-              </div>
-            </div>
+            ))}
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={writtenTermsReviewed} onChange={event => setWrittenTermsReviewed(event.target.checked)} />
+              I verified these inputs against the statement and written quote.
+            </label>
 
             <Button
               className="w-full gap-2"
               onClick={handleGenerate}
-              disabled={generateMutation.isPending || !selectedDealId}
+              disabled={generateMutation.isPending || !selectedDealId || !writtenTermsReviewed}
               data-testid="button-generate-proposal"
             >
               {generateMutation.isPending ? (
@@ -897,7 +886,7 @@ export default function StatementReview() {
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  Generate Savings Proposal
+                  Save proposal for review
                 </>
               )}
             </Button>
@@ -1127,7 +1116,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             <Star className="w-3 h-3" />
             Recommended: {recommended?.name}
           </Badge>
-          {dealId && !editing && (
+          {dealId && !editing && proposal.pricingBasisVersion !== "written-quote-v1" && (
             <Button
               size="sm"
               variant="outline"
@@ -1382,15 +1371,15 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="text-center p-2 rounded-md border">
-                    <div className="text-xs text-muted-foreground">Monthly Savings</div>
+                    <div className="text-xs text-muted-foreground">{plan.monthlySavings < 0 ? "Additional monthly cost" : "Monthly savings"}</div>
                     <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid={`text-monthly-savings-${plan.shortName}`}>
-                      {formatCurrency(plan.monthlySavings)}
+                      {formatCurrency(Math.abs(plan.monthlySavings))}
                     </div>
                   </div>
                   <div className="text-center p-2 rounded-md border">
-                    <div className="text-xs text-muted-foreground">Annual Savings</div>
+                    <div className="text-xs text-muted-foreground">{plan.annualSavings < 0 ? "Additional annual cost" : "Annual savings"}</div>
                     <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid={`text-annual-savings-${plan.shortName}`}>
-                      {formatCurrency(plan.annualSavings)}
+                      {formatCurrency(Math.abs(plan.annualSavings))}
                     </div>
                   </div>
                 </div>
@@ -1398,7 +1387,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 <div className="text-center">
                   <Badge variant="secondary" className="text-sm gap-1">
                     <TrendingDown className="w-3 h-3" />
-                    {plan.savingsPercent}% Lower Fees
+                    {plan.savingsPercent === 0 ? "Same modeled fees" : `${Math.abs(plan.savingsPercent)}% ${plan.savingsPercent < 0 ? "higher" : "lower"} fees`}
                   </Badge>
                 </div>
 

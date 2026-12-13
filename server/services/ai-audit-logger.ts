@@ -77,6 +77,10 @@ export function classifyAiError(err: unknown): AiErrorInfo {
  * call. Safe to fire-and-forget (errors are swallowed so the caller can still
  * return a user-friendly response).
  */
+export function isProtectedAiAuditTrigger(triggerType: string): boolean {
+  return triggerType === "statement-analysis" || triggerType === "proposal";
+}
+
 export async function logAiCredentialError(params: {
   triggerType: AiTriggerType;
   actorType?: string;
@@ -93,7 +97,9 @@ export async function logAiCredentialError(params: {
       completionTokens: 0,
       costCents: 0,
       responseSummary: null,
-      error: `[${params.triggerType}] ${params.error}`,
+      error: isProtectedAiAuditTrigger(params.triggerType)
+        ? `[${params.triggerType}] Provider authentication or quota error`
+        : `[${params.triggerType}] ${params.error}`,
       durationMs: 0,
       promptHash: null,
       confidenceScore: 0,
@@ -452,6 +458,8 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
   params: LogAiCallParams,
   callFn: () => Promise<T>
 ): Promise<AiGovernanceResult<T>> {
+  const protectedContent = isProtectedAiAuditTrigger(params.triggerType);
+  const rawPrompt = protectedContent ? null : params.rawPrompt || null;
   // ── Kill switch gate ────────────────────────────────────────────────────────
   const paused = await isAiPaused();
   if (paused) {
@@ -476,9 +484,9 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
     // Refund the pre-reservation so failed calls don't exhaust the daily cap.
     reconcileRedisSpend(-reservationCents);
 
-    const error = err?.message || String(err);
+    const error = protectedContent ? `Provider request failed (${classifyAiError(err).kind})` : err?.message || String(err);
     const durationMs = params.durationMs ?? (Date.now() - start);
-    const promptHash = params.rawPrompt ? hashPrompt(params.rawPrompt) : undefined;
+    const promptHash = rawPrompt ? hashPrompt(rawPrompt) : undefined;
 
     db.insert(aiAuditLogs).values({
       triggerType: params.triggerType,
@@ -488,13 +496,13 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
       promptTokens: params.promptTokens || 0,
       completionTokens: params.completionTokens || 0,
       costCents: params.costCents || 0,
-      responseSummary: params.responseSummary || null,
+      responseSummary: protectedContent ? null : params.responseSummary || null,
       error,
       durationMs,
       promptHash: promptHash || null,
       confidenceScore: 0,
       flagged: false,
-      rawPrompt: params.rawPrompt || null,
+      rawPrompt,
       rawResponse: null,
     }).catch(logErr => console.error("[AI Audit] Failed to write error log:", logErr));
 
@@ -511,9 +519,9 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
   reconcileRedisSpend(Math.round(costCents) - reservationCents);
   const content = result.choices?.[0]?.message?.content;
   const finishReason = result.choices?.[0]?.finish_reason;
-  const responseSummary = params.responseSummary ?? summarizeResponse(content);
+  const responseSummary = protectedContent ? null : params.responseSummary ?? summarizeResponse(content);
 
-  const promptHash = params.rawPrompt ? hashPrompt(params.rawPrompt) : undefined;
+  const promptHash = rawPrompt ? hashPrompt(rawPrompt) : undefined;
   const confidenceScore = scoreConfidence(content, finishReason, promptTokens, completionTokens);
   const flagged = confidenceScore < _confidenceThreshold;
 
@@ -526,13 +534,13 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
     completionTokens,
     costCents,
     responseSummary,
-    error: params.error || null,
+    error: protectedContent ? null : params.error || null,
     durationMs,
     promptHash: promptHash || null,
     confidenceScore,
     flagged,
-    rawPrompt: params.rawPrompt || null,
-    rawResponse: content || null,
+    rawPrompt,
+    rawResponse: protectedContent ? null : content || null,
   }).returning().catch(logErr => {
     console.error("[AI Audit] Failed to write log:", logErr);
     return [];

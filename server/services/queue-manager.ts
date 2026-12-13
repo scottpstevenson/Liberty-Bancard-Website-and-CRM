@@ -4771,11 +4771,11 @@ export async function runStatementBlueprintJob(dealId: number): Promise<void> {
     try {
       const { analyzeStatement, analysisErrorDocumentId } = await import("./statement-analyzer");
       documentIdOf = analysisErrorDocumentId;
-      await analyzeStatement(dealId);
+      const totalsVerified = await analyzeStatement(dealId);
 
       // Advance contact lifecycle to STATEMENT_ANALYZED and trigger NBA recompute
       const deal = await storage.getDeal(dealId);
-      if (deal?.contactId) {
+      if (totalsVerified && deal?.contactId) {
         const { onStatementAnalyzed } = await import("./statement-acquisition");
         onStatementAnalyzed(deal.contactId, dealId).catch(err =>
           console.warn(`[Queue:enrichment] onStatementAnalyzed failed for deal #${dealId}:`, err.message),

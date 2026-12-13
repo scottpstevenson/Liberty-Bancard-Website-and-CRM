@@ -66,7 +66,7 @@ export default function WidgetGenerator() {
       <div>
         <PageTitle className="text-2xl font-bold text-foreground">Widget Generator</PageTitle>
         <p className="text-muted-foreground mt-1">
-          Generate an embeddable savings calculator widget for partner websites. Partners paste one script tag and the widget appears automatically.
+          Generate a widget that links visitors to the written-quote calculator and secure statement review. Paste the script tag into the partner site.
         </p>
       </div>
 

@@ -26,7 +26,6 @@ interface ShareData {
   generatedAt: string;
   dealId: number;
   monthlyVolume: number;
-  contactEmail: string | null;
   current: { effectiveRate: string; monthlyFees: number };
   liberty: { effectiveRate: string; monthlyFees: number };
   monthlySavings: number;
@@ -325,14 +324,14 @@ export default function SavingsPage() {
               <div className="absolute top-0 left-0 right-0 h-[3px] bg-accent" aria-hidden="true" />
             <div className="relative space-y-5">
             <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-white">Ready to Start Saving?</h2>
+              <h2 className="text-2xl font-bold text-white">Ready to review your options?</h2>
               <p className="text-white/70 text-sm max-w-sm mx-auto">
-                Lock in these rates today — your application takes about 10 minutes and there's no obligation.
+                Review your written terms with Liberty before submitting a merchant application.
               </p>
             </div>
 
             <a
-              href={`/merchant-application?name=${encodeURIComponent(data.merchantName !== "Your Business" ? data.merchantName : "")}&email=${encodeURIComponent(data.contactEmail ?? "")}&volume=${encodeURIComponent(data.monthlyVolume > 0 ? String(Math.round(data.monthlyVolume)) : "")}&token=${encodeURIComponent(token || "")}`}
+              href="/merchant-application"
               className="inline-flex items-center gap-2 px-8 py-4 bg-emerald-500 hover-elevate active-elevate-2 rounded-md font-bold text-lg text-white"
               data-testid="link-apply-now"
             >

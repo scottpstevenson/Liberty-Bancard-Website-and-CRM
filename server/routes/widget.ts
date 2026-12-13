@@ -1,11 +1,14 @@
 import type { Express } from "express";
+import { CALC_PATH } from "@shared/public-cost-calculator";
 
 const WIDGET_JS = `
 (function () {
   "use strict";
 
   function initWidget(scriptEl) {
+    if (!scriptEl) return;
     var ref = scriptEl.getAttribute("data-ref") || "";
+    var safeRef = /^[a-zA-Z0-9_-]{1,64}$/.test(ref) ? ref : "";
     var theme = scriptEl.getAttribute("data-theme") || "light";
     var containerId = scriptEl.getAttribute("data-container") || "lb-widget";
     var container = document.getElementById(containerId);
@@ -16,171 +19,46 @@ const WIDGET_JS = `
 
     var isDark = theme === "dark";
 
-    var styles = {
-      bg: isDark ? "#1a1a2e" : "#ffffff",
-      border: isDark ? "#334155" : "#e2e8f0",
-      text: isDark ? "#f1f5f9" : "#0f172a",
-      muted: isDark ? "#94a3b8" : "#64748b",
-      primary: "#1d4ed8",
-      primaryText: "#ffffff",
-      inputBg: isDark ? "#0f172a" : "#f8fafc",
-      inputBorder: isDark ? "#475569" : "#cbd5e1",
-      resultBg: isDark ? "#0f172a" : "#f0f9ff",
-      resultBorder: isDark ? "#1e40af" : "#bfdbfe",
-      savingsColor: isDark ? "#34d399" : "#059669",
-      noteColor: isDark ? "#fbbf24" : "#d97706",
-    };
-
-    var html = [
-      '<div id="lb-sc-root" style="',
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;",
-      "background:" + styles.bg + ";",
-      "border:1px solid " + styles.border + ";",
-      "border-radius:12px;",
-      "padding:24px;",
-      "max-width:560px;",
-      "width:100%;",
-      "box-sizing:border-box;",
-      "color:" + styles.text + ";",
-      '">',
-
-      '<div style="margin-bottom:20px;">',
-      '<div style="font-size:18px;font-weight:700;line-height:1.3;margin-bottom:6px;color:' + styles.text + ';">',
-      "How Much Could You Save on Processing?",
-      "</div>",
-      '<div style="font-size:13px;color:' + styles.muted + ';">',
-      "Enter your monthly volume and current rate to see your potential savings.",
-      "</div>",
-      "</div>",
-
-      '<div style="display:flex;flex-direction:column;gap:14px;margin-bottom:18px;">',
-
-      '<div>',
-      '<label style="display:block;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:' + styles.muted + ';margin-bottom:6px;">Monthly Processing Volume ($)</label>',
-      '<input id="lb-sc-volume" type="number" min="0" step="1000" placeholder="e.g. 50000" style="',
-      "width:100%;box-sizing:border-box;padding:10px 14px;border:1px solid " + styles.inputBorder + ";",
-      "border-radius:8px;font-size:15px;background:" + styles.inputBg + ";color:" + styles.text + ";",
-      'outline:none;" />',
-      "</div>",
-
-      '<div>',
-      '<label style="display:block;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:' + styles.muted + ';margin-bottom:6px;">Current Effective Rate (%)</label>',
-      '<input id="lb-sc-rate" type="number" min="0" max="10" step="0.01" placeholder="e.g. 2.9" style="',
-      "width:100%;box-sizing:border-box;padding:10px 14px;border:1px solid " + styles.inputBorder + ";",
-      "border-radius:8px;font-size:15px;background:" + styles.inputBg + ";color:" + styles.text + ";",
-      'outline:none;" />',
-      "</div>",
-
-      "</div>",
-
-      '<button id="lb-sc-btn" style="',
-      "width:100%;padding:12px 20px;",
-      "background:" + styles.primary + ";color:" + styles.primaryText + ";",
-      "border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;",
-      'transition:opacity 0.15s;">',
-      "Calculate My Savings",
-      "</button>",
-
-      '<div id="lb-sc-result" style="display:none;margin-top:18px;"></div>',
-
-      '<div style="margin-top:16px;font-size:10px;color:' + styles.muted + ';text-align:center;">',
-      "Powered by <a href='https://libertybancard.com' target='_blank' rel='noopener' style='color:" + styles.primary + ";text-decoration:none;font-weight:600;'>Liberty Bancard</a>",
-      "</div>",
-
-      "</div>",
-    ].join("");
-
-    container.innerHTML = html;
-
-    var btn = document.getElementById("lb-sc-btn");
-    var resultEl = document.getElementById("lb-sc-result");
-    var volumeEl = document.getElementById("lb-sc-volume");
-    var rateEl = document.getElementById("lb-sc-rate");
-
-    btn.addEventListener("mouseenter", function () { btn.style.opacity = "0.85"; });
-    btn.addEventListener("mouseleave", function () { btn.style.opacity = "1"; });
-
-    btn.addEventListener("click", function () {
-      var volume = parseFloat(volumeEl.value);
-      var rate = parseFloat(rateEl.value);
-
-      if (!volume || volume <= 0 || isNaN(volume)) {
-        volumeEl.style.borderColor = "#ef4444";
-        volumeEl.focus();
-        return;
-      } else {
-        volumeEl.style.borderColor = styles.inputBorder;
-      }
-
-      if (isNaN(rate) || rate < 0) {
-        rateEl.style.borderColor = "#ef4444";
-        rateEl.focus();
-        return;
-      } else {
-        rateEl.style.borderColor = styles.inputBorder;
-      }
-
-      var LIBERTY_RATE = 0.0185;
-      var savings = volume * Math.max(0, rate / 100 - LIBERTY_RATE);
-      var annualSavings = savings * 12;
-
-      var scriptSrc = (scriptEl && scriptEl.src) ? scriptEl.src : "";
-      var widgetOrigin = "";
-      try {
-        widgetOrigin = scriptSrc ? new URL(scriptSrc).origin : window.location.origin;
-      } catch (e) {
-        widgetOrigin = window.location.origin;
-      }
-      var ctaBase = widgetOrigin + "/upload-statement?utm_source=partner-widget&utm_medium=embed&utm_campaign=" + (ref || "partner");
-      if (ref) ctaBase += "&ref=" + encodeURIComponent(ref);
-
-      var resultHtml;
-
-      if (rate / 100 <= LIBERTY_RATE) {
-        resultHtml = [
-          '<div style="background:' + styles.resultBg + ';border:1px solid ' + styles.resultBorder + ';border-radius:10px;padding:18px;">',
-          '<div style="font-size:13px;font-weight:600;color:' + styles.noteColor + ';margin-bottom:6px;">&#9888; You may already be on a competitive rate</div>',
-          '<div style="font-size:13px;color:' + styles.muted + ';margin-bottom:14px;">Your current rate of ' + rate + '% is at or below Liberty\'s illustrative 1.85% interchange-plus benchmark. A free statement review can confirm if you\'re getting the best deal.</div>',
-          '<a href="' + ctaBase + '" target="_blank" rel="noopener" style="',
-          "display:block;text-align:center;padding:11px 18px;",
-          "background:" + styles.primary + ";color:" + styles.primaryText + ";",
-          "border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;",
-          '">Get My Free Analysis</a>',
-          "</div>",
-        ].join("");
-      } else {
-        var fmtMonthly = "$" + savings.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-        var fmtAnnual = "$" + annualSavings.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-        resultHtml = [
-          '<div style="background:' + styles.resultBg + ';border:1px solid ' + styles.resultBorder + ';border-radius:10px;padding:18px;">',
-          '<div style="display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap;">',
-
-          '<div style="flex:1;min-width:130px;text-align:center;background:' + styles.bg + ';border:1px solid ' + styles.border + ';border-radius:8px;padding:14px 10px;">',
-          '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:' + styles.muted + ';margin-bottom:4px;">Monthly Savings</div>',
-          '<div style="font-size:26px;font-weight:700;color:' + styles.savingsColor + ';">' + fmtMonthly + '</div>',
-          '</div>',
-
-          '<div style="flex:1;min-width:130px;text-align:center;background:' + styles.bg + ';border:1px solid ' + styles.border + ';border-radius:8px;padding:14px 10px;">',
-          '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:' + styles.muted + ';margin-bottom:4px;">Annual Savings</div>',
-          '<div style="font-size:26px;font-weight:700;color:' + styles.savingsColor + ';">' + fmtAnnual + '</div>',
-          '</div>',
-
-          '</div>',
-          '<div style="font-size:12px;color:' + styles.muted + ';margin-bottom:14px;">',
-          'Based on switching from ' + rate + '% to Liberty\'s 1.85% illustrative interchange-plus effective rate.',
-          '</div>',
-          '<a href="' + ctaBase + '" target="_blank" rel="noopener" style="',
-          "display:block;text-align:center;padding:11px 18px;",
-          "background:" + styles.primary + ";color:" + styles.primaryText + ";",
-          "border-radius:8px;font-size:14px;font-weight:600;text-decoration:none;",
-          '">Get My Free Analysis &#8594;</a>',
-          "</div>",
-        ].join("");
-      }
-
-      resultEl.innerHTML = resultHtml;
-      resultEl.style.display = "block";
+    var origin = new URL(scriptEl.src || "https://libertybancard.com").origin;
+    var query = new URLSearchParams({
+      utm_source: "partner-widget",
+      utm_medium: "embed",
+      utm_campaign: safeRef || "partner"
     });
+    if (safeRef) query.set("ref", safeRef);
+
+    var panel = document.createElement("section");
+    panel.style.cssText = "font:16px system-ui,sans-serif;box-sizing:border-box;max-width:560px;"
+      + "padding:24px;border-radius:12px;border:1px solid "
+      + (isDark ? "#334155;background:#1a1a2e;color:#f1f5f9;" : "#e2e8f0;background:#fff;color:#0f172a;");
+    var heading = document.createElement("h2");
+    heading.textContent = "Compare processing costs";
+    heading.style.cssText = "font-size:20px;margin:0 0 8px;";
+    panel.appendChild(heading);
+
+    var copy = document.createElement("p");
+    copy.textContent = "Bring a recent statement and a written quote for a side-by-side fee comparison.";
+    copy.style.cssText = "font-size:14px;line-height:1.5;margin:0 0 16px;";
+    panel.appendChild(copy);
+
+    var compare = document.createElement("a");
+    compare.textContent = "Compare a written quote";
+    compare.href = new URL(${JSON.stringify(CALC_PATH)} + "?" + query, origin).href;
+    compare.target = "_blank";
+    compare.rel = "noopener";
+    compare.style.cssText = "display:inline-flex;align-items:center;min-height:44px;"
+      + "margin:0 12px 8px 0;padding:0 14px;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:600;";
+    panel.appendChild(compare);
+
+    var review = document.createElement("a");
+    review.textContent = "Request a free statement review";
+    review.href = new URL("/upload-statement?" + query, origin).href;
+    review.target = "_blank";
+    review.rel = "noopener";
+    review.style.cssText = "display:inline-flex;align-items:center;min-height:44px;color:"
+      + (isDark ? "#bfdbfe" : "#1d4ed8") + ";";
+    panel.appendChild(review);
+    container.replaceChildren(panel);
   }
 
   function findThisScript() {
@@ -205,7 +83,7 @@ export function registerWidgetRoutes(app: Express) {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", "public, max-age=300");
     res.send(WIDGET_JS);
   });
 
@@ -213,10 +91,6 @@ export function registerWidgetRoutes(app: Express) {
     const ref = String(req.query.ref || "");
     const theme = req.query.theme === "dark" ? "dark" : "light";
     const bg = theme === "dark" ? "#111827" : "#f8fafc";
-    const protocol = req.headers["x-forwarded-proto"] || req.protocol;
-    const host = req.headers["x-forwarded-host"] || req.headers.host || (process.env.APP_URL ? new URL(process.env.APP_URL).host : "localhost:5000");
-    const origin = `${protocol}://${host}`;
-
     const safeRef = ref.replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 64);
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -230,7 +104,7 @@ export function registerWidgetRoutes(app: Express) {
 </head>
 <body>
 <div id="lb-widget"></div>
-<script src="${origin}/widget/savings-calculator.js" data-ref="${safeRef}" data-theme="${theme}"></script>
+<script src="/widget/savings-calculator.js" data-ref="${safeRef}" data-theme="${theme}"></script>
 </body>
 </html>`;
 
