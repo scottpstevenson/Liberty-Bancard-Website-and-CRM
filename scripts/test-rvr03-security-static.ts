@@ -59,7 +59,8 @@ const RAW_OPERATIONAL_DIAGNOSTIC_LOG =
 const PUBLIC_IDENTITY_VALIDATION = /\bvalidatePublicIdentity\s*\(/;
 const TOKEN_AUTHORITY = /\b(?:jwt\.verify|verify(?:Access|Reset|Session)?Token)\s*\(/g;
 const ROUTE_LOCAL_TOKEN_AUTHORITY = /\b(?:const|let|var)\s+(?:reset|invite|verification|auth|action|access)Token\s*=\s*crypto\.(?:randomBytes|createHash|createHmac)\s*\(/i;
-const GET_TOKEN_VALIDATION = /\b(?:app|router)\.get\s*\([\s\S]{0,2400}\b(?:isAuthActionValid|validatePublicIdentity)\s*\(/;
+// Bound the inline handler check to its own route registration.
+const GET_TOKEN_VALIDATION = /\b(?:app|router)\.get\s*\((?:(?!\b(?:app|router)\.(?:get|post|put|patch|delete|all|use)\s*\()[\s\S]){0,2400}\b(?:isAuthActionValid|validatePublicIdentity)\s*\(/;
 const PUBLIC_VALIDATION_RESPONSE = /\b(?:app|router)\.(?:get|post)\s*\(\s*["'`][^"'`]*\/validate[^"'`]*["'`][\s\S]{0,2400}\b(?:isAuthActionValid|validatePublicIdentity)\s*\([\s\S]{0,1400}\b(?:res\.(?:json|send)\s*\(\s*\{[\s\S]{0,500}\b(?:email|userId|identity|firstName|lastName)\b)/;
 const CHANNEL_AUDIT_WRITE = /\bdb\.insert\s*\(\s*channelAuditLog\s*\)\.values\s*\(/;
 const QUERY_BEARER_READ = /\b(?:req\.query(?:\?\.)?\.token|URLSearchParams\s*\(\s*window\.location\.search\s*\)\.get\s*\(\s*["'`]token)/;
@@ -327,6 +328,10 @@ function run() {
   ));
   check("GET token validation is rejected", hasRule(
     [{ path: "server/routes/unsafe-get.ts", content: `app.get("/validate", async () => isAuthActionValid(token, purpose));` }],
+    "RVR03_GET_TOKEN_VALIDATION",
+  ));
+  check("a staff GET preceding public POST validation is allowed", !hasRule(
+    [{ path: "server/routes/adjacent.ts", content: `app.get(staffStatus, requireRole("admin"), readStatus);\napp.post("/validate", async () => isAuthActionValid(token, purpose));` }],
     "RVR03_GET_TOKEN_VALIDATION",
   ));
   check("identity-bearing public validation response is rejected", hasRule(
