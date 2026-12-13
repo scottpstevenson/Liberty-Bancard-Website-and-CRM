@@ -329,6 +329,9 @@ export async function claimInboundRequest(input: {
   const policy = getInboundSourcePolicy(input.sourceCategory, input.sourceType);
   const requestFingerprint = input.requestFingerprint || hashPayload(input.payload);
   const inserted = await db.transaction(async (tx) => {
+    // A replay can collide with the occurrence index before the INSERT's
+    // idempotency conflict target handles it. Serialize claims for this UUID.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`inbound-claim:${input.idempotencyKey.toLowerCase()}`}, 0))`);
     const [request] = await tx.insert(inboundRequests).values({
       idempotencyKey: input.idempotencyKey,
       occurrenceKey: input.occurrenceKey || input.idempotencyKey,

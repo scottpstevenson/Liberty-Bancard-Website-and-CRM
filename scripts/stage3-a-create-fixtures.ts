@@ -63,9 +63,11 @@ export async function certifyStage3Creates(ctx: {
       assert.equal((await create(input, key, "manager")).status, 403);
     }
     const concurrentInput = payload("concurrent"); const key = randomUUID();
-    const attempts = await Promise.all([create(concurrentInput, key), create(concurrentInput, key)]);
-    assert.ok(attempts.every(r => [200, 201, 202].includes(r.status)), JSON.stringify(attempts));
-    assert.equal(attempts[0].body.id, attempts[1].body.id);
+    const attempts = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => create(concurrentInput, index % 2 === 0 ? key : key.toUpperCase())),
+    );
+    assert.ok(attempts.every(r => [200, 201, 202].includes(r.status)), JSON.stringify(attempts.map(r => r.status)));
+    assert.ok(attempts[0].body.id && attempts.every(r => r.body.id === attempts[0].body.id));
     const rows = await pool.query("SELECT count(*)::int AS n FROM contacts WHERE email=$1", [concurrentInput.email]);
     assert.equal(rows.rows[0].n, 1);
     const tasks = await pool.query(`SELECT count(*)::int AS n FROM tasks t
