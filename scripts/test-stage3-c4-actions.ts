@@ -621,7 +621,9 @@ try {
       assert.equal(access.status,200,`${role} document capability respects current object and document scope`);
       assert.equal(access.body.expiresInSeconds,900);
       assert.match(access.body.url,/^\/api\/merchant-documents\/serve\//);
-      const served=await h.originalFetch(`${h.base}${access.body.url}`);
+      const served=await h.originalFetch(`${h.base}${access.body.url}`,{
+        headers:{cookie:h.sessions.get(role)!.cookie},
+      });
       assert.equal(served.status,200);
       assert.deepEqual(Buffer.from(await served.arrayBuffer()),documentBytes);
       assert.equal(served.headers.get("cache-control"),"no-store");
@@ -638,14 +640,20 @@ try {
       "Direct download does not bypass signed current-authorization reader");
     const issued=await h.request("merchant","GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
     assert.equal(issued.status,200);
+    const issuedUrl=`${h.base}${issued.body.url}`;
+    const unsigned=await h.originalFetch(issuedUrl);
+    assert.equal(unsigned.status,401,"The signed URL is unusable without a session");
+    const otherActor=await h.originalFetch(issuedUrl,{headers:{cookie:h.sessions.get("admin")!.cookie}});
+    assert.equal(otherActor.status,403,"Even an authorized document reader must use a URL issued to their session identity");
     // A capability cannot retain access after its document's current scope changes.
     const {eq:documentEq}=await import("drizzle-orm");
     await h.db.update(documents).set({accessScope:"internal"}).where(documentEq(documents.id,previewDocument.id));
-    const revoked=await h.originalFetch(`${h.base}${issued.body.url}`);
+    const merchantHeaders={cookie:h.sessions.get("merchant")!.cookie};
+    const revoked=await h.originalFetch(issuedUrl,{headers:merchantHeaders});
     assert.equal(revoked.status,403);
     rows.push({role:"merchant",method:"GET",path:"/api/merchant-documents/serve/[redacted-capability]",
       status:403,note:"Issued capability rechecks current persisted document scope; scope revocation is not cached permission"});
-    const invalid=await h.originalFetch(`${h.base}/api/merchant-documents/serve/invalid-capability`);
+    const invalid=await h.originalFetch(`${h.base}/api/merchant-documents/serve/invalid-capability`,{headers:merchantHeaders});
     assert.equal(invalid.status,401);
     assert.equal(h.externalCalls(),0,"Actual owned legacy document byte serving uses no object-storage/provider transport");
   }finally{await rm(ownedDocumentDirectory,{recursive:true,force:true});}
