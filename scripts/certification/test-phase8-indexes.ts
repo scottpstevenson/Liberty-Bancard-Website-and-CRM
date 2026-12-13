@@ -23,7 +23,13 @@ try{
  // Do not import production data. Stable sizes/skew reflect the previous read-only estimates.
  for(let start=1;start<=160000;start+=2000)await c.query("INSERT INTO contacts(first_name,last_name,phone,email,assigned_to,record_class,ghl_contact_id) SELECT 'Phase8','Fixture','','phase8-'||n||'@example.test','phase8-rep-'||(n%100)||'@example.test',CASE WHEN n%10=0 THEN 'unknown' ELSE 'production' END,'phase8-ghl-'||n FROM generate_series($1::integer,$1::integer+1999) n",[start]);
  await c.query("INSERT INTO deals(contact_id,pipeline,stage,name,record_class) SELECT 1+(n%160000),CASE WHEN n%4=0 THEN 'onboarding' ELSE 'sales' END,CASE WHEN n%3=0 THEN 'Closed Won' ELSE 'New Lead' END,'Phase8 fixture','production' FROM generate_series(1,1600) n");
- await c.query("INSERT INTO audit_logs(action,entity_type,entity_id,details) SELECT 'phase8-fixture','contact',1+(n%10000),'{}'::jsonb FROM generate_series(1,1900000) n");
+ // Keep fixture setup within the application connection's statement deadline.
+ for (let start = 1; start <= 1_900_000; start += 50_000) {
+   await c.query(
+     "INSERT INTO audit_logs(action,entity_type,entity_id,details) SELECT 'phase8-fixture','contact',1+(n%10000),'{}'::jsonb FROM generate_series($1::integer,$2::integer) n",
+     [start, Math.min(start + 49_999, 1_900_000)],
+   );
+ }
  for(const [alias,retained,table,columns] of pairs){await c.query(`CREATE INDEX IF NOT EXISTS ${retained} ON ${table}(${columns})`);await c.query(`CREATE INDEX IF NOT EXISTS ${alias} ON ${table}(${columns})`);}
  await c.query('ANALYZE contacts');await c.query('ANALYZE deals');await c.query('ANALYZE audit_logs');
  await c.query('BEGIN');
