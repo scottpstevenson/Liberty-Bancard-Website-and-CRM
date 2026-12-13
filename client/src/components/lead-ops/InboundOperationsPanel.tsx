@@ -16,6 +16,7 @@ import { GoogleVoiceCaptureCard } from "./GoogleVoiceCaptureCard";
 import { GhlCallCaptureCard } from "./GhlCallCaptureCard";
 const SOURCE_CLASSES = ["all", "sales_request", "support_request", "fulfillment_request", "partner_application_request", "privacy_request", "content_reputation", "marketing_opt_in", "imported_provider_event"];
 const LIFECYCLES = ["all", "claimed", "processing", "accepted", "completed", "failed", "cancelled", "review_required"];
+const RECORD_VIEWS = ["operational", "staff_tests", "all"];
 /** Shared worklist: both intake entrances read the same retained requests and review actions. */
 export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=true}: {basePath?: string; enabled?: boolean}) {
   const { user } = useAuth();
@@ -29,6 +30,7 @@ export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=
   const [inboundPage, setInboundPage] = useUrlParam("formPage", 0, raw => /^\d{1,6}$/.test(raw) ? Number(raw) : undefined);
   const [inboundSourceClass, setInboundSourceClass] = useUrlParam("formType", "all", raw => SOURCE_CLASSES.includes(raw) ? raw : undefined);
   const [inboundLifecycle, setInboundLifecycle] = useUrlParam("formStatus", "all", raw => LIFECYCLES.includes(raw) ? raw : undefined);
+  const [recordView, setRecordView] = useUrlParam("formView", "operational", raw => RECORD_VIEWS.includes(raw) ? raw : undefined);
   const INBOUND_LIMIT = 25;
   // Short-reference lookup. The reference is the one a requester sees in their confirmation; it is also carried in the
   // URL (?ref=) so a notification or a shared link opens the exact request.
@@ -70,10 +72,11 @@ export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=
     ...(inboundSourceClass !== "all" ? { sourceClass: inboundSourceClass } : {}),
     ...(inboundLifecycle !== "all" ? { lifecycleState: inboundLifecycle } : {}),
     ...(inboundRef ? { ref: inboundRef } : {}),
+    ...(!inboundRef && !intakeSelection.cohort ? { recordView } : {}),
     ...(intakeSelection.cohort ? { cohort: intakeSelection.cohort, ...(intakeSelection.days ? { days: String(intakeSelection.days) } : {}) } : {}),
   });
   const inboundRequestsQuery = useCrmQuery<InboundRequestRow[]>({
-    queryKey: ["/api/lead-ops/inbound-requests", inboundPage, inboundSourceClass, inboundLifecycle, inboundRef, intakeCohortKey],
+    queryKey: ["/api/lead-ops/inbound-requests", inboundPage, inboundSourceClass, inboundLifecycle, inboundRef, intakeCohortKey, recordView],
     queryFn: ({ signal }) => crmFetch(`/api/lead-ops/inbound-requests?${inboundParams}`, signal),
     enabled,
   });
@@ -136,6 +139,16 @@ export function InboundOperationsPanel({basePath="/dashboard/lead-ops", enabled=
             </div>
           </form>
           <div className="flex flex-wrap gap-2 pt-1">
+            {!inboundRef && !intakeSelection.cohort && (
+              <Select value={recordView} onValueChange={(value) => { setRecordView(value); setInboundPage(0); }}>
+                <SelectTrigger aria-label="Request view" className="h-11 sm:h-8 w-full sm:w-44 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="operational">Customer work</SelectItem>
+                  <SelectItem value="staff_tests">Staff tests</SelectItem>
+                  <SelectItem value="all">All records</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <Select value={inboundSourceClass} onValueChange={(value) => { setInboundSourceClass(value); setInboundPage(0); }}>
               <SelectTrigger aria-label="Form request type" className="h-11 sm:h-8 w-full sm:w-48 text-xs"><SelectValue placeholder="All request types" /></SelectTrigger>
               <SelectContent>

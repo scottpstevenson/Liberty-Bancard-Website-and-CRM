@@ -35,12 +35,13 @@ async function makeContact(label: string, recordClass: string, archived = false)
   return row.id;
 }
 async function makeRequest(label: string, input: {
-  contactId: number | null; lifecycle?: string; assignment?: string; category?: string; sourceType?: string; ageDays?: number;
+  contactId: number | null; lifecycle?: string; assignment?: string; category?: string; sourceType?: string; ageDays?: number; businessName?: string;
 }) {
   const [row] = await db.insert(inboundRequests).values({
     idempotencyKey: randomUUID(), occurrenceKey: randomUUID(), requestFingerprint: sha(randomUUID()),
     sourceCategory: input.category ?? "website_form", sourceType: input.sourceType ?? "contact_form",
     sourceClass: "sales_request", callerScope: `test:${tag}:${label}`, actorType: "system", manifestVersion: "test", manifestHash: sha("manifest"),
+    attributionRefs: input.businessName ? { businessName: input.businessName } : undefined,
     contactId: input.contactId, lifecycleState: input.lifecycle ?? "claimed", assignmentStatus: input.assignment ?? "assigned",
   } as never).returning({ id: inboundRequests.id });
   created.requests.push(row.id);
@@ -86,6 +87,7 @@ try {
     failedReview: await makeRequest("failed", { contactId: production, lifecycle: "failed", assignment: "review_required" }),
     noContact: await makeRequest("no-contact", { contactId: null, assignment: "review_required" }),
     old: await makeRequest("old", { contactId: production, lifecycle: "review_required", ageDays: 20 }),
+    labeledStaff: await makeRequest("labeled-staff", { contactId: unclassified, lifecycle: "review_required", businessName: "Liberty Internal QA" }),
     testContact: await makeRequest("test-contact", { contactId: test, lifecycle: "review_required" }),
     archivedContact: await makeRequest("archived-contact", { contactId: archived, lifecycle: "review_required" }),
     otherCategory: await makeRequest("other-category", { contactId: production, lifecycle: "review_required", category: "provider_event", sourceType: "provider_event" }),
@@ -100,6 +102,14 @@ try {
   await addEffect(r.stmtDone, "sent");
   await addEffect(r.stmtCancelled, "held");
   await addEffect(r.stmtTest, "held");
+
+  const operational = await listInboundRequests({ limit: 200, recordView: "operational" });
+  ok(operational.some(row => row.id === r.unassigned), "an unknown contact classification stays visible");
+  ok(!operational.some(row => row.id === r.labeledStaff), "a known staff label is excluded from customer work");
+  const staff = await listInboundRequests({ limit: 200, recordView: "staff_tests" });
+  ok(staff.some(row => row.id === r.labeledStaff && row.staffTest), "the staff view retains the original labeled request");
+  const direct = await listInboundRequests({ shortRef: r.labeledStaff.slice(0, 8), recordView: "operational" });
+  ok(direct.some(row => row.id === r.labeledStaff && row.staffTest), "a saved reference still opens labeled staff evidence");
 
   const summary = await getInboundRequestSummary(7);
   const mine = new Set(created.requests);

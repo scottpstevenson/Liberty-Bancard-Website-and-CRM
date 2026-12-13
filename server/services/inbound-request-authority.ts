@@ -8,7 +8,7 @@
  */
 import { isStaffTestSubmission, STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
 import {
@@ -27,7 +27,7 @@ import {
   contactSourceEvents,
   type InboundRequest,
 } from "@shared/schema";
-import { inboundIntakeCohortIds, type InboundIntakeCohort } from "./inbound-request-summary";
+import { inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
 import { resolveWorkAssignee, workPrincipalFields, WorkCommandError } from "./work-item-command";
 import { auditChange } from "./audit-change";
 import { getRecordedDefaultOwnerId } from "./inbound-default-owner";
@@ -1387,21 +1387,25 @@ export async function listInboundRequests(input: {
   lifecycleState?: string;
   /** Exact short reference (or prefix of at least four characters) as quoted by the requester. */
   shortRef?: string;
+  recordView?: "operational" | "staff_tests" | "all";
   /** One of the Today/Overview intake populations. Uses the very predicate that counts it (inbound-request-summary.ts). */
   cohort?: { kind: InboundIntakeCohort; windowDays?: number };
 }) {
   const limit = Math.min(Math.max(input.limit || 50, 1), 200);
   const offset = Math.max(input.offset || 0, 0);
   const filters = [sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
+  const staffTest = inboundStaffTestEvidence(sql`${inboundRequests.id}`, sql`${inboundRequests.contactId}`, sql`${inboundRequests.attributionRefs}`);
   if (input.sourceClass) filters.push(eq(inboundRequests.sourceClass, input.sourceClass));
   if (input.lifecycleState) filters.push(eq(inboundRequests.lifecycleState, input.lifecycleState));
   const ref = parseInboundShortRef(input.shortRef);
   // The first uuid group is the short reference, so a text prefix on the canonical form is exact.
   if (ref) filters.push(sql`${inboundRequests.id}::text LIKE ${`${ref}%`}`);
+  if (!ref && input.recordView === "operational") filters.push(sql`NOT ${staffTest}`);
+  if (!ref && input.recordView === "staff_tests") filters.push(staffTest);
   if (input.cohort) filters.push(sql`${inboundRequests.id} IN (${inboundIntakeCohortIds(input.cohort.kind, input.cohort.windowDays)})`);
-  return db.select().from(inboundRequests)
+  return db.select({ ...getTableColumns(inboundRequests), staffTest }).from(inboundRequests)
     .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(inboundRequests.createdAt))
+    .orderBy(desc(inboundRequests.createdAt), desc(inboundRequests.id))
     .limit(limit)
     .offset(offset);
 }

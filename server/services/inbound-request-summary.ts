@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
+import { STAFF_TEST_LABEL_PATTERN } from "@shared/staff-test-label";
 import { db } from "../db";
 
 /**
@@ -11,9 +12,8 @@ import { db } from "../db";
  *  - tasksDueToday /
  *    tasksOverdue        OPEN request-linked work, split by Eastern-time day boundaries (never one merged number)
  *
- * Excluded from every number above, and counted so the exclusion is visible: requests whose contact is a test/demo/
- * synthetic record, and requests whose contact is archived. A contact of unknown class is NOT excluded: an unclassified
- * submission still carries an obligation.
+ * Exclusions are counted: archived contacts and requests with retained staff-test evidence. An unknown contact
+ * classification alone remains in the operational population.
  */
 export interface InboundRequestSummary {
   asOf: string;
@@ -27,8 +27,20 @@ export interface InboundRequestSummary {
   excluded: { nonProduction: number | null; archived: number | null };
 }
 
-const NON_PRODUCTION = sql`c.record_class IN ('test', 'demo', 'synthetic')`;
-const INCLUDED = sql`(c.id IS NULL OR (c.archived_at IS NULL AND c.record_class NOT IN ('test', 'demo', 'synthetic')))`;
+/** Only exact retained markers and stored labels in the submitted business name, never comments or mailbox heuristics. */
+export function inboundStaffTestEvidence(id: SQL, contactId: SQL, attributionRefs: SQL) {
+  return sql<boolean>`(
+    coalesce((${attributionRefs}->>'businessName') ~* ${STAFF_TEST_LABEL_PATTERN}, false)
+    OR EXISTS (SELECT 1 FROM staff_test_records m WHERE (m.source_kind='forms' AND m.source_id=${id}::text)
+      OR (m.source_kind='contacts' AND m.source_id=${contactId}::text))
+    OR EXISTS (SELECT 1 FROM contacts known WHERE known.id=${contactId} AND known.record_class IN ('test','demo','synthetic'))
+    OR EXISTS (SELECT 1 FROM inbound_request_work_links w JOIN tasks work ON work.id=w.task_id
+      WHERE w.request_id=${id} AND work.source='staff_test')
+  )`;
+}
+
+const NON_PRODUCTION = inboundStaffTestEvidence(sql`r.id`, sql`r.contact_id`, sql`r.attribution_refs`);
+const INCLUDED = sql`NOT ${NON_PRODUCTION} AND (c.id IS NULL OR c.archived_at IS NULL)`;
 
 /** Windowed intake populations. The summary counts them and the Intake list filters to them with this one definition. */
 export const INBOUND_INTAKE_COHORTS = ["received", "needs_review", "statement_attention"] as const;
@@ -103,11 +115,11 @@ export async function getInboundRequestSummary(windowDays = 7): Promise<InboundR
     countOf(inboundIntakeCohortIds("statement_attention", days)),
     countOf(inboundTaskCohortIds("due_today")),
     countOf(inboundTaskCohortIds("overdue")),
-    count(sql`SELECT count(*)::int AS n FROM inbound_requests r JOIN contacts c ON c.id = r.contact_id
+    count(sql`SELECT count(*)::int AS n FROM inbound_requests r
       WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days}) AND ${NON_PRODUCTION}`),
     count(sql`SELECT count(*)::int AS n FROM inbound_requests r JOIN contacts c ON c.id = r.contact_id
       WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days})
-        AND c.archived_at IS NOT NULL AND c.record_class NOT IN ('test', 'demo', 'synthetic')`),
+        AND c.archived_at IS NOT NULL AND NOT ${NON_PRODUCTION}`),
   ]);
   return {
     asOf: new Date().toISOString(),

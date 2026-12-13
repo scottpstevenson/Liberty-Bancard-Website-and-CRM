@@ -21,7 +21,7 @@ export async function readInboundRowEvidence(requestIds: readonly string[]): Pro
   const ledger = await db.select({
     requestId: intakeOperations.requestId, taskId: intakeOperations.taskId,
     title: tasks.title, status: tasks.status, assignedTo: tasks.assignedTo, dueAt: tasks.dueDate,
-  }).from(intakeOperations).innerJoin(tasks, sql`${tasks.id} = ${intakeOperations.taskId}`)
+  }).from(intakeOperations).innerJoin(tasks, sql`${tasks.id} = ${intakeOperations.taskId} AND ${tasks.deletedAt} IS NULL`)
     .where(inArray(intakeOperations.requestId, ids));
   for (const row of ledger) {
     if (row.requestId && row.taskId != null && !out.work.has(row.requestId)) {

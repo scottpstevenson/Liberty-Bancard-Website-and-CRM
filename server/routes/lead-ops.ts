@@ -134,6 +134,10 @@ export function registerLeadOpsRoutes(app: Express) {
       // A named cohort filters with the predicate that counts it on Today and Overview. An unknown or repeated value is
       // refused; it never widens into the unfiltered list.
       let cohort: { kind: InboundIntakeCohort; windowDays: number } | undefined;
+      const recordView = req.query.recordView;
+      if (recordView !== undefined && recordView !== "operational" && recordView !== "staff_tests" && recordView !== "all") {
+        return res.status(400).json({ error: "INVALID_RECORD_VIEW", message: "Choose a valid request view." });
+      }
       if (req.query.cohort !== undefined) {
         const kind = req.query.cohort;
         if (typeof kind !== "string" || !(INBOUND_INTAKE_COHORTS as readonly string[]).includes(kind)) {
@@ -143,6 +147,7 @@ export function registerLeadOpsRoutes(app: Express) {
       }
       const rows = await listInboundRequests({
         cohort,
+        recordView,
         limit: Number(req.query.limit) || 50,
         offset: Number(req.query.offset) || 0,
         sourceClass: typeof req.query.sourceClass === "string" ? req.query.sourceClass : undefined,
@@ -160,13 +165,13 @@ export function registerLeadOpsRoutes(app: Express) {
       const workLinks = requestIds.length
         ? await db.select({
           requestId: inboundRequestWorkLinks.requestId, workType: inboundRequestWorkLinks.workType,
-          taskId: inboundRequestWorkLinks.taskId, ticketId: inboundRequestWorkLinks.ticketId,
+          taskId: tasks.id, ticketId: inboundRequestWorkLinks.ticketId,
           taskTitle: tasks.title, taskStatus: tasks.status, taskAssignedTo: tasks.assignedTo, taskDueAt: tasks.dueDate,
         }).from(inboundRequestWorkLinks)
-          .leftJoin(tasks, sql`${tasks.id} = ${inboundRequestWorkLinks.taskId}`)
+          .leftJoin(tasks, sql`${tasks.id} = ${inboundRequestWorkLinks.taskId} AND ${tasks.deletedAt} IS NULL`)
           .where(inArray(inboundRequestWorkLinks.requestId, requestIds))
         : [];
-      const workByRequest = new Map(workLinks.map((link) => [link.requestId, link]));
+      const workByRequest = new Map(workLinks.filter(link => link.taskId !== null || link.ticketId !== null).map(link => [link.requestId, link]));
       // Evidence recorded elsewhere (intake ledger task, canonical application, staff alert) so the badges never read
       // "waiting" or "none" over recorded facts.
       const evidence = await readInboundRowEvidence(requestIds);
@@ -226,6 +231,7 @@ export function registerLeadOpsRoutes(app: Express) {
         requestReceipt: row.id,
         shortRef: inboundShortRef(row.id),
         businessName: row.contactId ? businessByContact.get(row.contactId) ?? null : null,
+        staffTest: row.staffTest,
         // True only when the statement could not reach, or did not finish in, its processor: the file is retained and
         // the review work exists, but nobody should assume automatic processing happened.
         processingNeedsAttention: row.sourceType === "statement_upload" && Boolean(statementReview)
@@ -241,6 +247,7 @@ export function registerLeadOpsRoutes(app: Express) {
         sourceType: row.sourceType,
         lifecycleState: row.lifecycleState,
         assignmentStatus: row.assignmentStatus,
+        assignmentReason: rowEffects.find((effect) => effect.effectKey === "assignment")?.terminalReason ?? null,
         assignedTo: row.assignedTo,
         slaDueAt: row.slaDueAt,
         contactId: row.contactId,

@@ -15,6 +15,7 @@ export interface InboundRequestRow {
   requestReceipt: string;
   shortRef: string;
   businessName: string | null;
+  staffTest?: boolean;
   processingNeedsAttention: boolean;
   work: { taskId: number | null; ticketId: number | null; title: string | null; status: string | null; assignedTo?: string | null; dueAt?: string | null } | null;
   receipt: { state: string; reason: string | null } | null;
@@ -185,9 +186,11 @@ function Links({ row }: { row: InboundRequestRow }) {
   return (
     <div className="flex flex-col items-start gap-1.5 text-sm">
       {row.work?.taskId != null && (
-        <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={taskSelectionHref(row.work.taskId)} data-testid={`link-work-${row.shortRef}`}>
-          Open review task{row.work.status ? ` (${row.work.status.replace(/_/g, " ")})` : ""}
-        </a>
+        <Button asChild size="sm" className="min-h-11 whitespace-normal lg:min-h-8">
+          <a href={taskSelectionHref(row.work.taskId)} data-testid={`link-work-${row.shortRef}`}>
+            Open review task{row.work.status ? ` (${row.work.status.replace(/_/g, " ")})` : ""}
+          </a>
+        </Button>
       )}
       {row.statement?.documentId != null && (
         <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={statementReviewHref(row.statement.documentId)} data-testid={`link-statement-review-${row.shortRef}`}>
@@ -207,7 +210,7 @@ function Actions({ row, isAdmin }: { row: InboundRequestRow; isAdmin: boolean })
     <div className="flex flex-col items-start gap-2">
       <IntakeRecordActions kind="forms" id={row.requestReceipt} />
       {isAdmin && row.sourceType === "statement_upload" && row.processingNeedsAttention && <StatementRecoveryAction requestReceipt={row.requestReceipt} />}
-      {row.sourceClass === "sales_request" && row.lifecycleState === "review_required" && row.contactId && (
+      {!row.staffTest && row.sourceClass === "sales_request" && row.lifecycleState === "review_required" && row.contactId && (
         <InboundResumeAction
           requestReceipt={row.requestReceipt}
           reviewRevision={row.reviewRevision ?? null}
@@ -283,8 +286,12 @@ export function receiptEvidenceFor(row: Pick<InboundRequestRow, "receipt" | "sou
 function StatusBadges({ row }: { row: InboundRequestRow }) {
   const dueValue = rowDueFor(row);
   const reviewClosed = !dueValue && !!row.application && row.application.reviewStatus !== "pending_review" && row.application.reviewStatus !== "needs_info";
-  const due = reviewClosed ? { text: "Review closed; no deadline applies", tone: "none" as const } : dueState(dueValue);
+  const taskClosed = ["completed", "canceled", "cancelled"].includes(row.work?.status ?? "");
+  const due = taskClosed
+    ? { text: "Review task closed", tone: "none" as const }
+    : reviewClosed ? { text: "Review closed", tone: "none" as const } : dueState(dueValue);
   const ownerBadge = ownerBadgeFor(row);
+  const reason = row.assignmentReason ?? row.terminalReason;
   return (
     <div className="flex flex-col items-start gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -297,9 +304,12 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
       </div>
       <div className="text-xs">
         <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(ownerBadge.tone)}`} data-testid={`badge-owner-${row.shortRef}`}>{ownerBadge.text}</Badge>
-        {(row.assignedTo || row.assignmentReason) && <span className="ml-1.5 text-muted-foreground break-words">{row.assignedTo || row.assignmentReason}</span>}
-        {!row.assignedTo && row.work?.assignedTo && (
+        {row.assignedTo && <div className="mt-1 text-muted-foreground break-words">Sales owner: {row.assignedTo}</div>}
+        {row.work?.assignedTo && (
           <div className="mt-1 text-muted-foreground">Review task assigned to {row.work.assignedTo}.</div>
+        )}
+        {reason === "CONTACT_CLASS_REVIEW_REQUIRED" && row.assignmentStatus === "review_required" && (
+          <p className="mt-1 text-muted-foreground">Verify the contact before assigning a sales owner.</p>
         )}
         {!row.assignedTo && !row.work?.assignedTo && row.work?.taskId != null && (
           <div className="mt-1 text-muted-foreground" data-testid={`text-unassigned-review-${row.shortRef}`}>
@@ -314,11 +324,16 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
 }
 
 function ReceiptLine({ row }: { row: InboundRequestRow }) {
-  if (!row.receipt) return <span className="text-xs text-muted-foreground" data-testid={`text-receipt-evidence-${row.shortRef}`}>{receiptEvidenceFor(row) ?? "No receipt on record"}</span>;
+  const alert = row.teamAlert;
   return (
     <div className="text-xs space-y-0.5">
-      <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(row.receipt.state)}`}>{label(RECEIPT_LABEL, row.receipt.state)}</Badge>
-      {row.receipt.reason && <div className="text-muted-foreground break-words">{row.receipt.reason}</div>}
+      {row.receipt ? (
+        <>
+          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(row.receipt.state)}`}>{label(RECEIPT_LABEL, row.receipt.state)}</Badge>
+          {row.receipt.reason && <div className="text-muted-foreground break-words">{row.receipt.reason}</div>}
+        </>
+      ) : <div className="text-muted-foreground" data-testid={`text-receipt-evidence-${row.shortRef}`}>{receiptEvidenceFor(row) ?? "No receipt on record"}</div>}
+      {alert && (row.receipt || alert.state !== "sent") && <div className="text-muted-foreground">Staff alert: {alert.state === "sent" || alert.state === "accepted" ? "Accepted by mail transport" : alert.state.replaceAll("_", " ")}</div>}
     </div>
   );
 }
@@ -375,6 +390,7 @@ function Title({ row }: { row: InboundRequestRow }) {
     <div className="min-w-0">
       <div className="font-medium break-words">{row.businessName ?? "Business name not provided"}</div>
       <div className="text-xs text-muted-foreground">{inboundSourceLabel(row)}</div>
+      {row.staffTest && <Badge variant="secondary" className="my-1 mr-1 text-xs">Staff test</Badge>}
       {row.acquisition?.channel === "google_ads" && (
         <Badge variant="outline" className="my-1 text-xs">Google Ads · Paid Search</Badge>
       )}
