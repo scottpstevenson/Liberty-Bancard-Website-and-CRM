@@ -182,6 +182,10 @@ jobs:
           npx tsx scripts/build-c4-performance-baseline.ts
           npx tsx scripts/build-matched-client-baselines.ts
 
+      - name: Fetch previous release for partner migration rollback rehearsal
+        # The replay suite exports this exact historical source from the shallow checkout.
+        run: git fetch --no-tags --depth=1 origin 70baaffd424ebcb17dc9f2caee3f5523b52c74f7
+
       - name: Run all deterministic integration suites
         run: npx tsx scripts/run-ci-suites.ts --capability deterministic-integration
 
