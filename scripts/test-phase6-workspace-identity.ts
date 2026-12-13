@@ -73,6 +73,8 @@ eq(trail("admin", "/dashboard/lead-ops?tab=pipeline"), ["Prospecting", "Lead Ope
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=a1b2c3d4"), ["Prospecting", "Lead Operations Center", "Inbound Operations", "Request"], "Prospecting, one request");
 eq(trail("agent", "/dashboard/outreach-queue"), ["Prospecting", "Ready for Outreach"], "agent Prospecting");
 eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Campaigns", "Sequences"], "Campaigns, Sequences tab");
+eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Campaigns", "Review & release"], "admin release bookmark has the same label as its tab");
+eq(trail("manager", "/dashboard/outbound-center?tab=release"), ["Campaigns"], "manager release bookmark does not advertise the admin tab");
 eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Win/Loss"], "Reports, Win/Loss tab");
 eq(trail("agent", "/dashboard/my-earnings"), ["Reports", "My Earnings"], "agent Reports");
 eq(trail("admin", "/dashboard/admin-hub?area=users-access&tab=users"), ["Administration", "User Management"], "Administration tab");

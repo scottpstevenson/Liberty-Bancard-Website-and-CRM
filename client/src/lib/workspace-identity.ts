@@ -58,7 +58,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/outreach-queue": { page: "Ready for Outreach" },
   "/dashboard/outbound-center": {
     page: "Campaigns", tabParam: "tab",
-    tabs: { command: "Command", campaigns: "Campaigns", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
+    tabs: { command: "Command", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
   },
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
@@ -126,7 +126,8 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
   let tabHref: string | null = null;
   if (rule?.tabParam && rule.tabs) {
     const selected = single(params, rule.tabParam);
-    if (selected && slug.test(selected) && Object.prototype.hasOwnProperty.call(rule.tabs, selected)) {
+    const adminRelease = path === "/dashboard/outbound-center" && selected === "release";
+    if (selected && (!adminRelease || role === "admin") && slug.test(selected) && Object.prototype.hasOwnProperty.call(rule.tabs, selected)) {
       tabLabel = rule.tabs[selected];
       tabHref = `${path}?${rule.tabParam}=${selected}`;
     }
