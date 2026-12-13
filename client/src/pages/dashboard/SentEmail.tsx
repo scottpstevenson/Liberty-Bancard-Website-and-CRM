@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUpRight, Check, CircleAlert, Mail, Reply, Search } from "lucide-react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
@@ -169,7 +170,7 @@ export default function SentEmail() {
       <header className="flex items-start gap-4">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Mail className="size-5" aria-hidden="true" /></span>
         <div>
-          <h1 id="sent-email-title" className="text-2xl font-semibold tracking-tight">Sent Emails</h1>
+          <PageTitle id="sent-email-title" className="text-2xl font-semibold tracking-tight">Sent Emails</PageTitle>
           <p className="mt-1 text-sm text-muted-foreground">Search Sales, sequence and campaign email.</p>
           {receipt && <Button variant="outline" className="mt-3 min-h-11" onClick={() => setReceipt("")}>Show all sent email</Button>}
         </div>

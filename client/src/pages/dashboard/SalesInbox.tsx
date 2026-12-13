@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, CircleAlert, Forward, Inbox, Mail, RefreshCw, Reply, Search, Send, UserRound } from "lucide-react";
@@ -279,7 +280,7 @@ export default function SalesInbox() {
         <div className="flex min-w-0 gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Inbox className="size-5" aria-hidden="true" /></span>
           <div>
-            <h1 id="sales-inbox-heading" className="text-2xl font-semibold tracking-tight">Sales inbox</h1>
+            <PageTitle id="sales-inbox-heading" className="text-2xl font-semibold tracking-tight">Sales inbox</PageTitle>
             {pages[0]?.account && <p className="break-words text-sm text-muted-foreground">{pages[0].account}</p>}
             <p role="status" className="mt-1 text-xs text-muted-foreground">
               {tracking.data ? pollStates[tracking.data.state] : tracking.isError ? "Reply tracking status unavailable" : "Checking reply tracking…"}
