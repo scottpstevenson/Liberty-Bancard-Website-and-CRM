@@ -172,13 +172,15 @@ jobs:
           CERTIFICATION_ALLOW_LOOPBACK: "0"
         run: NODE_OPTIONS="${NODE_OPTIONS:-} --require $(pwd)/scripts/certification-provider-deny-preload.cjs" npm run build
 
-      - name: Build matched original production baseline
+      - name: Build matched original production baselines
         env:
           VG_PROVIDER_DENY_MODE: "1"
           CERTIFICATION_COMPILER_ONLY: "1"
           CERTIFICATION_ALLOWED_NETWORK_ORIGINS: ""
           CERTIFICATION_ALLOW_LOOPBACK: "0"
-        run: npx tsx scripts/build-c4-performance-baseline.ts
+        run: |
+          npx tsx scripts/build-c4-performance-baseline.ts
+          npx tsx scripts/build-matched-client-baselines.ts
 
       - name: Run all deterministic integration suites
         run: npx tsx scripts/run-ci-suites.ts --capability deterministic-integration
