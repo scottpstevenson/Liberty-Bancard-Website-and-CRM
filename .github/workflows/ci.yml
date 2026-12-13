@@ -58,7 +58,9 @@ jobs:
     name: Integration Tests
     # Keep the PostgreSQL 16 fixture packages available (latest is Ubuntu 26.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The sequential browser and database suites can exceed one hour. Each
+    # suite still uses its own deadline in scripts/run-ci-suites.ts.
+    timeout-minutes: 90
     needs: static
 
     services:
