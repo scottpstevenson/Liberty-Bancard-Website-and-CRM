@@ -14,4 +14,12 @@ const providerAttemptWatchdog = setInterval(() => {
   }
 }, 100);
 providerAttemptWatchdog.unref();
+
+// The certification profile leaves general startup seeds and workers off. Seed
+// only the missing compatibility switches in its owned test database.
+const { assertDisposableTestInfrastructure } = await import("./test-infrastructure-guard");
+await assertDisposableTestInfrastructure({ operation: "Certification legacy pause defaults" });
+const { seedMissingLegacyPauseSettings } = await import("../server/services/legacy-pause-defaults");
+await seedMissingLegacyPauseSettings();
+
 await import("../server/index");

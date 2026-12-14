@@ -362,9 +362,14 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
             al.id,
             c.id AS contact_id, c.first_name, c.last_name, c.company_name, c.email,
             al.details,
+            e.subject AS message_subject,
             al.created_at,al.created_at::text AS cursor_created_at
           FROM audit_logs al
           LEFT JOIN contacts c ON al.entity_type = 'contact' AND c.id = al.entity_id
+          LEFT JOIN communication_events e ON al.action = 'email_inbound'
+            AND e.id = CASE WHEN al.details->>'communicationEventId' ~ '^[0-9]{1,10}$'
+              THEN (al.details->>'communicationEventId')::bigint END
+            AND e.contact_id = c.id AND e.channel = 'email' AND e.direction = 'inbound'
           WHERE al.action IN ('inbound_message_processed', 'inbound_email_received', 'email_inbound')
             AND al.created_at <= ${new Date(snapshotAt)}
             AND (al.action <> 'inbound_message_processed' OR al.details->>'channel' = 'email')
@@ -376,7 +381,8 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         for (const row of emailRows.rows as any[]) {
           const details = row.details || {};
           const body = details.body || details.message || details.text || details.snippet || "";
-          const subject = typeof details.subject === "string" ? details.subject.slice(0, 512) : undefined;
+          const rawSubject = row.message_subject ?? details.subject;
+          const subject = typeof rawSubject === "string" ? rawSubject.slice(0, 512) : undefined;
           if (!body && !subject) continue;
 
           const contactName = [row.first_name, row.last_name].filter(Boolean).join(" ") || row.email ||

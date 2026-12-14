@@ -296,9 +296,11 @@ try {
   const humanReplyPoll = await pollMailboxOnce({ getClient: readerClient });
   check(humanReplyPoll.status === "polled" && humanReplyPoll.applied === 1, `A forwarded human reply to the actual wire Message-ID is applied (${JSON.stringify(humanReplyPoll)})`);
   check((await pollMailboxOnce({ getClient: readerClient })).duplicates === 1, "Replaying the Gmail event is idempotent");
-  check(Number((await one(`SELECT count(*) c FROM audit_logs
-    WHERE action='email_inbound' AND entity_id=$1 AND details->>'subject'=$2`, [contact.id, "Interested in a statement review"])).c) === 1,
-    "The CRM Inbox receives one entry for the reply");
+  check(Number((await one(`SELECT count(*) c FROM audit_logs a JOIN communication_events e
+    ON e.id::text = a.details->>'communicationEventId' AND e.contact_id = a.entity_id
+    WHERE a.action='email_inbound' AND a.entity_id=$1 AND e.subject=$2
+      AND a.details->>'subject' IS NULL AND position($2 IN a.details::text) = 0`, [contact.id, "Interested in a statement review"])).c) === 1,
+    "The CRM Inbox receives one reply entry linked to the canonical subject without copying it into the audit log");
   await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
   await processSequenceEnrollments({ canonicalReleaseOnly: true });
   e = await enrollment();

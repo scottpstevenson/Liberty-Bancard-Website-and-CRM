@@ -167,7 +167,6 @@
   box-shadow: 0 24px 60px #00000025;
 }
 .statement-page .statement-form-panel h2 {
-  font-family: var(--font-marketing-display);
   font-size: 1.6rem;
   line-height: 1.25;
   letter-spacing: -0.025em;
@@ -202,14 +201,12 @@
   color: hsl(var(--liberty-red));
 }
 .statement-page h2 {
-  font-family: var(--font-marketing-display);
   font-size: clamp(1.8rem, 3vw, 2.75rem);
   line-height: 1.13;
   letter-spacing: -0.035em;
   font-weight: 700;
 }
 .statement-page h3 {
-  font-family: var(--font-marketing-display);
   font-weight: 650;
   font-size: 1.0625rem;
   line-height: 1.4;

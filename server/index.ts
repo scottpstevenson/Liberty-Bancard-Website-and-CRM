@@ -572,21 +572,10 @@ app.use((req, _res, next) => {
 
       if (_bgProfileAllowsNonBullmqWork) {
         // Seed legacy system_settings pause keys (for backward compat, channel-level pauses)
-        (async () => {
-          const CHANNEL_PAUSE_KEYS = [
-            "outboundGlobalPaused",
-            "emailChannelPaused",
-            "smsChannelPaused",
-            "coldEmailChannelPaused",
-          ] as const;
-          for (const key of CHANNEL_PAUSE_KEYS) {
-            const existing = await storage.getSystemSetting(key);
-            if (existing === null) {
-              await storage.setSystemSetting(key, true);
-              log(`[PauseSeed] ${key}=true seeded (fail-closed default)`);
-            }
-          }
-        })().catch(err => console.warn("[PauseSeed] Non-critical seeding error:", err.message));
+        import("./services/legacy-pause-defaults")
+          .then(({ seedMissingLegacyPauseSettings }) => seedMissingLegacyPauseSettings())
+          .then((keys) => keys.forEach((key) => log(`[PauseSeed] ${key}=true seeded (fail-closed default)`)))
+          .catch(err => console.warn("[PauseSeed] Non-critical seeding error:", err.message));
 
         seedDefaultData();
         seedSequences();

@@ -342,9 +342,9 @@ export default function UploadStatement() {
                 {FSR_HERO.badge}
               </p>
               <h1 id="statement-page-heading" data-testid="text-upload-heading">
-                {FSR_HERO.headingLines[0]}
+                {FSR_HERO.headingLines[0]}{" "}
                 <br />
-                {FSR_HERO.headingLines[1]}
+                {FSR_HERO.headingLines[1]}{" "}
                 <br />
                 <em>{FSR_HERO.headingLines[2]}</em>
               </h1>

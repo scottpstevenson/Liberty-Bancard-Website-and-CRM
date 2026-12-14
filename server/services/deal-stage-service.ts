@@ -255,7 +255,7 @@ export async function advanceDealStageInTx(
       await tx.execute(sql`
         INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, user_id, details, created_at)
         VALUES ('closed_won_payarc_approval_confirmed', 'deal', ${dealId}, 'user', ${payarcApproval.actorId},
-          ${JSON.stringify({ contactId: dealRow.contact_id, reference: payarcApproval.reference })}::jsonb, NOW())
+          ${JSON.stringify(sanitizeAuditPayload({ contactId: dealRow.contact_id, reference: payarcApproval.reference }))}::jsonb, NOW())
       `);
     }
     const transitionKey = `${dealId}:${dealRow.stage}:${newStage}`;

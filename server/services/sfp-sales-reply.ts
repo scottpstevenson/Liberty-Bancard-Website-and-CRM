@@ -9,6 +9,7 @@ import { recordSeedReply } from "./sfp-seed-authority";
 import { classifyMailboxMessage, extractAddresses, type MailboxMessageHeaders } from "./website-email-contracts";
 import { isFinalDsnFailureStatus, rfcMessageIds } from "./sfp-imap-message";
 import { recordReachabilityObservation } from "./consent-authority";
+import { sanitizeAuditPayload } from "./audit-sanitizer";
 
 function configuredReaderAccount(): string | undefined {
   return process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT?.trim().toLowerCase() || undefined;
@@ -153,7 +154,7 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
       VALUES ('email_inbound', 'contact', ${match.contact_id}, 'system',
-        ${JSON.stringify({ subject, snippet: `${subject}\nRead the reply in the shared sales inbox.`, channel: "email", communicationEventId: eventId })}::jsonb)
+        ${JSON.stringify(sanitizeAuditPayload({ snippet: "Read the reply in the shared sales inbox.", channel: "email", communicationEventId: eventId }))}::jsonb)
     `);
     const receiptHref = `/dashboard/comms-hub?view=sent&sentReceipt=${match.send_id}`;
     await tx.execute(sql`INSERT INTO notifications (channel,title,message,type,command_key,metadata)
@@ -225,7 +226,7 @@ export async function recordSfpMailforgeBounce(input: {
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)
       VALUES ('sfp_sales_email_bounced', ${match.contact_id == null ? "outbound_send" : "contact"}, ${match.contact_id ?? match.id}, 'system',
-        ${JSON.stringify({ sendId: match.id, enrollmentId: match.sequence_enrollment_id, deliveryStatus: input.status })}::jsonb)
+        ${JSON.stringify(sanitizeAuditPayload({ sendId: match.id, enrollmentId: match.sequence_enrollment_id, deliveryStatus: input.status }))}::jsonb)
     `);
     return "applied";
   });

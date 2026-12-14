@@ -120,6 +120,11 @@ async function paintedFamilies(s: Awaited<ReturnType<Awaited<ReturnType<typeof l
       const s = await browser.newSession({ width, height: width < 500 ? 844 : 900, mobile: width < 500, colorScheme: "light", blockUrlParts: BLOCK });
       await s.goto(`${base}/`, { settleMs: 1500 });
       await waitFor(s, '[data-testid="hero-cta-block"]');
+      // At narrow widths the first-visit consent panel can cover the hero.
+      // Dismiss it through the visitor control before measuring hero click targets.
+      const consentBanner = '[data-testid="cookie-consent-banner"]';
+      await s.evaluate(`document.querySelector('[data-testid="button-cookie-reject"]')?.click()`);
+      note(!(await s.evaluate<boolean>(`!!document.querySelector(${JSON.stringify(consentBanner)})`)), `PV01 consent panel clears the hero at ${width}px`);
       const g = await s.evaluate<{ problems: string[]; boxes: unknown }>(HERO_GEOMETRY);
       const painted = await paintedFamilies(s, '[data-testid="text-hero-heading"]');
       const computed = await s.evaluate<string>(`getComputedStyle(document.querySelector('[data-testid="text-hero-heading"]')).fontFamily`);
