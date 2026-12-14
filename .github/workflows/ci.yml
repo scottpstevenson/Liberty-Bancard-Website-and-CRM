@@ -55,7 +55,7 @@ jobs:
 
   # ── Integration job: DB + Redis; GHL and live providers are blocked ─────────
   integration:
-    name: Integration Tests
+    name: ${{ matrix.name }}
     # Keep the PostgreSQL 16 fixture packages available (latest is Ubuntu 26.04).
     runs-on: ubuntu-24.04
     # The sequential browser and database suites can exceed one hour. Each
@@ -63,6 +63,16 @@ jobs:
     # Leave room for the full suite and the isolated 1,472-row recovery test.
     timeout-minutes: 110
     needs: static
+    # Account and queue fixtures exercise global authority in disposable
+    # state. HTTP checks need their own service containers and seeded admin.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - capability: deterministic-integration
+            name: Integration Tests
+          - capability: server-required
+            name: Server and Browser Tests
 
     services:
       postgres:
@@ -176,6 +186,7 @@ jobs:
         run: NODE_OPTIONS="${NODE_OPTIONS:-} --require $(pwd)/scripts/certification-provider-deny-preload.cjs" npm run build
 
       - name: Build matched original production baselines
+        if: matrix.capability == 'deterministic-integration'
         env:
           VG_PROVIDER_DENY_MODE: "1"
           CERTIFICATION_COMPILER_ONLY: "1"
@@ -186,13 +197,16 @@ jobs:
           npx tsx scripts/build-matched-client-baselines.ts
 
       - name: Fetch previous release for partner migration rollback rehearsal
+        if: matrix.capability == 'deterministic-integration'
         # The replay suite exports this exact historical source from the shallow checkout.
         run: git fetch --no-tags --depth=1 origin 70baaffd424ebcb17dc9f2caee3f5523b52c74f7
 
       - name: Run all deterministic integration suites
+        if: matrix.capability == 'deterministic-integration'
         run: npx tsx scripts/run-ci-suites.ts --capability deterministic-integration
 
       - name: Start disposable CI application server
+        if: matrix.capability == 'server-required'
         run: |
           npx tsx scripts/run-denied-certification-server.ts > ci-server.log 2>&1 &
           echo $! > ci-server.pid
@@ -214,7 +228,7 @@ jobs:
           fi
           for attempt in $(seq 1 30); do
             if psql "$DATABASE_URL" -tAc \
-              "SELECT 1 FROM users WHERE lower(email) = lower('$ADMIN_SEED_EMAIL') LIMIT 1" \
+              "SELECT 1 FROM users WHERE lower(email) = lower('$ADMIN_SEED_EMAIL') AND role = 'admin' AND account_state = 'active' LIMIT 1" \
               | grep -q 1; then
               exit 0
             fi
@@ -230,6 +244,7 @@ jobs:
           exit 1
 
       - name: Run all server-required suites
+        if: matrix.capability == 'server-required'
         run: |
           if ! kill -0 "$(cat ci-server.pid)" 2>/dev/null; then
             echo "CI server exited after readiness but before server-required suites"
@@ -248,7 +263,7 @@ jobs:
           fi
 
       - name: Stop disposable CI application server
-        if: always()
+        if: always() && matrix.capability == 'server-required'
         run: |
           if [ -f ci-server.pid ]; then
             server_pid="$(cat ci-server.pid)"
