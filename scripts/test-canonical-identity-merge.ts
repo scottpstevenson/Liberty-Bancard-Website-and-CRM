@@ -40,6 +40,16 @@ async function main() {
   const zeroBounceAttemptDisposition = merge.CONTACT_MERGE_MANIFEST.find(
     (entry: any) => entry.key === "zerobounce_attempts",
   );
+  const adsAttributionDisposition = merge.CONTACT_MERGE_MANIFEST.find(
+    (entry) => entry.key === "ads_attribution_snapshots",
+  );
+  assert(
+    adsAttributionDisposition?.table === "ads_attribution_snapshots" &&
+      adsAttributionDisposition.column === "contact_id" &&
+      adsAttributionDisposition.rowIdColumn === "request_id" &&
+      adsAttributionDisposition.disposition === "immutable_retain",
+    "Ad consent stays bound to the original request and contact",
+  );
   assert(
     sfpLinkEvidenceDisposition?.table === "contact_business_sfp_link_evidence" &&
       sfpLinkEvidenceDisposition.column === "contact_id" &&
@@ -85,6 +95,9 @@ async function main() {
       (source,provider_event_id,account_hash,contact_id,event_type,occurred_at,payload_hash,reason)
       VALUES ('sendgrid',${`merge:${nonce}`},${'a'.repeat(64)},${deprecated.id},'open',now(),${'b'.repeat(64)},'merge_fixture')`);
     await db.execute(sql`INSERT INTO contact_lead_scoring_jobs(contact_id,status) VALUES(${deprecated.id},'completed')`);
+    await db.execute(sql`INSERT INTO voice_call_events
+      (provider,provider_message_id,call_key,called_number,call_state,occurred_at,contact_id)
+      VALUES ('ghl',${`merge-call:${nonce}`},${`merge-call:${nonce}`},'+13055550199','answered',now(),${deprecated.id})`);
     const historicalEvidence = async () => (await db.execute(sql`
       SELECT 'journey' kind,id::text,contact_id,md5(row_to_json(t)::text) hash
       FROM conversion_journey_evidence t WHERE contact_id=${deprecated.id}
@@ -92,10 +105,12 @@ async function main() {
       FROM cro07_provider_receipts t WHERE contact_id=${deprecated.id}
       UNION ALL SELECT 'scoring',id::text,contact_id,md5(row_to_json(t)::text)
       FROM contact_lead_scoring_jobs t WHERE contact_id=${deprecated.id}
+      UNION ALL SELECT 'voice',id::text,contact_id,md5(row_to_json(t)::text)
+      FROM voice_call_events t WHERE contact_id=${deprecated.id}
       ORDER BY kind,id`) as any).rows;
     const evidenceBefore = await historicalEvidence();
-    assert(evidenceBefore.some((r:any)=>r.kind==='journey') && evidenceBefore.some((r:any)=>r.kind==='provider'),
-      'real journey and provider evidence exists before preview');
+    assert(["journey", "provider", "voice"].every(kind => evidenceBefore.some((row: any) => row.kind === kind)),
+      "Real journey, provider and call evidence exists before preview");
 
     const preview = await merge.previewContactMerge({
       survivorContactId: survivor.id, deprecatedContactId: deprecated.id,
@@ -104,6 +119,7 @@ async function main() {
     });
     operationIds.push(preview.operationId);
     assert(preview.conflicts.length === 0, "same-class eligible pair produces a read-only conflict-free preview");
+    assert(preview.relationshipCounts.voice_call_events === 1, "Preview accounts for the original call receipt");
     assert(
       preview.relationshipCounts.contact_business_sfp_link_evidence === 0 &&
         preview.relationshipCounts.sfp_recipient_address_commitments === 0,
@@ -313,6 +329,7 @@ async function main() {
     }
     if (fixtureIds.length) {
       if (transferDealId) await db.delete(deals).where(eq(deals.id, transferDealId)).catch(() => undefined);
+      await db.execute(sql`DELETE FROM voice_call_events WHERE provider_message_id = ${`merge-call:${nonce}`}`);
       await db.execute(sql`DELETE FROM contact_identity_observations WHERE contact_id = ANY(${fixtureIds})`).catch(() => undefined);
       await db.delete(contacts).where(sql`${contacts.id} = ANY(${fixtureIds})`).catch(() => undefined);
     }

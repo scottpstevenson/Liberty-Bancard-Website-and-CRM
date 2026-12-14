@@ -5,7 +5,7 @@ import { IDENTITY_NORMALIZATION_VERSION } from "./contact-identity";
 import { sanitizeAuditPayload } from "./audit-sanitizer";
 import { lockCommercialGraph } from "./commercial-graph-locks";
 
-export const CONTACT_MERGE_MANIFEST_VERSION = 4;
+export const CONTACT_MERGE_MANIFEST_VERSION = 5;
 export type Disposition = "transfer" | "immutable_retain" | "terminalize" | "authority_handoff" | "manual_block";
 export type ManifestEntry = {
   key: string;
@@ -24,6 +24,9 @@ export const CONTACT_MERGE_MANIFEST: readonly ManifestEntry[] = [
   // a contact merge must never rewrite who an event actually described.
   { key: "contact_lead_scoring_jobs", table: "contact_lead_scoring_jobs", column: "contact_id", disposition: "immutable_retain" },
   { key: "conversion_journey_evidence", table: "conversion_journey_evidence", column: "contact_id", disposition: "immutable_retain" },
+  // Retain the contact who supplied ad consent and the contact identified at call capture.
+  { key: "ads_attribution_snapshots", table: "ads_attribution_snapshots", column: "contact_id", rowIdColumn: "request_id", disposition: "immutable_retain" },
+  { key: "voice_call_events", table: "voice_call_events", column: "contact_id", disposition: "immutable_retain" },
   { key: "cro07_provider_receipts", table: "cro07_provider_receipts", column: "contact_id", disposition: "immutable_retain" },
   { key: "website_email_send_receipts", table: "website_email_send_receipts", column: "contact_id", disposition: "immutable_retain" },
   { key: "website_inbound_evidence", table: "website_inbound_evidence", column: "contact_id", disposition: "immutable_retain" },

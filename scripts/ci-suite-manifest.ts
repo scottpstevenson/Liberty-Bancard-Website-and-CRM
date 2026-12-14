@@ -644,17 +644,20 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     name: "Recipient preparation lane reservation",
     script: "scripts/certification/test-recipient-preparation-lane-reserve.ts",
     capability: "deterministic-integration",
+    isolateInfrastructure: true,
     providerDenial: "disposable PostgreSQL with fatal external-network denial; no send or provider operations",
   },
   {
     name: "Upload-cohort preparation and path cost",
     script: "scripts/certification/test-preparation-upload-cohort.ts",
     capability: "deterministic-integration",
+    isolateInfrastructure: true,
     providerDenial: "disposable PostgreSQL with fatal external-network denial; no send or provider operations",
   },
   {
     name: "SFP geography recovery",
     script: "scripts/certification/test-sfp-geography-recovery.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "disposable PostgreSQL with fatal external-network denial; website reads are injected, no provider operations",
   },
@@ -751,6 +754,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name:"Canonical native transaction and lease boundaries",
     script:"scripts/certification/test-canonical-transaction-leases.ts",
+    isolateInfrastructure: true,
     capability:"deterministic-integration",
     providerDenial:"private PostgreSQL with external transport denied; native lock, timeout and token-negative fixtures only",
   },
@@ -763,6 +767,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name:"Canonical provider intake and recovery",
     script:"scripts/certification/test-canonical-provider-import.ts",
+    isolateInfrastructure: true,
     executionTimeoutMs:900000,
     capability:"deterministic-integration",
     providerDenial:"disposable PostgreSQL with fatal network denial; canonical local intake only",
@@ -782,12 +787,14 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name:"Canonical registry entity projection",
     script:"scripts/certification/test-canonical-registry-projection.ts",
+    isolateInfrastructure: true,
     capability:"deterministic-integration",
     providerDenial:"disposable PostgreSQL with fatal network denial; local businesses only",
   },
   {
     name:"Canonical registry original retention",
     script:"scripts/certification/test-canonical-registry-originals.ts",
+    isolateInfrastructure: true,
     capability:"deterministic-integration",
     providerDenial:"disposable PostgreSQL with fatal network denial; original encrypted rows only",
   },
@@ -800,6 +807,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name:"Canonical contact linking automation",
     script:"scripts/certification/test-crm-contact-link-automation.ts",
+    isolateInfrastructure: true,
     capability:"deterministic-integration",
     providerDenial:"disposable PostgreSQL and private runtime fixtures; no provider I/O",
   },
@@ -824,6 +832,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "South Florida Prospecting Cohort Certification",
     script: "scripts/sfp-certification.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "seeds/cleans its own canonical businesses in the server DB; ZeroBounce validated via fake transport injection (no live ZB key); no GHL/SMTP/campaign/sequence writes; asserts zero-outreach on every staging call",
   },
@@ -1004,6 +1013,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "CR-06 Disposable Authority Certification",
     script: "scripts/test-cr06-disposable-certification.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "disposable PostgreSQL and suite-isolated Redis only; certification wrapper denies all provider and public-network transports, and CR-06 dispatch is unavailable",
   },
@@ -1022,6 +1032,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "CRO-07 Controlled Delivery, Reply, Growth & Conversion Feedback Certification",
     script: "scripts/test-cro07-disposable-certification.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "disposable PostgreSQL and suite-isolated Redis only; denied-by-default transport adapter never accepts a real send, CR-06 dispatch remains unavailable, and no provider or public-network transport is invoked",
   },
@@ -1115,6 +1126,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "Sunbiz Timeout & Recovery",
     script: "scripts/test-sunbiz-timeout.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "Sunbiz: disposable PostgreSQL only; no real network",
   },
@@ -1325,6 +1337,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "CRO-03C Live Dispatch Durability",
     script: "scripts/test-cro03c-integration.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "disposable PostgreSQL and suite-isolated Redis; all provider and public-network transport is denied",
   },
@@ -1337,6 +1350,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "MI-09 Pricing Artifact & Snapshot Seed Certification",
     script: "scripts/test-mi09-pricing-seed-integration.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "disposable PostgreSQL only; no provider client, HTTP transport, queue, or scheduler is touched",
   },
@@ -1355,6 +1369,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "CRO-03B CSV Handoff Certification — Business-Only, Contact, Safe-Hold, DBPR-HR, Cross-Source Dedup, and countyFips Conflict Paths",
     script: "scripts/certify-cro03b-csv-handoff.ts",
+    isolateInfrastructure: true,
     capability: "deterministic-integration",
     providerDenial: "database-backed certification mode; all external recipe stages (public-web, rdap, jsonld, serper, outscraper, openai, apollo) are recorded as transport_denied with zero units; no live GHL, SMTP, or provider call is made; Paths D/E/F exercise the real DBPR-HR adapter path, cross-source dedup via resolveOrganization() phone/name+location matching, and concurrent projection race; Path G certifies CRO03B_COUNTY_FIPS_CONFLICT guard with real DB rows — all without any live provider transport",
   },

@@ -18,6 +18,7 @@ if(!process.argv.includes("--native-fixture-child") && process.argv[2]!=="privat
       directory,"--audited-only"],{env:process.env,stdio:"inherit"});
     if(child.error)throw child.error;
     process.exitCode=child.status ?? 1;
+    if(process.exitCode===0)console.log("PASS: Audited retained recovery ran its assertions and cleaned up the private database");
   } finally {
     rmSync(directory,{recursive:true,force:true});
   }

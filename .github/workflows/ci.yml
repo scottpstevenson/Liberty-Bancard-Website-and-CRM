@@ -60,7 +60,8 @@ jobs:
     runs-on: ubuntu-24.04
     # The sequential browser and database suites can exceed one hour. Each
     # suite still uses its own deadline in scripts/run-ci-suites.ts.
-    timeout-minutes: 90
+    # Leave room for the full suite and the isolated 1,472-row recovery test.
+    timeout-minutes: 110
     needs: static
 
     services:

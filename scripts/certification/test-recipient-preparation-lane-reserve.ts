@@ -102,6 +102,13 @@ try {
   for (let i = 0; i < 6; i++) late.push(await fixture());
   check(await pendingAnswered() === BACKLOG, "Completion lane starts with a real backlog of answered recipients");
 
+  // Give each completion a minimum fixture cost so both short passes encounter
+  // a backlog even on fast runners. The real worker still commits each intent.
+  await pool.query(`CREATE FUNCTION fixture_slow_recipient_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN PERFORM pg_sleep(0.09); RETURN NEW; END; $$;
+    CREATE TRIGGER fixture_slow_recipient_completion BEFORE UPDATE OF preparation_state ON cr04_enrollment_intents
+    FOR EACH ROW WHEN (OLD.preparation_state='pending_validation' AND NEW.preparation_state='ready_held')
+    EXECUTE FUNCTION fixture_slow_recipient_completion()`);
   // Control: the previous behaviour (no reserve) lets the completion lane spend the whole short pass.
   const control = await processCanonicalRecipientPreparationTick(
     { passBaseMs: 1_000, priorityReserveMs: 0, populationReserveMs: 0, maxPopulationPages: 1 });
@@ -124,6 +131,8 @@ try {
   check(remainingAfterFixed < remainingAfterControl, "Backlogged recipients still progressed (priority/population also revisit them)");
   check((fixed as any).completion?.examined > 0, "The completion lane still made its own progress (no lane lost its share)");
   check((fixed as any).examined > 0, "The population lane still made progress");
+  await pool.query(`DROP TRIGGER fixture_slow_recipient_completion ON cr04_enrollment_intents;
+    DROP FUNCTION fixture_slow_recipient_completion()`);
 
   // Everything converges and no lane's work is skipped permanently.
   for (let tick = 0; tick < 40 && (await pendingAnswered()) > 0; tick++) {
