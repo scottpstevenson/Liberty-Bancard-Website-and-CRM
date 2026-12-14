@@ -501,6 +501,13 @@ interface HydratedResult {
 async function observeHydrated(browser: Awaited<ReturnType<typeof launchBrowser>>, path: string): Promise<{ observed: HydratedObservation; settled: boolean }> {
   const session = await browser.newSession({ width: 1280, height: 900, colorScheme: "light", blockUrlParts: BLOCKED_VENDORS });
   try {
+    if (path === "/blog") {
+      // A hidden tab can defer animation frames while React renders the page.
+      // The heading and indexable metadata must be available in that case too.
+      await session.cdp("Page.addScriptToEvaluateOnNewDocument", {
+        source: "window.requestAnimationFrame = () => 1; window.cancelAnimationFrame = () => undefined;",
+      });
+    }
     await session.goto(`${BASE}${path}`, { settleMs: 300 });
     let observed: HydratedObservation = { title: "", helmetDescription: null, descriptionTags: 0, canonicals: [], robots: null, h1s: 0 };
     let stable = 0;
