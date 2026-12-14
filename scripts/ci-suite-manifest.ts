@@ -637,6 +637,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     name: "Canonical cohort-free recipient preparation",
     script: "scripts/certification/test-canonical-recipient-preparation.ts",
     capability: "deterministic-integration",
+    isolateInfrastructure: true,
     providerDenial: "disposable PostgreSQL with fatal external-network denial; no send or provider operations",
   },
   {
