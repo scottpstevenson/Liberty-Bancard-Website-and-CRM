@@ -173,8 +173,12 @@ export async function certifyStage3Reads(ctx: {
   console.log("PASS empty sequence DB counts, real manager owned-positive/global-and-other-denied sessions and failed read not empty");
 
   const before = await readTerminalRecommendationReport(0, { greenThresholdMonths: 6, yellowThresholdMonths: 12 });
+  // Use an unambiguous point in the report month. PostgreSQL's microsecond
+  // NOW() can exceed the report's JavaScript clock within the same millisecond.
+  const reportMonthStart = before.meta.asOf.slice(0, 7) + "-01T00:00:00.000Z";
   await pool.query(`UPDATE deals SET terminal_recommendation='Fixture missing-price model',
-    closed_at=NOW(),terminal_approval_status='rejected' WHERE id=ANY($1::int[])`, [[ownedDeal, testDeal, archivedDeal]]);
+    closed_at=$2::timestamptz AT TIME ZONE 'UTC',terminal_approval_status='rejected' WHERE id=ANY($1::int[])`,
+    [[ownedDeal, testDeal, archivedDeal], reportMonthStart]);
   const finance = await readTerminalRecommendationReport(0, { greenThresholdMonths: 6, yellowThresholdMonths: 12 });
   assert.equal(finance.summary.totalRecommendations - before.summary.totalRecommendations, 1);
   assert.equal(finance.summary.forecastCost, null);
