@@ -3,6 +3,7 @@ import { websiteSourceNeedsOwnershipReview } from "@shared/source-domain-provena
 import { websiteOwnershipSourceTypesSql } from "./website-ownership-evidence-sql";
 import { sfpLaunchPresentationFingerprint } from "./cro03/sfp-launch-presentation";
 import { sql } from "drizzle-orm";
+import { ACTIVE_PIPELINE_TAG } from "@shared/schema";
 import { db } from "../db";
 import { effectiveBusinessVerticalSql, effectiveBusinessVerticalStatusSql } from "@shared/effective-vertical";
 import { identityDomainSql } from "@shared/relationship-evidence-sql";
@@ -27,6 +28,7 @@ const POLICY_CONCURRENCY = 4;
 
 const CODE_LABELS: Record<string, string> = {
   contact_unavailable: "Contact is archived, suppressed, opted out or not a production contact",
+  active_sales_pipeline: "Active sales pipeline hold",
   address_marked_undeliverable: "The contact's email is already marked invalid, bounced, unsafe or opted out",
   address_changed: "The email address changed after it was prepared",
   link_not_current: "The contact no longer has a current verified link to this business",
@@ -225,6 +227,7 @@ export function buildRecordedLaunchQuery(
         AND c.suppression_reason IS NULL AND c.email IS NOT NULL) AS contact_ok,
       (COALESCE(c.email_status,'unvalidated') NOT IN ('invalid','bounced','unsafe','opted_out')
         AND undeliverable.address IS NULL) AS status_ok,
+      COALESCE(${ACTIVE_PIPELINE_TAG} = ANY(c.tags), FALSE) AS active_pipeline_hold,
       (encode(sha256(convert_to(lower(trim(c.email)),'UTF8')),'hex') = i.normalized_email_hash) AS address_ok,
       (c.business_id IS NOT DISTINCT FROM i.business_id AND EXISTS(SELECT 1 FROM contact_business_link_decisions d
          WHERE d.contact_id=i.contact_id AND d.business_id=i.business_id
@@ -317,6 +320,7 @@ async function evaluateLaunchRows(
       if (!r.obs_outcome) fail("fresh_validation", "no_fresh_validation");
       else if (r.obs_outcome !== "valid") fail("fresh_validation", "validation_not_valid");
       if (mode === "release") {
+        if (step === 0 && r.active_pipeline_hold) fail("contact_policy", "active_sales_pipeline");
         if (!r.enrollment_found) fail("paused_membership", "membership_missing");
         else if (r.enrollment_released) {
           // A journey held for a reason that is not the recipient's fault may be released again by an explicit new

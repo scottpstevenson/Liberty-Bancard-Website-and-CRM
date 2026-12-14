@@ -27,6 +27,7 @@
  * ╚══════════════════════════════════════════════════════════════════════════╝
  */
 
+import { ACTIVE_PIPELINE_TAG } from "@shared/schema";
 import { claimHandoffDispatch, settleHandoffDispatch } from "./ghl-handoff-dispatch-ledger";
 import { occurrenceKeyOf } from "./ghl-occurrence";
 import { storage } from "../storage";
@@ -290,7 +291,7 @@ const INBOX_SMART_LIST_TAGS = {
   meetingSet: "LB-BOOKING-READY",
   statementPending: "LB-STATEMENT-PENDING",
   humanHandoff: "LB-HUMAN-HANDOFF",
-  activePipeline: "LB-ACTIVE-PIPELINE",
+  activePipeline: ACTIVE_PIPELINE_TAG,
 } as const;
 
 function resolveGhlWorkflowIdSync(sequenceName: string): string | null {
