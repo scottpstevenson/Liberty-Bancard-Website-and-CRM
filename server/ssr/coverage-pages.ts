@@ -12,6 +12,8 @@ import {
   getArticleBySlug,
   getArticlesByCategory,
   helpCategories,
+  helpArticleMetaDescription,
+  helpCategoryMetaDescription,
   helpCenterHeading,
   helpCenterIntro,
   helpCenterSeo,
@@ -32,10 +34,18 @@ interface PageMetadata {
 }
 
 function renderPage(metadata: PageMetadata, body: string): string {
+  const title = `${metadata.title} | Liberty Bancard`;
   return ssrHtmlShell({
     ...metadata,
-    title: `${metadata.title} | Liberty Bancard`,
+    title,
     canonical: metadata.path,
+    schemaJsons: [{
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      name: title,
+      description: metadata.description,
+      url: `https://libertybancard.com${metadata.path}`,
+    }],
     includeChatWidget: false,
     body,
   });
@@ -63,7 +73,7 @@ export function getHelpHtml(categorySlug?: string, articleSlug?: string): string
   const categoryPath = `/help/${category.slug}`;
   const categoryMeta = {
     title: helpDocumentTitle(category.name),
-    description: category.description,
+    description: helpCategoryMetaDescription(category),
     path: categoryPath,
   };
 
@@ -80,7 +90,7 @@ export function getHelpHtml(categorySlug?: string, articleSlug?: string): string
   if (!article) return;
   return renderPage({
     title: helpDocumentTitle(article.title),
-    description: article.summary,
+    description: helpArticleMetaDescription(article),
     path: `${categoryPath}/${article.slug}`,
     keywords: article.keywords,
   }, contentSection(article.title, article.summary, `

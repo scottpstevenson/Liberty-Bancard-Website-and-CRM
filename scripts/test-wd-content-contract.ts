@@ -1078,9 +1078,16 @@ passes("coverage pages render a single H1 and their public canonical", () => {
     { path: "/merchant-application", html: getMerchantApplicationHtml() },
   ];
   for (const { path, html } of pages) {
-    ensure(html?.includes(`<link rel="canonical" href="https://libertybancard.com${path}"`), `${path} canonical missing`);
+    const canonical = `https://libertybancard.com${path}`;
+    ensure(html?.includes(`<link rel="canonical" href="${canonical}"`), `${path} canonical missing`);
     ensure((html?.match(/<h1[\s>]/g) ?? []).length === 1, `${path} must have one H1`);
     ensure(!html?.includes("widgets.leadconnectorhq.com"), `${path} unexpectedly loads the chat widget`);
+    const metaDescription = html?.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "";
+    const schema = JSON.parse(html?.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1] ?? "{}");
+    ensure(schema["@type"] === "WebPage" && schema.url === canonical,
+      `${path} must include structured data for the canonical page`);
+    ensure(metaDescription.length >= 100 && metaDescription.length <= 165,
+      `${path} must include a descriptive meta tag`);
   }
   ensure(getHelpHtml("missing") === undefined && getHelpHtml("getting-started", "managing-chargebacks") === undefined,
     "a missing or miscategorized help article received an indexable document");

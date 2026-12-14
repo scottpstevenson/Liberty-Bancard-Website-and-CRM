@@ -33,6 +33,16 @@ export interface HelpCategory {
   icon: string;
 }
 
+export function helpCategoryMetaDescription(category: HelpCategory): string {
+  return `${category.description} Browse the related merchant guides in the Liberty Bancard Help Center.`;
+}
+
+export function helpArticleMetaDescription(article: HelpArticle): string {
+  const guideDescription = `${article.summary} This guide is part of the Liberty Bancard Help Center.`;
+  if (guideDescription.length >= 100) return guideDescription;
+  return `${article.summary} Browse ${article.category} in the Liberty Bancard Help Center for related merchant guides.`;
+}
+
 export const helpCategories: HelpCategory[] = [
   {
     name: "Getting Started",

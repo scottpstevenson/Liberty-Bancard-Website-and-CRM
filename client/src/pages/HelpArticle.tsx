@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, ArrowRight, ChevronRight } from "lucide-react";
 import {
   helpCategories,
+  helpArticleMetaDescription,
+  helpCategoryMetaDescription,
   helpDocumentTitle,
   getArticlesByCategory,
   getArticleBySlug,
@@ -48,7 +50,7 @@ export default function HelpArticle() {
       <div className="min-h-screen flex flex-col bg-background">
         <SEO
           title={helpDocumentTitle(categoryInfo.name)}
-          description={categoryInfo.description}
+          description={helpCategoryMetaDescription(categoryInfo)}
           path={`/help/${category}`}
           keywords={`${categoryInfo.name.toLowerCase()}, help, support, payment processing`}
           breadcrumbs={[
@@ -149,7 +151,7 @@ export default function HelpArticle() {
     <div className="min-h-screen flex flex-col bg-background">
       <SEO
         title={helpDocumentTitle(article.title)}
-        description={article.summary}
+        description={helpArticleMetaDescription(article)}
         path={`/help/${category}/${slug}`}
         keywords={article.keywords}
         breadcrumbs={[
