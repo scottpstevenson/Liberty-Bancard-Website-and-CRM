@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { effectiveBusinessVerticalSql, effectiveBusinessVerticalStatusSql } from "@shared/effective-vertical";
+import { EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL, effectiveBusinessVerticalSql, effectiveBusinessVerticalStatusSql } from "@shared/effective-vertical";
 import { contactTargetVerticalSql } from "@shared/contact-vertical-taxonomy";
 import {
   BACKLOG_STAGE_LABELS, BACKLOG_STAGE_ORDER,
@@ -182,8 +182,10 @@ function businessFacts(idFilter: ReturnType<typeof sql> | null, gateOpen: boolea
       EXISTS(SELECT 1 FROM sfp_identity_quarantines q WHERE q.business_id=bb.id AND q.cleared_at IS NULL) AS q,
       ${businessHasDbprLineageSql(sql`bb.id`)} AS has_dbpr,
       COALESCE(bb.do_not_visit,FALSE) AS dnv,
-      (SELECT max(ev.created_at) FROM sfp_classification_evidence ev WHERE ev.business_id=bb.id
-         AND ev.taxonomy_version=2 AND ev.classifier_version=3 AND ev.terminal_state='completed') AS last_class_at,
+      (SELECT ev.created_at FROM sfp_classification_evidence ev WHERE ev.business_id=bb.id
+         AND ev.taxonomy_version=2 AND ev.classifier_version IN ${sql.raw(EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL)}
+         AND ev.terminal_state='completed'
+         ORDER BY ev.classifier_version DESC,ev.created_at DESC,ev.id DESC LIMIT 1) AS last_class_at,
       -- Where the classification sweep routed a business it never classified (no evidence row): its location was not
       -- resolvable ('g') or lies outside the program's territory ('o'). Those are deferred by the geography gate,
       -- not waiting for a classification pass. Only websites matter here, so the lookup is limited to them.

@@ -1,10 +1,15 @@
 import { contactTargetVerticalSql } from "./contact-vertical-taxonomy";
 import { relationshipReasonsSql } from "./relationship-evidence-sql";
 import { sfpEvidenceCurrentSql } from "./sfp-input-fingerprint";
+import { CLASSIFIER_VERSION } from "./sfp-classifier-version";
 
 /** Admission tiers an effective-vertical reader may rely on: the deterministic exact-label tier and
  * the policy-accepted tier (supporting facts retained on the evidence row). */
 export const EFFECTIVE_VERTICAL_ADMISSION_TIERS_SQL = "('resolved_high','policy_accepted')";
+
+// V4 adds Maps aliases and retains V3's rules. Keep V3 decisions usable while
+// they await reclassification. A completed current-version decision outranks V3.
+export const EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL = `(3,${CLASSIFIER_VERSION})`;
 
 const alias = (name: string) => {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error("VERTICAL_SQL_ALIAS_INVALID");
@@ -26,7 +31,8 @@ export function effectiveBusinessVerticalSql(name: string): string {
     SELECT 1 FROM sfp_classification_evidence ev
     JOIN sfp_programs vp ON vp.is_active=TRUE AND vp.taxonomy_version=2
       AND vp.policy_version=ev.policy_version
-    WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2 AND ev.classifier_version=3
+    WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2
+      AND ev.classifier_version IN ${EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL}
       AND ev.terminal_state='completed')
     THEN (SELECT CASE WHEN ev.outcome='target' AND ev.admission_tier IN ${EFFECTIVE_VERTICAL_ADMISSION_TIERS_SQL}
         AND ${sfpEvidenceCurrentSql("ev", b)}
@@ -34,9 +40,10 @@ export function effectiveBusinessVerticalSql(name: string): string {
       FROM sfp_classification_evidence ev
       JOIN sfp_programs vp ON vp.is_active=TRUE AND vp.taxonomy_version=2
         AND vp.policy_version=ev.policy_version
-      WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2 AND ev.classifier_version=3
+      WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2
+        AND ev.classifier_version IN ${EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL}
         AND ev.terminal_state='completed'
-      ORDER BY ev.created_at DESC,ev.id DESC LIMIT 1)
+      ORDER BY ev.classifier_version DESC,ev.created_at DESC,ev.id DESC LIMIT 1)
     ELSE ${contactTargetVerticalSql(`${b}.vertical`)} END)`;
 }
 export function effectiveContactVerticalSql(name: string): string {
@@ -61,8 +68,10 @@ export function effectiveBusinessVerticalStatusSql(name: string): string {
     ELSE 'unresolved' END
     FROM sfp_classification_evidence ev JOIN sfp_programs vp
       ON vp.is_active=TRUE AND vp.taxonomy_version=2 AND vp.policy_version=ev.policy_version
-    WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2 AND ev.classifier_version=3
-      AND ev.terminal_state='completed' ORDER BY ev.created_at DESC,ev.id DESC LIMIT 1),
+    WHERE ev.business_id=${b}.id AND ev.taxonomy_version=2
+      AND ev.classifier_version IN ${EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL}
+      AND ev.terminal_state='completed'
+    ORDER BY ev.classifier_version DESC,ev.created_at DESC,ev.id DESC LIMIT 1),
     CASE WHEN ${contactTargetVerticalSql(`${b}.vertical`)} IS NOT NULL THEN 'mapped'
       WHEN NULLIF(trim(${b}.vertical),'') IS NULL THEN 'missing' ELSE 'unresolved' END)`;
 }

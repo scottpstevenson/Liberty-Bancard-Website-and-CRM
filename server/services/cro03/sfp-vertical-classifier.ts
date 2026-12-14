@@ -28,25 +28,9 @@
  */
 
 import { createHash } from "crypto";
+import { CLASSIFIER_VERSION } from "@shared/sfp-classifier-version";
 
-/**
- * Bump whenever the alias/synonym/non-target tables or the decision logic
- * change. This is the RULESET version and is intentionally independent of
- * `taxonomyVersion` (which target-vertical group a program uses, e.g. the
- * legacy five-package taxonomy vs the South Florida v2 taxonomy). Bridge
- * code must store both separately — never conflate "which target list" with
- * "which classification rules" when writing evidence/cache columns.
- *
- * v2 (2026-09): inferVerticalNameSignal() replaces the single-longest-match
- * name inference with conflict detection, so a legal name containing both a
- * target-associated term and a non-target/other-target term can no longer
- * silently resolve to an authoritative outcome from name alone.
- */
-// v3: legal-name target inference requires a specific service phrase and
-// rejects supplier/advisory contexts. Existing v2 evidence is intentionally
-// stale for admission; it must be reclassified under these rules.
-// v4: curated returned Maps categories used by scheduled discovery. Query text never supplies evidence.
-export const CLASSIFIER_VERSION = 4 as const;
+export { CLASSIFIER_VERSION } from "@shared/sfp-classifier-version";
 
 /**
  * SFP South Florida target-vertical taxonomy v2 (2026-09). Replaces the

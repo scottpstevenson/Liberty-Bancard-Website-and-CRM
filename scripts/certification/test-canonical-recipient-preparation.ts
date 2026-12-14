@@ -329,6 +329,58 @@ try {
     JOIN sequence_enrollments se ON se.metadata->>'canonicalPreparationId'=i.id::text
     WHERE i.contact_id=$1`,[people[2].contactId])).rows[0].status==="cancelled",
     "Reclassified non-production recipient is still scanned to retire its paused commitment");
+
+  const { CLASSIFIER_VERSION, classifyVertical } = await import("../../server/services/cro03/sfp-vertical-classifier");
+  const { effectiveBusinessVerticalSql, effectiveBusinessVerticalStatusSql } = await import("../../shared/effective-vertical");
+  const { sfpInputFingerprint } = await import("../../server/services/cro03/sfp-input-fingerprint");
+  const policyVersion = (await pool.query("SELECT policy_version FROM sfp_programs WHERE id=$1", [programId])).rows[0].policy_version;
+  const mapsClassification = classifyVertical("car dealer", ["Automotive"], 2);
+  check(mapsClassification.outcome === "resolved_high" && mapsClassification.matchedTargetId === "Automotive",
+    "The current classifier recognizes the retained Maps category");
+  const appendEvidence = async (businessId: number, version: number, date: Date, outcome: "target" | "review_required",
+    fingerprint: string) => {
+    const evidenceKey = `${prefix}:vertical:${businessId}:${version}`;
+    await pool.query(`INSERT INTO sfp_classification_evidence
+      (business_id,evidence_hash,idempotency_key,classifier_version,taxonomy_version,policy_version,outcome,
+       resolved_vertical_id,admission_tier,reason_codes,input_fingerprint,created_at)
+      VALUES($1,$2,$2,$3,2,$4,$5,$6,$7,$8,$9,$10)`,
+    [businessId,evidenceKey,version,policyVersion,outcome,
+      outcome === "target" ? mapsClassification.matchedTargetId : null,
+      outcome === "target" ? mapsClassification.outcome : null,
+      JSON.stringify(outcome === "review_required" ? ["VERTICAL_CONFLICT"] : []), fingerprint, date]);
+  };
+  const now = new Date();
+  const earlier = new Date(now.getTime() - 60_000);
+  const cases = [
+    { label: "current Maps category", legacy: false, current: "target", rawVertical: null, fresh: true, expectedStatus: "mapped" },
+    { label: "legacy decision awaiting reclassification", legacy: true, current: null, rawVertical: null, fresh: true, expectedStatus: "mapped" },
+    { label: "current conflict with a newer-timestamp legacy target", legacy: true, current: "review_required", rawVertical: "Automotive", fresh: true, expectedStatus: "conflicting" },
+    { label: "current target with changed inputs", legacy: true, current: "target", rawVertical: "Automotive", fresh: false, expectedStatus: "unresolved" },
+  ] as const;
+  for (const testCase of cases) {
+    const recipient = await fixture();
+    await pool.query("UPDATE businesses SET vertical=$1 WHERE id=$2", [testCase.rawVertical, recipient.businessId]);
+    const fingerprint = sfpInputFingerprint({ vertical: testCase.rawVertical });
+    if (testCase.legacy) await appendEvidence(recipient.businessId, 3, now, "target", fingerprint);
+    if (testCase.current) await appendEvidence(recipient.businessId, CLASSIFIER_VERSION, earlier, testCase.current,
+      testCase.fresh ? fingerprint : sfpInputFingerprint({ vertical: "stale category" }));
+    const expectedVertical = testCase.expectedStatus === "mapped" ? "Automotive" : null;
+    const actual = (await pool.query(`SELECT ${effectiveBusinessVerticalSql("b")} AS vertical,
+      ${effectiveBusinessVerticalStatusSql("b")} AS status FROM businesses b WHERE id=$1`, [recipient.businessId])).rows[0];
+    assert.deepEqual(actual, { vertical: expectedVertical, status: testCase.expectedStatus }, testCase.label);
+    checks++;
+    const preparation = await call(recipient.contactId);
+    if (expectedVertical) {
+      check(preparation.preparationState === "pending_validation", `${testCase.label} qualifies for mailbox validation`);
+      const enrollment = (await pool.query("SELECT status,next_action_at,metadata FROM sequence_enrollments WHERE id=$1",
+        [preparation.enrollmentId])).rows[0];
+      check(enrollment?.status === "paused" && enrollment.next_action_at === null && enrollment.metadata.outboundAuthorized === false,
+        `${testCase.label} grants no send authority`);
+    } else {
+      check(preparation.reasonCode === "CURRENT_PROGRAM_SEQUENCE_BINDING_REQUIRED" && preparation.enrollmentId === null,
+        `${testCase.label} stays out of recipient preparation`);
+    }
+  }
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No attempted provider/network transport");
   console.log(`PASS: ${checks} cohort-free preparation/shared validation checks; injected transport only, no cohorts or messages`);
 } finally { await pool.end(); }

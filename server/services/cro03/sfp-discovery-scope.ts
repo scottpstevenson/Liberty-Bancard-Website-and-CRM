@@ -1,7 +1,7 @@
 import { southFloridaProgramZips } from "../cro03a/geography";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
-import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
+import { EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL, effectiveBusinessVerticalSql } from "@shared/effective-vertical";
 import { businessHasDbprLineageSql } from "../dbpr";
 import { resolveGeographyFromCandidates } from "./sfp-geography-resolver";
 import { serperLookupExclusionSql } from "./sfp-serper-lookup-memory";
@@ -94,9 +94,10 @@ function scopeVerticalPredicate(scope: DiscoveryScope, verticalIds: string[]) {
   if (scope === "unlabeled") {
     return sql`(${effective} IS NULL AND NOT EXISTS (
       SELECT 1 FROM (SELECT ev.outcome FROM sfp_classification_evidence ev
-          WHERE ev.business_id=b.id AND ev.taxonomy_version=2 AND ev.classifier_version=3
+          WHERE ev.business_id=b.id AND ev.taxonomy_version=2
+            AND ev.classifier_version IN ${sql.raw(EFFECTIVE_VERTICAL_CLASSIFIER_VERSIONS_SQL)}
             AND ev.terminal_state='completed'
-          ORDER BY ev.created_at DESC,ev.id DESC LIMIT 1) latest
+          ORDER BY ev.classifier_version DESC,ev.created_at DESC,ev.id DESC LIMIT 1) latest
        WHERE latest.outcome='non_target'))`;
   }
   return sql`(${effective}::text=ANY(ARRAY[${sql.join(verticalIds.map((v:string)=>sql`${v}`),sql`, `)}]::text[]))`;
