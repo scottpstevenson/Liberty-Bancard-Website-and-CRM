@@ -552,6 +552,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     name: "South Florida Prospecting Corrections Certification",
     script: "scripts/test-sfp-disposable-certification.ts",
     capability: "deterministic-integration",
+    isolateInfrastructure: true,
     providerDenial: "requires TEST_DATABASE_URL disposable database; classifier/geography resolver are pure functions; program is never activated and no free-discovery/paid-waterfall/validation/campaign-staging call is made; no provider transports are constructed",
   },
   {
