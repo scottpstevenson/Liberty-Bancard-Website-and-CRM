@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {sql} from "drizzle-orm";
+import { ACTIVE_PIPELINE_TAG } from "../../shared/schema";
 import { assertDisposableTestInfrastructure } from "../test-infrastructure-guard";
 import { applyCertificationProviderDenyBoundary,
   getBlockedCertificationNetworkAttemptCount } from "../certification-provider-deny";
@@ -147,9 +148,23 @@ try {
   await pool.query("UPDATE sending_identities SET daily_limit=2 WHERE lower(email_address)=lower($1)", [COLD_OUTREACH_FROM]);
   await assert.rejects(release.previewCanonicalRelease(1, undefined, { ...additionalOptions,
     excludedEnrollmentIds: [heldBack.id] }), { code: "RELEASE_NEW_RECIPIENTS_UNAVAILABLE" }); checks++;
+  const setPipelineTag = (tags: string[] | null) =>
+    pool.query("UPDATE contacts SET tags=$2::text[] WHERE id=$1", [made[1].contactId, tags]);
+  const originalTags = (await pool.query("SELECT tags FROM contacts WHERE id=$1", [made[1].contactId])).rows[0].tags;
+  const pipelineTags = [...(originalTags ?? []), ACTIVE_PIPELINE_TAG];
+  await setPipelineTag(pipelineTags);
+  await assert.rejects(release.previewCanonicalRelease(1, undefined, additionalOptions),
+    { code: "RELEASE_NEW_RECIPIENTS_UNAVAILABLE" }); checks++;
+  await setPipelineTag(originalTags);
   const additionalPreview = await release.previewCanonicalRelease(1, undefined, additionalOptions);
   check(additionalPreview.recipients[0].enrollmentId === heldBack.id
     && additionalPreview.additionalBatch?.journeyDays === 24, "The new batch selects only an unstarted, different recipient");
+  await setPipelineTag(pipelineTags);
+  await assert.rejects(release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: additionalPreview.snapshotHash,
+    commandKey: "pipeline-tag-added", expiresInHours: 24, additionalBatch: true, actorId: "admin:test" }),
+    { code: "RELEASE_NEW_RECIPIENTS_UNAVAILABLE" }); checks++;
+  check(!(await enrollment(heldBack.id)).metadata.canonicalRelease, "A pipeline hold added after preview leaves the recipient unreleased");
+  await setPipelineTag(originalTags);
   await assert.rejects(release.executeCanonicalRelease({ requestedLimit: 1, snapshotHash: additionalPreview.snapshotHash,
     commandKey: "new-batch", expiresInHours: 23, additionalBatch: true, actorId: "admin:test" }),
     { code: "RELEASE_SNAPSHOT_DRIFT" }); checks++;

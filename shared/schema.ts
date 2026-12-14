@@ -6631,6 +6631,8 @@ export const ALLOWED_SENDING_DOMAINS = [
   "libertybancardconsulting.com",
 ] as const;
 
+export const ACTIVE_PIPELINE_TAG = "LB-ACTIVE-PIPELINE";
+
 export const ACTIVE_DEAL_STAGES = [
   "New Lead",
   "Statement Received",

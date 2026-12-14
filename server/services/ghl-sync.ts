@@ -3,7 +3,7 @@ import {intakeBusinessEvidence} from "../../shared/intake-business-evidence";
 import { storage } from "../storage";
 import { db, pool } from "../db";
 import type { Contact, Deal, Company, Task, Ticket, Note, UpdateContactRequest } from "@shared/schema";
-import { ghlSyncStatus, ACTIVE_DEAL_STAGES, systemSettings, contactProviderProjections, pipelineStages, tasks, contacts, taskAuthorityEvents } from "@shared/schema";
+import { ghlSyncStatus, ACTIVE_DEAL_STAGES, ACTIVE_PIPELINE_TAG, systemSettings, contactProviderProjections, pipelineStages, tasks, contacts, taskAuthorityEvents } from "@shared/schema";
 import { commandProducedTask, WorkCommandError } from "./work-item-command";
 import {
   upsertGhlContactDetailed,
@@ -1991,7 +1991,6 @@ function isProjectionBoundaryError(err: any): boolean {
   return err?.code === "GHL_PROJECTION_FENCE_LOST" || err instanceof GhlAmbiguousDispatchError || err instanceof GhlSyncDeferredError;
 }
 
-const ACTIVE_PIPELINE_TAG = "LB-ACTIVE-PIPELINE";
 const PARENT_ACCOUNT_TAG = "lb_parent_account";
 
 /**

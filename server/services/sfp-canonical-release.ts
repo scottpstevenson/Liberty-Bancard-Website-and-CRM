@@ -21,6 +21,7 @@
  * sequence worker. Releasing does not lift the outbound pause.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { ACTIVE_PIPELINE_TAG } from "@shared/schema";
 import { pool } from "../db";
 import {
   selectPrimaryRecipients, verifyRecipientBinding, CONTINUABLE_ENDED_REASONS,
@@ -529,10 +530,11 @@ export async function executeCanonicalRelease(input: {
             AND c.email_mutation_generation IS NOT DISTINCT FROM $3::int AND c.archived_at IS NULL
             AND COALESCE(c.do_not_contact,FALSE)=FALSE AND COALESCE(c.opted_out_email,FALSE)=FALSE
             AND COALESCE(c.email_status,'unvalidated') NOT IN ('invalid','bounced','unsafe','opted_out')
+            AND ($5::boolean OR NOT COALESCE($6::text = ANY(c.tags), FALSE))
             AND i.preparation_snapshot->>'contentHash' IS NOT DISTINCT FROM $4::text
             AND (${preparedFactsCurrentSql()})
           FOR SHARE OF c, i`,
-        [b.intentId, b.emailHash, b.emailGeneration, b.contentHash]);
+        [b.intentId, b.emailHash, b.emailGeneration, b.contentHash, recipient.currentStep > 0, ACTIVE_PIPELINE_TAG]);
       if (facts.rowCount !== 1) throw new CanonicalReleaseError("RELEASE_FACTS_CHANGED", 409);
       const marker = {
         releaseId, releasedAt, releasedBy: input.actorId, kind: recipient.kind, admissionClosesAt, journeyExpiresAt,
