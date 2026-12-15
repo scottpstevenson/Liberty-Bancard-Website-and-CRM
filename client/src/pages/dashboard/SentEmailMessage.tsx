@@ -68,7 +68,8 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
   onClose: () => void;
   restoreFocus: () => void;
 }) {
-  const url = `/api/inbox/sent-email/${id}/content${staffTest ? "?source=seed" : ""}`;
+  const path = `/api/inbox/sent-email/${id}/content`;
+  const url = staffTest ? path + "?source=seed" : path;
   const query = useCrmQuery<{ content: SavedContent | null }>({
     queryKey: [url],
     queryFn: async ({ signal }) => (await apiRequest("GET", url, undefined, undefined, signal)).json(),
