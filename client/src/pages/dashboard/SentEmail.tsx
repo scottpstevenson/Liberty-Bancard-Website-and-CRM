@@ -1,5 +1,5 @@
 import { PageTitle } from "@/components/ui/page-header";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUpRight, Check, CircleAlert, Mail, Reply, Search } from "lucide-react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
+import { SentEmailMessage } from "./SentEmailMessage";
 import { useUrlParam } from "@/hooks/use-url-param";
 
 type Receipt = {
   id: number;
-  source: "sequence" | "campaign";
+  source: "sequence" | "campaign" | "seed";
   contactId: number | null;
   recipient: string | null;
   sender: string | null;
@@ -69,7 +70,27 @@ function DeliveryState({ receipt }: { receipt: Receipt }) {
   return <span className="text-muted-foreground">{accepted ? "Accepted" : "Unknown"}</span>;
 }
 
-function ReceiptRow({ receipt }: { receipt: Receipt }) {
+type ReceiptProps = {
+  receipt: Receipt;
+  onOpen: (receipt: Receipt, button: HTMLButtonElement) => void;
+};
+
+function ReceiptSubject({ receipt, onOpen }: ReceiptProps) {
+  const subject = receipt.subject || "(No subject)";
+  if (receipt.source === "campaign") return <span>{subject}</span>;
+  return (
+    <button
+      type="button"
+      className="min-h-8 break-words rounded-sm text-left text-primary underline decoration-primary/35 underline-offset-4 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Read sent email: ${subject}${receipt.recipient ? ` to ${receipt.recipient}` : ""}`}
+      onClick={event => onOpen(receipt, event.currentTarget)}
+    >
+      {subject}
+    </button>
+  );
+}
+
+function ReceiptRow({ receipt, onOpen }: ReceiptProps) {
   const contactHref = receipt.contactId ? `/dashboard/contacts/${receipt.contactId}?area=conversations` : null;
   return (
     <tr className="border-t align-top hover:bg-muted/30">
@@ -78,7 +99,7 @@ function ReceiptRow({ receipt }: { receipt: Receipt }) {
         {receipt.sender && <span className="mt-0.5 block break-words text-xs text-muted-foreground">From {receipt.sender}</span>}
       </td>
       <td className="min-w-56 max-w-[27rem] px-4 py-3">
-        <span className="block break-words text-sm font-medium">{receipt.subject || "(No subject)"}</span>
+        <div className="break-words text-sm font-medium"><ReceiptSubject receipt={receipt} onOpen={onOpen} /></div>
         {receipt.groupName && <span className="mt-0.5 block text-xs text-muted-foreground">{receipt.groupName}{receipt.step != null && <> · Step {receipt.step}</>}</span>}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm tabular-nums">
@@ -110,14 +131,14 @@ function ReceiptRow({ receipt }: { receipt: Receipt }) {
   );
 }
 
-function ReceiptCard({ receipt }: { receipt: Receipt }) {
+function ReceiptCard({ receipt, onOpen }: ReceiptProps) {
   const section = receipt.repliedAt ? "comm-timeline" : "delivery-log";
   return (
     <li className="border-t px-4 py-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="break-words text-sm font-semibold">{receipt.recipient || "Recipient unavailable"}</p>
-          <p className="mt-0.5 break-words text-sm">{receipt.subject || "(No subject)"}</p>
+          <div className="mt-0.5 break-words text-sm"><ReceiptSubject receipt={receipt} onOpen={onOpen} /></div>
           {receipt.sender && <p className="mt-1 break-words text-xs text-muted-foreground">From {receipt.sender}</p>}
           {receipt.groupName && <p className="mt-1 text-xs text-muted-foreground">{receipt.groupName}{receipt.step != null && <> · Step {receipt.step}</>}</p>}
         </div>
@@ -145,6 +166,12 @@ export default function SentEmail() {
   const [draft, setDraft] = useState(search);
   const [status, setStatus] = useUrlParam<typeof filters[number]["id"]>("sentStatus", "all", raw => filters.find(filter => filter.id === raw)?.id);
   const [receipt, setReceipt] = useUrlParam("sentReceipt", "", raw => /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647 ? raw : undefined);
+  const [selected, setSelected] = useState<Receipt | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const openMessage: ReceiptProps["onOpen"] = (message, button) => {
+    opener.current = button;
+    setSelected(message);
+  };
   useEffect(() => setDraft(search), [search]);
 
   const query = useCrmInfiniteQuery<ReceiptPage>({
@@ -197,7 +224,7 @@ export default function SentEmail() {
           : !receipts.length ? <CrmDataState state="empty" message="No send records match these filters." />
           : <>
             <ul className="md:hidden" aria-label="Sent email receipts">
-              {receipts.map(receipt => <ReceiptCard key={`${receipt.source}:${receipt.id}`} receipt={receipt} />)}
+              {receipts.map(receipt => <ReceiptCard key={`${receipt.source}:${receipt.id}`} receipt={receipt} onOpen={openMessage} />)}
             </ul>
             <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left" aria-label="Sent email receipts">
@@ -211,7 +238,7 @@ export default function SentEmail() {
                   <th scope="col" className="px-4 py-2.5 text-right sm:px-5">CRM record</th>
                 </tr>
               </thead>
-              <tbody>{receipts.map(receipt => <ReceiptRow key={`${receipt.source}:${receipt.id}`} receipt={receipt} />)}</tbody>
+              <tbody>{receipts.map(receipt => <ReceiptRow key={`${receipt.source}:${receipt.id}`} receipt={receipt} onOpen={openMessage} />)}</tbody>
             </table>
             </div>
           </>}
@@ -220,6 +247,19 @@ export default function SentEmail() {
           {query.hasNextPage && <Button size="sm" variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : query.isFetchNextPageError ? "Retry loading more" : "Load more"}</Button>}
         </footer>
       </div>
+      {selected && (
+        <SentEmailMessage
+          key={`${selected.source}:${selected.id}`}
+          id={selected.id}
+          staffTest={selected.source === "seed"}
+          subject={selected.subject || "(No subject)"}
+          recipient={selected.recipient}
+          sender={selected.sender}
+          sentAt={selected.sentAt ? displayTime(selected.sentAt) : null}
+          onClose={() => setSelected(null)}
+          restoreFocus={() => opener.current?.focus()}
+        />
+      )}
     </section>
   );
 }

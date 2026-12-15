@@ -10,7 +10,7 @@ import { apiRequest, parseApiRequestError } from "@/lib/queryClient";
 import { EmailPreviewContent } from "@/components/EmailPreviewModal";
 
 const root = "/api/canonical-enrichment/seed-test";
-const pauseRequired = "Keep global outbound paused to run this test.";
+const testUnavailable = "The sending controls are changing or unavailable. Refresh the test status before continuing.";
 
 interface TestStatus {
   authorization: { mailbox: string } | null;
@@ -97,7 +97,7 @@ export function SfpStaffEmailTest() {
     ? status.data.authorization : null;
   const target = activeAuthorization?.mailbox ?? mailbox.trim();
   const paused = status.data?.outboundPause.reasonCode === "global_paused";
-  const ready = paused && status.data?.outboundPause.seedLease.eligible && !status.data.deliveryRedirectActive;
+  const ready = status.data?.outboundPause.seedLease.eligible && !status.data.deliveryRedirectActive;
   const receipt = status.data?.receipts.find(item => item.idempotencyKey === prepared?.idempotencyKey);
 
   const prepare = useMutation({
@@ -105,8 +105,8 @@ export function SfpStaffEmailTest() {
       email: string; packageKey: string; stepOrder: number;
     }) => {
       const { data: current } = await status.refetch();
-      if (!current || current.outboundPause.reasonCode !== "global_paused" || !current.outboundPause.seedLease.eligible) {
-        throw new Error(pauseRequired);
+      if (!current?.outboundPause.seedLease.eligible) {
+        throw new Error(testUnavailable);
       }
       if (current.deliveryRedirectActive) throw new Error("A delivery redirect is active. This test is blocked.");
       if (!current.authorization || current.blockedBecause) {
@@ -126,8 +126,8 @@ export function SfpStaffEmailTest() {
   const send = useMutation({
     mutationFn: async ({ preview, idempotencyKey }: NonNullable<typeof prepared>) => {
       const { data: current } = await status.refetch();
-      if (!current || current.outboundPause.reasonCode !== "global_paused" || !current.outboundPause.seedLease.eligible) {
-        throw new Error(pauseRequired);
+      if (!current?.outboundPause.seedLease.eligible) {
+        throw new Error(testUnavailable);
       }
       if (current.deliveryRedirectActive) throw new Error("A delivery redirect is active. This test is blocked.");
       const response = await apiRequest("POST", `${root}/send`, {
@@ -142,7 +142,7 @@ export function SfpStaffEmailTest() {
 
   const preview = prepared?.preview;
   const canSend = ready && preview?.outboundPause.seedLease.eligible
-    && preview.outboundPause.reasonCode === "global_paused" && !preview.blockedBecause
+    && !preview.blockedBecause
     && preview.unresolvedPlaceholders.length === 0 && activeAuthorization?.mailbox === preview.mailbox;
   const busy = prepare.isPending || send.isPending;
   const lastAttempt = receipt ?? send.data?.receipt;
@@ -157,12 +157,12 @@ export function SfpStaffEmailTest() {
           </CardTitle>
           {paused && <Badge variant="outline">Outbound paused</Badge>}
         </div>
-        <CardDescription>Preview and send one SFP email to a staff-owned mailbox, then check its reply receipt.</CardDescription>
+        <CardDescription>Preview and send one SFP email to a staff-owned mailbox, then read it in Sent Emails.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {(status.isError || catalog.isError) && <p role="alert" className="text-sm text-destructive">The test controls couldn’t load. Refresh the test status.</p>}
         {status.data?.deliveryRedirectActive && <p role="alert" className="text-sm">A delivery redirect is active. This test is blocked.</p>}
-        {status.data && !paused && <p role="alert" className="text-sm">{pauseRequired}</p>}
+        {status.data && !status.data.outboundPause.seedLease.eligible && <p role="alert" className="text-sm">{testUnavailable}</p>}
         <form className="space-y-3" onSubmit={event => {
           event.preventDefault();
           if (!ready || !activeOption || !target || busy || preview) return;

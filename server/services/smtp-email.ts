@@ -108,7 +108,14 @@ export async function verifySmtpLive(): Promise<boolean> {
  *    have accepted it, so it must never be treated as unsent or retried automatically.
  */
 export type SmtpSendOutcome = "sent" | "unsent" | "uncertain";
-export interface SmtpSendResult { success: boolean; messageId?: string; fromAddress?: string; error?: string; outcome?: SmtpSendOutcome }
+export interface SmtpSendResult {
+  success: boolean;
+  messageId?: string;
+  fromAddress?: string;
+  error?: string;
+  outcome?: SmtpSendOutcome;
+  sentContent?: import("./outbound-send-log").SentEmailContent;
+}
 
 /** Conservative: only errors that prove the message was not accepted are "unsent". */
 export function classifySmtpFailure(err: any): SmtpSendOutcome {
@@ -343,11 +350,15 @@ async function sendSmtpEmailCore(params: {
         if(!final.ok)return {success:false,error:final.error,outcome:"unsent"};
         if(!await recheckSeedLeaseEpoch(decision.epoch))return {success:false,error:"TEAM_INTAKE_EPOCH_CHANGED",outcome:"unsent"};
       }
-      return await _sendSmtpEmailInner(
+      const result = await _sendSmtpEmailInner(
         { ...params, html: rendered.html, text: rendered.text },
         rendered.complianceConfig,
         useSfpColdTransport || Boolean(seedLoader),
       );
+      if ((useSfpColdTransport || seedLoader) && result.success) {
+        return { ...result, sentContent: { html: rendered.html, text: rendered.text ?? null } };
+      }
+      return result;
     } finally {
       deregisterInflight(token);
     }

@@ -4,13 +4,15 @@ import { z } from "zod";
 import { db } from "../db";
 import { requireRole } from "../replit_integrations/auth";
 import { serverError } from "../utils/server-error";
+import type { SentEmailContent } from "../services/outbound-send-log";
 import { decodeEngagementDestination, recordEmailEngagement } from "../services/email-engagement";
 
-const sources = ["sequence", "campaign"] as const;
+const sources = ["sequence", "campaign", "seed"] as const;
+const receiptIdSchema = z.coerce.number().int().positive().max(2147483647);
 const filterSchema = z.object({
   search: z.string().trim().max(160).default(""),
   status: z.enum(["all", "opened", "clicked", "replied", "bounced", "failed"]).default("all"),
-  receipt: z.coerce.number().int().positive().max(2147483647).optional(),
+  receipt: receiptIdSchema.optional(),
   before: z.string().max(250).optional(),
 }).strict();
 const cursorSchema = z.object({
@@ -76,15 +78,57 @@ export function registerEmailEngagementRoutes(app: Express) {
   });
 }
 
+type SentEmailActor = { role: "admin" | "manager"; id?: string; email?: string };
+
+function restrictToOwner(actor: SentEmailActor, owner: ReturnType<typeof sql>) {
+  return actor.role === "admin" ? sql`` : sql`AND (
+    ${owner} = ${actor.id || null} OR ${owner} = ${actor.email || null}
+  )`;
+}
+
 export function registerSentEmailRoutes(app: Express) {
-  app.get("/api/inbox/sent-email", requireRole("admin", "manager"), async (req, res) => {
+  const canRead = requireRole("admin", "manager");
+
+  app.get("/api/inbox/sent-email/:id/content", canRead, async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    const id = receiptIdSchema.safeParse(req.params.id);
+    const source = z.enum(["sequence", "seed"]).default("sequence").safeParse(req.query.source);
+    if (!id.success || !source.success) return res.status(400).json({ message: "Invalid sent email." });
+
+    const actor = req.user as SentEmailActor;
+    if (source.data === "seed" && actor.role !== "admin") {
+      return res.status(404).json({ message: "Sent email could not be found." });
+    }
+
+    const ownerFilter = restrictToOwner(actor, sql`s.created_by`);
+    try {
+      const lookup = source.data === "seed" ? sql`
+        SELECT content FROM sfp_seed_sent_emails WHERE id = ${id.data}
+      ` : sql`
+        SELECT CASE WHEN l.sent_at IS NOT NULL THEN l.sent_content END AS content
+        FROM outbound_send_log l
+        LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
+        WHERE l.id = ${id.data}
+          AND l.channel IN ('email_gmail', 'email_ghl', 'email_smtp')
+          AND l.idempotency_key NOT LIKE 'scott-gmail:%'
+          AND (l.sent_at IS NOT NULL OR l.status IN ('sent', 'delivered', 'bounced', 'failed', 'complained')
+            OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
+          ${ownerFilter}
+      `;
+      const { rows } = await db.execute<{ content: SentEmailContent | null }>(lookup);
+      if (!rows.length) return res.status(404).json({ message: "Sent email could not be found." });
+      return res.json(rows[0]);
+    } catch (error) {
+      return serverError(res, error);
+    }
+  });
+
+  app.get("/api/inbox/sent-email", canRead, async (req, res) => {
     const parsed = filterSchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ message: "Invalid sent email filters." });
     const { search, status, before, receipt } = parsed.data;
-    const actor = req.user as { role: "admin" | "manager"; id?: string; email?: string };
-    const allowedOwner = actor.role === "admin" ? sql`` : sql`AND (
-      receipt.owner = ${actor.id || null} OR receipt.owner = ${actor.email || null}
-    )`;
+    const actor = req.user as SentEmailActor;
+    const allowedOwner = restrictToOwner(actor, sql`receipt.owner`);
     let cursor: Cursor | undefined;
     try {
       cursor = before ? decodeCursor(before) : undefined;
@@ -159,6 +203,15 @@ export function registerSentEmailRoutes(app: Express) {
           WHERE m.channel = 'email' AND m.to_email IS NOT NULL
             AND (m.sent_at IS NOT NULL OR m.status IN ('sent', 'delivered', 'opened', 'clicked', 'replied', 'bounced', 'failed', 'complained'))
             AND coalesce(m.sent_at, m.created_at) IS NOT NULL
+
+          ${actor.role === "admin" ? sql`
+            UNION ALL
+            SELECT e.id, 'seed'::text, NULL::integer, e.recipient, e.sender,
+              e.subject, 'sent'::text, e.sent_at, e.sent_at,
+              NULL::timestamptz, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
+              NULL::timestamptz, NULL::text, 'SFP staff test'::text, e.step, NULL::text
+            FROM sfp_seed_sent_emails e
+          ` : sql``}
         ) receipt
         LEFT JOIN email_engagement_signals open_signal ON open_signal.source=receipt.source
           AND open_signal.message_id=receipt.id AND open_signal.signal='open'
