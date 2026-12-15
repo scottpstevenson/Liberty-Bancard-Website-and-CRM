@@ -1820,7 +1820,12 @@ export async function processSequenceEnrollments(
                     if (canonicalCapacityPath) canonicalSmtpOutcome = result.outcome === "unsent" ? "unsent" : "uncertain";
                     throw new Error(result.error || "SMTP send failed");
                   }
-                  await markSendSent({ idempotencyKey: emailIdemKey, providerMessageId: result.messageId, fromAddress: result.fromAddress });
+                  await markSendSent({
+                    idempotencyKey: emailIdemKey,
+                    providerMessageId: result.messageId,
+                    fromAddress: result.fromAddress,
+                    sentContent: result.sentContent,
+                  });
                 } else {
                   // GHL: cold outreach from Scott@mail.libertybancard.com
                   // When test intercept is active, fall back to SMTP to the redirect address

@@ -290,11 +290,14 @@ export async function authorizeSequenceDispatch(params: {
   }
 }
 
+export type SentEmailContent = { html: string; text: string | null };
+
 /** Mark a send as successfully sent and record the provider message ID. */
 export async function markSendSent(params: {
   idempotencyKey: string;
   providerMessageId?: string;
   fromAddress?: string;
+  sentContent?: SentEmailContent;
 }): Promise<void> {
   const client=await pool.connect();
   try {
@@ -304,6 +307,12 @@ export async function markSendSent(params: {
     await client.query(`UPDATE outbound_send_log SET status=CASE WHEN status IN ('delivered','bounced','complained') THEN status ELSE 'sent' END,sent_at=COALESCE(sent_at,now()),updated_at=now(),
       provider_message_id=COALESCE($2,provider_message_id),from_address=COALESCE($3,from_address) WHERE idempotency_key=$1`,
       [params.idempotencyKey,params.providerMessageId??null,params.fromAddress??null]);
+    if (params.sentContent) {
+      await client.query(
+        "UPDATE outbound_send_log SET sent_content = $2::jsonb WHERE idempotency_key = $1 AND sent_content IS NULL",
+        [params.idempotencyKey, params.sentContent],
+      );
+    }
     await client.query(`INSERT INTO cro07_receipt_exposures(assignment_id,outbound_log_id,provider_message_id,rendered_hash,occurred_at)
       SELECT b.assignment_id,l.id,l.provider_message_id,f.envelope_hash,l.sent_at FROM cro07_attempt_bindings b
       JOIN cro07_attempt_envelopes f ON f.outbound_log_id=b.outbound_log_id JOIN outbound_send_log l ON l.id=b.outbound_log_id WHERE l.idempotency_key=$1 AND l.provider_message_id IS NOT NULL AND l.sent_at IS NOT NULL ON CONFLICT DO NOTHING`,[params.idempotencyKey]);

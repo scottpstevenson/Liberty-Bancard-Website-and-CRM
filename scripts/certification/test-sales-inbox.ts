@@ -138,6 +138,10 @@ try {
   assert.equal(wire[0].inReplyTo, sender);
   assert.equal(wire[0].subject, "Re: Fixture statement question");
   assert.match(wire[0].html, /&lt;b&gt;Plain reply&lt;\/b&gt;/);
+  const replyContent = `/api/inbox/sent-email/${sentReply.data.receiptId}/content`;
+  assert.equal((await call(replyContent, null)).status, 401);
+  assert.equal((await call(replyContent, "manager")).status, 404);
+  assert.deepEqual((await call(replyContent, "admin")).data.content, { html: wire[0].html, text: wire[0].text });
   const pixel = wire[0].html.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
   const click = wire[0].html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
   assert.ok(pixel && click);
@@ -160,6 +164,21 @@ try {
   const clicked = await call("/api/inbox/sent-email?status=clicked", "admin");
   assert.equal(clicked.data.items[0].id, sentReply.data.receiptId);
   assert.ok(clicked.data.items[0].openedAt && clicked.data.items[0].clickedAt);
+  assert.equal(clicked.data.items[0].content, undefined, "The paginated list excludes saved bodies");
+
+  const staffCopy = { html: "<p>Isolated staff test</p>", text: "Isolated staff test" };
+  const testReceipt = (await pool.query<{ id: number }>(`
+    INSERT INTO sfp_seed_sent_emails (occurrence_id, recipient, sender, subject, step, sent_at, content)
+    VALUES ($1, $2, $3, 'Isolated staff test', 1, now(), $4) RETURNING id
+  `, [randomUUID(), staff, account, staffCopy])).rows[0].id;
+  const testList = await call("/api/inbox/sent-email?search=Isolated", "admin");
+  assert.equal(testList.data.items[0].source, "seed");
+  assert.equal(testList.data.items[0].groupName, "SFP staff test");
+  assert.equal(testList.data.items[0].content, undefined);
+  const staffContent = `/api/inbox/sent-email/${testReceipt}/content?source=seed`;
+  assert.deepEqual((await call(staffContent, "admin")).data.content, staffCopy);
+  assert.equal((await call(staffContent, "manager")).status, 404);
+  assert.deepEqual((await call("/api/inbox/sent-email?search=Isolated", "manager")).data.items, []);
 
   const campaignId = (await pool.query(`INSERT INTO outbound_messages (to_email, subject, channel, status)
     VALUES ('campaign@fixture.test', 'Campaign tracking fixture', 'email', 'queued') RETURNING id`)).rows[0].id;
@@ -201,16 +220,20 @@ try {
   assert.equal(bounced.data.items.length, 1);
   assert.equal(bounced.data.items[0].id, sentForward.data.receiptId);
   assert.ok(bounced.data.items[0].bouncedAt);
+  assert.deepEqual((await call(`/api/inbox/sent-email/${sentForward.data.receiptId}/content`, "admin")).data.content,
+    { html: wire[1].html, text: wire[1].text }, "A later bounce preserves the original");
   assert.equal((await call("/api/inbox/sent-email?search=statement", "manager")).data.items.length, 0);
 
   const prospect = "reply@fixture.test";
   const contact = (await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,record_class,assigned_to)
     VALUES ('Reply','Fixture',$1,'+12025550151','production','existing-fixture-owner@example.test') RETURNING id`, [prospect])).rows[0].id;
   const outboundId = "<known-manual-outbound@meetlibertybancard.com>";
-  await pool.query(`INSERT INTO outbound_send_log (idempotency_key, contact_id, channel, from_address,
+  const older = await pool.query<{ id: number }>(`INSERT INTO outbound_send_log (idempotency_key, contact_id, channel, from_address,
     to_address, subject, provider_message_id, status, sent_at)
-    VALUES ('sales-inbox:reply-fixture',$1,'email_smtp',$2,$3,'Follow-up test',$4,'sent',now()-interval '1 minute')`,
+    VALUES ('sales-inbox:reply-fixture',$1,'email_smtp',$2,$3,'Follow-up test',$4,'sent',now()-interval '1 minute') RETURNING id`,
   [contact, account, prospect, outboundId]);
+  assert.deepEqual((await call(`/api/inbox/sent-email/${older.rows[0].id}/content`, "admin")).data, { content: null });
+
   const rawReply = (messageId: string) => Buffer.from(`From: ${prospect}\r\nMessage-ID: <${messageId}@fixture.test>\r\nIn-Reply-To: ${outboundId}\r\nSubject: Re: Follow-up test\r\n`);
   const replyHeaders = imapMessageMetadata(rawReply("first"));
   assert.equal(await recordSfpMailforgeReply(account, {

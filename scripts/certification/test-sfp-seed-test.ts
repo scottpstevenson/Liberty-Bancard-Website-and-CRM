@@ -389,6 +389,28 @@ check(seedReplyReceipt?.replyReceivedAt === staffReply.receivedAt.toISOString(),
   "Staff seed status shows the forwarded reply was received");
 check(JSON.stringify(await snapshot()) === JSON.stringify(before),
   "Confirming the reply changes no prospect, sequence, communication event or pause state");
+
+const savedSeed = await one(`SELECT recipient, sender, subject, content FROM sfp_seed_sent_emails WHERE occurrence_id=$1`,
+  [mailforgeSend.receipt.occurrenceId]);
+check(savedSeed.recipient === mailbox && savedSeed.sender === mailforgeAddress && savedSeed.subject === mailforgePreview.subject,
+  "The saved copy matches the authorized staff mailbox, real sender and rendered subject");
+check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.content.html.includes("seed.")
+  && savedSeed.content.text.includes("[CAN-SPAM-FOOTER]"),
+  "The saved copy uses both final transport parts and the staff-only unsubscribe link");
+check(await count("sfp_seed_sent_emails") === 2, "Only accepted staff emails have saved copies");
+
+await pool.query(`UPDATE outbound_pause_control SET state='unpaused'`);
+pauseAuthority.invalidatePauseStateCache();
+const unpausedBefore = await snapshot();
+await seed.authorizeSeedMailbox({ mailbox, actorId: "cert" });
+const unpausedPreview = await seed.previewSeedSend({ packageKey, stepOrder: 1 });
+const unpausedSend = await seed.executeSeedSend({
+  packageKey, stepOrder: 1, previewHash: unpausedPreview.previewHash, idempotencyKey: randomUUID(), actorId: "cert",
+});
+check(unpausedPreview.outboundPause.allowed && unpausedSend.receipt.state === "sent"
+  && await count("sfp_seed_sent_emails") === 3, "The existing staff-only authority saves an accepted message while outbound is unpaused");
+check(JSON.stringify(await snapshot()) === JSON.stringify(unpausedBefore),
+  "The unpaused staff test changes no prospect data, caps, sequence or pause state");
 await seed.revokeSeedMailbox();
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;

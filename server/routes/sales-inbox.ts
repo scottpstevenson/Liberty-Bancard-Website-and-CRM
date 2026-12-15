@@ -211,7 +211,12 @@ export function registerSalesInboxRoutes(app: Express) {
         return res.status(409).json({ message: "The message was not sent. Check the delivery settings and try again.", code: "sales_send_not_accepted" });
       }
       try {
-        await markSendSent({ idempotencyKey: key, providerMessageId: result.messageId, fromAddress: result.fromAddress });
+        await markSendSent({
+          idempotencyKey: key,
+          providerMessageId: result.messageId,
+          fromAddress: result.fromAddress,
+          sentContent: result.sentContent,
+        });
       } catch {
         return awaitingConfirmation();
       }

@@ -306,6 +306,12 @@ try {
   const lastBody = captured.filter(c => c.rcpt.some(r => r.includes(emailA))).pop()!.data.replace(/=\r\n/g, "").replace(/=3D/g, "=");
   check(!/\{\{|undefined/.test(lastBody) && lastBody.includes("https://libertybancard.com/upload-statement"), "Rendered copy keeps the secure upload link with no unresolved tokens");
   check(Number((await one(`SELECT count(*) c FROM outbound_send_log WHERE sequence_enrollment_id=ANY($1) AND status='sent'`, [[primaryA, primaryB]])).c) === 6, "Every delivery has one durable send receipt");
+  const saved = await one(`SELECT sent_content FROM outbound_send_log
+    WHERE sequence_enrollment_id=$1 AND step_order=3 AND status='sent'`, [primaryA]);
+  check(saved?.sent_content?.html?.includes("https://libertybancard.com/upload-statement")
+    && saved.sent_content.html.includes("/unsubscribe")
+    && !saved.sent_content.html.includes("{{")
+    && typeof saved.sent_content.text === "string", "The accepted SFP receipt stores the final rendered email and its plain-text part");
   await reset();
 
   // ═══ 3. Sender capacity: one definition across preview, execute, dispatch ═══════════════════════════════

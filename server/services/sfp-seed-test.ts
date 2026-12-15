@@ -224,7 +224,16 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
   const state = result.success ? "sent" : result.outcome === "unsent" ? "unsent" : "uncertain";
   const finished: SeedReceipt = { ...receipt, state, finishedAt: new Date().toISOString(),
     messageId: result.messageId ?? null, error: result.success ? null : (result.error ?? "SEND_FAILED") };
-  await pool.query("UPDATE system_settings SET value=$2::jsonb, updated_at=NOW() WHERE key=$1", [key, JSON.stringify(finished)]);
+  await pool.query(`
+    WITH recorded AS (
+      UPDATE system_settings SET value=$2::jsonb, updated_at=NOW() WHERE key=$1 RETURNING id
+    )
+    INSERT INTO sfp_seed_sent_emails (occurrence_id, recipient, sender, subject, step, sent_at, content)
+    SELECT $3, $4, $5, $6, $7, $8, $9::jsonb FROM recorded
+    WHERE $9::jsonb IS NOT NULL
+    ON CONFLICT (occurrence_id) DO NOTHING
+  `, [key, JSON.stringify(finished), occurrenceId, auth.mailbox, result.fromAddress ?? message.fromAddress,
+    message.subject, message.stepOrder, finished.finishedAt, result.sentContent ?? null]);
   // Proven unsent: give the message back. Uncertain stays counted and is never retried automatically.
   if (state === "unsent") {
     await pool.query(`UPDATE system_settings SET value=jsonb_set(value,'{sentCount}',to_jsonb(GREATEST(0,(value->>'sentCount')::int-1))), updated_at=NOW()
