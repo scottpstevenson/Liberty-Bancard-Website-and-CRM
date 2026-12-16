@@ -53,7 +53,7 @@ ImapFlow.prototype.getMailboxLock = async function (path, options) {
   Object.assign(this, { mailbox: { uidValidity: 1n, uidNext: 2 } });
   return { path, release() {} };
 };
-ImapFlow.prototype.search = async () => [1];
+ImapFlow.prototype.search = async query => query.body ? [] : [1];
 ImapFlow.prototype.fetchAll = async () => [{ seq: 1, ...fixture }];
 ImapFlow.prototype.fetchOne = async () => ({ seq: 1, ...fixture });
 ImapFlow.prototype.download = async () => ({ meta: {}, content: Readable.from(["Plain fixture text."]) });
@@ -139,6 +139,12 @@ try {
   assert.equal(wire[0].inReplyTo, sender);
   assert.equal(wire[0].subject, "Re: Fixture statement question");
   assert.match(wire[0].html, /&lt;b&gt;Plain reply&lt;\/b&gt;/);
+  const threadPath = "/api/inbox/sales/1%3A1/conversation";
+  assert.equal((await call(threadPath,"manager")).status,403);
+  const thread = await call(threadPath,"admin");
+  assert.equal(thread.status,200,JSON.stringify(thread.data));
+  assert.equal(thread.data.messages.length,2);
+  assert.ok(thread.data.messages.some((m:any)=>m.body.includes("Plain reply")));
   const replyContent = `/api/inbox/sent-email/${sentReply.data.receiptId}/content`;
   assert.equal((await call(replyContent, null)).status, 401);
   assert.equal((await call(replyContent, "manager")).status, 404);
@@ -265,16 +271,39 @@ try {
   ImapFlow.prototype.getMailboxLock = async function (path, options) {
     assert.equal(options?.readOnly, true);
     folder = path;
-    Object.assign(this, { mailbox: { uidValidity: 1n, uidNext: path === "Junk" ? 3 : 2 } });
+    Object.assign(this, { mailbox: { uidValidity: 1n, uidNext: 3 } });
     return { path, release() {} };
   };
-  ImapFlow.prototype.search = async () => folder === "Junk" ? [1, 2] : [1];
+  ImapFlow.prototype.search = async query => query.body ? (folder === "Junk" ? [] : [2]) : [1, 2];
   ImapFlow.prototype.fetchAll = async () => folder === "Junk"
     ? [{ seq: 1, ...firstCopy }, { seq: 2, ...second }]
-    : [{ seq: 1, ...firstCopy }];
+    : [{ seq: 1, ...firstCopy }, { seq: 2, ...second, headers: rawReply("warmup-must-not-count") }];
+  const originalSearch = ImapFlow.prototype.search;
+  const originalFetch = ImapFlow.prototype.fetchAll;
+  const relevant = [
+    { ...fixture, seq:1, uid:1, headers:rawReply("warm") },
+    { ...fixture, seq:2, uid:2, headers:Buffer.from("From: postmaster@example.test\r\n") },
+    { ...fixture, seq:3, uid:3, headers:Buffer.from("Auto-Submitted: auto-replied\r\n") },
+    { ...fixture, seq:4, uid:4, headers:rawReply("unknown") },
+  ];
+  ImapFlow.prototype.search = async query => query.body ? (assert.equal(query.body,"Yvonne-wheel"),[1,2]) : [1,2,3,4];
+  ImapFlow.prototype.fetchAll = async () => relevant;
+  const lock = ImapFlow.prototype.getMailboxLock;
+  ImapFlow.prototype.getMailboxLock = async function(path,options) {
+    const result=await lock.call(this,path,options);
+    Object.assign(this,{mailbox:{uidValidity:12n,uidNext:5}});
+    return result;
+  };
+  for (const [category,expected] of Object.entries({inbox:[4],other:[4],prospect:[],bounce:[2],auto_reply:[3],warmup:[1],all:[4,3,2,1]})) {
+    const page=await call("/api/inbox/sales?category="+category,"admin");
+    assert.deepEqual(page.data.items.map((item:any)=>item.id),expected.map(id=>"12:"+id),category);
+  }
+  ImapFlow.prototype.getMailboxLock=lock;
+  ImapFlow.prototype.search=originalSearch;
+  ImapFlow.prototype.fetchAll=originalFetch;
   const poll = await pollSalesImapOnce();
   assert.deepEqual({ status: poll.status, scanned: poll.scanned, replies: poll.replies, duplicates: poll.duplicates },
-    { status: "polled", scanned: 3, replies: 1, duplicates: 2 }, "Junk and Inbox have separate cursors and share message identity");
+    { status: "polled", scanned: 4, replies: 1, duplicates: 2 }, "Junk and Inbox have separate cursors and share message identity");
   assert.equal(await salesImapReaderReady(), true);
   assert.equal((await pollSalesImapOnce()).scanned, 0, "Both folder cursors persist");
   assert.equal((await pool.query(`SELECT count(*)::int AS n FROM communication_events
@@ -286,6 +315,8 @@ try {
   assert.ok(replied.data.items[0].repliedAt);
   const junkId = `j:${Buffer.from("Junk").toString("base64url")}:1:2`;
   ImapFlow.prototype.fetchOne = async uid => Number(uid) === 2 ? { seq: 2, ...second } : { seq: 1, ...firstCopy };
+  const matched = await call("/api/inbox/sales?folder=junk&category=prospect","admin");
+  assert.ok(matched.data.items.some((item:any)=>item.id===junkId && item.kind==="prospect"));
   const opened = await call(`/api/inbox/sales/${encodeURIComponent(junkId)}`, "admin");
   assert.equal(opened.status, 200);
   assert.equal(opened.data.contactId, contact);

@@ -1,7 +1,8 @@
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, CircleAlert, Forward, Inbox, Mail, RefreshCw, Reply, Search, Send, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CircleAlert, Forward, Inbox, Maximize2, Mail, RefreshCw, Reply, Search, Send, UserRound } from "lucide-react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,10 +45,56 @@ const pollStates = {
   catching_up: "Checking for replies", error: "Reply tracking interrupted", disconnected: "Mailbox disconnected",
 } as const;
 
+const categories = {
+  inbox: "Inbox", prospect: "Prospect replies", bounce: "Bounces", auto_reply: "Auto-replies",
+  warmup: "Warm-up", other: "Other mail", all: "All mail",
+} as const;
+type Category = keyof typeof categories;
+
+function Conversation({message}: {message:Message}) {
+  const [open,setOpen] = useState(false);
+  const thread = useCrmQuery<{messages: Pick<Message,"id"|"from"|"subject"|"receivedAt"|"body"|"clipped">[]; limited:boolean}>({
+    queryKey:[inboxKey,"conversation",message.id],
+    enabled:open,
+    queryFn:async ({signal}) => {
+      const response = await apiRequest("GET", `${inboxKey}/${encodeURIComponent(message.id)}/conversation`, undefined, undefined, signal);
+      return response.json();
+    },
+  });
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild><Button variant="outline" size="sm"><Maximize2 className="size-4" aria-hidden="true"/>Fullscreen</Button></DialogTrigger>
+    <DialogContent className="!h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !rounded-none !p-0 flex flex-col gap-0 bg-muted/30" style={{backgroundColor:"hsl(var(--background))"}}>
+      <header className="border-b bg-card py-5 pl-6 pr-16">
+        <div className="mx-auto max-w-3xl">
+          <DialogDescription>Sales inbox · Conversation</DialogDescription>
+          <DialogTitle className="mt-1 break-words text-xl">{message.subject || "(No subject)"}</DialogTitle>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/30 px-4 py-6">
+        <div className="mx-auto max-w-3xl space-y-4">
+          {thread.isPending ? <CrmDataState state="loading" message="Loading conversation…" /> :
+            thread.isError ? <CrmDataState state="unavailable" message="Could not load this conversation." onRetry={()=>void thread.refetch()}/> :
+            thread.data?.messages.map(m => <article key={m.id} className={cn("rounded-xl border bg-card p-5 shadow-sm sm:p-7",m.id===message.id && "border-primary/40")}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="break-all text-sm">{m.id.startsWith("sent-") ? "Liberty Bancard Sales" : m.from || "Unknown sender"}</strong>
+                {m.receivedAt && <time className="text-xs text-muted-foreground">{fullDate.format(new Date(m.receivedAt))}</time>}
+              </div>
+              {m.subject !== message.subject && <p className="mt-1 break-words text-sm text-muted-foreground">{m.subject}</p>}
+              <p className="mt-5 whitespace-pre-wrap break-words leading-7">{m.body || "No saved message text available."}</p>
+              {m.clipped && <p className="mt-3 text-sm text-muted-foreground">Long message shortened. Open the original in Mailforge.</p>}
+            </article>)}
+          <p className="text-sm text-muted-foreground">{thread.data?.limited ? "Showing a limited conversation. " : ""}Includes linked messages in this folder and saved Sales replies. <a className="underline" href={mailforgeUrl} target="_blank" rel="noreferrer">Open Mailforge for originals and attachments</a></p>
+        </div>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}
+
 function MessageType({ kind }: { kind: string }) {
   if (kind === "bounce") return <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive"><CircleAlert className="size-3" aria-hidden="true" /> Bounce</span>;
   if (kind === "auto_reply") return <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Auto-reply</span>;
-  if (kind === "reply") return <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">Reply</span>;
+  if (kind === "warmup") return <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Warm-up</span>;
+  if (kind === "prospect") return <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">Prospect reply</span>;
   return null;
 }
 
@@ -155,6 +202,7 @@ function MessageReader({ message, back, draft, setDraft }: {
       setSent(true);
       setDraft(null);
       setFailure("");
+      void queryClient.invalidateQueries({ queryKey: [inboxKey,"conversation",message.id] });
       void queryClient.invalidateQueries({ queryKey: ["/api/inbox/sent-email"] });
     },
     onError: error => {
@@ -185,6 +233,7 @@ function MessageReader({ message, back, draft, setDraft }: {
         {message.fromName && message.from && <span className="ml-2 text-muted-foreground">{message.from}</span>}
       </p>
       <div className="my-5 flex flex-wrap gap-2 border-b pb-4">
+        <Conversation message={message}/>
         <Button size="sm" variant="outline" disabled={!message.replyTo || !!draft} onClick={() => openDraft("reply")}><Reply className="size-4" aria-hidden="true" /> Reply</Button>
         <Button size="sm" variant="outline" disabled={!message.body || message.clipped || !!draft} onClick={() => openDraft("forward")}><Forward className="size-4" aria-hidden="true" /> Forward</Button>
         {message.contactId && <Button size="sm" variant="ghost" asChild>
@@ -233,6 +282,7 @@ export default function SalesInbox() {
   const [draftSearch, setDraftSearch] = useState(search);
   const [selected, setSelected] = useUrlParam("salesMessage", "", raw => messageIdPattern.test(raw) ? raw : undefined);
   const [folder, setFolder] = useUrlParam<"inbox" | "junk">("salesFolder", "inbox", raw => raw === "junk" || raw === "inbox" ? raw : undefined);
+  const [category,setCategory] = useUrlParam<Category>("salesCategory","inbox",raw=>Object.hasOwn(categories,raw)?raw as Category:undefined);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const tracking = useCrmQuery<{ state: keyof typeof pollStates; lastSuccessAt: string | null }>({
     queryKey: [`${inboxKey}/status`], refetchInterval: 30_000,
@@ -247,15 +297,16 @@ export default function SalesInbox() {
   const chooseFolder = (value: "inbox" | "junk") => {
     setSelected("");
     setFolder(value);
+    setCategory(value==="junk" ? "all" : "inbox");
   };
 
   useEffect(() => setDraftSearch(search), [search]);
 
   const inbox = useCrmInfiniteQuery<Page>({
-    queryKey: [inboxKey, "list", search, folder],
+    queryKey: [inboxKey, "list", search, folder, category],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ search, folder });
+      const params = new URLSearchParams({ search, folder, category });
       if (typeof pageParam === "string") params.set("before", pageParam);
       const response = await apiRequest("GET", `${inboxKey}?${params}`, undefined, undefined, signal);
       return await response.json();
@@ -292,15 +343,21 @@ export default function SalesInbox() {
           <RefreshCw className="size-4" aria-hidden="true" /> Refresh
         </Button>
       </header>
+      <div role="group" aria-label="Message categories" className={cn("mb-4 flex flex-wrap gap-1 rounded-xl border bg-card p-1.5", selected && "hidden md:flex")}>
+        {(Object.keys(categories) as Category[]).map(key => <Button key={key} size="sm" variant={category===key?"default":"ghost"}
+          aria-pressed={category===key} className="min-h-10" onClick={()=>{setSelected("");setCategory(key);}}>
+          {key==="inbox" && folder==="junk" ? "Unsorted & replies" : categories[key]}
+        </Button>)}
+      </div>
       <div className="min-h-[27rem] overflow-hidden rounded-xl border bg-card shadow-sm md:grid md:grid-cols-[minmax(18rem,30%)_minmax(0,1fr)]">
         <div className={cn("min-w-0 md:block md:border-r", selected && "hidden")} aria-label="Sales messages">
           <div className="flex gap-1 border-b bg-muted/40 p-2" aria-label="Sales mailbox folders" role="group">
             {(["inbox", "junk"] as const).map(value => <Button key={value} variant={folder === value ? "default" : "ghost"}
               size="sm" className="min-h-11 flex-1" aria-pressed={folder === value} onClick={() => chooseFolder(value)}>
-              {value === "inbox" ? "Inbox" : "Junk"}
+              {value === "inbox" ? "Main mailbox" : "Junk"}
             </Button>)}
           </div>
-          <form role="search" aria-label="Search Sales inbox" className="flex gap-2 border-b p-3" onSubmit={event => { event.preventDefault(); setSearch(draftSearch.trim()); }}>
+          <form role="search" aria-label="Search Sales inbox" className="flex gap-2 border-b p-3" onSubmit={event => { event.preventDefault(); setSelected(""); setSearch(draftSearch.trim()); }}>
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input aria-label="Search by sender or subject" type="search" value={draftSearch} maxLength={160}
@@ -311,7 +368,7 @@ export default function SalesInbox() {
           </form>
           {inbox.isPending ? <CrmDataState state="loading" message="Loading Sales messages…" />
             : inbox.isError && !pages.length ? <CrmDataState state="unavailable" message="The Sales inbox could not be loaded." onRetry={() => void inbox.refetch()} />
-            : !items.length ? <CrmDataState state="empty" message="No messages match this search." />
+            : !items.length ? <CrmDataState state="empty" message={inbox.hasNextPage ? "No matches in recent mail. Load more to check older messages." : "No matching messages in this folder."} />
             : (
               <ul className="divide-y" aria-label="Sales inbox messages">
                 {items.map(item => (

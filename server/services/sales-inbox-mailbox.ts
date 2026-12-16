@@ -1,3 +1,6 @@
+import { db } from "../db";
+import { sql } from "drizzle-orm";
+import { salesKind, warmupUids } from "./sales-mail-kind";
 import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapflow";
 import { z } from "zod";
 import { htmlToPlainText } from "./gmail-mime";
@@ -6,7 +9,7 @@ import { createSalesImapClient, listSalesJunkPaths, SALES_INBOX_MESSAGE_ID, SALE
 import { classifyMailboxMessage } from "./website-email-contracts";
 
 const PAGE_SIZE = 30;
-const MAX_BODY_BYTES = 48 * 1024;
+const MAX_BODY_BYTES = 512 * 1024;
 const mailboxId = /^(\d{1,20}):([1-9]\d{0,9})$/;
 const addressSchema = z.string().email().max(254);
 
@@ -70,7 +73,7 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
   const headerIds = (value: string) => rfcMessageIds(value).filter(id => /^[\x21-\x7e]+$/.test(id));
   const [messageId] = headerIds(envelope?.messageId || metadata.messageId || "");
   const references = headerIds(metadata.references ?? "");
-  const isReply = references.length > 0 || rfcMessageIds(metadata.inReplyTo ?? "").length > 0;
+  const parents = headerIds(metadata.inReplyTo ?? "");
   const replyTo = candidate && addressSchema.safeParse(candidate).success &&
     classification.kind !== "auto_reply" && classification.kind !== "bounce" && messageId ? candidate : null;
   return {
@@ -80,14 +83,14 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
     fromName: from?.name ?? null,
     subject: envelope?.subject ?? metadata.subject ?? "",
     receivedAt: message.internalDate ? new Date(message.internalDate).toISOString() : null,
-    kind: classification.kind === "other" && isReply ? "reply" : classification.kind,
+    kind: classification.kind,
     replyTo,
     messageId,
-    references,
+    references: [...new Set([...references, ...parents])].slice(-32),
   };
 }
 
-export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox") {
+export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all") {
   const cursor = before ? splitMessageId(before) : null;
   if (cursor && Boolean(cursor.path) !== (folder === "junk")) throw new SalesInboxError(400, "Invalid Sales mailbox cursor.");
   return readMailbox(folder, cursor?.path ?? null, async (client, validity, highWater, account, path) => {
@@ -98,16 +101,32 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
       ...(search ? { or: [{ from: search }, { subject: search }] } : {}),
     }, { uid: true });
     if (!Array.isArray(found)) throw new SalesInboxError(503, "The Sales inbox could not be searched.");
-    const uids = found.filter(uid => uid <= last).sort((a, b) => b - a).slice(0, PAGE_SIZE + 1);
-    const page = uids.slice(0, PAGE_SIZE);
-    const messages = page.length ? await client.fetchAll(page, {
-      uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, flags: true,
-    }, { uid: true }) : [];
-    const items = messages.sort((a, b) => b.uid - a.uid).map(message => {
-      const { messageId: _messageId, references: _references, ...row } = mailboxMessage(message, validity, path);
-      return row;
-    });
-    return { account, items, nextPage: uids.length > PAGE_SIZE ? salesInboxMessageId(path, validity, page.at(-1)!) : null };
+    const uids = found.filter(uid => uid <= last).sort((a, b) => b - a);
+    const items = [];
+    // Classify before pagination. Bound the work for sparse filters, returning a continuation even on empty scans.
+    for (let offset = 0; offset < Math.min(uids.length, 300); offset += 60) {
+      const page = uids.slice(offset, offset + 60);
+      const warm = await warmupUids(client, page);
+      const messages = await client.fetchAll(page, {
+        uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, flags: true,
+      }, { uid: true });
+      const ids = page.map(uid => salesInboxMessageId(path, validity, uid));
+      const { rows } = await db.execute<{ id: string }>(sql`
+        SELECT e.metadata->'sfp'->>'salesMessageId' AS id FROM communication_events e
+        JOIN outbound_send_log l ON l.id::text=e.metadata->'sfp'->>'sendId' AND l.contact_id=e.contact_id
+        WHERE e.automation_stop_reason='sfp_sales_reply'
+        AND e.metadata->'sfp'->>'salesMessageId' IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
+        GROUP BY 1 HAVING count(*)=1`);
+      const matched = new Set(rows.map(row=>row.id));
+      for (const message of messages.sort((a,b)=>b.uid-a.uid)) {
+        const { messageId, references, ...row } = mailboxMessage(message, validity, path);
+        const kind = salesKind(row.kind, warm.has(message.uid), matched.has(row.id));
+        if (category !== "all" && category !== kind && !(category === "inbox" && (kind === "prospect" || kind === "other"))) continue;
+        items.push({ ...row, kind });
+        if (items.length === PAGE_SIZE) return {account, items, nextPage: message.uid === uids.at(-1) ? null : row.id};
+      }
+    }
+    return { account, items, nextPage: uids.length > 300 ? salesInboxMessageId(path, validity, uids[299]) : null };
   });
 }
 
@@ -116,7 +135,7 @@ function bodyParts(root?: MessageStructureObject): MessageStructureObject[] {
   return root.childNodes?.length ? root.childNodes.flatMap(bodyParts) : [root];
 }
 
-export function readSalesInboxMessage(id: string) {
+export function readSalesInboxMessage(id: string, forSend = false) {
   const selected = splitMessageId(id);
   return readMailbox(selected.path ? "junk" : "inbox", selected.path, async (client, validity, _highWater, account, path) => {
     const uid = parseSalesInboxId(selected.id, validity);
@@ -124,20 +143,83 @@ export function readSalesInboxMessage(id: string) {
       uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, bodyStructure: true,
     }, { uid: true });
     if (!message || message.uid !== uid) throw new SalesInboxError(404, "This message is no longer in the Sales inbox.");
+    const row = mailboxMessage(message, validity, path);
+    const warm = forSend ? new Set<number>() : await warmupUids(client, [uid]);
+    return { ...row, kind: salesKind(row.kind, warm.has(uid), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
+  });
+}
+
+async function readText(client: ImapFlow, message: FetchMessageObject, maxBytes = MAX_BODY_BYTES) {
+    const uid = message.uid;
     const parts = bodyParts(message.bodyStructure);
     const part = parts.find(item => item.type === "text/plain") ?? parts.find(item => item.type === "text/html");
     let body = "";
     let clipped = false;
     if (part) {
-      const download = await client.download(uid, part.part ?? "1", { uid: true, maxBytes: MAX_BODY_BYTES });
+      const download = await client.download(uid, part.part ?? "1", { uid: true, maxBytes });
       if (download.content) {
         const buffers: Buffer[] = [];
         for await (const chunk of download.content) buffers.push(Buffer.from(chunk));
         const buffer = Buffer.concat(buffers);
-        clipped = buffer.length >= MAX_BODY_BYTES;
+        clipped = buffer.length >= maxBytes;
         body = part.type === "text/html" ? htmlToPlainText(buffer.toString("utf8")) : buffer.toString("utf8");
       }
     }
-    return { ...mailboxMessage(message, validity, path), account, body, clipped };
+    return {body, clipped};
+}
+
+// A subject or shared address alone never joins messages. Read only the selected mailbox.
+export async function salesConversation(id: string) {
+  const selected = splitMessageId(id);
+  return readMailbox(selected.path ? "junk" : "inbox", selected.path, async (client, validity, _, account, path) => {
+    const uid = parseSalesInboxId(selected.id, validity);
+    const fields = {uid:true, envelope:true, headers:SALES_MESSAGE_HEADERS, internalDate:true, bodyStructure:true};
+    const current = await client.fetchOne(uid, fields, {uid:true});
+    if (!current || current.uid !== uid) throw new SalesInboxError(404, "Message unavailable");
+    const root = mailboxMessage(current, validity, path);
+    const keys = new Set([...root.references, ...(root.messageId ? [root.messageId] : [])]);
+    const from = root.from?.toLowerCase();
+    const candidates = from && addressSchema.safeParse(from).success && keys.size
+      ? await client.search({from}, {uid:true}) : [];
+    if (!Array.isArray(candidates)) throw new SalesInboxError(503, "Conversation unavailable");
+    const others = candidates.filter(n=>n!==uid).sort((a,b)=>b-a);
+    const pool = others.length ? await client.fetchAll(others.slice(0,100), fields, {uid:true}) : [];
+    const related = [current];
+    const pending = pool.filter(m=>m.uid!==uid).map(m=>({m,row:mailboxMessage(m,validity,path)}));
+    let changed = true;
+    while (changed && related.length < 16) {
+      changed = false;
+      for (const {m,row} of pending) {
+        if (related.includes(m) || row.from?.toLowerCase()!==from) continue;
+        const refs = [...row.references,...(row.messageId ? [row.messageId] : [])];
+        if (!refs.some(k=>keys.has(k))) continue;
+        refs.forEach(k=>keys.add(k));
+        related.push(m);
+        changed = true;
+        if (related.length >= 16) break;
+      }
+    }
+    const messages = [];
+    for (const m of related) {
+      const row = mailboxMessage(m,validity,path);
+      messages.push({id:row.id, from:row.from, subject:row.subject, receivedAt:row.receivedAt, ...await readText(client,m)});
+    }
+    const sourceIds = messages.map(m=>sql`${m.id}`);
+    const refs = [...keys].map(k=>sql`${k}`);
+    const sent = await db.execute<{id:number;subject:string;receivedAt:string;body:string|null;html:string|null}>(sql`
+      SELECT l.id, l.subject, l.sent_at AS "receivedAt", l.sent_content->>'text' AS body, l.sent_content->>'html' AS html
+      FROM outbound_send_log l WHERE l.sent_at IS NOT NULL AND l.channel='email_smtp'
+      AND lower(l.from_address)=lower(${account}) AND lower(l.to_address)=${from ?? ""}
+      AND (${refs.length ? sql`l.provider_message_id IN (${sql.join(refs,sql`,`)})` : sql`false`}
+        OR EXISTS (SELECT 1 FROM audit_logs a WHERE a.action='sales_inbox_reply_sent'
+        AND a.entity_type='outbound_send' AND a.entity_id=l.id AND a.details->>'sourceMessage' IN (${sql.join(sourceIds,sql`,`)})))
+      ORDER BY l.sent_at DESC LIMIT 17`);
+    for (const row of sent.rows.slice(0,16)) {
+      const text = row.body || (row.html ? htmlToPlainText(row.html) : "");
+      messages.push({id:"sent-"+row.id,from:account,subject:row.subject,receivedAt:row.receivedAt,
+        body:text.slice(0,MAX_BODY_BYTES),clipped:text.length>MAX_BODY_BYTES});
+    }
+    messages.sort((a,b)=>Date.parse(a.receivedAt || "")-Date.parse(b.receivedAt || ""));
+    return {messages,limited:others.length>100 || related.length>=16 || sent.rows.length>16};
   });
 }
