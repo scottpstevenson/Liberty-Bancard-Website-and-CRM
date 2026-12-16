@@ -115,6 +115,7 @@ export interface SmtpSendResult {
   error?: string;
   outcome?: SmtpSendOutcome;
   sentContent?: import("./outbound-send-log").SentEmailContent;
+  smtpReceipt?: import("./outbound-send-log").SmtpAcceptanceReceipt;
 }
 
 /** Conservative: only errors that prove the message was not accepted are "unsent". */
@@ -500,7 +501,17 @@ async function _sendSmtpEmailInner(params: {
     });
 
     console.log(`[SMTP] Email sent to ${redactToken(effectiveTo)} from ${fromAddress} — messageId: ${info.messageId}`);
-    return { success: true, messageId: info.messageId, fromAddress, outcome: "sent" };
+    const response = useSfpColdTransport && typeof info.response === "string"
+      ? Buffer.from(info.response.replace(/\u0000/g, "").trim()).subarray(0, 4096).toString("utf8")
+      : "";
+    // Keep the final DATA reply even when the relay's queue ID format is unknown.
+    const queueId = /\bqueued as\s+([a-z0-9_-]{1,128})(?=\s|$)/i.exec(response)?.[1]
+      ?? /\bOK\s+id=([a-z0-9_-]{1,128})(?=\s|$)/i.exec(response)?.[1]
+      ?? null;
+    return {
+      success: true, messageId: info.messageId, fromAddress, outcome: "sent",
+      ...(response ? { smtpReceipt: { response, queueId } } : {}),
+    };
   } catch (err: any) {
     console.error(`[SMTP] Failed to send email to ${redactToken(params.to)}:`, err.message);
     return { success: false, error: err.message, outcome: classifySmtpFailure(err) };

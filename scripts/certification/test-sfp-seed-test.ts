@@ -31,7 +31,7 @@ const smtp = net.createServer((sock) => {
         if (smtpMode === "reject") { sock.write("554 rejected\r\n"); cur = { rcpt: [], data: "" }; continue; }
         if (smtpMode === "drop") { captured.push(cur); sock.destroy(); return; }
         captured.push(cur); cur = { rcpt: [], data: "" };
-        sock.write("250 OK queued\r\n"); continue;
+        sock.write("250 2.0.0 Ok: queued as SeedQueue123\r\n"); continue;
       }
       const nl = buf.indexOf("\r\n"); if (nl < 0) return;
       const line = buf.slice(0, nl); buf = buf.slice(nl + 2);
@@ -390,13 +390,14 @@ check(seedReplyReceipt?.replyReceivedAt === staffReply.receivedAt.toISOString(),
 check(JSON.stringify(await snapshot()) === JSON.stringify(before),
   "Confirming the reply changes no prospect, sequence, communication event or pause state");
 
-const savedSeed = await one(`SELECT recipient, sender, subject, content FROM sfp_seed_sent_emails WHERE occurrence_id=$1`,
+const savedSeed = await one(`SELECT recipient, sender, subject, content, smtp_receipt FROM sfp_seed_sent_emails WHERE occurrence_id=$1`,
   [mailforgeSend.receipt.occurrenceId]);
 check(savedSeed.recipient === mailbox && savedSeed.sender === mailforgeAddress && savedSeed.subject === mailforgePreview.subject,
   "The saved copy matches the authorized staff mailbox, real sender and rendered subject");
 check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.content.html.includes("seed.")
   && savedSeed.content.text.includes("[CAN-SPAM-FOOTER]"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
+assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123" });
 check(await count("sfp_seed_sent_emails") === 2, "Only accepted staff emails have saved copies");
 
 await pool.query(`UPDATE outbound_pause_control SET state='unpaused'`);

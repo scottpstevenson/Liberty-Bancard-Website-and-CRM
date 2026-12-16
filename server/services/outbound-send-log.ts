@@ -291,6 +291,7 @@ export async function authorizeSequenceDispatch(params: {
 }
 
 export type SentEmailContent = { html: string; text: string | null };
+export type SmtpAcceptanceReceipt = { response: string; queueId: string | null };
 
 /** Mark a send as successfully sent and record the provider message ID. */
 export async function markSendSent(params: {
@@ -298,6 +299,7 @@ export async function markSendSent(params: {
   providerMessageId?: string;
   fromAddress?: string;
   sentContent?: SentEmailContent;
+  smtpReceipt?: SmtpAcceptanceReceipt;
 }): Promise<void> {
   const client=await pool.connect();
   try {
@@ -307,10 +309,13 @@ export async function markSendSent(params: {
     await client.query(`UPDATE outbound_send_log SET status=CASE WHEN status IN ('delivered','bounced','complained') THEN status ELSE 'sent' END,sent_at=COALESCE(sent_at,now()),updated_at=now(),
       provider_message_id=COALESCE($2,provider_message_id),from_address=COALESCE($3,from_address) WHERE idempotency_key=$1`,
       [params.idempotencyKey,params.providerMessageId??null,params.fromAddress??null]);
-    if (params.sentContent) {
+    if (params.sentContent || params.smtpReceipt) {
       await client.query(
-        "UPDATE outbound_send_log SET sent_content = $2::jsonb WHERE idempotency_key = $1 AND sent_content IS NULL",
-        [params.idempotencyKey, params.sentContent],
+        `UPDATE outbound_send_log SET
+           sent_content = COALESCE(sent_content, $2::jsonb),
+           smtp_receipt = COALESCE(smtp_receipt, $3::jsonb)
+         WHERE idempotency_key = $1`,
+        [params.idempotencyKey, params.sentContent ?? null, params.smtpReceipt ?? null],
       );
     }
     await client.query(`INSERT INTO cro07_receipt_exposures(assignment_id,outbound_log_id,provider_message_id,rendered_hash,occurred_at)

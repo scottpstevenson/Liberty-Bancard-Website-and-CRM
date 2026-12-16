@@ -2870,6 +2870,13 @@
       "when": 1800400330020,
       "tag": "0406_sent_email_content",
       "breakpoints": true
+    },
+    {
+      "idx": 410,
+      "version": "7",
+      "when": 1800400330021,
+      "tag": "0407_mailforge_smtp_receipts",
+      "breakpoints": true
     }
   ]
 }
