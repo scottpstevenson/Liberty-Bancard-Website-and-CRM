@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "../db";
 import { requireRole } from "../replit_integrations/auth";
 import { serverError } from "../utils/server-error";
-import type { SentEmailContent } from "../services/outbound-send-log";
+import type { SentEmailContent, SmtpAcceptanceReceipt } from "../services/outbound-send-log";
 import { decodeEngagementDestination, recordEmailEngagement } from "../services/email-engagement";
 
 const sources = ["sequence", "campaign", "seed"] as const;
@@ -103,9 +103,10 @@ export function registerSentEmailRoutes(app: Express) {
     const ownerFilter = restrictToOwner(actor, sql`s.created_by`);
     try {
       const lookup = source.data === "seed" ? sql`
-        SELECT content FROM sfp_seed_sent_emails WHERE id = ${id.data}
+        SELECT content, smtp_receipt AS "smtpReceipt" FROM sfp_seed_sent_emails WHERE id = ${id.data}
       ` : sql`
-        SELECT CASE WHEN l.sent_at IS NOT NULL THEN l.sent_content END AS content
+        SELECT CASE WHEN l.sent_at IS NOT NULL THEN l.sent_content END AS content,
+          CASE WHEN l.sent_at IS NOT NULL THEN l.smtp_receipt END AS "smtpReceipt"
         FROM outbound_send_log l
         LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
         WHERE l.id = ${id.data}
@@ -115,7 +116,7 @@ export function registerSentEmailRoutes(app: Express) {
             OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
           ${ownerFilter}
       `;
-      const { rows } = await db.execute<{ content: SentEmailContent | null }>(lookup);
+      const { rows } = await db.execute<{ content: SentEmailContent | null; smtpReceipt: SmtpAcceptanceReceipt | null }>(lookup);
       if (!rows.length) return res.status(404).json({ message: "Sent email could not be found." });
       return res.json(rows[0]);
     } catch (error) {
@@ -207,7 +208,7 @@ export function registerSentEmailRoutes(app: Express) {
           ${actor.role === "admin" ? sql`
             UNION ALL
             SELECT e.id, 'seed'::text, NULL::integer, e.recipient, e.sender,
-              e.subject, 'sent'::text, e.sent_at, e.sent_at,
+              e.subject, 'sent'::text, e.sent_at, NULL::timestamptz,
               NULL::timestamptz, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
               NULL::timestamptz, NULL::text, 'SFP staff test'::text, e.step, NULL::text
             FROM sfp_seed_sent_emails e

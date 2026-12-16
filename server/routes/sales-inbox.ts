@@ -216,6 +216,7 @@ export function registerSalesInboxRoutes(app: Express) {
           providerMessageId: result.messageId,
           fromAddress: result.fromAddress,
           sentContent: result.sentContent,
+          smtpReceipt: result.smtpReceipt,
         });
       } catch {
         return awaitingConfirmation();

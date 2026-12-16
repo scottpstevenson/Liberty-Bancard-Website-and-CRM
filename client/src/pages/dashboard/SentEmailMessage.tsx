@@ -6,6 +6,7 @@ import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
 
 type SavedContent = { html: string; text: string | null };
+type SmtpReceipt = { response: string; queueId: string | null };
 
 function readOnlyEmailDocument(html: string) {
   const fragment = document.createElement("template");
@@ -70,7 +71,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
 }) {
   const path = `/api/inbox/sent-email/${id}/content`;
   const url = staffTest ? path + "?source=seed" : path;
-  const query = useCrmQuery<{ content: SavedContent | null }>({
+  const query = useCrmQuery<{ content: SavedContent | null; smtpReceipt: SmtpReceipt | null }>({
     queryKey: [url],
     queryFn: async ({ signal }) => (await apiRequest("GET", url, undefined, undefined, signal)).json(),
     gcTime: 0,
@@ -92,6 +93,17 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
           {recipient && <><dt>To</dt><dd>{recipient}</dd></>}
           {sentAt && <><dt>Sent</dt><dd>{sentAt}</dd></>}
         </dl>
+        {query.data?.smtpReceipt && (
+          <details className="rounded-lg border px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium">Mailforge acceptance details</summary>
+            <dl className="mt-3 space-y-1">
+              <dt className="text-muted-foreground">Queue ID</dt>
+              <dd className="break-all font-mono text-xs">{query.data.smtpReceipt.queueId ?? "Unavailable"}</dd>
+              <dt className="pt-2 text-muted-foreground">SMTP response</dt>
+              <dd className="whitespace-pre-wrap break-all font-mono text-xs">{query.data.smtpReceipt.response}</dd>
+            </dl>
+          </details>
+        )}
         {query.isPending ? <CrmDataState state="loading" message="Loading the sent email…" />
           : query.isError ? <CrmDataState state="unavailable" message="The sent email could not be loaded." onRetry={() => void query.refetch()} />
           : query.data.content ? <MessageContent content={query.data.content} />

@@ -1825,6 +1825,7 @@ export async function processSequenceEnrollments(
                     providerMessageId: result.messageId,
                     fromAddress: result.fromAddress,
                     sentContent: result.sentContent,
+                    smtpReceipt: result.smtpReceipt,
                   });
                 } else {
                   // GHL: cold outreach from Scott@mail.libertybancard.com

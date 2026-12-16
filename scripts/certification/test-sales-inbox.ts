@@ -65,7 +65,8 @@ nodemailer.createTransport = ((options: any) => {
   return {
     sendMail: async (envelope: typeof wire[number]) => {
       wire.push(envelope);
-      return { messageId: envelope.messageId, accepted: [envelope.to] };
+      const response = envelope.inReplyTo ? "250 2.0.0 Ok: queued as 4kSalesReply" : "250 2.0.0 Accepted";
+      return { messageId: envelope.messageId, accepted: [envelope.to], response };
     },
   };
 }) as typeof nodemailer.createTransport;
@@ -141,7 +142,10 @@ try {
   const replyContent = `/api/inbox/sent-email/${sentReply.data.receiptId}/content`;
   assert.equal((await call(replyContent, null)).status, 401);
   assert.equal((await call(replyContent, "manager")).status, 404);
-  assert.deepEqual((await call(replyContent, "admin")).data.content, { html: wire[0].html, text: wire[0].text });
+  assert.deepEqual((await call(replyContent, "admin")).data, {
+    content: { html: wire[0].html, text: wire[0].text },
+    smtpReceipt: { response: "250 2.0.0 Ok: queued as 4kSalesReply", queueId: "4kSalesReply" },
+  });
   const pixel = wire[0].html.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
   const click = wire[0].html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
   assert.ok(pixel && click);
@@ -165,6 +169,7 @@ try {
   assert.equal(clicked.data.items[0].id, sentReply.data.receiptId);
   assert.ok(clicked.data.items[0].openedAt && clicked.data.items[0].clickedAt);
   assert.equal(clicked.data.items[0].content, undefined, "The paginated list excludes saved bodies");
+  assert.equal(clicked.data.items[0].smtpReceipt, undefined, "The list excludes SMTP diagnostics");
 
   const staffCopy = { html: "<p>Isolated staff test</p>", text: "Isolated staff test" };
   const testReceipt = (await pool.query<{ id: number }>(`
@@ -174,9 +179,10 @@ try {
   const testList = await call("/api/inbox/sent-email?search=Isolated", "admin");
   assert.equal(testList.data.items[0].source, "seed");
   assert.equal(testList.data.items[0].groupName, "SFP staff test");
+  assert.equal(testList.data.items[0].deliveredAt, null, "A staff test's acceptance does not confirm delivery");
   assert.equal(testList.data.items[0].content, undefined);
   const staffContent = `/api/inbox/sent-email/${testReceipt}/content?source=seed`;
-  assert.deepEqual((await call(staffContent, "admin")).data.content, staffCopy);
+  assert.deepEqual((await call(staffContent, "admin")).data, { content: staffCopy, smtpReceipt: null });
   assert.equal((await call(staffContent, "manager")).status, 404);
   assert.deepEqual((await call("/api/inbox/sent-email?search=Isolated", "manager")).data.items, []);
 
@@ -220,8 +226,10 @@ try {
   assert.equal(bounced.data.items.length, 1);
   assert.equal(bounced.data.items[0].id, sentForward.data.receiptId);
   assert.ok(bounced.data.items[0].bouncedAt);
-  assert.deepEqual((await call(`/api/inbox/sent-email/${sentForward.data.receiptId}/content`, "admin")).data.content,
-    { html: wire[1].html, text: wire[1].text }, "A later bounce preserves the original");
+  assert.deepEqual((await call(`/api/inbox/sent-email/${sentForward.data.receiptId}/content`, "admin")).data, {
+    content: { html: wire[1].html, text: wire[1].text },
+    smtpReceipt: { response: "250 2.0.0 Accepted", queueId: null },
+  }, "A later bounce preserves the original message and acceptance response even without a queue ID");
   assert.equal((await call("/api/inbox/sent-email?search=statement", "manager")).data.items.length, 0);
 
   const prospect = "reply@fixture.test";
@@ -232,7 +240,7 @@ try {
     to_address, subject, provider_message_id, status, sent_at)
     VALUES ('sales-inbox:reply-fixture',$1,'email_smtp',$2,$3,'Follow-up test',$4,'sent',now()-interval '1 minute') RETURNING id`,
   [contact, account, prospect, outboundId]);
-  assert.deepEqual((await call(`/api/inbox/sent-email/${older.rows[0].id}/content`, "admin")).data, { content: null });
+  assert.deepEqual((await call(`/api/inbox/sent-email/${older.rows[0].id}/content`, "admin")).data, { content: null, smtpReceipt: null });
 
   const rawReply = (messageId: string) => Buffer.from(`From: ${prospect}\r\nMessage-ID: <${messageId}@fixture.test>\r\nIn-Reply-To: ${outboundId}\r\nSubject: Re: Follow-up test\r\n`);
   const replyHeaders = imapMessageMetadata(rawReply("first"));
