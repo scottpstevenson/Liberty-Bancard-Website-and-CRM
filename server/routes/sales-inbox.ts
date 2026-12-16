@@ -10,7 +10,7 @@ import { evaluateContactability, evaluateSalesStaffReply } from "../services/con
 import { authorize } from "../services/outbound-pause-authority";
 import { canExecute } from "../services/outbound-queue-coordinator";
 import { getSendLogByKey, markSendFailed, markSendSent } from "../services/outbound-send-log";
-import { listSalesInbox, readSalesInboxMessage, SalesInboxError } from "../services/sales-inbox-mailbox";
+import { salesConversation, listSalesInbox, readSalesInboxMessage, SalesInboxError } from "../services/sales-inbox-mailbox";
 import { readSalesImapStatus, SALES_INBOX_MESSAGE_ID } from "../services/sfp-sales-imap-reader";
 import { readSfpColdMailbox } from "../services/sender-policy";
 import { releaseSenderCapacity, reserveSenderCapacity } from "../services/sfp-sender-capacity";
@@ -19,6 +19,7 @@ import { isSfpColdSmtpConfigured, sendSalesInboxEmail } from "../services/smtp-e
 const messageId = z.string().regex(SALES_INBOX_MESSAGE_ID);
 const listQuery = z.object({
   search: z.string().trim().max(160).regex(/^[^\r\n\0]*$/).default(""),
+  category: z.enum(["inbox","all","warmup","bounce","auto_reply","prospect","other"]).default("all"),
   before: messageId.optional(),
   folder: z.enum(["inbox", "junk"]).default("inbox"),
 }).strict();
@@ -70,12 +71,20 @@ export function registerSalesInboxRoutes(app: Express) {
     const query = listQuery.safeParse(req.query);
     if (!query.success) return res.status(400).json({ message: "Invalid Sales inbox filters." });
     try {
-      const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder);
+      const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder, query.data.category);
       res.setHeader("Cache-Control", "private, no-store");
       return res.json(page);
     } catch (error) {
       return fail(res, error, "The Sales inbox could not be loaded. Try again.");
     }
+  });
+
+  app.get("/api/inbox/sales/:id/conversation", admin, async (req,res) => {
+    const parsed = messageId.safeParse(req.params.id);
+    if (!parsed.success) return res.status(400).json({message:"Invalid Sales message."});
+    res.setHeader("Cache-Control","private, no-store");
+    try { return res.json(await salesConversation(parsed.data)); }
+    catch (error) { return fail(res,error,"Conversation unavailable."); }
   });
 
   app.get("/api/inbox/sales/:id", admin, async (req, res) => {
@@ -98,7 +107,7 @@ export function registerSalesInboxRoutes(app: Express) {
         WHERE e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'salesMessageId'=${message.id}
         ORDER BY e.id DESC LIMIT 2
       `);
-      const reply = matches.length === 1 ? matches[0] : null;
+      const reply = message.kind === "other" && matches.length === 1 ? matches[0] : null;
       let workSourceKey: string | null = null;
       if (reply?.sourceAuditId && reply.snippet && reply.receivedAtMs != null) {
         const key = `audit:local::email:${reply.sourceAuditId}`;
@@ -109,7 +118,7 @@ export function registerSalesInboxRoutes(app: Express) {
         if (item.contactId === reply.contactId) workSourceKey = key;
       }
       res.setHeader("Cache-Control", "private, no-store");
-      return res.json({ ...message, receiptId: reply?.receiptId ?? null, contactId: reply?.contactId ?? null, workSourceKey });
+      return res.json({ ...message, kind: reply ? "prospect" : message.kind, receiptId: reply?.receiptId ?? null, contactId: reply?.contactId ?? null, workSourceKey });
     } catch (error) {
       return fail(res, error, "The message could not be loaded. Try again.");
     }
@@ -146,7 +155,7 @@ export function registerSalesInboxRoutes(app: Express) {
       if (process.env.EMAIL_OVERRIDE_TO?.trim() || !isSfpColdSmtpConfigured()) {
         return res.status(503).json({ message: "Sales sending is unavailable with the current delivery settings." });
       }
-      const message = await readSalesInboxMessage(parsed.data);
+      const message = await readSalesInboxMessage(parsed.data, true);
       if (message.account !== readSfpColdMailbox()) {
         return res.status(503).json({ message: "The Sales inbox and sending mailbox do not match." });
       }

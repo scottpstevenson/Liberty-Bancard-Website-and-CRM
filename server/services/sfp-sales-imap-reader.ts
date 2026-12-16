@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { warmupUids } from "./sales-mail-kind";
 import { ImapFlow } from "imapflow";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -135,6 +136,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
           throw new Error("Mailbox contents changed during the read");
         }
 
+        const warm = await warmupUids(client, page);
         for (const message of messages) {
           if (!message.headers || !(message.internalDate instanceof Date) || !Number.isFinite(message.internalDate.getTime())) {
             throw new Error("Missing mailbox message metadata");
@@ -155,7 +157,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
               else if (outcome === "duplicate") tally.duplicates++;
               else tally.unmatched++;
             }
-          } else if (kind !== "auto_reply" && (headers.inReplyTo || headers.references)) {
+          } else if (!warm.has(message.uid) && kind !== "auto_reply" && (headers.inReplyTo || headers.references)) {
             const outcome = await recordSfpMailforgeReply(config.account, { providerMessageId: JSON.stringify([path, uidValidity, message.uid]),
               legacyProviderMessageId: path === "INBOX" ? `${uidValidity}:${message.uid}` : undefined,
               salesMessageId: salesInboxMessageId(path, uidValidity, message.uid),
