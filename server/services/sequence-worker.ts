@@ -343,9 +343,55 @@ async function handleDeniedDispatchAuthorization(
   ));
 }
 
+type StaffRun = { staffOnce: { enrollmentId: number; capability: {receiptKey: string; occurrenceId: string} } };
+type WorkerDelivery = Awaited<ReturnType<typeof sendSfpColdSmtpEmail>>;
+const sequenceTransport = (cold: boolean) => cold ? sendSfpColdSmtpEmail : sendSmtpEmail;
+
+export function processSequenceEnrollments(opts: StaffRun): Promise<WorkerDelivery>;
+export function processSequenceEnrollments(opts?: {canonicalReleaseOnly?: boolean}): Promise<{processed: number; errors: number}>;
 export async function processSequenceEnrollments(
-  opts: { canonicalReleaseOnly?: boolean } = {},
-): Promise<{ processed: number; errors: number }> {
+  opts: StaffRun | { canonicalReleaseOnly?: boolean } = {},
+): Promise<WorkerDelivery | { processed: number; errors: number }> {
+  // A targeted invocation cannot fall through to the scheduled due-work selector.
+  if ("staffOnce" in opts) {
+    const {enrollmentId, capability} = opts.staffOnce;
+    const {pool} = await import("../db");
+    const {permitsStaffEnrollment, oncePackage, SEED_PREVIEW_RECIPIENT} = await import("./sfp-seed-test");
+    const {readSeedAuthorization, hashSeedMailbox} = await import("./sfp-seed-authority");
+    const auth = await readSeedAuthorization();
+    const refused = {success:false, outcome:"unsent" as const, error:"STAFF_ENROLLMENT_REFUSED"};
+    if (!auth || !permitsStaffEnrollment(auth.mailbox) || !isSfpColdSmtpConfigured() || process.env.EMAIL_OVERRIDE_TO?.trim()) return refused;
+    const claim = await pool.query(`UPDATE sequence_enrollments e SET status='staff_processing', updated_at=now()
+      WHERE e.id=$1 AND e.status='staff_once' AND e.current_step=0 AND e.next_action_at IS NULL
+        AND e.contact_id IS NULL AND e.deal_id IS NULL AND e.metadata->>'staffOnceHash'=$2
+        AND e.metadata->>'occurrenceId'=$3 AND NOT EXISTS(SELECT 1 FROM contacts WHERE lower(trim(email))=$4)
+        AND EXISTS(SELECT 1 FROM sfp_campaign_package_versions p WHERE p.sequence_id=e.sequence_id
+          AND p.lifecycle_state='current' AND p.package_key=$5) RETURNING e.sequence_id`,
+      [enrollmentId,hashSeedMailbox(auth.mailbox),capability.occurrenceId,auth.mailbox,oncePackage]);
+    if (claim.rowCount !== 1) return refused;
+    let delivery: WorkerDelivery | undefined;
+    try {
+      const sequence = await storage.getFollowUpSequence(claim.rows[0].sequence_id);
+      if (!sequence || sequence.retiredAt || !sequence.sequenceFamily?.startsWith(SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX)) return refused;
+      const steps = await storage.getSequenceSteps(sequence.id);
+      const step = steps.find(s => s.stepOrder===1 && s.actionType==="email");
+      const ctx = sfpLaunchRenderContext(SEED_PREVIEW_RECIPIENT);
+      if (!step || ctx.agentEmail.toLowerCase()!=="sales@meetlibertybancard.com") return refused;
+      const {SFP_FIRST_EMAIL_CTA_REVISION} = await import("./sfp-launch-render");
+      const {addEmailEngagement} = await import("./email-engagement");
+      const body = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body,step.stepOrder,SFP_FIRST_EMAIL_CTA_REVISION),ctx);
+      const id = Buffer.from(capability.occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
+      const tracked = addEmailEngagement({html:body},{source:"seed",id});
+      delivery = await sequenceTransport(true)({to:auth.mailbox, subject:renderSfpLaunchSubject(step.subject,ctx),
+        html:tracked.html,category:"cold_outreach",unsubscribeMailto:ctx.agentEmail,seedTest:capability});
+      return delivery;
+    } finally {
+      // Never schedule step two or retry an ambiguous SMTP outcome.
+      await pool.query(`UPDATE sequence_enrollments SET status=$2,current_step=$3,next_action_at=NULL,
+        completed_at=now(),updated_at=now() WHERE id=$1 AND status='staff_processing'`,
+        [enrollmentId,delivery?.success ? "completed" : "staff_stopped",delivery?.success ? 1 : 0]);
+    }
+  }
   const { acquireJobLock, releaseJobLock, startJobLockHeartbeat, JOB_NAMES } = await import("./job-registry");
   const lease = await acquireJobLock(JOB_NAMES.SEQUENCE_WORKER);
   if (lease.status !== "acquired") return { processed: 0, errors: 0 };
@@ -1805,7 +1851,7 @@ export async function processSequenceEnrollments(
                   const token = generateUnsubscribeToken(enrollment.contactId);
                   const unsubscribeUrl = `${appUrlForToken}/unsubscribe?t=${encodeURIComponent(token)}`;
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
-                  const sendSequenceEmail = needsSfpColdSmtp ? sendSfpColdSmtpEmail : sendSmtpEmail;
+                  const sendSequenceEmail = sequenceTransport(needsSfpColdSmtp);
                   const result = await sendSequenceEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,

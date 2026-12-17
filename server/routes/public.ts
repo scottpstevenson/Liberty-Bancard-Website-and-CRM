@@ -65,7 +65,9 @@ import {
   resolveCommittedOccurrenceProgress,
 } from "../services/public-sales-occurrence";
 
+import { nativePath, parseNative } from "./meta-native";
 const PUBLIC_INBOUND_SOURCES: Record<string, [string, string]> = {
+  [nativePath]: ["website_form", "general_inquiry"],
   "/api/public/estimate": ["website_form", "estimate_form"],
   "/api/public/support": ["website_form", "support_form"],
   "/api/public/get-started": ["website_form", "get_started_form"],
@@ -76,11 +78,13 @@ const PUBLIC_INBOUND_SOURCES: Record<string, [string, string]> = {
   "/api/newsletter/subscribe": ["website_form", "newsletter_signup"],
 };
 
-function publicInboundCallerScope(req: { ip?: string }): string {
+function publicInboundCallerScope(req: { ip?: string; path?: string }): string {
+  if (req.path === nativePath) return "provider:liberty-meta";
   return `public:${req.ip || "unknown"}`;
 }
 
 export function registerPublicRoutes(app: Express) {
+  app.post(nativePath, parseNative);
   // Claim JSON public requests before any business mutation. The multipart
   // statement adapter has its own atomic command claim and is linked by its
   // command ID, so it is intentionally excluded from this middleware.
@@ -1067,6 +1071,10 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
   app.post("/api/public/support", publicLeadRateLimit, (req, res) =>
     runSupportIntake(req, res, { acceptInbound, recoveredContext, failInbound }));
 
+  app.post(nativePath, (req,res) => {
+    if (req.path !== nativePath || !(req as any).inboundRequestId) return res.sendStatus(400);
+    return runInquiryIntake(req,res,"general_inquiry",{acceptInbound,recoveredContext,respondInboundFailure,failInbound});
+  });
   app.post("/api/public/get-started", publicLeadRateLimit, async (req, res) => {
     // A W-C inquiry mode was resolved by the claim middleware from an allowlisted value; it never shares the generic schema.
     const inquiryMode = (req as any).inboundRequest?.sourceType;

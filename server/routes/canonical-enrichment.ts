@@ -186,7 +186,7 @@ export function registerCanonicalEnrichmentRoutes(app: Express) {
     withSeed(async (lib, req, res) => { res.json(await lib.previewSeedSend({ packageKey: String(req.body?.packageKey ?? ""), stepOrder: Number(req.body?.stepOrder) })); }));
   app.post("/api/canonical-enrichment/seed-test/send", isDashboardUser, requireRole("admin"),
     withSeed(async (lib, req, res) => {
-      const result = await lib.executeSeedSend({ packageKey: String(req.body?.packageKey ?? ""), stepOrder: Number(req.body?.stepOrder),
+      const result = await lib.executeSeedSend({ workerOnce: req.body?.workerOnce === true, packageKey: String(req.body?.packageKey ?? ""), stepOrder: Number(req.body?.stepOrder),
         previewHash: String(req.body?.previewHash ?? ""), idempotencyKey: req.header("Idempotency-Key") ?? "", actorId: actor(req) });
       await storage.createAuditLog({ action: "sfp_seed_test_send", entityType: "sfp_seed_test", userId: actor(req),
         details: { replayed: result.replayed, state: result.receipt.state, packageKey: result.receipt.packageKey,

@@ -114,9 +114,9 @@ function parseMessage(raw: string) {
 
 await setPause("paused");
 // ── Fixture: a current launch package, plus one real-looking prospect that must stay untouched ─────────────
-const packageKey = "sfp.automotive.v2";
+const packageKey = "sfp.construction_trades_home_services.v2";
 const sequenceId = Number((await pool.query(`INSERT INTO follow_up_sequences
-  (name,status,trigger_type,trigger_config,sequence_family,total_steps) VALUES($1,'paused','contact_created','{}'::jsonb,'sfp-v2-cold-automotive',3) RETURNING id`,
+  (name,status,trigger_type,trigger_config,sequence_family,total_steps) VALUES($1,'paused','contact_created','{}'::jsonb,'sfp-v2-cold-construction-trades-home-services',3) RETURNING id`,
   [`${prefix}_seq`])).rows[0].id);
 const campaignId = Number((await pool.query(`INSERT INTO campaigns (name,status,total_steps,created_by) VALUES($1,'draft',3,'cert') RETURNING id`, [`${prefix}_campaign`])).rows[0].id);
 for (const d of content.buildLaunchStepDrafts(packageKey)) {
@@ -128,7 +128,7 @@ for (const d of content.buildLaunchStepDrafts(packageKey)) {
 const hash = await computeLivePackageContentHash(db, campaignId, sequenceId);
 await pool.query(`INSERT INTO sfp_campaign_package_versions
   (package_key,vertical,campaign_id,campaign_name,sequence_id,sequence_name,sequence_family,content_hash,lifecycle_state,effective_at,actor_id)
-  SELECT $1,'Automotive',$2,c.name,$3,s.name,s.sequence_family,$4,'current',NOW(),'cert' FROM campaigns c, follow_up_sequences s WHERE c.id=$2 AND s.id=$3`,
+  SELECT $1,'Construction/Trades/Home Services',$2,c.name,$3,s.name,s.sequence_family,$4,'current',NOW(),'cert' FROM campaigns c, follow_up_sequences s WHERE c.id=$2 AND s.id=$3`,
   [packageKey, campaignId, sequenceId, hash]);
 await storage.setSystemSetting("compliance_mailing_address", "100 Test Way, Miami, FL 33130");
 const prospectEmail = `${prefix}.prospect@example.test`;
@@ -433,6 +433,14 @@ check(unpausedPreview.outboundPause.allowed && unpausedSend.receipt.state === "s
   && await count("sfp_seed_sent_emails") === 3, "The existing staff-only authority saves an accepted message while outbound is unpaused");
 check(JSON.stringify(await snapshot()) === JSON.stringify(unpausedBefore),
   "The unpaused staff test changes no prospect data, caps, sequence or pause state");
+await seed.revokeSeedMailbox();
+const workerPackage = "sfp.construction_trades_home_services.v2";
+await seed.authorizeSeedMailbox({mailbox, actorId:"cert"});
+const runOnce = async () => {
+  const view = await seed.previewSeedSend({packageKey:workerPackage,stepOrder:1});
+  return seed.executeSeedSend({packageKey:workerPackage,stepOrder:1,workerOnce:true,previewHash:view.previewHash,idempotencyKey:randomUUID(),actorId:"cert"});
+};
+await expectError(runOnce,"STAFF_WORKER_NOT_ALLOWED","Ordinary staff authorization cannot enroll arbitrary mailboxes");
 await seed.revokeSeedMailbox();
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;

@@ -21,6 +21,7 @@ interface TestStatus {
 }
 
 interface TestReceipt {
+  workerEnrollmentId?: number;
   idempotencyKey: string;
   occurrenceId: string;
   packageKey: string;
@@ -34,6 +35,7 @@ interface TestReceipt {
 }
 
 interface TestPreview {
+  workerEligible?: boolean;
   mailbox: string;
   fromAddress: string;
   subject: string;
@@ -133,6 +135,7 @@ export function SfpStaffEmailTest() {
       }
       if (current.deliveryRedirectActive) throw new Error("A delivery redirect is active. This test is blocked.");
       const response = await apiRequest("POST", `${root}/send`, {
+        workerOnce: preview.workerEligible === true,
         packageKey: preview.packageKey,
         stepOrder: preview.stepOrder,
         previewHash: preview.previewHash,
@@ -215,7 +218,7 @@ export function SfpStaffEmailTest() {
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !canSend || Boolean(lastAttempt) || send.isError}
                 onClick={() => { if (prepared && canSend) send.mutate(prepared); }}>
-                {send.isPending ? "Sending…" : "Send one staff email"}
+                {send.isPending ? "Sending…" : preview.workerEligible ? "Enroll and send Email 1 only" : "Send one staff email"}
               </Button>
               <Button variant="ghost" disabled={busy || send.isError || lastAttempt?.state === "uncertain"
                 || lastAttempt?.state === "claimed" || lastAttempt?.state === "sending"} onClick={() => {
@@ -233,7 +236,7 @@ export function SfpStaffEmailTest() {
           {status.data?.receipts.slice(0, 5).map(item => (
             <div key={item.idempotencyKey} className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm">
               <div className="min-w-0 space-y-1">
-                <p>{formatTime(item.finishedAt ?? item.claimedAt)} · Email {item.stepOrder}</p>
+                <p>{formatTime(item.finishedAt ?? item.claimedAt)} · Email {item.stepOrder}{item.workerEnrollmentId ? ` · Enrollment #${item.workerEnrollmentId} · No follow-up` : ""}</p>
                 <p className="break-all text-xs text-muted-foreground">Receipt {item.occurrenceId}</p>
                 {item.replyReceivedAt && <p className="text-xs text-muted-foreground">Reply received {formatTime(item.replyReceivedAt)}</p>}
               </div>
