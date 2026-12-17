@@ -53,7 +53,19 @@ function readCampaignFields(get: (query: string, field: string) => unknown): UTM
 export function captureUTMParams(): void {
   const allowed = consent();
   if (!allowed.analytics && !allowed.marketing) { clearUTMParams(); return; }
+  if (!allowed.analytics) remove("lb_intake_session");
+  if (!allowed.marketing) remove(CLICK_IDS_KEY);
   if (!publicTrackingContext(window.location.pathname)) return;
+  if (allowed.analytics && !read("lb_intake_session") && globalThis.crypto?.randomUUID)
+    write("lb_intake_session", globalThis.crypto.randomUUID());
+  if (read("lb_intake_referrer") === null) {
+    let host = "";
+    try {
+      const ref = new URL(document.referrer);
+      if (/^https?:$/.test(ref.protocol) && ref.hostname !== window.location.hostname) host = ref.hostname;
+    } catch { /* Missing referrer stays unknown. */ }
+    write("lb_intake_referrer", host);
+  }
   const params = new URLSearchParams(window.location.search);
   const touch = readCampaignFields((query) => params.get(query));
   if (Object.keys(touch).length) {
@@ -93,7 +105,7 @@ export function getFirstTouchUTMParams(): UTMParams {
 }
 
 export function clearUTMParams(): void {
-  for (const key of [UTM_STORAGE_KEY, FIRST_TOUCH_KEY, LANDING_PAGE_KEY, CLICK_IDS_KEY]) remove(key);
+  for (const key of [UTM_STORAGE_KEY, FIRST_TOUCH_KEY, LANDING_PAGE_KEY, CLICK_IDS_KEY, "lb_intake_session", "lb_intake_referrer"]) remove(key);
 }
 
 /**
@@ -142,4 +154,20 @@ export function buildAttributedBookingUrl(baseUrl: string, context: BookingUrlCo
   } catch {
     return baseUrl;
   }
+}
+
+export function intakeVisitHeaders(): Record<string,string> {
+  try {
+    const current = getStoredUTMParams();
+    const allowed = consent();
+    if (!allowed.analytics && !allowed.marketing) return {};
+    const first = getFirstTouchUTMParams();
+    return { "X-Liberty-Visit": encodeURIComponent(JSON.stringify({
+      consent: true, session: allowed.analytics ? read("lb_intake_session") : null,
+      landing: current.landingPage, referrer: read("lb_intake_referrer"),
+      source: first.utmSource, medium: first.utmMedium, campaign: first.utmCampaign,
+      googleClick: Boolean(current.gclidPresent || current.gbraid || current.wbraid),
+      metaClick: current.fbclidPresent, microsoftClick: current.msclkidPresent,
+    })) };
+  } catch { return {}; }
 }

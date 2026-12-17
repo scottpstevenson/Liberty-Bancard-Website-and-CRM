@@ -1,3 +1,4 @@
+import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
 import {z} from 'zod';
 import {pool} from '../db';
@@ -8,6 +9,17 @@ const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
+ app.get('/api/intake-center/coordination',requireRole('admin','manager'),async(_req,res)=>{
+   try { res.json(await reviewQueue(pool)); } catch(e) { serverError(res,e); }
+ });
+ app.post('/api/intake-center/coordination',requireRole('admin','manager'),async(req,res)=>{
+   const data=z.object({receipt:z.string().min(1).max(64),reviewed:z.boolean()}).strict().safeParse(req.body);
+   if(!data.success) return res.status(400).json({message:"Invalid review decision."});
+   try {
+     if(!await setReview(pool,data.data.receipt,(req.user as any).id,data.data.reviewed)) return res.sendStatus(404);
+     res.json({ok:true});
+   } catch(e) { serverError(res,e); }
+ });
  app.get('/api/intake-center/merchant-referrals',requireRole('admin','manager'),async(req,res)=>{try{const page=z.coerce.number().int().min(1).max(100000).parse(req.query.page??1);const rows=(await pool.query("SELECT r.id,r.referred_name,r.referred_company,r.status,r.created_at,u.email AS referrer FROM merchant_referrals r LEFT JOIN merchant_profiles p ON p.id=r.referrer_profile_id LEFT JOIN users u ON u.id=p.user_id ORDER BY r.created_at DESC,r.id DESC LIMIT 26 OFFSET $1",[(page-1)*25])).rows;res.json({items:rows.slice(0,25),hasMore:rows.length>25});}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Invalid page.'});serverError(res,e);}});
  app.use('/api/intake-center/records/:kind/:id',requireRole('admin','manager'),async(req,res,next)=>{
   try {if((req.user as any).role!=='admin'&&req.params.kind==='forms'){

@@ -61,6 +61,7 @@ const enrollmentMutationCounts: Record<string, number> = {
   "server/services/post-enrichment-worker.ts": 1,
   "server/services/sdr/voice-orchestrator.ts": 1,
   "server/services/sequence-worker.ts": 1,
+  "server/services/sfp-seed-test.ts": 1,
   "server/services/smart-router.ts": 1,
   "server/services/statement-acquisition.ts": 1,
   "server/services/vas-upsell.ts": 1,
@@ -109,6 +110,21 @@ for (const file of enrollmentMutationInventory) {
     enrollmentMutationCounts[file],
     `${file} enrollment mutation callsite count changed; every callsite requires a separate boundary review`,
   );
+  if (file === "server/services/sfp-seed-test.ts") {
+    // This single unscheduled, contactless row must never become a promotional admission.
+    assert.match(source, /if \(input\.workerOnce && !message\.workerEligible\) throw/);
+    assert.match(source, /workerEligible: permitsStaffEnrollment\(auth\.mailbox\) && packageKey === oncePackage && stepOrder === 1\s*&& ctx\.agentEmail\.toLowerCase\(\) === "sales@meetlibertybancard\.com"/);
+    assert.match(source, /if \(input\.workerOnce\) \{[^{}]*STAFF_ALREADY_ENROLLED[^{}]*INSERT INTO sequence_enrollments\(sequence_id,status,current_step,next_action_at,metadata\)\s+SELECT \$1,'staff_once',0,NULL,\$2::jsonb WHERE NOT EXISTS \(SELECT 1 FROM contacts WHERE lower\(trim\(email\)\)=\$3\)\s+RETURNING id/);
+    assert.doesNotMatch(source, /UPDATE\s+sequence_enrollments/i);
+    const worker = read("server/services/sequence-worker.ts");
+    const branch = worker.slice(worker.indexOf('if ("staffOnce" in opts)'), worker.indexOf("const { acquireJobLock", worker.indexOf('if ("staffOnce" in opts)')));
+    assert.match(branch, /!permitsStaffEnrollment\(auth\.mailbox\)/);
+    assert.match(branch, /e\.status='staff_once' AND e\.current_step=0 AND e\.next_action_at IS NULL\s+AND e\.contact_id IS NULL AND e\.deal_id IS NULL/);
+    assert.match(branch, /s\.stepOrder===1 && s\.actionType==="email"/);
+    assert.match(branch, /sequenceTransport\(true\)\(\{to:auth\.mailbox,[\s\S]*?seedTest:\s*capability\}\);\s+return delivery;\s+\} finally/);
+    assert.match(branch, /next_action_at=NULL,[\s\S]*?status='staff_processing'[\s\S]*?"completed" : "staff_stopped"/);
+    continue;
+  }
   if (file === "server/services/canonical-recipient-preparation.ts" || file === "server/services/website-email-lane-store.ts") {
     // This writer has the separately asserted paused-only contract above.
     // It cannot authorize execution; central lifecycle decisions remain

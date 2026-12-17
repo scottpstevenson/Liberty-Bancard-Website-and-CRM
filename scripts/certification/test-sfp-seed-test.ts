@@ -442,14 +442,39 @@ const runOnce = async () => {
 };
 await expectError(runOnce,"STAFF_WORKER_NOT_ALLOWED","Ordinary staff authorization cannot enroll arbitrary mailboxes");
 await seed.revokeSeedMailbox();
+// Exercise the real allowlist without storing a staff address in source.
+const staff = process.env.SFP_CERT_STAFF_MAILBOX?.trim().toLowerCase();
+if (staff) {
+  if (!seed.permitsStaffEnrollment(staff) || process.env.VG_PROVIDER_DENY_MODE !== "1"
+    || process.env.SMTP_HOST !== "127.0.0.1" || process.env.SFP_COLD_SMTP_HOST !== "smtp.cold.example.test")
+    throw new Error("Staff certification requires approved identity and isolated SMTP fixtures");
+  await setPause("paused");
+  const baseline = await snapshot();
+  const start = captured.length;
+  const connections = coldSmtp.dedicatedConnections();
+  await seed.authorizeSeedMailbox({mailbox: staff, actorId:"cert", maxMessages:2});
+  const {receipt} = await runOnce();
+  const id = receipt.workerEnrollmentId;
+  check(receipt.state === "sent" && receipt.stepOrder === 1 && !!id, "Worker accepted Email 1 in the local sink");
+  const row = await one("SELECT status,current_step,next_action_at,completed_at,contact_id,deal_id FROM sequence_enrollments WHERE id=$1", [id]);
+  check(row.status === "completed" && row.current_step === 1 && row.completed_at && row.next_action_at === null
+    && row.contact_id === null && row.deal_id === null, "Staff enrollment completed after Email 1 without scheduling a follow-up");
+  check(!(await storage.getActiveEnrollments()).some(e => e.id === id), "Staff row excluded from active worker selection");
+  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "Duplicate staff enrollment blocked");
+  check(captured.length === start+1 && captured[start].rcpt.length === 1 && captured[start].rcpt[0].includes(staff)
+    && coldSmtp.dedicatedConnections() === connections+1, "Exactly one dedicated SMTP capture for the approved staff recipient");
+  check(JSON.stringify(await snapshot()) === JSON.stringify({...baseline, enrollments:baseline.enrollments+1}),
+    "Staff worker leaves prospect records, counters and pause controls unchanged");
+  await seed.revokeSeedMailbox();
+} else console.log("SKIP positive staff worker check without SFP_CERT_STAFF_MAILBOX");
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;
 
-// Static census: only the seed service may present a seed capability, and only the mail service may ask the authority for a lease.
+// Static census: only the seed service and one-shot worker may present a seed capability, and only the mail service may ask the authority for a lease.
 const { execSync } = await import("node:child_process");
 const grep = (pattern: string) => execSync(`grep -rlE "${pattern}" server --include=*.ts || true`, { encoding: "utf8" }).split("\n").filter(Boolean).sort();
-check(JSON.stringify(grep("seedTest[?]?:[[:space:]]*[{]")) === JSON.stringify(["server/services/sfp-seed-test.ts", "server/services/smtp-email.ts"]),
-  "Only the seed service and the mail service declare or present the seed capability");
+check(JSON.stringify(grep("seedTest[?]?:[[:space:]]*([{]|capability)")) === JSON.stringify(["server/services/sequence-worker.ts", "server/services/sfp-seed-test.ts", "server/services/smtp-email.ts"]),
+  "Only the seed service, sequence worker and mail service declare or present the seed capability");
 check(JSON.stringify(grep("authorizeSeedSend")) === JSON.stringify(["server/services/outbound-pause-authority.ts", "server/services/smtp-email.ts"]), "Only the mail service asks the pause authority for a seed lease");
 check(JSON.stringify(grep("consumeSeedClaim")) === JSON.stringify(["server/services/outbound-pause-authority.ts", "server/services/sfp-seed-authority.ts"]), "Only the pause authority consumes seed claims");
 

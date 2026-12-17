@@ -1,3 +1,4 @@
+import { intakeVisitHeaders } from "@/lib/utm";
 import { PublicImage } from "@/components/public/PublicImage";
 import type { PublicImageId } from "@/lib/public-imagery";
 import { useState, useRef } from "react";
@@ -313,7 +314,7 @@ export default function TerminalShop() {
       idempotencyKeyRef.current ??= crypto.randomUUID();
       const response = await fetch("/api/equipment-order", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKeyRef.current },
+        headers: { "Content-Type": "application/json", ...intakeVisitHeaders(), "Idempotency-Key": idempotencyKeyRef.current },
         body: JSON.stringify({ ...form, items: orderItems, referralCode: refCode, promoCode: promoCode || undefined, ...utmParams }),
       });
       if (!response.ok) {
