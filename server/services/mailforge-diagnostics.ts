@@ -43,9 +43,9 @@ export async function traceDelivery(target: TraceTarget, queue: string|null) {
     for (const path of ["INBOX", ...await listSalesJunkPaths(client)]) {
       const lock = await client.getMailboxLock(path,{readOnly:true});
       try {
-        const terms = [{body:target.message}];
-        if (queue && /^[a-zA-Z0-9_-]{5,128}$/.test(queue)) terms.push({body:queue});
-        const ids = await client.search({since:new Date(+since-86400000), ...(terms.length===1?terms[0]:{or:terms})},{uid:true});
+        // IMAP BODY can omit attached message/rfc822 headers. Search the report envelope first.
+        const ids = await client.search({since:new Date(+since-86400000),
+          header:{"content-type":"multipart/report"}},{uid:true});
         if (!Array.isArray(ids)) return null;
         if (!ids.length) continue;
         limited ||= ids.length>20;
@@ -57,11 +57,13 @@ export async function traceDelivery(target: TraceTarget, queue: string|null) {
           if (!part || !(m.internalDate instanceof Date) || +m.internalDate < +since) continue;
           const original = m.bodyStructure?.childNodes?.find(p=>["message/rfc822","message/global","text/rfc822-headers"].includes(p.type));
           const body = await readPart(client,m.uid,part.part);
-          const header = await readPart(client,m.uid,original?.part);
+          if (!original?.part) { limited=true; continue; }
+          const header = await readPart(client,m.uid,original.part);
+          if (!header.length) { limited=true; continue; }
           if (!body.length || body.length>=32768) { limited=true; continue; }
           for (const d of reports(body.toString(),header.toString().split(/\r?\n\r?\n/,1)[0])) {
             if (d.sender!==config.account || d.recipient!==target.recipient.toLowerCase() || d.message!==target.message) continue;
-            events.push({...evidence(d), at:m.internalDate.toISOString()});
+            events.push({...evidence(d), submissionQueueMatches:queue && d.queue ? queue===d.queue : null, at:m.internalDate.toISOString()});
           }
         }
       } finally { lock.release(); }
