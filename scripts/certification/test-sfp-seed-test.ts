@@ -52,6 +52,8 @@ const coldSmtp = await startSfpColdSmtpFixture(smtp);
 process.env.APP_URL = "https://liberty.example.test";
 process.env.UNSUBSCRIBE_TOKEN_SECRET ||= "cert-unsubscribe-secret-0123456789abcdef";
 delete process.env.EMAIL_OVERRIDE_TO;
+process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED = "true";
+process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET = randomUUID();
 
 const { pool, db } = await import("../../server/db");
 const { storage } = await import("../../server/storage");
@@ -258,6 +260,10 @@ await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, preview
   "SEED_PREVIEW_CHANGED", "A send must carry the hash of the exact message that was previewed");
 await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: "not-a-uuid", actorId: "cert" }),
   "SEED_IDEMPOTENCY_KEY_REQUIRED", "A send requires an idempotency key");
+delete process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED;
+await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: key1, actorId: "cert" }),
+  "SEED_TRACKING_UNAVAILABLE", "Missing tracking fails before claiming or sending");
+process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED = "true";
 const sent = await seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: key1, actorId: "cert" });
 check(sent.receipt.state === "sent" && !sent.replayed && captured.length === 1 && coldSmtp.dedicatedConnections() === 1,
   "The seed message is accepted once through the dedicated TLS connection");
@@ -274,10 +280,10 @@ const occurs = (re: RegExp) => (norm.match(re) ?? []).length;
 check(/^"?Scott Stevenson"?\s*</.test(msg.header("From") ?? ""), "The From display name is Scott Stevenson");
 check(occurs(/data-sfp-signature/g) === 1 && occurs(/data-can-spam-footer/g) === 1, "The HTML part has one signature and one transport footer");
 check(occurs(/\[CAN-SPAM-FOOTER\]/g) === 1 && occurs(/Scott Stevenson\nLiberty Bancard\n786-375-9726 \| libertybancard\.com/g) === 1, "The plain-text part has one signature and one transport footer");
-check(occurs(/<img\b/g) === 1 && msg.all.includes('src="https://libertybancard.com/logo-blue.png"') && msg.all.includes('alt="Liberty Bancard logo"'), "One small existing logo with descriptive alt text");
+check(occurs(/<img\b/g) === 2 && msg.all.includes('src="https://libertybancard.com/logo-blue.png"') && msg.all.includes('alt="Liberty Bancard logo"'), "One small existing logo with descriptive alt text");
 check(msg.all.indexOf("<img") > msg.all.indexOf("data-sfp-signature") && msg.all.indexOf("<img") < msg.all.indexOf("data-can-spam-footer"), "The logo sits beneath the signature and above the transport footer");
 check(!/\{\{|\}\}|undefined|\[object/.test(msg.all), "No unresolved placeholders reach the recipient");
-check(msg.all.includes('<a href="https://libertybancard.com"'), "The signature website link is present");
+check(msg.all.includes('/api/email-engagement/click/seed.') && msg.all.includes('/Lw"'), "The signature website link is present");
 const unsubUrl = /https:\/\/liberty\.example\.test\/unsubscribe\?t=([^"\s<>]+)/.exec(msg.all);
 check(!!unsubUrl && decodeURIComponent(unsubUrl[1]).startsWith("seed."), "The footer's unsubscribe link is a seed link, not a contact link");
 check(/<https:\/\/liberty\.example\.test\/unsubscribe\?t=seed\./.test(msg.header("List-Unsubscribe") ?? ""), "The List-Unsubscribe header carries the same seed link");
@@ -398,6 +404,21 @@ check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.conte
   && savedSeed.content.text.includes("[CAN-SPAM-FOOTER]"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
 assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123" });
+const { recordEmailEngagement } = await import("../../server/services/email-engagement");
+const pixel = savedSeed.content.html.match(/open\/(seed[.][^.]+[.][^.]+)\.gif/)[1];
+const clicks = [...savedSeed.content.html.matchAll(/click\/(seed[.][^/]+)\/([a-zA-Z0-9_-]+)/g)];
+for (const path of ["/book", "/upload-statement", "/"]) {
+  const link = clicks.find(m => Buffer.from(m[2], "base64url").toString() === path);
+  check(link && mailforgeMessage.all.includes(link[0]), "Signed link in SMTP capture " + path);
+}
+const signals = async () => (await one("SELECT value FROM system_settings WHERE value->>'occurrenceId'=$1 AND starts_with(key,'sfp_seed_test_receipt:')", [mailforgeSend.receipt.occurrenceId])).value;
+await recordEmailEngagement(clicks[0][1], "click", "tampered");
+check(!(await signals()).clickedAt, "Reject changed destination");
+await recordEmailEngagement(pixel, "open");
+await recordEmailEngagement(clicks[0][1], "click", clicks[0][2]);
+const firstSignals = await signals();
+await recordEmailEngagement(pixel, "open");
+check(firstSignals.openedAt && firstSignals.clickedAt && (await signals()).openedAt === firstSignals.openedAt, "Staff signals recorded once");
 check(await count("sfp_seed_sent_emails") === 2, "Only accepted staff emails have saved copies");
 
 await pool.query(`UPDATE outbound_pause_control SET state='unpaused'`);

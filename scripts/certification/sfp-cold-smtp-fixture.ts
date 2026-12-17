@@ -15,7 +15,7 @@ export async function startSfpColdSmtpFixture(smtp: Server) {
   const directory = mkdtempSync(join(tmpdir(), "sfp-smtp-tls-"));
   const keyPath = join(directory, "key.pem");
   const certPath = join(directory, "cert.pem");
-  let tlsServer;
+  let tlsServer: ReturnType<typeof createServer>;
   try {
     execFileSync("openssl", [
       "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",

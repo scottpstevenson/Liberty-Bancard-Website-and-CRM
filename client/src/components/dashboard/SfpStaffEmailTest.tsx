@@ -210,7 +210,7 @@ export function SfpStaffEmailTest() {
               <div><dt className="text-muted-foreground">To</dt><dd className="break-all font-medium">{preview.mailbox}</dd></div>
             </dl>
             <EmailPreviewContent subject={preview.subject} body={preview.html} showComplianceNotice={false} />
-            <p className="text-xs text-muted-foreground">The mailer adds the compliance footer and a test unsubscribe link when you send.</p>
+            <p className="text-xs text-muted-foreground">Sending adds signed open and click tracking, the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics.</p>
             {preview.unresolvedPlaceholders.length > 0 && <p role="alert" className="text-sm text-destructive">This template has unresolved fields. Choose another template.</p>}
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !canSend || Boolean(lastAttempt) || send.isError}
