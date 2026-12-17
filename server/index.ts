@@ -557,7 +557,9 @@ app.use((req, _res, next) => {
         const {startGoogleOfflineWorker}=await import("./services/google-offline-conversions");
         startGoogleOfflineWorker();
       }
-      if ((_bgProfile === "core" || _bgProfile === "full") && process.env.NODE_ENV === "production" && process.env.VG_PROVIDER_DENY_MODE !== "1") {
+      const intakeEnabled = _bgProfile === "core" || _bgProfile === "full" ||
+        (_bgProfile === "selective" && process.env.INTAKE_MAINTENANCE_ENABLED === "true");
+      if (intakeEnabled && process.env.NODE_ENV === "production" && process.env.VG_PROVIDER_DENY_MODE !== "1") {
         const { startIntakeMaintenance } = await import("./services/intake-review");
         startIntakeMaintenance((await import("./db")).pool);
       }
