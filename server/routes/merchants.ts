@@ -1,3 +1,5 @@
+import { capture } from "../services/intake-evidence";
+import { pool as evidencePool } from "../db";
 import type { Express, RequestHandler } from "express";
 import { listMerchantApplicationsPage, countPendingMerchantApplications } from "../services/merchant-application-read-model";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -225,6 +227,7 @@ export function registerMerchantsRoutes(app: Express) {
       });
       // Schedule an immediate outbox tick so contact_link and consent_record rows
       // are processed promptly (otherwise the poller waits up to 15 s).
+      if (!result.replayed) await capture(evidencePool, req, "merchant:" + appId);
       triggerOutboxTick();
       // Return safe ack with a fresh e-sign capability plaintext (once).
       res.json({ ...result.ack, replayed: result.replayed === true, ...(result.esignCapability ? { esignCapability: result.esignCapability } : {}) });

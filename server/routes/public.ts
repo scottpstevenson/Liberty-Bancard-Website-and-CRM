@@ -1,3 +1,5 @@
+import { capture } from "../services/intake-evidence";
+import { pool as evidencePool } from "../db";
 import type { Express } from "express";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -183,6 +185,7 @@ export function registerPublicRoutes(app: Express) {
       catch { console.error('[Google offline] Accepted-intake attribution capture unavailable'); }
     }
     const request = await orchestrateInboundRequest({ requestId, ...refs });
+    if (refs.contactId && req.path !== nativePath && !req.inboundRecovery) await capture(evidencePool, req, requestId);
     return { success: true, requestReceipt: request.id, status: request.lifecycleState };
   }
 
@@ -610,7 +613,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
               interestedIn0Percent: parseBool(interestedIn0Percent),
               needTerminal: parseBool(needTerminal),
               notes, utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-              landingPage: landingPage || "/upload-statement",
+              landingPage: landingPage || undefined,
               gclid: gclid || undefined,
             }),
             incomingConsent: { consentSms: parseBool(consentSms) ? true : undefined },
@@ -636,7 +639,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
               utmCampaign: utmCampaign || undefined,
               utmContent: utmContent || undefined,
               utmTerm: utmTerm || undefined,
-              landingPage: landingPage || "/upload-statement",
+              landingPage: landingPage || undefined,
               gclid: gclid || undefined,
               referrerUrl: referrerUrl || undefined,
               status: "New",
@@ -785,7 +788,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         utmContent: utmContent || undefined,
         utmTerm: utmTerm || undefined,
         gclidPresent: !!gclid,
-        landingPage: landingPage || "/upload-statement",
+        landingPage: landingPage || undefined,
         metadata: { formType: "statement_upload" },
       }).catch(() => {});
       trackReferral(referralCode, contactName, email, mobile, businessName).catch((err: Error) => console.error("Referral tracking error:", err));
@@ -931,7 +934,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             firstName, lastName, email, phone: phone || "",
             monthlyVolume, currentProvider, notes,
             utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-            landingPage: landingPage || "/estimate",
+            landingPage: landingPage || undefined,
             gclid: gclid || undefined,
             referrerUrl: estimateReferrerUrl || undefined,
           }),
@@ -954,7 +957,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             utmCampaign: utmCampaign || undefined,
             utmContent: utmContent || undefined,
             utmTerm: utmTerm || undefined,
-            landingPage: landingPage || "/estimate",
+            landingPage: landingPage || undefined,
             gclid: gclid || undefined,
             referrerUrl: estimateReferrerUrl || undefined,
             status: "New",
@@ -1022,7 +1025,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         utmContent: utmContent || undefined,
         utmTerm: utmTerm || undefined,
         gclidPresent: !!gclid,
-        landingPage: landingPage || "/estimate",
+        landingPage: landingPage || undefined,
         metadata: { formType: "estimate" },
       }).catch(() => {});
       recordAnalyticsEvent({
@@ -1156,7 +1159,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             interestedIn0Percent: interestedIn0Percent === true,
             needTerminal: needTerminal === true,
             utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-            landingPage: landingPage || "/get-started",
+            landingPage: landingPage || undefined,
             gclid: gclid || undefined,
           }),
           incomingConsent: {},
@@ -1180,7 +1183,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             utmCampaign: utmCampaign || undefined,
             utmContent: utmContent || undefined,
             utmTerm: utmTerm || undefined,
-            landingPage: landingPage || "/get-started",
+            landingPage: landingPage || undefined,
             gclid: gclid || undefined,
             status: "New",
             tags,
@@ -1244,7 +1247,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         utmContent: utmContent || undefined,
         utmTerm: utmTerm || undefined,
         gclidPresent: !!gclid,
-        landingPage: landingPage || "/get-started",
+        landingPage: landingPage || undefined,
         offerRoute: offerPath,
         metadata: { formType: "get_started", goal: goal || undefined },
       }).catch(() => {});
@@ -1616,7 +1619,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             email: email.slice(0, 200), phone: phone.slice(0, 30),
             companyName: safeBusiness,
             utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-            landingPage: landingPage || "/shop",
+            landingPage: landingPage || undefined,
           }),
           incomingConsent: {},
           submissionId,
@@ -1638,7 +1641,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
             utmCampaign: utmCampaign || undefined,
             utmContent: utmContent || undefined,
             utmTerm: utmTerm || undefined,
-            landingPage: landingPage || "/shop",
+            landingPage: landingPage || undefined,
             status: "New",
             tags: orderTags,
           },

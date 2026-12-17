@@ -1,3 +1,4 @@
+import { intakeVisitHeaders } from "@/lib/utm";
 import { useState, useRef } from "react";
 import { SEO, type StructuredData } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
@@ -88,7 +89,7 @@ export default function Integrations() {
     mutationFn: async (payload: typeof requestForm) => {
       idempotencyKeyRef.current ??= crypto.randomUUID();
       const res = await apiRequest("POST", "/api/public/integration-request", payload, {
-        "Idempotency-Key": idempotencyKeyRef.current,
+        ...intakeVisitHeaders(), "Idempotency-Key": idempotencyKeyRef.current,
       });
       return res.json();
     },

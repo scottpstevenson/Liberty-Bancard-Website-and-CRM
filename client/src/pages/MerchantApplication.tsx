@@ -1,3 +1,4 @@
+import { intakeVisitHeaders } from "@/lib/utm";
 import { merchantApplicationIntro, merchantApplicationSeo, merchantApplicationSteps } from "@shared/merchant-application-content";
 import { useState, useEffect, useRef } from "react";
 import { SEO } from "@/components/SEO";
@@ -818,6 +819,7 @@ export default function MerchantApplication() {
         headers: {
           "Content-Type": "application/json",
           "X-Draft-Token": draftToken!,
+          ...intakeVisitHeaders(),
           "Idempotency-Key": intent.key,
           ...csrfHeader(),
         },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -101,6 +101,7 @@ export default function Workflows() {
   const [runSearchInput, setRunSearchInput] = useState(runSearch);
   const [runStatus, setRunStatus] = useUrlParam<string>("wf_status", "all", raw => (raw === "all" || (RUN_STATUS_FILTERS as readonly string[]).includes(raw) ? raw : undefined));
   const [runPage, setRunPage] = useUrlParam<number>("wf_page", 1, raw => (/^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : undefined));
+  const runTrigger = useRef<HTMLButtonElement | null>(null);
   const [openRunParam, setOpenRunParam] = useUrlParam<number>("wf_run", 0, raw => (/^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : undefined));
   const runOffset = (runPage - 1) * RUN_PAGE_SIZE;
   const setRunOffset = (offset: number) => setRunPage(Math.floor(offset / RUN_PAGE_SIZE) + 1);
@@ -593,7 +594,7 @@ export default function Workflows() {
                             {run.completedAt ? new Date(run.completedAt).toLocaleString() : "-"}
                           </TableCell>
                           <TableCell>
-                            <Button variant="outline" size="sm" className="min-h-11" onClick={() => setOpenRunParam(run.id)}
+                            <Button variant="outline" size="sm" className="min-h-11" onClick={event => { runTrigger.current = event.currentTarget; setOpenRunParam(run.id); }}
                               aria-label={`View details for run ${run.id}`} data-testid={`button-run-details-${run.id}`}>Details</Button>
                           </TableCell>
                         </TableRow>
@@ -622,7 +623,26 @@ export default function Workflows() {
       </Tabs>
 
       <Sheet open={openRun !== null || (openRunParam > 0 && !!runsPage)} onOpenChange={(open) => { if (!open) setOpenRunParam(0); }}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-md" data-testid="run-detail-drawer">
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md" data-testid="run-detail-drawer"
+          onOpenAutoFocus={event => {
+            // Give keyboard input a target as soon as the sheet mounts.
+            const panel = event.target as HTMLElement;
+            event.preventDefault();
+            panel.focus({ preventScroll: true });
+          }}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            setOpenRunParam(0);
+          }}
+          onCloseAutoFocus={event => {
+            const trigger = runTrigger.current;
+            runTrigger.current = null;
+            if (trigger?.isConnected) {
+              event.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+          }}>
           {openRun ? <RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} />
             : (
               <>

@@ -429,13 +429,21 @@ try {
   await until(async () => (await count('[data-testid="tab-runs"]')) === 1, "runs tab for run detail");
   await b.click('[data-testid="tab-runs"]');
   await until(async () => (await count('[data-testid^="button-run-details-"]')) > 0, "run detail buttons");
+  const closeRunByKeyboard = async () => {
+    await until(async () => await b!.evaluate(`document.querySelector('[data-testid="run-detail-drawer"]')?.contains(document.activeElement) === true`) === true, "keyboard focus inside run detail");
+    for (const type of ["keyDown","keyUp"]) {
+      await b!.call("Input.dispatchKeyEvent", {type,key:"Escape",code:"Escape",windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});
+    }
+    await until(async () => await b!.evaluate(`!document.querySelector('[data-testid="run-detail-drawer"]') && !new URLSearchParams(location.search).has("wf_run") && document.body.style.pointerEvents !== "none"`) === true, "run detail closed by keyboard and URL cleared");
+  };
+  const triggerId = await b.evaluate(`document.querySelector('[data-testid^="button-run-details-"]').dataset.testid`);
   await b.click('[data-testid^="button-run-details-"]');
   await until(async () => (await count('[data-testid="run-detail-drawer"]')) === 1, "run detail sheet");
   check(/wf_run=\d+/.test(await b.evaluate(`location.search`) as string) && (await count('[data-testid="run-detail-steps"]')) === 1 && (await count('[data-testid="button-retry-run"]')) === 0,
     "the run Details sheet opens from the list, is addressable by URL, shows per-step outcomes and has no retry control");
-  await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
-  await until(async () => (await count('[data-testid="run-detail-drawer"]')) === 0, "run detail closed by keyboard");
-  check(true, "the run Details sheet closes from the keyboard");
+  await closeRunByKeyboard();
+  await until(async () => await b!.evaluate("document.activeElement?.dataset.testid") === triggerId, "focus restored to run Details");
+  check(await b.evaluate(`new URLSearchParams(location.search).get("wf_tab")==="runs"`), "Escape returns to the same run history tab and Details button");
 
   // ── 7. Completion pass: historical run label and a saved, unresolved booking command ──
   const historicalRunId = (await h.pool.query(`SELECT id FROM workflow_runs WHERE entity_id=880001 AND workflow_id=$1`, [wfOther])).rows[0].id as number;
@@ -445,8 +453,8 @@ try {
   check(/Historical unresolved step — review required/.test(owedText) && !/Next owed step/.test(owedText) && (await count('[data-testid="button-retry-run"]')) === 0,
     "an old completed run with an undelivered step is labelled as a historical unresolved step and offers no retry");
   check(!/\{"|status":/.test(owedText), "raw provider JSON is not shown inline; it sits in the collapsed diagnostics");
-  await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
-  await until(async () => (await count('[data-testid="run-detail-drawer"]')) === 0 && await b!.evaluate(`document.body.style.pointerEvents!=='none'`) === true, "historical run sheet closed and the page interactive");
+  await closeRunByKeyboard();
+  check(await b.evaluate(`new URLSearchParams(location.search).get("wf_q")`) === `4c2-zebra-${tag}`, "Escape preserves the historical search");
 
   const savedCmd = uuid();
   const savedRun = await run(savedCmd, "reschedule", s1, mkProvider(s1, { throws: true }));
