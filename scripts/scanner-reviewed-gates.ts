@@ -38,7 +38,7 @@ export const REVIEWED_SCOPED_AUTHORITIES: ReviewedScopedAuthority[] = [
     file: "server/services/sfp-seed-test.ts",
     markers: ["describeSeedLeaseEligibility", "SEED_MAILBOX_IS_A_CONTACT", "seedAuthorizationProblem", "FOR UPDATE", "SEED_CONCURRENT_REQUEST", "seedTest: { receiptKey: key, occurrenceId }"],
     messageClass: "protected_cold_outreach_seed",
-    reason: "Cold-sender seed to ONE operator-authorized, non-contact mailbox with a nonce, expiry, message cap, revocation and idempotent receipt; the global pause is not lifted (a per-message lease is granted by the pause authority). No contact, enrollment, release or capacity row is created.",
+    reason: "Cold-sender seed to ONE operator-authorized, non-contact mailbox with a nonce, expiry, message cap, revocation and idempotent receipt; the global pause is not lifted (a per-message lease is granted by the pause authority). The optional worker creates one contactless staff_once row without a due date for an allowlisted mailbox. No prospect enrollment, release or capacity row is created.",
     runtimeProof: "scripts/certification/test-sfp-seed-test.ts",
   },
 ];

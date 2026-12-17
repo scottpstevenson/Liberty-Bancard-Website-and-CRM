@@ -557,6 +557,10 @@ app.use((req, _res, next) => {
         const {startGoogleOfflineWorker}=await import("./services/google-offline-conversions");
         startGoogleOfflineWorker();
       }
+      if ((_bgProfile === "core" || _bgProfile === "full") && process.env.NODE_ENV === "production" && process.env.VG_PROVIDER_DENY_MODE !== "1") {
+        const { startIntakeMaintenance } = await import("./services/intake-review");
+        startIntakeMaintenance((await import("./db")).pool);
+      }
       if(process.env.PHASE7_MEASUREMENT_ENABLED === "true"){
         const {startPhase7MeasurementWorker}=await import("./services/ab-test-worker");
         startPhase7MeasurementWorker();

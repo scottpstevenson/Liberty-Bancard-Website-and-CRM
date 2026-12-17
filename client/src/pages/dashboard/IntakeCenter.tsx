@@ -1,3 +1,4 @@
+import { CoordinationReview } from "@/components/intake/CoordinationReview";
 import { IntakeTriage } from "@/components/intake/IntakeTriage";
 import { MerchantSubmittedReferrals } from "@/components/intake/MerchantSubmittedReferrals";
 import { IntakeAutomationStatus } from "@/components/intake/IntakeAutomationStatus";
@@ -33,6 +34,7 @@ export default function IntakeCenter() {
     <CrmPage className="space-y-5 min-w-0" data-testid="intake-center">
       <CrmPageHeader title="Intake Center" icon={<Inbox className="h-6 w-6" />} description="Every application, website request and referral. One place to review what came in and take the next step." />
       <IntakeAutomationStatus />
+      <CoordinationReview />
       {selection.issues.map(issue => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
       <Tabs value={selection.value} onValueChange={value => selection.setValue(value as typeof selection.value)}>
         <div className="max-w-full overflow-x-auto rounded-xl border bg-muted/40 p-1" data-testid="intake-tab-strip">

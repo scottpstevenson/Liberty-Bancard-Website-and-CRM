@@ -154,7 +154,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
     const sourceType = mode;
     const recovered = await deps.recoveredContext(req, sourceType);
     const existing = recovered?.contact ?? await storage.getContactByEmail(normalizedEmail);
-    const landingPage = data.landingPage || (mode === "equipment_inquiry" ? "/get-started" : "/about-contact");
+    const landingPage = data.landingPage || undefined;
     let contact: Contact;
     if (recovered?.hasEvidence) {
       contact = recovered.contact;

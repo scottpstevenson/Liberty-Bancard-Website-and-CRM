@@ -1,0 +1,15 @@
+# Coordinated application review
+
+Open Intake Center → Coordinated application review as a manager or administrator. The queue shows related submissions. All submission diagnostics also includes unmatched records. Mark reviewed and Reopen affect only this queue. Compare the linked businesses before drawing a conclusion. A shared host can serve many independent sites. A shared IP can represent a family, workplace, mobile carrier or VPN. Browser, referrer and campaign data are client supplied. A click marker alone does not establish a paid conversion.
+
+## Deployment prerequisites
+
+- Apply migration 0408 through the canonical journal. The diagnostics table is independent of the receipt and underwriting state. Capture failure logs a generic warning and does not cancel a submission.
+- Configure a private random INTAKE_EVIDENCE_SECRET of at least 32 characters. SESSION_SECRET is the fallback. Rotating the key breaks matches across the rotation. Only keyed digests of IP, session and normalized notes are stored in this table. The pre-existing receipt capability scope and legal consent data are separate.
+- Set INTAKE_PROXY_PATH only after verifying the actual ingress topology. Each semicolon-separated entry describes exactly one proxy hop, starting at the socket peer, then walking X-Forwarded-For right to left. Commas allow alternative trusted CIDRs at one hop. Include any known load-balancer address as an exact hop. Never copy the loopback fixture into production. Ensure each trusted hop appends the observed peer and that ingress cannot be bypassed. Missing or mismatched paths leave the IP unverified. A known public proxy range alone cannot establish who visited.
+- Before relying on IP matches, compare two staff submissions from one known egress and another from a different network against independently observed addresses. Compute the expected HMAC using token("network", canonicalAddress) in an authorized private runtime. Compare only digests. Repeat with an injected leftmost XFF value. Do not log the raw addresses, chain or key. Confirm consent withdrawal removes the visit ID, and compare the landing, external referrer and campaign with the test navigation.
+- The production core/full worker runs cleanup, limited historical import and A/AAAA lookups every five minutes. DNS queries disclose only website or business email domains to the resolver. They do not fetch applicant pages. Historical hosting reflects lookup time. Missing historical IPs and device data cannot be recovered. Review excludes marked staff records. Diagnostics older than 90 days are hidden and removed on the next maintenance run. Confirm the worker is running before rollout.
+
+## Local verification
+
+With disposable TEST_DATABASE_URL and DATABASE_URL pointing at the same test database, run node --import tsx --test server/tests/intake-evidence.test.ts. The tests use temporary tables, loopback HTTP and injected DNS answers. The registered Intake Center suite exercises authenticated handlers, authorization and review persistence under the repository provider-denial harness.

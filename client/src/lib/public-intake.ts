@@ -1,3 +1,4 @@
+import { intakeVisitHeaders } from "@/lib/utm";
 import { apiRequest } from "@/lib/queryClient";
 import { STATEMENT_UPLOAD_LIMITS } from "@shared/statement-upload-limits";
 
@@ -157,7 +158,7 @@ export async function submitPublicIntake(form: IntakeForm, path: string, payload
   if (blockedBy) return { kind: "unresolved", receipt: blockedBy.receipt, reason: "different_request_pending" };
   let outcome: IntakeOutcome;
   try {
-    const res = await apiRequest("POST", path, payload, { "Idempotency-Key": intent.key });
+    const res = await apiRequest("POST", path, payload, { ...intakeVisitHeaders(), "Idempotency-Key": intent.key });
     outcome = await readIntakeOutcome(res);
   } catch (error) {
     const { status, fieldErrors } = classifyRequestError(error);
@@ -377,6 +378,7 @@ export function sendStatementUpload(formData: FormData, key: string, onProgress:
     const xhr = new XMLHttpRequest();
     xhr.withCredentials = true;
     xhr.open("POST", "/api/public/statement-upload");
+    for (const [name, value] of Object.entries(intakeVisitHeaders())) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader("Idempotency-Key", key);
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));

@@ -65,8 +65,8 @@ export async function previewSeedRendering(): Promise<SeedRenderPreview> {
 // ── Operator seed send ───────────────────────────────────────────────────────
 // A seed send is a real message from the real cold sender to ONE mailbox the operator explicitly authorized. It goes
 // through the same renderer and the same SMTP service (so the transport adds the same footer and unsubscribe headers),
-// and the global outbound pause authority still applies. It creates no contact, enrollment, intent, release, send-log
-// row or capacity count, and customer sending is not touched.
+// and the global outbound pause authority still applies. The optional worker uses one unscheduled staff-only enrollment. No contact, promotional intent, release, send-log
+// row or capacity count is created.
 
 export class SeedTestError extends Error {
   constructor(public code: string, public status = 409, message?: string) { super(message ?? code); this.name = "SeedTestError"; }
