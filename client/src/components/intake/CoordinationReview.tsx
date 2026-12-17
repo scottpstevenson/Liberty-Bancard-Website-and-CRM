@@ -25,10 +25,21 @@ export function CoordinationReview(){
     mutationFn:(body:{receipt:string;reviewed:boolean})=>apiRequest("POST",key,body),
     onSuccess:()=>queryClient.invalidateQueries({queryKey:[key]})
   });
+  const probe=useMutation({
+    mutationFn:async()=>{
+      // Synthetic attribution only. Never read or persist the staff member's visit.
+      const sample={consent:true,source:"liberty_check",medium:"diagnostic",campaign:"review_queue"};
+      const response=await apiRequest("GET",key+"/check",undefined,{"X-Liberty-Visit":encodeURIComponent(JSON.stringify(sample))});
+      return response.json() as Promise<{via:string;proxyConfigured:boolean;device:string;sourceReceived:boolean}>;
+    }
+  });
   const rows=read.data?.filter(row=>view==="all" || (view==="reviewed"?row.reviewed:!row.reviewed && row.matches.length));
   return <details onToggle={e=>setOpen(e.currentTarget.open)} className="rounded-xl border p-4">
     <summary className="cursor-pointer font-semibold">Coordinated application review</summary>
     <p className="my-3 text-sm text-muted-foreground">Last 90 days · Shared hosting and networks can be unrelated. Review only records a decision here. It never rejects a lead or sends a message.</p>
+    <Button type="button" variant="outline" className="mr-2" disabled={probe.isPending} onClick={()=>probe.mutate()}>Check this browser</Button>
+    {probe.isError && <p role="alert">Browser check failed.</p>}
+    {probe.data && <p role="status" className="my-2 text-sm">This request only · IP {probe.data.via}{!probe.data.proxyConfigured && " (proxy path unset)"} · {probe.data.device} · Sample campaign {probe.data.sourceReceived?"received":"missing"} · No submission created</p>}
     <select aria-label="Review queue" className="rounded border bg-background p-2 text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>
       <option value="pending">Matches needing review</option><option value="reviewed">Reviewed</option><option value="all">All submission diagnostics</option>
     </select>

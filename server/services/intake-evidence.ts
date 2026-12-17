@@ -93,10 +93,15 @@ export function wording(note:string) {
   const normalized=note.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu," ").trim();
   return normalized.length>=48 ? token("wording",normalized) : null;
 }
+export function requestEvidence(req:Peer) {
+  const network=visitor(req);
+  const {session,...attribution}=traffic(req.headers["x-liberty-visit"]);
+  const networkToken=token("network",network.address);
+  const facts={...device(req.headers["user-agent"]), ...attribution, via:networkToken ? network.via : "unverified"};
+  return {session,networkToken,facts};
+}
 export async function capture(db:Pool,req:Peer,receipt:string) {
   try {
-    const network=visitor(req);
-    const {session,...attribution}=traffic(req.headers["x-liberty-visit"]);
     const merchant=receipt.startsWith("merchant:");
     const result=await db.query(merchant ?
       "SELECT coalesce(nullif(business_email,''),owner_email) as email,website,submitted_at as received FROM merchant_applications WHERE id=$1 AND submitted_at IS NOT NULL" :
@@ -104,8 +109,7 @@ export async function capture(db:Pool,req:Peer,receipt:string) {
       [merchant ? receipt.slice(9) : receipt]);
     const row=result.rows[0];
     if(!row) return;
-    const networkToken=token("network",network.address);
-    const facts={...device(req.headers["user-agent"]), ...attribution, via:networkToken ? network.via : "unverified"};
+    const {session,networkToken,facts}=requestEvidence(req);
     await db.query(`INSERT INTO intake_evidence(receipt,received_at,domain,network_token,session_token,wording_token,facts)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (receipt) DO NOTHING`,
       [receipt,row.received,businessDomain(row.email||"",row.website),networkToken,session,wording(row.note||""),facts]);
