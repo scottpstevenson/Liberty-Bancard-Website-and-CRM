@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 
 export type EngagementReceipt = { source: "sequence" | "campaign"; id: number };
+type TrackingReceipt = EngagementReceipt | { source: "seed"; id: string };
+const seedPattern = /^seed\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
 const origin = "https://libertybancard.com";
 const endpoint = `${origin}/api/email-engagement`;
 const publicLinks = new Set([
@@ -21,7 +23,7 @@ function digest(key: string, fields: string) {
   return createHmac("sha256", key).update("liberty-email-engagement:v1\0").update(fields).digest();
 }
 
-function token(key: string, receipt: EngagementReceipt, signal: "open" | "click", target = "") {
+function token(key: string, receipt: TrackingReceipt, signal: "open" | "click", target = "") {
   const identity = `${receipt.source}.${receipt.id}`;
   return `${identity}.${digest(key, `${identity}:${signal}:${target}`).toString("base64url")}`;
 }
@@ -49,11 +51,11 @@ export function decodeEngagementDestination(encoded: string) {
 
 export function addEmailEngagement(
   parts: { html: string; text?: string },
-  receipt: EngagementReceipt,
+  receipt: TrackingReceipt,
 ): { html: string; text?: string } {
   const key = secret();
   if (process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED !== "true" || !key ||
-      process.env.EMAIL_OVERRIDE_TO?.trim() || !Number.isSafeInteger(receipt.id) || receipt.id < 1) return parts;
+      process.env.EMAIL_OVERRIDE_TO?.trim() || (receipt.source === "seed" ? !/^[A-Za-z0-9_-]{22}$/.test(receipt.id) : !Number.isSafeInteger(receipt.id) || receipt.id < 1)) return parts;
   const trackedLink = (raw: string) => {
     const target = publicTarget(raw);
     if (!target) return raw;
@@ -78,6 +80,23 @@ export function addEmailEngagement(
 
 export async function recordEmailEngagement(value: string, signal: "open" | "click", target = "") {
   const key = secret();
+  const seed = seedPattern.exec(value);
+  if (seed && key && process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED === "true") {
+    const [, id, signature] = seed;
+    const expected = token(key, { source: "seed", id }, signal, target).split(".")[2];
+    if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return;
+    const occurrence = Buffer.from(id, "base64url").toString("hex");
+    const field = signal === "open" ? "openedAt" : "clickedAt";
+    // Only accepted staff receipts may record signals. Keep prospect metrics untouched.
+    await db.execute(sql`
+      UPDATE system_settings r SET value = r.value || jsonb_build_object(${field}::text, now())
+      FROM sfp_seed_sent_emails e
+      WHERE e.occurrence_id = ${occurrence}::uuid AND e.sent_at >= now() - interval '90 days'
+        AND starts_with(r.key,'sfp_seed_test_receipt:') AND r.value->>'occurrenceId'=e.occurrence_id::text
+        AND r.value->>'state'='sent' AND NOT (r.value ? ${field}::text)
+    `);
+    return;
+  }
   const match = receiptPattern.exec(value);
   if (process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED !== "true" || !key || !match) return;
   const [, source, id, signature] = match;

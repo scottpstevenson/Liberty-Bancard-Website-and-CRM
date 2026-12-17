@@ -221,7 +221,8 @@ export function registerSentEmailRoutes(app: Express) {
             UNION ALL
             SELECT e.id, 'seed'::text, NULL::integer, e.recipient, e.sender,
               e.subject, CASE WHEN r.value ? 'bouncedAt' THEN 'bounced' ELSE 'sent' END,
-              e.sent_at, e.sent_at, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
+              e.sent_at, e.sent_at, NULL::timestamptz,
+              (r.value->>'openedAt')::timestamptz, (r.value->>'clickedAt')::timestamptz,
               (r.value->>'bouncedAt')::timestamptz, (r.value->>'replyReceivedAt')::timestamptz,
               NULL::text, 'SFP staff test'::text, e.step, NULL::text, r.value->>'rejection', e.smtp_receipt->>'queueId'
             FROM sfp_seed_sent_emails e

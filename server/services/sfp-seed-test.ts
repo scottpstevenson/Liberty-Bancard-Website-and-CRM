@@ -8,7 +8,8 @@
  */
 import { pool } from "../db";
 import { randomUUID } from "node:crypto";
-import { sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml } from "./sfp-launch-render";
+import { addEmailEngagement } from "./email-engagement";
+import { withSfpFirstEmailLinks, SFP_FIRST_EMAIL_CTA_REVISION, sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml } from "./sfp-launch-render";
 import {
   SEED_AUTHORIZATION_KEY, SEED_MAX_AUTHORIZATION_HOURS, SEED_MAX_MESSAGES, seedReceiptKey, normalizeSeedMailbox, hashSeedMailbox,
   readSeedAuthorization, seedAuthorizationProblem, sha256, seedMessageHash, type SeedAuthorization, type SeedReceipt,
@@ -46,7 +47,7 @@ export async function previewSeedRendering(): Promise<SeedRenderPreview> {
       packageKey: p.package_key, vertical: p.vertical, sequenceId: Number(p.sequence_id), contentHash: p.content_hash,
       steps: steps.rows.map(s => {
         const subject = renderSfpLaunchSubject(s.subject, ctx);
-        const html = renderSfpLaunchBodyHtml(s.body, ctx);
+        const html = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(s.body, Number(s.step_order), SFP_FIRST_EMAIL_CTA_REVISION), ctx);
         const left = [...new Set([...(subject.match(PLACEHOLDER) ?? []), ...(html.match(PLACEHOLDER) ?? [])])];
         return { stepOrder: Number(s.step_order), subject, html, unresolvedPlaceholders: left };
       }),
@@ -141,7 +142,7 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
   if (!step) throw new SeedTestError("SEED_STEP_NOT_FOUND", 404);
   const ctx = sfpLaunchRenderContext(SEED_PREVIEW_RECIPIENT);
   const subject = renderSfpLaunchSubject(step.subject, ctx);
-  const html = renderSfpLaunchBodyHtml(step.body, ctx);
+  const html = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body, stepOrder, SFP_FIRST_EMAIL_CTA_REVISION), ctx);
   const unresolved = [...new Set([...(subject.match(PLACEHOLDER) ?? []), ...(html.match(PLACEHOLDER) ?? [])])];
   const previewHash = sha256(JSON.stringify({ m: auth.mailboxHash, n: auth.nonce, p: pkg.package_key, c: pkg.content_hash,
     s: Number(step.step_order), subject, html, from: ctx.agentEmail }));
@@ -188,10 +189,19 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
   if (!lease.eligible) throw new SeedTestError("SEED_PAUSE_STATE_UNAVAILABLE", 409, `Seed lease unavailable: ${lease.reasonCode}`);
 
   const occurrenceId = randomUUID();
+  const id = Buffer.from(occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
+  const { html } = addEmailEngagement({ html: message.html }, { source: "seed", id });
+  if (!html.includes("/api/email-engagement/open/seed." + id + ".")) {
+    throw new SeedTestError("SEED_TRACKING_UNAVAILABLE", 409);
+  }
+  if (message.stepOrder === 1 && !["/book", "/upload-statement"].every(path =>
+    html.includes("/" + Buffer.from(path).toString("base64url") + '"'))) {
+    throw new SeedTestError("SEED_TRACKED_LINK_MISSING", 409);
+  }
   const receipt: SeedReceipt = {
     state: "claimed", mailboxHash: auth.mailboxHash, occurrenceId, requestFingerprint, packageKey: message.packageKey,
-    stepOrder: message.stepOrder, subjectHash: sha256(message.subject), bodyHash: sha256(message.html),
-    messageHash: seedMessageHash(message.subject, message.html), previewHash: message.previewHash,
+    stepOrder: message.stepOrder, subjectHash: sha256(message.subject), bodyHash: sha256(html),
+    messageHash: seedMessageHash(message.subject, html), previewHash: message.previewHash,
     claimedAt: new Date().toISOString(), finishedAt: null, messageId: null, error: null, actorId: input.actorId,
     fromAddress: message.fromAddress.toLowerCase(),
   };
@@ -218,7 +228,7 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
 
   const { sendSmtpEmail } = await import("./smtp-email");
   const result = await sendSmtpEmail({
-    to: auth.mailbox, subject: message.subject, html: message.html, category: "cold_outreach",
+    to: auth.mailbox, subject: message.subject, html, category: "cold_outreach",
     unsubscribeMailto: message.fromAddress, seedTest: { receiptKey: key, occurrenceId },
   });
   const state = result.success ? "sent" : result.outcome === "unsent" ? "unsent" : "uncertain";
