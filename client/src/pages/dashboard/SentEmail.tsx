@@ -23,6 +23,7 @@ type Receipt = {
   openedAt: string | null;
   clickedAt?: string | null;
   bouncedAt: string | null;
+  rejection?: string | null;
   repliedAt: string | null;
   salesMessageId?: string | null;
   groupName: string | null;
@@ -61,7 +62,7 @@ function DeliveryState({ receipt }: { receipt: Receipt }) {
   const bounced = receipt.status === "bounced" || !!receipt.bouncedAt;
   const failed = receipt.status === "failed";
   if (bounced || failed || receipt.status === "complained") {
-    return <span className="inline-flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5" aria-hidden="true" />{bounced ? "Bounced" : failed ? "Failed" : "Complaint"}</span>;
+    return <span className="inline-flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5" aria-hidden="true" />{bounced ? (receipt.rejection ? `Bounced · ${receipt.rejection}` : "Bounced") : failed ? "Failed" : "Complaint"}</span>;
   }
   if (receipt.deliveredAt || receipt.status === "delivered") {
     return <span className="inline-flex items-center gap-1.5 font-medium"><Check className="size-3.5 text-emerald-600" aria-hidden="true" /> Delivered</span>;

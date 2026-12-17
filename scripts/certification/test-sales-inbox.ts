@@ -178,15 +178,40 @@ try {
   assert.equal(clicked.data.items[0].smtpReceipt, undefined, "The list excludes SMTP diagnostics");
 
   const staffCopy = { html: "<p>Isolated staff test</p>", text: "Isolated staff test" };
+  const occurrence = randomUUID();
   const testReceipt = (await pool.query<{ id: number }>(`
     INSERT INTO sfp_seed_sent_emails (occurrence_id, recipient, sender, subject, step, sent_at, content)
     VALUES ($1, $2, $3, 'Isolated staff test', 1, now(), $4) RETURNING id
-  `, [randomUUID(), staff, account, staffCopy])).rows[0].id;
+  `, [occurrence, staff, account, staffCopy])).rows[0].id;
   const testList = await call("/api/inbox/sent-email?search=Isolated", "admin");
   assert.equal(testList.data.items[0].source, "seed");
   assert.equal(testList.data.items[0].groupName, "SFP staff test");
   assert.equal(testList.data.items[0].deliveredAt, null, "A staff test's acceptance does not confirm delivery");
   assert.equal(testList.data.items[0].content, undefined);
+  assert.ok(Date.parse(testList.data.items[0].sentAt));
+  const { hashSeedMailbox, seedReceiptKey } = await import("../../server/services/sfp-seed-authority");
+  const { finalDsnFailures } = await import("../../server/services/sfp-imap-message");
+  const messageId = "<staff-delivery@meetlibertybancard.com>";
+  const receiptKey = seedReceiptKey(randomUUID());
+  await pool.query("INSERT INTO system_settings(key,value) VALUES($1,$2::jsonb)", [receiptKey, JSON.stringify({
+    occurrenceId: occurrence, state: "sent", fromAddress: account, messageId, mailboxHash: hashSeedMailbox(staff),
+  })]);
+  const [dsn] = finalDsnFailures(Buffer.from(`Reporting-MTA: dns; fixture.test\r\n\r\nFinal-Recipient: rfc822;${staff}\r\nAction: failed\r\nStatus: 5.0.0\r\nDiagnostic-Code: smtp; 554 5.7.1 [HM08] Message rejected due to local policy`),
+    Buffer.from(`From: Liberty Bancard Sales <${account}>\r\nMessage-ID: ${messageId}\r\n\r\n`));
+  const event = { ...dsn, receivedAt: new Date(Date.now() + 1000) };
+  assert.equal(await recordSfpMailforgeBounce({ ...event, recipient: forwardTo }), "ignored");
+  assert.equal(await recordSfpMailforgeBounce({ ...event, messageId: "<other@fixture.test>" }), "ignored");
+  assert.equal(await recordSfpMailforgeBounce({ ...event, sender: forwardTo }), "ignored");
+  assert.equal(await recordSfpMailforgeBounce({ ...event, status: "4.2.0" }), "ignored");
+  assert.equal(await recordSfpMailforgeBounce(event), "applied");
+  assert.equal(await recordSfpMailforgeBounce(event), "duplicate");
+  const failedTest = (await call("/api/inbox/sent-email?search=Isolated&status=bounced", "admin")).data.items;
+  assert.equal(failedTest.length, 1);
+  assert.equal(failedTest[0].status, "bounced");
+  assert.equal(failedTest[0].rejection, "554 5.7.1 HM08");
+  assert.equal(failedTest[0].sentAt, testList.data.items[0].sentAt);
+  assert.equal(failedTest[0].bouncedAt, event.receivedAt.toISOString());
+  assert.equal((await pool.query("SELECT value FROM system_settings WHERE key=$1", [receiptKey])).rows[0].value.rejection, "554 5.7.1 HM08");
   const staffContent = `/api/inbox/sent-email/${testReceipt}/content?source=seed`;
   assert.deepEqual((await call(staffContent, "admin")).data, { content: staffCopy, smtpReceipt: null });
   assert.equal((await call(staffContent, "manager")).status, 404);

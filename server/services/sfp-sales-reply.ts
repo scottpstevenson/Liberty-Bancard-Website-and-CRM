@@ -5,7 +5,7 @@ import { recordInboundEventInTx } from "./communication-events";
 import { communicationContactLockKey } from "./communication-contact-lock";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 import { isSfpSalesAddress } from "./sender-policy";
-import { recordSeedReply } from "./sfp-seed-authority";
+import { recordSeedBounce, recordSeedReply } from "./sfp-seed-authority";
 import { classifyMailboxMessage, extractAddresses, type MailboxMessageHeaders } from "./website-email-contracts";
 import { isFinalDsnFailureStatus, rfcMessageIds } from "./sfp-imap-message";
 import { recordReachabilityObservation } from "./consent-authority";
@@ -168,7 +168,7 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
 /** Record a final delivery failure against the exact SMTP receipt and failed recipient. */
 export async function recordSfpMailforgeBounce(input: {
   sender: string; recipient: string; messageId: string; status: string; receivedAt: Date;
-  originalSubject?: string; originalDate?: string;
+  originalSubject?: string; originalDate?: string; rejection?: string;
 }): Promise<"applied" | "duplicate" | "ignored"> {
   if (!isSfpSalesAddress(input.sender) || input.sender !== process.env.SFP_COLD_SMTP_USER?.trim().toLowerCase() ||
       !isFinalDsnFailureStatus(input.status) || !Number.isFinite(input.receivedAt.getTime())) return "ignored";
@@ -195,6 +195,7 @@ export async function recordSfpMailforgeBounce(input: {
            OR l.idempotency_key LIKE 'sales-inbox:%')
     LIMIT 2
   `);
+  if (!result.rows.length) return recordSeedBounce(input);
   if (result.rows.length !== 1) return "ignored";
   const match = result.rows[0];
   const deliveryFailure = input.status === "4.4.7" ? "delivery time expired" : "permanent delivery failure";

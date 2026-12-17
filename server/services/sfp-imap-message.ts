@@ -46,6 +46,9 @@ export function finalDsnFailures(deliveryReport: Buffer, returnedMessage: Buffer
     const status = fields.get("status") ?? "";
     if (fields.get("action")?.toLowerCase() !== "failed" || !isFinalDsnFailureStatus(status)) return [];
     const recipient = extractAddress(fields.get("original-recipient") ?? fields.get("final-recipient"));
-    return recipient ? [{ messageId, sender, recipient, status, originalSubject, originalDate }] : [];
+    // Keep only standardized codes, never echoed provider text or recipient data.
+    const diagnostic = fields.get("diagnostic-code")?.match(/^smtp;\s*(5\d\d)\s+(5\.\d{1,3}\.\d{1,3})(?:\s+\[([A-Z0-9]{2,12})\])?/i);
+    const rejection = diagnostic ? diagnostic.slice(1).filter(Boolean).join(" ") : undefined;
+    return recipient ? [{ messageId, sender, recipient, status, originalSubject, originalDate, ...(rejection ? { rejection } : {}) }] : [];
   });
 }
