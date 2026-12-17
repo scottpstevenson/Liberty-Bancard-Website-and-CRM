@@ -50,8 +50,12 @@ export function publicTrackingContext(
   }
   const campaignId = clean.get("utm_campaign");
   if (isGoogleAds && campaignId && GOOGLE_ADS_NUMERIC_ID.test(campaignId)) clean.set("utm_id", campaignId);
-  const clickId = includeGoogleClickId ? params.get("gclid") : null;
-  if (clickId && GOOGLE_CLICK_ID.test(clickId)) clean.set("gclid", clickId);
+  if (includeGoogleClickId) {
+    for (const key of ["gclid", "gbraid", "wbraid"]) {
+      const value = params.get(key);
+      if (value && GOOGLE_CLICK_ID.test(value)) clean.set(key, value);
+    }
+  }
   return {
     page_path: safePath,
     page_title: route.title,

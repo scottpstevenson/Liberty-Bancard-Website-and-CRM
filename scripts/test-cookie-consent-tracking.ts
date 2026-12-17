@@ -38,7 +38,7 @@ function createBrowserMocks(path = "/") {
     getItem: () => null,
     setItem: () => {},
   };
-  return { gtagCalls, fbqCalls };
+  return { gtagCalls, fbqCalls, scripts };
 }
 
 async function loadTracking(scenario: string, path?: string) {
@@ -110,8 +110,22 @@ async function runTests() {
     assert(fbqCalls.filter((args) => args[0] === "track" && args[1] === "PageView").length === 1, "Repeated marketing grants fire one Meta PageView");
   }
 
+  {
+    const mocks = createBrowserMocks("/payment-processing?utm_source=google&utm_medium=cpc");
+    (globalThis as any).localStorage.getItem = (key: string) =>
+      key === "lb_cookie_consent" ? "custom" : key === "lb_cookie_prefs" ? '{"analytics":true}' : null;
+    const restored = await import("../client/src/lib/tracking.ts?scenario=restore" + "-analytics");
+    assert(mocks.scripts.length === 1 && eventLocation(mocks.gtagCalls, "page_view")?.get("utm_medium") === "cpc", "Returning consent records paid landing before mount");
+    mocks.scripts[0].onerror();
+    restored.trackPageView();
+    assert(mocks.scripts.length === 2 && mocks.gtagCalls.filter(x => x[1] === "page_view").length === 1, "Recover from failed tag load without duplicate views");
+    restored.applyConsentPreferences({analytics:false, marketing:false});
+    mocks.scripts[1].onerror();
+    restored.trackPageView();
+    assert(mocks.scripts.length === 2, "No retry after rejection");
+  }
   const paidSearch = "?utm_source=google&utm_medium=cpc&utm_campaign=1234567890&utm_content=9876543210&gclid=TesTER-123&token=private-fixture";
-  for (const path of ["/payment-processing", "/upload-statement"]) {
+  for (const path of ["/payment-processing", "/upload-statement", "/pricing-and-programs", "/free-analysis"]) {
     const analyticsOnly = await loadTracking(`analytics-only-${path}`, path + paidSearch);
     analyticsOnly.tracking.applyConsentPreferences({ analytics: true, marketing: true });
     const landing = eventLocation(analyticsOnly.gtagCalls, "page_view");
@@ -135,6 +149,20 @@ async function runTests() {
     assert(eventLocation(consented.gtagCalls, "generate_lead")?.has("gclid") === false, `${path} drops the click ID after consent is revoked`);
   }
 
+  for (const key of ["gclid", "gbraid", "wbraid"]) {
+    const {tracking, gtagCalls} = await loadTracking(key, "/payment-processing?"+key+"=Valid_123&private=secret");
+    tracking.applyConsentPreferences({analytics:true, marketing:false});
+    assert(!eventLocation(gtagCalls, "page_view")?.has(key), key+" requires ads consent");
+    tracking.applyConsentPreferences({analytics:true, marketing:true, adsWebsiteMeasurement:true});
+    tracking.trackConversion("general_inquiry_submission");
+    assert(!eventLocation(gtagCalls, "generate_lead"), "No receiptless lead for "+key);
+    for (let i=0; i<2; i++) tracking.trackConversion("general_inquiry_submission", undefined, "private-receipt");
+    for (const name of ["generate_lead","conversion"]) {
+      const query = eventLocation(gtagCalls,name);
+      assert(query?.get(key)==="Valid_123" && !query.has("private") && gtagCalls.filter(x=>x[1]===name).length===1, key+" single consented "+name);
+    }
+    assert(!JSON.stringify(gtagCalls).includes("private-receipt"), "Receipt stays local");
+  }
   const invalid = await loadTracking("invalid-attribution", "/payment-processing?utm_source=other&utm_medium=cpc&utm_campaign=1234567890&utm_content=9876543210&gclid=invalid%40example.com");
   invalid.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
   const invalidLanding = eventLocation(invalid.gtagCalls, "page_view");
