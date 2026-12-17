@@ -40,6 +40,13 @@ async function main() {
       const r=await send(body);const receipt=await r.json();
       assert.equal(r.status,201,JSON.stringify(receipt));
       const replay=await send(body);assert.equal((await replay.json()).requestReceipt,receipt.requestReceipt);
+      const location_id = "BbcWy2xmyg4izLjlFfLQ";
+      const envelope = {location:{id:location_id},full_name:body.full_name,email:body.email,phone:body.phone_number,
+        customData:{...body,location_id,ad_id:"",campaign_id:""},pewcConsent:true};
+      const highLevel = await send(envelope);
+      assert.equal((await highLevel.json()).requestReceipt,receipt.requestReceipt);
+      assert.equal((await send({...envelope,location:{id:"wrong"}})).status,400);
+      assert.equal((await send({...envelope,customData:{...envelope.customData,lead_id:""}})).status,400);
       const rows=(await pool.query("select d.lead_source, r.lifecycle_state, r.attribution_refs, t.id from inbound_requests r join deals d on d.inbound_request_id=r.id join inbound_request_work_links l on l.request_id=r.id join tasks t on t.id=l.task_id where r.id=$1",[receipt.requestReceipt])).rows;
       assert.equal(rows.length,1);assert.equal(rows[0].lead_source,"utm:meta");
       assert.equal(rows[0].lifecycle_state,"review_required");

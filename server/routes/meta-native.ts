@@ -12,17 +12,35 @@ const event = z.object({
   business_type: answer, payment_channel: answer, quote_interest: answer,
   ad_id: id.optional(), campaign_id: id.optional(),
 }).strict();
+// Standard HighLevel Webhook sends a contact envelope plus the mapped fields.
+// Only forward the explicit form answers. Never inherit contact-level consent.
+function normalizeWebhook(body: any): unknown {
+  if (!body?.customData) return body;
+  const fields = body.customData;
+  if (fields.location_id !== "BbcWy2xmyg4izLjlFfLQ" ||
+      body.location?.id !== fields.location_id) return null;
+  return {
+    page_id: fields.page_id, form_id: fields.form_id, lead_id: fields.lead_id,
+    full_name: body.full_name, email: body.email, phone_number: body.phone,
+    company_name: fields.company_name, business_type: fields.business_type,
+    payment_channel: fields.payment_channel, quote_interest: fields.quote_interest,
+    ad_id: fields.ad_id || undefined, campaign_id: fields.campaign_id || undefined,
+  };
+}
+const formIds: Record<string,string> = {
+  PROCESSING:"2045889419440361", RESTAURANT:"1735622364942836", AUTO_REPAIR:"1506935641382557",
+};
 const digest = (s:string) => createHash("sha256").update(s).digest();
 export const parseNative: RequestHandler = (req,res,next) => {
   const key = process.env.LIBERTY_META_INTAKE_KEY;
   const forms = ["PROCESSING","RESTAURANT","AUTO_REPAIR"].map(name => ({
-    name, id: process.env["LIBERTY_META_FORM_"+name]
+    name, id: process.env["LIBERTY_META_FORM_"+name] ?? formIds[name]
   }));
   if (!key || key.length<32 || forms.some(f=>!id.safeParse(f.id).success) || new Set(forms.map(f=>f.id)).size!==3)
     return void res.sendStatus(503);
   if (!timingSafeEqual(digest(req.get("Authorization")||""),digest("Bearer "+key)))
     return void res.sendStatus(401);
-  const parsed=event.safeParse(req.body);
+  const parsed=event.safeParse(normalizeWebhook(req.body));
   if (!parsed.success) return void res.sendStatus(400);
   const d=parsed.data;
   const form=forms.find(f=>f.id===d.form_id);
