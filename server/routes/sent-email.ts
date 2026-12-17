@@ -1,3 +1,4 @@
+import { traceDelivery, type TraceTarget } from "../services/mailforge-diagnostics";
 import type { Express, Request } from "express";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -103,9 +104,13 @@ export function registerSentEmailRoutes(app: Express) {
     const ownerFilter = restrictToOwner(actor, sql`s.created_by`);
     try {
       const lookup = source.data === "seed" ? sql`
-        SELECT content, smtp_receipt AS "smtpReceipt" FROM sfp_seed_sent_emails WHERE id = ${id.data}
+        SELECT e.content, e.smtp_receipt AS "smtpReceipt", e.sender, e.recipient, e.sent_at AS sent,
+          (SELECT min(r.value->>'messageId') FROM system_settings r
+           WHERE starts_with(r.key,'sfp_seed_test_receipt:') AND r.value->>'occurrenceId'=e.occurrence_id::text
+           HAVING count(*)=1) AS message FROM sfp_seed_sent_emails e WHERE e.id = ${id.data}
       ` : sql`
-        SELECT CASE WHEN l.sent_at IS NOT NULL THEN l.sent_content END AS content,
+        SELECT l.from_address AS sender,l.to_address AS recipient,l.sent_at AS sent,l.provider_message_id AS message,
+          CASE WHEN l.sent_at IS NOT NULL THEN l.sent_content END AS content,
           CASE WHEN l.sent_at IS NOT NULL THEN l.smtp_receipt END AS "smtpReceipt"
         FROM outbound_send_log l
         LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
@@ -116,9 +121,14 @@ export function registerSentEmailRoutes(app: Express) {
             OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
           ${ownerFilter}
       `;
-      const { rows } = await db.execute<{ content: SentEmailContent | null; smtpReceipt: SmtpAcceptanceReceipt | null }>(lookup);
+      const { rows } = await db.execute<TraceTarget & { content: SentEmailContent | null; smtpReceipt: SmtpAcceptanceReceipt | null }>(lookup);
       if (!rows.length) return res.status(404).json({ message: "Sent email could not be found." });
-      return res.json(rows[0]);
+      const {content,smtpReceipt,...target}=rows[0];
+      if (req.query.trace==="1") {
+        if (actor.role!=="admin" || !smtpReceipt) return res.sendStatus(404);
+        return res.json({messageId:target.message,trace:await traceDelivery(target,smtpReceipt.queueId)});
+      }
+      return res.json({content,smtpReceipt});
     } catch (error) {
       return serverError(res, error);
     }
@@ -140,6 +150,7 @@ export function registerSentEmailRoutes(app: Express) {
     const searchClause = term ? sql`AND (
       strpos(lower(coalesce(receipt.recipient, '')), ${term}) > 0
       OR strpos(lower(coalesce(receipt.sender, '')), ${term}) > 0
+      OR lower(receipt.queue_id) = ${term}
       OR strpos(lower(coalesce(receipt.subject, '')), ${term}) > 0
     )` : sql``;
     const statusClause = {
@@ -179,7 +190,7 @@ export function registerSentEmailRoutes(app: Express) {
                 AND e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'sendId'=l.id::text
                 AND e.metadata->'sfp'->>'salesMessageId' IS NOT NULL ORDER BY e.created_at DESC,e.id DESC LIMIT 1) AS "salesMessageId",
             CASE WHEN l.idempotency_key LIKE 'sales-inbox:%' THEN 'Sales Inbox' ELSE s.name END AS "groupName",
-            l.step_order AS step, s.created_by AS owner, NULL::text AS rejection
+            l.step_order AS step, s.created_by AS owner, NULL::text AS rejection, l.smtp_receipt->>'queueId' AS queue_id
           FROM outbound_send_log l
           LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
           LEFT JOIN LATERAL (
@@ -199,7 +210,7 @@ export function registerSentEmailRoutes(app: Express) {
             coalesce(m.personalized_subject, m.subject), coalesce(m.status, 'unknown'),
             coalesce(m.sent_at, m.created_at) AT TIME ZONE 'UTC', m.sent_at AT TIME ZONE 'UTC',
             NULL::timestamptz, m.opened_at AT TIME ZONE 'UTC', NULL::timestamptz, m.bounced_at AT TIME ZONE 'UTC',
-            m.replied_at AT TIME ZONE 'UTC', NULL::text, c.name, NULL::integer, c.created_by, NULL::text
+            m.replied_at AT TIME ZONE 'UTC', NULL::text, c.name, NULL::integer, c.created_by, NULL::text, NULL::text
           FROM outbound_messages m
           LEFT JOIN campaigns c ON c.id = m.campaign_id
           WHERE m.channel = 'email' AND m.to_email IS NOT NULL
@@ -212,7 +223,7 @@ export function registerSentEmailRoutes(app: Express) {
               e.subject, CASE WHEN r.value ? 'bouncedAt' THEN 'bounced' ELSE 'sent' END,
               e.sent_at, e.sent_at, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
               (r.value->>'bouncedAt')::timestamptz, (r.value->>'replyReceivedAt')::timestamptz,
-              NULL::text, 'SFP staff test'::text, e.step, NULL::text, r.value->>'rejection'
+              NULL::text, 'SFP staff test'::text, e.step, NULL::text, r.value->>'rejection', e.smtp_receipt->>'queueId'
             FROM sfp_seed_sent_emails e
             LEFT JOIN system_settings r ON starts_with(r.key,'sfp_seed_test_receipt:')
               AND r.value->>'occurrenceId'=e.occurrence_id::text

@@ -210,7 +210,7 @@ export default function SentEmail() {
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input aria-label="Recipient, sender, or subject" type="search" maxLength={160} className="min-h-11 pl-9" value={draft}
-                onChange={event => { setDraft(event.target.value); if (!event.target.value) setSearch(""); }} placeholder="Email address or subject" />
+                onChange={event => { setDraft(event.target.value); if (!event.target.value) setSearch(""); }} placeholder="Email, subject or queue ID" />
             </div>
             <Button variant="outline" size="sm" className="min-h-11" type="submit">Search</Button>
           </form>

@@ -107,7 +107,7 @@ export function registerSalesInboxRoutes(app: Express) {
         WHERE e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'salesMessageId'=${message.id}
         ORDER BY e.id DESC LIMIT 2
       `);
-      const reply = message.kind === "other" && matches.length === 1 ? matches[0] : null;
+      const reply = !message.delivery && message.kind === "other" && matches.length === 1 ? matches[0] : null;
       let workSourceKey: string | null = null;
       if (reply?.sourceAuditId && reply.snippet && reply.receivedAtMs != null) {
         const key = `audit:local::email:${reply.sourceAuditId}`;

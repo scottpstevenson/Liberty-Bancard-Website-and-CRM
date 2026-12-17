@@ -1,3 +1,4 @@
+import { DeliveryEvidence, reportLabel, type Evidence } from "./DeliveryEvidence";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
@@ -21,6 +22,7 @@ type MessagePreview = {
   subject: string;
   receivedAt: string | null;
   replyTo: string | null;
+  delivery?: Evidence[];
   kind: string;
   unread?: boolean;
 };
@@ -90,7 +92,8 @@ function Conversation({message}: {message:Message}) {
   </Dialog>;
 }
 
-function MessageType({ kind }: { kind: string }) {
+function MessageType({ kind, delivery }: { kind: string; delivery?: Evidence[] }) {
+  if (delivery && kind !== "bounce") return <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">{reportLabel(delivery.length===1 ? delivery[0].state : undefined)}</span>;
   if (kind === "bounce") return <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive"><CircleAlert className="size-3" aria-hidden="true" /> Bounce</span>;
   if (kind === "auto_reply") return <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Auto-reply</span>;
   if (kind === "warmup") return <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Warm-up</span>;
@@ -223,11 +226,12 @@ function MessageReader({ message, back, draft, setDraft }: {
   return (
     <article className="min-w-0 px-4 py-5 md:px-7 md:py-6" aria-label="Selected Sales message">
       <Button variant="ghost" size="sm" className="-ml-2 mb-3 md:hidden" onClick={back}><ArrowLeft className="size-4" aria-hidden="true" /> Sales inbox</Button>
-      <div className="flex flex-wrap items-center gap-2"><MessageType kind={message.kind} />
+      <div className="flex flex-wrap items-center gap-2"><MessageType delivery={message.delivery} kind={message.kind} />
         {message.receivedAt && <time dateTime={message.receivedAt} className="text-xs text-muted-foreground">{fullDate.format(new Date(message.receivedAt))}</time>}
         {message.receiptId && <a className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
           href={`/dashboard/comms-hub?view=sent&sentReceipt=${message.receiptId}`}>View sent email <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>}
       </div>
+      {message.delivery && <DeliveryEvidence events={message.delivery}/>}
       <h2 className="mt-2 break-words text-xl font-semibold tracking-tight">{message.subject || "(No subject)"}</h2>
       <p className="mt-2 break-words text-sm"><span className="font-medium">{message.fromName || message.from || "Unknown sender"}</span>
         {message.fromName && message.from && <span className="ml-2 text-muted-foreground">{message.from}</span>}
@@ -384,7 +388,7 @@ export default function SalesInbox() {
                         {item.receivedAt && <time dateTime={item.receivedAt} className="shrink-0 text-xs text-muted-foreground">{shortDate.format(new Date(item.receivedAt))}</time>}
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-muted-foreground">{item.subject || "(No subject)"}</span>
-                      <MessageType kind={item.kind} />
+                      <MessageType delivery={item.delivery} kind={item.kind} />
                     </button>
                   </li>
                 ))}

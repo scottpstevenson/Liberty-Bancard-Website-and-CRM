@@ -1,3 +1,5 @@
+import { DeliveryTrace } from "./DeliveryEvidence";
+import { useAuth } from "@/hooks/use-auth";
 import { useMemo, useState } from "react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
@@ -69,6 +71,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
   onClose: () => void;
   restoreFocus: () => void;
 }) {
+  const {user}=useAuth();
   const path = `/api/inbox/sent-email/${id}/content`;
   const url = staffTest ? path + "?source=seed" : path;
   const query = useCrmQuery<{ content: SavedContent | null; smtpReceipt: SmtpReceipt | null }>({
@@ -80,7 +83,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[min(46rem,calc(100vw-2rem))]" onCloseAutoFocus={event => {
+      <DialogContent className="max-h-[90dvh] overflow-y-auto w-[calc(100vw-2rem)] max-w-[min(46rem,calc(100vw-2rem))]" onCloseAutoFocus={event => {
         event.preventDefault();
         restoreFocus();
       }}>
@@ -94,7 +97,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
           {sentAt && <><dt>Sent</dt><dd>{sentAt}</dd></>}
         </dl>
         {query.data?.smtpReceipt && (
-          <details className="rounded-lg border px-4 py-3 text-sm">
+          <details open className="rounded-lg border px-4 py-3 text-sm">
             <summary className="cursor-pointer font-medium">Mailforge acceptance details</summary>
             <dl className="mt-3 space-y-1">
               <dt className="text-muted-foreground">Queue ID</dt>
@@ -102,6 +105,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
               <dt className="pt-2 text-muted-foreground">SMTP response</dt>
               <dd className="whitespace-pre-wrap break-all font-mono text-xs">{query.data.smtpReceipt.response}</dd>
             </dl>
+          {user?.role==="admin" && <DeliveryTrace url={url}/>}
           </details>
         )}
         {query.isPending ? <CrmDataState state="loading" message="Loading the sent email…" />
