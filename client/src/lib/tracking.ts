@@ -119,6 +119,9 @@ function loadGaScript() {
   gaScriptInjected = true;
   const script = document.createElement("script");
   script.async = true;
+  // A failed network load must not lock this SPA out for the rest of the visit.
+  // Retry only on the next eligible route or consent update, never in a timer loop.
+  script.onerror = () => { gaScriptInjected = false; };
   script.src = `https://www.googletagmanager.com/gtag/js?id=${tagId}`;
   document.head.appendChild(script);
 }
@@ -310,13 +313,14 @@ export function trackConversion(type: string, value?: number, receipt?: string):
     if (conversionOccurrences.size > 1000) conversionOccurrences.delete(conversionOccurrences.values().next().value!);
   }
   const isLead = LEAD_FORMS.has(type);
+  if (isLead && !receipt) return;
   if (GA_ID && analyticsConsent) gtagEvent("event", isLead ? "generate_lead" : "form_submission", {
     form_name: type, event_category: "conversion", journey_stage: "lead", outcome: "accepted",
   });
   // A GA4 G- measurement ID is not a Google Ads conversion destination.
   if (isLead && receipt && websiteAdsConsent && adsConfigured && ADS_DESTINATION) {
     ensureGtag();
-    window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...currentContext(), page_referrer: safeReferrer(document.referrer || "") });
+    window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...gaEventContext(), page_referrer: safeReferrer(document.referrer || "") });
   }
   if (isLead && FB_PIXEL_ID && marketingConsent) fbqEvent("track", "Lead", { content_name: type });
 }
@@ -677,4 +681,11 @@ export function trackFormAbandoned(formId: string) {
   if (!/^[a-z0-9_-]{1,64}$/.test(formId)) return;
   if (GA_ID) gtagEvent("event", "form_abandoned", { form_id: formId, event_category: "engagement" });
   if (FB_PIXEL_ID) fbqEvent("trackCustom", "FormAbandoned", { form_id: formId });
+}
+
+// Restore an existing affirmative choice before React mounts the banner and router.
+// A new visitor still has to choose. The router deduplicates this initial page view.
+if (typeof window !== "undefined" && currentContext()) {
+  const stored = getStoredCookieConsent();
+  if (stored.level && stored.preferences.analytics) applyConsentPreferences(stored.preferences);
 }
