@@ -27,6 +27,7 @@ export type SeedReceiptState = "claimed" | "sending" | "sent" | "unsent" | "unce
 /** A claim is a short lease. A claim that was never consumed within this window can no longer authorize a send. */
 export const SEED_CLAIM_LEASE_MS = 10 * 60_000;
 export interface SeedReceipt {
+  workerEnrollmentId?: number;
   state: SeedReceiptState; mailboxHash: string; occurrenceId: string; requestFingerprint: string;
   packageKey: string; stepOrder: number; subjectHash: string; bodyHash: string;
   /** sha256 of the exact rendered subject and html the operator approved; the transport recomputes it. */

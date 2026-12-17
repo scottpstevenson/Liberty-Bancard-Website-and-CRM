@@ -130,6 +130,18 @@ export async function revokeSeedMailbox(): Promise<{ revoked: boolean }> {
   return { revoked: (result.rowCount ?? 0) > 0 };
 }
 
+// One operator-approved run. Never use a recipient supplied by the worker caller.
+const onceHashes = new Set([
+  "02ffed9df08826e480a22245630f915e66a68db0a47dc378f17de7516ae4e0fc",
+  "627b3bacc831e27e0a30ce7a2ced34a9e80ed52499fb614a5cbdf7789fcfbf97",
+  "bf32c352d15783d7a5120ded3a2f49e96a2041d26fc3ba75c3c8f81ce38c0fe3",
+  "e228f86d5a7ca77e84e9eeeeae95b69759130807a4138093aafc8731bdc82ac2",
+]);
+export const oncePackage = "sfp.construction_trades_home_services.v2";
+export function permitsStaffEnrollment(mailbox: string) {
+  return onceHashes.has(hashSeedMailbox(mailbox));
+}
+
 async function buildSeedMessage(packageKey: string, stepOrder: number, auth: SeedAuthorization) {
   if (typeof packageKey !== "string" || !Number.isInteger(stepOrder) || stepOrder < 1) throw new SeedTestError("SEED_MESSAGE_SELECTION_INVALID", 400);
   const pkg = (await pool.query(
@@ -146,7 +158,10 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
   const unresolved = [...new Set([...(subject.match(PLACEHOLDER) ?? []), ...(html.match(PLACEHOLDER) ?? [])])];
   const previewHash = sha256(JSON.stringify({ m: auth.mailboxHash, n: auth.nonce, p: pkg.package_key, c: pkg.content_hash,
     s: Number(step.step_order), subject, html, from: ctx.agentEmail }));
-  return { packageKey: String(pkg.package_key), contentHash: String(pkg.content_hash), stepOrder: Number(step.step_order),
+  return { sequenceId: Number(pkg.sequence_id),
+    workerEligible: permitsStaffEnrollment(auth.mailbox) && packageKey === oncePackage && stepOrder === 1
+      && ctx.agentEmail.toLowerCase() === "sales@meetlibertybancard.com",
+    packageKey: String(pkg.package_key), contentHash: String(pkg.content_hash), stepOrder: Number(step.step_order),
     subject, html, fromAddress: ctx.agentEmail, unresolvedPlaceholders: unresolved, previewHash };
 }
 
@@ -166,12 +181,12 @@ export async function previewSeedSend(input: { packageKey: string; stepOrder: nu
   };
 }
 
-export async function executeSeedSend(input: { packageKey: string; stepOrder: number; previewHash: string; idempotencyKey: string; actorId: string }) {
+export async function executeSeedSend(input: { workerOnce?: boolean; packageKey: string; stepOrder: number; previewHash: string; idempotencyKey: string; actorId: string }) {
   if (!IDEMPOTENCY_KEY.test(input.idempotencyKey)) throw new SeedTestError("SEED_IDEMPOTENCY_KEY_REQUIRED", 400);
   const auth = await readSeedAuthorization();
   if (!auth) throw new SeedTestError("SEED_NOT_AUTHORIZED", 409);
   const key = seedReceiptKey(input.idempotencyKey);
-  const requestFingerprint = sha256(`${input.packageKey}|${input.stepOrder}|${input.previewHash}`);
+  const requestFingerprint = sha256(`${input.workerOnce ? "worker|" : ""}${input.packageKey}|${input.stepOrder}|${input.previewHash}`);
   const existing = (await pool.query("SELECT value FROM system_settings WHERE key=$1", [key])).rows[0]?.value as SeedReceipt | undefined;
   if (existing) {
     if (existing.requestFingerprint !== requestFingerprint) throw new SeedTestError("SEED_IDEMPOTENCY_KEY_REUSED", 409);
@@ -180,6 +195,7 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
   const authProblem = seedAuthorizationProblem(auth);
   if (authProblem) throw new SeedTestError(authProblem, 409);
   const message = await buildSeedMessage(input.packageKey, input.stepOrder, auth);
+  if (input.workerOnce && !message.workerEligible) throw new SeedTestError("STAFF_WORKER_NOT_ALLOWED", 403);
   if (message.previewHash !== input.previewHash) throw new SeedTestError("SEED_PREVIEW_CHANGED", 409);
   if (message.unresolvedPlaceholders.length) throw new SeedTestError("SEED_UNRESOLVED_PLACEHOLDERS", 409);
   // Cheap, receipt-free refusal when the pause state cannot back a seed lease (unreadable or mid-activation). The global
@@ -215,6 +231,16 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
       await client.query("ROLLBACK");
       throw new SeedTestError(problem ?? "SEED_AUTHORIZATION_CHANGED", 409);
     }
+    if (input.workerOnce) {
+      // Authorization row is locked across the duplicate check and insertion.
+      const prior = await client.query("SELECT 1 FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 LIMIT 1", [auth.mailboxHash]);
+      if (prior.rowCount) throw new SeedTestError("STAFF_ALREADY_ENROLLED", 409);
+      const row = await client.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,next_action_at,metadata)
+        SELECT $1,'staff_once',0,NULL,$2::jsonb WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)
+        RETURNING id`, [message.sequenceId, JSON.stringify({staffOnceHash: auth.mailboxHash, occurrenceId}), auth.mailbox]);
+      if (!row.rowCount) throw new SeedTestError("SEED_MAILBOX_IS_A_CONTACT",409);
+      receipt.workerEnrollmentId = row.rows[0].id;
+    }
     const inserted = await client.query(`INSERT INTO system_settings(key,value,updated_at) VALUES($1,$2::jsonb,NOW())
       ON CONFLICT(key) DO NOTHING RETURNING id`, [key, JSON.stringify(receipt)]);
     if (!inserted.rowCount) { await client.query("ROLLBACK"); throw new SeedTestError("SEED_CONCURRENT_REQUEST", 409); }
@@ -227,7 +253,11 @@ export async function executeSeedSend(input: { packageKey: string; stepOrder: nu
   } finally { client.release(); }
 
   const { sendSmtpEmail } = await import("./smtp-email");
-  const result = await sendSmtpEmail({
+  const result = input.workerOnce
+    ? await (await import("./sequence-worker")).processSequenceEnrollments({
+        staffOnce: { enrollmentId: receipt.workerEnrollmentId!, capability: { receiptKey: key, occurrenceId } }
+      })
+    : await sendSmtpEmail({
     to: auth.mailbox, subject: message.subject, html, category: "cold_outreach",
     unsubscribeMailto: message.fromAddress, seedTest: { receiptKey: key, occurrenceId },
   });

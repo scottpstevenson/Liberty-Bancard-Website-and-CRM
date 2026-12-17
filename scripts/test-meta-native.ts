@@ -1,0 +1,59 @@
+/**
+ * Behavioral Meta intake test. Never run against a shared database:
+ * scripts/run-meta-native.ts provisions this database and
+ * disables provider transports before invoking this test.
+ */
+import assert from "node:assert/strict";
+import express from "express";
+
+
+async function main() {
+  if (process.env.NODE_ENV !== "test" || !process.env.TEST_DATABASE_URL
+    || process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL
+    || process.env.GHL_TRANSPORT_FAILFAST !== "true") {
+    throw new Error("META_INTAKE_REQUIRES_DISPOSABLE_DATABASE_AND_FAILFAST_TRANSPORT");
+  }
+  const { pool } = await import("../server/db");
+
+  const { registerPublicRoutes } = await import("../server/routes/public");
+  const app = express();
+  app.set("trust proxy", 1);
+  app.use(express.json());
+  registerPublicRoutes(app);
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+  });
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("TEST_SERVER_PORT_MISSING");
+    const base = `http://127.0.0.1:${address.port}`;
+    const key=crypto.randomUUID();
+    const send=(body:object, token:string=key)=>fetch(base+"/api/webhooks/liberty-meta-intake",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body)});
+    const sample={page_id:"655096924355180",form_id:"100001",lead_id:"200001",full_name:"Staff Fixture",company_name:"Test Shop",phone_number:"+13055550142",email:"staff@example.invalid",business_type:"Retail store",payment_channel:"In person",quote_interest:"Compare processing costs"};
+    assert.equal((await send(sample)).status,503);
+    Object.assign(process.env,{LIBERTY_META_INTAKE_KEY:key,LIBERTY_META_FORM_PROCESSING:"100001",LIBERTY_META_FORM_RESTAURANT:"100002",LIBERTY_META_FORM_AUTO_REPAIR:"100003"});
+    assert.equal((await send(sample,"wrong")).status,401);
+    assert.equal((await send({...sample,form_id:"900000"})).status,403);
+    assert.equal((await send({...sample,pewcConsent:true})).status,400);
+    for(let i=1;i<=3;i++){
+      const body={...sample,form_id:String(100000+i),lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][i-1]};
+      const r=await send(body);const receipt=await r.json();
+      assert.equal(r.status,201,JSON.stringify(receipt));
+      const replay=await send(body);assert.equal((await replay.json()).requestReceipt,receipt.requestReceipt);
+      const rows=(await pool.query("select d.lead_source, r.lifecycle_state, r.attribution_refs, t.id from inbound_requests r join deals d on d.inbound_request_id=r.id join inbound_request_work_links l on l.request_id=r.id join tasks t on t.id=l.task_id where r.id=$1",[receipt.requestReceipt])).rows;
+      assert.equal(rows.length,1);assert.equal(rows[0].lead_source,"utm:meta");
+      assert.equal(rows[0].lifecycle_state,"review_required");
+      const refs=rows[0].attribution_refs;
+      assert.equal(refs.smsPermissionRequested,false);
+      for(const value of [body.business_type,body.payment_channel,body.quote_interest,body.lead_id,body.form_id])assert.ok(refs.note.includes(value));
+      assert.equal((await send({...body,company_name:"Conflicting payload"})).status,409);
+      console.log("PASS",body.business_type,"Meta source, answers, no SMS consent, review task",rows[0].id,"replay and conflict");
+    }
+    for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,3);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await pool.end();
+  }
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1; });
