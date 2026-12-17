@@ -1,3 +1,4 @@
+import { mailboxReports } from "./mailforge-diagnostics";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { salesKind, warmupUids } from "./sales-mail-kind";
@@ -63,7 +64,7 @@ export function parseSalesInboxId(id: string, uidValidity: string) {
   return Number(match[2]);
 }
 
-function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: string) {
+function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: string, reports?: Awaited<ReturnType<typeof mailboxReports>>) {
   const envelope = message.envelope;
   const metadata = imapMessageMetadata(message.headers ?? Buffer.alloc(0), envelope?.subject);
   const classification = classifyMailboxMessage(metadata);
@@ -74,7 +75,8 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
   const [messageId] = headerIds(envelope?.messageId || metadata.messageId || "");
   const references = headerIds(metadata.references ?? "");
   const parents = headerIds(metadata.inReplyTo ?? "");
-  const replyTo = candidate && addressSchema.safeParse(candidate).success &&
+  const delivery = reports?.get(message.uid);
+  const replyTo = !delivery && candidate && addressSchema.safeParse(candidate).success &&
     classification.kind !== "auto_reply" && classification.kind !== "bounce" && messageId ? candidate : null;
   return {
     id: salesInboxMessageId(path, uidValidity, message.uid),
@@ -83,7 +85,8 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
     fromName: from?.name ?? null,
     subject: envelope?.subject ?? metadata.subject ?? "",
     receivedAt: message.internalDate ? new Date(message.internalDate).toISOString() : null,
-    kind: classification.kind,
+    delivery,
+    kind: delivery ? (delivery.some(d=>d.state==="failed") ? "bounce" : "other") : classification.kind,
     replyTo,
     messageId,
     references: [...new Set([...references, ...parents])].slice(-32),
@@ -108,8 +111,9 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
       const page = uids.slice(offset, offset + 60);
       const warm = await warmupUids(client, page);
       const messages = await client.fetchAll(page, {
-        uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, flags: true,
+        uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, flags: true, bodyStructure:true,
       }, { uid: true });
+      const reports = await mailboxReports(client, messages);
       const ids = page.map(uid => salesInboxMessageId(path, validity, uid));
       const { rows } = await db.execute<{ id: string }>(sql`
         SELECT e.metadata->'sfp'->>'salesMessageId' AS id FROM communication_events e
@@ -119,8 +123,8 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
         GROUP BY 1 HAVING count(*)=1`);
       const matched = new Set(rows.map(row=>row.id));
       for (const message of messages.sort((a,b)=>b.uid-a.uid)) {
-        const { messageId, references, ...row } = mailboxMessage(message, validity, path);
-        const kind = salesKind(row.kind, warm.has(message.uid), matched.has(row.id));
+        const { messageId, references, ...row } = mailboxMessage(message, validity, path, reports);
+        const kind = row.delivery ? row.kind : salesKind(row.kind, warm.has(message.uid), matched.has(row.id));
         if (category !== "all" && category !== kind && !(category === "inbox" && (kind === "prospect" || kind === "other"))) continue;
         items.push({ ...row, kind });
         if (items.length === PAGE_SIZE) return {account, items, nextPage: message.uid === uids.at(-1) ? null : row.id};
@@ -143,9 +147,9 @@ export function readSalesInboxMessage(id: string, forSend = false) {
       uid: true, envelope: true, headers: SALES_MESSAGE_HEADERS, internalDate: true, bodyStructure: true,
     }, { uid: true });
     if (!message || message.uid !== uid) throw new SalesInboxError(404, "This message is no longer in the Sales inbox.");
-    const row = mailboxMessage(message, validity, path);
+    const row = mailboxMessage(message, validity, path, await mailboxReports(client, [message]));
     const warm = forSend ? new Set<number>() : await warmupUids(client, [uid]);
-    return { ...row, kind: salesKind(row.kind, warm.has(uid), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
+    return { ...row, kind: row.delivery ? row.kind : salesKind(row.kind, warm.has(uid), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
   });
 }
 

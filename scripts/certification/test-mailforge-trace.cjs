@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {reports,match}=require('../trace-mailforge.cjs');
+const user='sales@example.com',recipient='staff@example.com',message='<test@example.com>';
+const row={recipient,message,sent:new Date(1000)};
+const dsn=(action,status)=>reports('Reporting-MTA: dns; mx.example.com\r\nX-Postcow-Queue-ID: ABC123\r\n\r\nFinal-Recipient: rfc822; '+recipient+'\r\nAction: '+action+'\r\nStatus: '+status+'\r\nDiagnostic-Code: smtp; 554 5.7.1 [HM08] private text','From: '+user+'\r\nMessage-ID: '+message)[0];
+for(const [a,s] of [['relayed','2.0.0'],['delayed','4.2.1'],['failed','5.7.1'],['delivered','2.0.0'],['failed','4.4.7']])assert.equal(dsn(a,s).state,a);
+assert.equal(dsn('failed','2.0.0').state,'unknown');
+const d=dsn('failed','5.7.1');
+assert.equal(d.smtp,'554 5.7.1 [HM08]');
+const test=(event,rows)=>match(event,'ABC123',rows,user,new Date(2000));
+assert.ok(test(d,[row]));
+assert.ok(test({...d,queue:null},[row]));
+assert.ok(test(d,[]));
+assert.ok(!test({...d,queue:null},[]));
+for(const r of [{recipient:'other@example.com'},{message:'<other@example.com>'},{sent:new Date(3000)}])assert.ok(!test(d,[{...row,...r}]));
+assert.ok(!test(d,[row,row]));
+assert.ok(!test({...d,sender:'other@example.com'},[row]));
+console.log('PASS relay, delay, delivery, rejection, retry exhaustion, redaction and receipt matching');
