@@ -34,6 +34,8 @@ export interface SeedReceipt {
   claimedAt: string; finishedAt: string | null; messageId: string | null; error: string | null; actorId: string;
   fromAddress?: string;
   replyReceivedAt?: string;
+  bouncedAt?: string;
+  rejection?: string;
 }
 
 const MAILBOX_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -127,6 +129,34 @@ export async function consumeSeedClaim(receiptKey: string, occurrenceId: string)
     `UPDATE system_settings SET value=jsonb_set(value,'{state}','"sending"'), updated_at=NOW()
       WHERE key=$1 AND value->>'state'='claimed' AND value->>'occurrenceId'=$2`, [receiptKey, occurrenceId]);
   return (result.rowCount ?? 0) === 1;
+}
+
+/** A final DSN updates only the matched test, preserving its SMTP receipt and send authority. */
+export async function recordSeedBounce(input: {
+  sender: string; recipient: string; messageId: string; receivedAt: Date; status: string; rejection?: string;
+}): Promise<"applied" | "duplicate" | "ignored"> {
+  const recipient = normalizeSeedMailbox(input.recipient);
+  if (!recipient || !input.messageId || !Number.isFinite(input.receivedAt.getTime()) ||
+      !/^(?:4\.4\.7|5\.\d{1,3}\.\d{1,3})$/.test(input.status)) return "ignored";
+  const rejection = input.rejection && /^5\d\d 5\.\d{1,3}\.\d{1,3}(?: [A-Z0-9]{2,12})?$/.test(input.rejection)
+    ? input.rejection : input.status;
+  const result = await pool.query<{ outcome: "applied" | "duplicate" | "ignored" }>(
+    `WITH candidates AS (
+      SELECT r.key FROM system_settings r JOIN sfp_seed_sent_emails e
+        ON e.occurrence_id::text = r.value->>'occurrenceId'
+      WHERE starts_with(r.key, 'sfp_seed_test_receipt:') AND r.value->>'state'='sent'
+        AND r.value->>'mailboxHash'=$1 AND r.value->>'fromAddress'=$2 AND r.value->>'messageId'=$3
+        AND lower(e.recipient)=$4 AND lower(e.sender)=$2 AND e.sent_at <= $5::timestamptz
+      LIMIT 2
+    ), matched AS (SELECT min(key) AS key FROM candidates HAVING count(*)=1),
+    recorded AS (
+      UPDATE system_settings r SET value=r.value || jsonb_build_object('bouncedAt',$5::text,'rejection',$6::text),
+        updated_at=now() FROM matched WHERE r.key=matched.key AND NOT (r.value ? 'bouncedAt') RETURNING r.key
+    )
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM recorded) THEN 'applied'
+      WHEN EXISTS (SELECT 1 FROM matched) THEN 'duplicate' ELSE 'ignored' END AS outcome`,
+    [hashSeedMailbox(recipient), input.sender, input.messageId, recipient, input.receivedAt.toISOString(), rejection]);
+  return result.rows[0].outcome;
 }
 
 /** Confirm the staff mailbox's reply on its seed receipt without adding a contact or changing a sequence. */

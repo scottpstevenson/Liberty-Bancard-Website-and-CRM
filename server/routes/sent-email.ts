@@ -32,11 +32,11 @@ type SentEmailRow = {
   subject: string | null;
   status: string;
   sortTime: string;
-  sentAt: Date | null;
+  sentAt: string | null;
   deliveredAt: Date | null;
   openedAt: Date | null;
   clickedAt: Date | null;
-  bouncedAt: Date | null;
+  bouncedAt: string | null;
   repliedAt: Date | null;
   salesMessageId: string | null;
   groupName: string | null;
@@ -155,10 +155,11 @@ export function registerSentEmailRoutes(app: Express) {
     try {
       const result = await db.execute<SentEmailRow>(sql`
         SELECT receipt.id, receipt.source, receipt."contactId", receipt.recipient, receipt.sender,
-          receipt.subject, receipt.status, receipt."sentAt", receipt."deliveredAt",
+          receipt.subject, receipt.status, receipt.rejection,
+          to_char(receipt."sentAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sentAt", receipt."deliveredAt",
           least(receipt."openedAt", open_signal.observed_at) AS "openedAt",
           least(receipt."clickedAt", click_signal.observed_at) AS "clickedAt",
-          receipt."bouncedAt", receipt."repliedAt",
+          to_char(receipt."bouncedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "bouncedAt", receipt."repliedAt",
           CASE WHEN ${actor.role === "admin"} THEN receipt."salesMessageId" ELSE NULL END AS "salesMessageId",
           receipt."groupName", receipt.step,
           to_char(receipt.sort_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sortTime"
@@ -178,7 +179,7 @@ export function registerSentEmailRoutes(app: Express) {
                 AND e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'sendId'=l.id::text
                 AND e.metadata->'sfp'->>'salesMessageId' IS NOT NULL ORDER BY e.created_at DESC,e.id DESC LIMIT 1) AS "salesMessageId",
             CASE WHEN l.idempotency_key LIKE 'sales-inbox:%' THEN 'Sales Inbox' ELSE s.name END AS "groupName",
-            l.step_order AS step, s.created_by AS owner
+            l.step_order AS step, s.created_by AS owner, NULL::text AS rejection
           FROM outbound_send_log l
           LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
           LEFT JOIN LATERAL (
@@ -198,7 +199,7 @@ export function registerSentEmailRoutes(app: Express) {
             coalesce(m.personalized_subject, m.subject), coalesce(m.status, 'unknown'),
             coalesce(m.sent_at, m.created_at) AT TIME ZONE 'UTC', m.sent_at AT TIME ZONE 'UTC',
             NULL::timestamptz, m.opened_at AT TIME ZONE 'UTC', NULL::timestamptz, m.bounced_at AT TIME ZONE 'UTC',
-            m.replied_at AT TIME ZONE 'UTC', NULL::text, c.name, NULL::integer, c.created_by
+            m.replied_at AT TIME ZONE 'UTC', NULL::text, c.name, NULL::integer, c.created_by, NULL::text
           FROM outbound_messages m
           LEFT JOIN campaigns c ON c.id = m.campaign_id
           WHERE m.channel = 'email' AND m.to_email IS NOT NULL
@@ -208,10 +209,13 @@ export function registerSentEmailRoutes(app: Express) {
           ${actor.role === "admin" ? sql`
             UNION ALL
             SELECT e.id, 'seed'::text, NULL::integer, e.recipient, e.sender,
-              e.subject, 'sent'::text, e.sent_at, NULL::timestamptz,
-              NULL::timestamptz, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
-              NULL::timestamptz, NULL::text, 'SFP staff test'::text, e.step, NULL::text
+              e.subject, CASE WHEN r.value ? 'bouncedAt' THEN 'bounced' ELSE 'sent' END,
+              e.sent_at, e.sent_at, NULL::timestamptz, NULL::timestamptz, NULL::timestamptz,
+              (r.value->>'bouncedAt')::timestamptz, (r.value->>'replyReceivedAt')::timestamptz,
+              NULL::text, 'SFP staff test'::text, e.step, NULL::text, r.value->>'rejection'
             FROM sfp_seed_sent_emails e
+            LEFT JOIN system_settings r ON starts_with(r.key,'sfp_seed_test_receipt:')
+              AND r.value->>'occurrenceId'=e.occurrence_id::text
           ` : sql``}
         ) receipt
         LEFT JOIN email_engagement_signals open_signal ON open_signal.source=receipt.source

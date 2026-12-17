@@ -78,7 +78,7 @@ export async function salesImapReaderReady() {
   return (await readSalesImapStatus()).state === "current";
 }
 
-async function readPart(client: ImapFlow, uid: number, part?: string): Promise<Buffer> {
+export async function readPart(client: ImapFlow, uid: number, part?: string): Promise<Buffer> {
   if (!part) return Buffer.alloc(0);
   const downloaded = await client.download(String(uid), part, { uid: true, maxBytes: MAX_REPORT_PART_BYTES });
   if (!downloaded.content) return Buffer.alloc(0);

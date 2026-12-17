@@ -29,6 +29,8 @@ interface TestReceipt {
   claimedAt: string;
   finishedAt: string | null;
   replyReceivedAt?: string;
+  bouncedAt?: string;
+  rejection?: string;
 }
 
 interface TestPreview {
@@ -53,7 +55,7 @@ interface TestPackage {
 const receiptLabels: Record<TestReceipt["state"], string> = {
   claimed: "Preparing",
   sending: "Sending",
-  sent: "Sent",
+  sent: "Accepted by Mailforge",
   unsent: "Unsent",
   uncertain: "Delivery unconfirmed",
 };
@@ -236,9 +238,10 @@ export function SfpStaffEmailTest() {
                 {item.replyReceivedAt && <p className="text-xs text-muted-foreground">Reply received {formatTime(item.replyReceivedAt)}</p>}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <Badge variant="outline">{receiptLabels[item.state]}</Badge>
+                {item.bouncedAt ? <Badge variant="destructive">Bounced · {item.rejection} · {formatTime(item.bouncedAt)}</Badge>
+                  : <Badge variant="outline">{receiptLabels[item.state]}</Badge>}
                 {item.replyReceivedAt && <Badge>Reply tracked</Badge>}
-                {!item.replyReceivedAt && item.state === "sent" && <Badge variant="secondary">Waiting for reply</Badge>}
+                {!item.bouncedAt && !item.replyReceivedAt && item.state === "sent" && <Badge variant="secondary">Waiting for reply</Badge>}
               </div>
             </div>
           ))}
