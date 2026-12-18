@@ -1,3 +1,4 @@
+import { seedTestMapsQuote } from "../helpers/outscraper-test-quote";
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -6,6 +7,7 @@ import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAtt
 await assertDisposableTestInfrastructure({operation:'Task 2161 persistence and concurrency',requireRedis:true});
 applyCertificationProviderDenyBoundary({fatal:true});process.env.OUTSCRAPER_API_KEY='task2161-disposable-only';process.env.CRO03_PROVIDER_TRANSPORT_ENABLED='true';
 const {pool,db}=await import('../../server/db');
+await seedTestMapsQuote();
 const {selectSfpRuntimeTestRelease}=await import('../helpers/sfp-runtime-test-identity');
 const service=await import('../../server/services/scheduled-discovery/service');
 const actor=`task2161-${randomUUID()}`;

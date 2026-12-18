@@ -1,3 +1,4 @@
+import { seedTestMapsQuote } from "../helpers/outscraper-test-quote";
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {getTableConfig} from 'drizzle-orm/pg-core';
@@ -25,7 +26,7 @@ const opts={fetchImpl:fakeFetch,recordCreditSignal:async()=>{}};
 const maps=(quantity=2)=>transport.performOutscraperSearch({query:'Synthetic business in fixture',resultLimit:quantity},opts);
 const contacts=(quantity=2)=>transport.performOutscraperLeadsAndContacts(Array.from({length:quantity},(_,i)=>`fixture-${i}.test`),opts);
 // Only this launcher-owned disposable DB is cleared; no production reset endpoint exists.
-const reset=async()=>{await sql('DELETE FROM outscraper_budget_requests');await sql('DELETE FROM outscraper_budget_windows');await sql('DELETE FROM outscraper_budget_policy');};
+const reset=async()=>{await sql('DELETE FROM outscraper_budget_requests');await sql('DELETE FROM outscraper_budget_windows');await sql('DELETE FROM outscraper_budget_policy');await seedTestMapsQuote();};
 const legacyIds:string[]=[];
 async function legacy(price:number|null,state='committed',createdAt=new Date().toISOString()){
  const r=(await sql(`INSERT INTO provider_operations(provider,operation_type,purpose,idempotency_key,actor_type,target_fingerprint,state,billing_state,requested_units,reserved_units,unit_price_micros,unit_price_unit,settled_cost_micros,created_at)
@@ -41,6 +42,8 @@ try{
  }
  await sql(`INSERT INTO provider_controls(provider,capability) VALUES('outscraper','business_discovery') ON CONFLICT DO NOTHING`);
  let status=await budget.readOutscraperMonthlyBudget();check(Number(await scalar('SELECT count(*) FROM outscraper_budget_policy'))===0,'Status GET logic does not initialize or mutate financial policy');
+ await seedTestMapsQuote();
+ status=await budget.readOutscraperMonthlyBudget();
  check(status.limitMicros===50000000&&status.pricingReady&&!status.enrichmentPricingReady,'One $50 authority; enrichment price is not invented from another endpoint');
  await assert.rejects(contacts(),/PRICING_UNVERIFIED/);check(calls===0,'Missing enrichment quote blocks actual transport');
  await budget.updateOutscraperMonthlyBudget('fixture',{monthlyBudgetUsd:0.01,leadsQuote:leadsQuote()});

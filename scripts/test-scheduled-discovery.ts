@@ -1,8 +1,10 @@
+import { seedTestMapsQuote } from "./helpers/outscraper-test-quote";
 import assert from 'node:assert/strict';
 import {assertDisposableTestInfrastructure} from './test-infrastructure-guard';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from './certification-provider-deny';
 await assertDisposableTestInfrastructure({operation:'Task 2161 contracts'});applyCertificationProviderDenyBoundary({fatal:true});
 process.env.OUTSCRAPER_API_KEY='task2161-disposable-only';
+await seedTestMapsQuote();
 const {performOutscraperSearch,performOutscraperTaskResults}=await import('../server/services/sdr/outscraper');
 const {decideOrganizationIdentity}=await import('../server/services/organization-resolution-policy');
 const {normalizeDiscoveryRow}=await import('../server/services/scheduled-discovery/policy');
