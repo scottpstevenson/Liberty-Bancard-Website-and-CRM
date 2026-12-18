@@ -25,5 +25,10 @@ export function inFlorida(address: string | null, now = Date.now()) {
 
 export function measurementPolicy(req: Pick<Request, "headers" | "socket">, now = Date.now()) {
   if (req.headers["sec-gpc"] === "1" || req.headers.dnt === "1") return "blocked";
-  return inFlorida(visitor(req).address, now) ? "opt-out" : "opt-in";
+  // Production observation on 2026-12-18, socket first. Only this Liberty
+  // frontend and Google's proxy ranges qualify. Never trust a leftmost XFF.
+  const path = process.env.INTAKE_PROXY_PATH || (!!process.env.REPLIT_DEPLOYMENT
+    ? "127.0.0.1/32;35.191.0.0/16,130.211.0.0/22;34.111.179.208/32"
+    : "");
+  return inFlorida(visitor(req, path).address, now) ? "opt-out" : "opt-in";
 }
