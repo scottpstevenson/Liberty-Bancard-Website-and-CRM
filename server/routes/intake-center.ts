@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { requestEvidence } from "../services/intake-evidence";
 import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
@@ -10,6 +11,17 @@ const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
+ // Only the administrator's own connection. Reject arbitrary text and never persist the chain.
+ app.get('/api/intake-center/coordination/ingress',requireRole('admin'),(req,res)=>{
+   const raw=req.headers['x-forwarded-for'];
+   const hops=typeof raw==='string' && raw.length<=1024 ? raw.split(',').map(v=>v.trim()) : [];
+   const peer=req.socket.remoteAddress || '';
+   res.set('Cache-Control','private, no-store').json({
+     peer:isIP(peer)?peer:null,
+     forwarded:hops.length<=16 && hops.every(v=>isIP(v))?hops:[],
+     deployment:!!process.env.REPLIT_DEPLOYMENT
+   });
+ });
  app.get('/api/intake-center/coordination/check',requireRole('admin','manager'),(req,res)=>{
    const {facts}=requestEvidence(req);
    res.json({via:facts.via, proxyConfigured:!!process.env.INTAKE_PROXY_PATH,
