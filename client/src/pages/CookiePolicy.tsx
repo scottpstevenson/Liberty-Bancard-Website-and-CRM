@@ -48,7 +48,7 @@ export default function CookiePolicy() {
 
                 <div>
                   <h3 className="text-base font-semibold text-foreground mb-1">Analytics Cookies</h3>
-                  <p>These cookies allow us to count visits and traffic sources so we can measure and improve the performance of our site. They help us know which pages are the most and least popular and how visitors move around the site. All information these cookies collect is aggregated and therefore anonymous.</p>
+                  <p>These cookies allow us to count visits and traffic sources so we can measure and improve the performance of our site. They help us know which pages are the most and least popular and how visitors move around the site. Reports may be aggregated, but cookies and click IDs can identify a browser.</p>
                 </div>
 
                 <div>
@@ -69,7 +69,7 @@ export default function CookiePolicy() {
               <h2 className="text-xl font-display font-semibold text-foreground mb-3">Your Choices and Controls</h2>
               <p className="mb-3">You have several options for managing cookies:</p>
               <ul className="list-disc pl-6 space-y-1">
-                <li><strong>Cookie Consent Banner:</strong> When you first visit our website, you can accept all cookies, reject non-essential cookies, or customize your preferences using our cookie consent banner.</li>
+                <li><strong>Cookie Consent Banner:</strong> On first visits estimated to be in Florida, Google Analytics, Google Ads and Meta Pixel measure public page views and successful forms by default. They can receive page addresses, browser and device information, and advertising click identifiers. Elsewhere, including when location is unknown, optional measurement waits for a choice. Use Opt out or close the banner to stop optional tracking. Reopen Cookie preferences in the footer to change your choice. We honor Global Privacy Control and Do Not Track. Sharing reviewed CRM outcomes requires a separate permission. We estimate location on our server using <a href="https://db-ip.com" className="underline">DB-IP</a> data. IP location can be inaccurate.</li>
                 <li><strong>Browser Settings:</strong> Most web browsers allow you to control cookies through their settings. You can set your browser to refuse cookies, delete cookies, or alert you when a cookie is being set. Note that disabling cookies may affect website functionality.</li>
                 <li><strong>Opt-Out Links:</strong> For certain third-party cookies, you can opt out through industry opt-out mechanisms such as the Digital Advertising Alliance (DAA) at <a href="https://optout.aboutads.info" className="underline" target="_blank" rel="noopener noreferrer">optout.aboutads.info</a>, the Network Advertising Initiative (NAI) at <a href="https://optout.networkadvertising.org" className="underline" target="_blank" rel="noopener noreferrer">optout.networkadvertising.org</a>, or the European Interactive Digital Advertising Alliance (EDAA) at <a href="https://youronlinechoices.eu" className="underline" target="_blank" rel="noopener noreferrer">youronlinechoices.eu</a>.</li>
                 <li><strong>Do Not Track:</strong> Some browsers include a "Do Not Track" (DNT) feature. We honor Do Not Track signals where technically feasible.</li>

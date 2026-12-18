@@ -1,3 +1,4 @@
+import { blocked, defaultMeasurement } from "./measurement-mode";
 import { adsMeasurementKey } from "./ads-measurement-consent";
 import { publicTrackingContext, safeCampaignValue } from "@shared/public-tracking-context";
 
@@ -32,7 +33,9 @@ export interface UTMParams {
 }
 
 function consent() {
-  try { const p = JSON.parse(localStorage.getItem("lb_cookie_prefs") || "{}"); return { analytics: p.analytics === true, marketing: p.marketing === true, adsMeasurement: p.adsMeasurement === true }; }
+  if (blocked()) return { analytics: false, marketing: false, adsMeasurement: false };
+  if (defaultMeasurement()) return { analytics: true, marketing: true, adsMeasurement: false };
+  try { if (!["all", "custom"].includes(localStorage.getItem("lb_cookie_consent") || "")) return { analytics:false, marketing:false, adsMeasurement:false }; const p = JSON.parse(localStorage.getItem("lb_cookie_prefs") || "{}"); return { analytics: p.analytics === true, marketing: p.marketing === true, adsMeasurement: p.adsMeasurement === true }; }
   catch { return { analytics: false, marketing: false, adsMeasurement: false }; }
 }
 function read(key: string) { try { return sessionStorage.getItem(key); } catch { return null; } }

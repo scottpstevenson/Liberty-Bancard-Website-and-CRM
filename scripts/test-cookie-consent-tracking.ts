@@ -34,9 +34,11 @@ function createBrowserMocks(path = "/") {
     createElement: () => ({ async: false, src: "", parentNode: null }),
     getElementsByTagName: () => [firstScript],
   };
+  const values = new Map<string,string>();
   (globalThis as any).localStorage = {
-    getItem: () => null,
-    setItem: () => {},
+    getItem: (key:string) => values.get(key) ?? null,
+    setItem: (key:string,value:string) => values.set(key,value),
+    removeItem: (key:string) => values.delete(key),
   };
   return { gtagCalls, fbqCalls, scripts };
 }
@@ -115,7 +117,9 @@ async function runTests() {
     (globalThis as any).localStorage.getItem = (key: string) =>
       key === "lb_cookie_consent" ? "custom" : key === "lb_cookie_prefs" ? '{"analytics":true}' : null;
     const restored = await import("../client/src/lib/tracking.ts?scenario=restore" + "-analytics");
-    assert(mocks.scripts.length === 1 && eventLocation(mocks.gtagCalls, "page_view")?.get("utm_medium") === "cpc", "Returning consent records paid landing before mount");
+    assert(!mocks.scripts.length, "Saved choices wait for server privacy signals");
+    restored.applyVisitorMode("opt-in");
+    assert(mocks.scripts.length === 1 && eventLocation(mocks.gtagCalls, "page_view")?.get("utm_medium") === "cpc", "Returning consent records paid landing after resolution");
     mocks.scripts[0].onerror();
     restored.trackPageView();
     assert(mocks.scripts.length === 2 && mocks.gtagCalls.filter(x => x[1] === "page_view").length === 1, "Recover from failed tag load without duplicate views");
@@ -168,6 +172,22 @@ async function runTests() {
   const invalidLanding = eventLocation(invalid.gtagCalls, "page_view");
   assert(invalidLanding && !invalidLanding.has("utm_campaign") && !invalidLanding.has("utm_content") && !invalidLanding.has("gclid"), "The Google Ads exception excludes other numeric UTMs and malformed click IDs");
 
+  const fl = await loadTracking("florida", "/payment-processing?gclid=Fixture_123");
+  const mode = fl.tracking.applyVisitorMode("opt-out");
+  assert(mode.automatic && !mode.level && !mode.preferences.adsMeasurement, "Florida default leaves offline sharing off and saves no grant");
+  const lead = (id:string) => fl.tracking.trackConversion("general_inquiry_submission", undefined, id);
+  lead("first"); lead("first");
+  const counts = () => [fl.gtagCalls.filter(x=>x[1]==="generate_lead").length,fl.gtagCalls.filter(x=>x[1]==="conversion").length,fl.fbqCalls.filter(x=>x[1]==="Lead").length].join();
+  assert(counts()==="1,1,1", "One GA4, Ads and Meta event per receipt");
+  fl.tracking.saveCookieConsent("essential",{necessary:true,analytics:false,marketing:false,functional:false});
+  lead("second");
+  assert(!fl.tracking.applyVisitorMode("opt-out").automatic, "Saved refusal overrides Florida default");
+  lead("third");
+  assert(counts()==="1,1,1", "Refusal stops all three");
+  fl.tracking.saveCookieConsent("all",{necessary:true,analytics:true,marketing:true,functional:true,adsWebsiteMeasurement:true,adsMeasurement:true});
+  fl.tracking.applyVisitorMode("blocked");
+  lead("fourth");
+  assert(counts()==="1,1,1", "Privacy signal overrides saved grant");
   console.log(`\nCookie consent tracking tests: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

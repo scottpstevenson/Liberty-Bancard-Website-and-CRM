@@ -1,3 +1,4 @@
+import { blocked, defaultMeasurement, setMode, type Mode } from "./measurement-mode";
 import { revokeAdsMeasurement, retryAdsMeasurementRevocation } from "./ads-measurement-consent";
 import { publicTrackingContext, safeReferrer, safeCampaignValue } from "@shared/public-tracking-context";
 import { LIBERTY_LEGACY_GA4_MEASUREMENT_ID, LIBERTY_TRACKING } from "@shared/liberty-tracking-config";
@@ -173,7 +174,7 @@ function initTracking() {
     ad_user_data: "denied",
     ad_personalization: "denied",
   });
-  // Basic consent mode: no vendor script or configuration before an affirmative preference.
+  // Keep tags dormant until the policy and saved choices are resolved.
   window.gtag!("js", new Date());
 }
 
@@ -186,7 +187,8 @@ export function getStoredCookieConsent(): { level: string | null; preferences: C
   try {
     level = localStorage.getItem(CONSENT_KEY);
     const raw = localStorage.getItem(CONSENT_PREFS_KEY);
-    if (raw) {
+    if (level === "essential") return { level, preferences };
+    if (raw && (level === "custom" || level === "all")) {
       const parsed = JSON.parse(raw) as Partial<CookieConsentPreferences>;
       preferences = {
         necessary: true,
@@ -200,10 +202,32 @@ export function getStoredCookieConsent(): { level: string | null; preferences: C
   } catch {
     // Storage may be unavailable (for example, in a privacy-restricted browser).
   }
+  if (blocked()) return { level: "essential", preferences: DEFAULT_COOKIE_PREFERENCES };
   return { level, preferences };
 }
 
+export function applyVisitorMode(mode: Mode) {
+  setMode(mode);
+  const stored = getStoredCookieConsent();
+  if (blocked()) {
+    revokeAdsMeasurement();
+    clearTrackingCookies(true, true, true);
+  }
+  // Never infer a grant from broken, partial or inaccessible storage.
+  let fresh = false;
+  try { fresh = localStorage.getItem(CONSENT_KEY) === null && localStorage.getItem(CONSENT_PREFS_KEY) === null; } catch {}
+  const automatic = fresh && defaultMeasurement();
+  if (!automatic && !blocked()) setMode("opt-in");
+  const preferences = automatic
+    ? { ...DEFAULT_COOKIE_PREFERENCES, analytics: true, marketing: true, adsWebsiteMeasurement: true, adsMeasurement: false }
+    : stored.level ? stored.preferences : DEFAULT_COOKIE_PREFERENCES;
+  applyConsentPreferences(preferences);
+  return { ...stored, preferences, automatic };
+}
+
 export function saveCookieConsent(level: string, preferences: CookieConsentPreferences): void {
+  if (blocked()) { level = "essential"; preferences = DEFAULT_COOKIE_PREFERENCES; }
+  if (defaultMeasurement()) setMode("opt-in");
   if(!preferences.marketing || !preferences.adsMeasurement)revokeAdsMeasurement();
   else retryAdsMeasurementRevocation();
   try {
@@ -220,6 +244,7 @@ export function saveCookieConsent(level: string, preferences: CookieConsentPrefe
 }
 
 export function applyConsentPreferences(preferences: TrackingConsentPreferences): void {
+  if (blocked()) preferences = DEFAULT_COOKIE_PREFERENCES;
   const revokedAnalytics = analyticsConsent && !preferences.analytics;
   const revokedMarketing = marketingConsent && !preferences.marketing;
   const nextWebsiteAdsConsent = preferences.marketing === true && preferences.adsWebsiteMeasurement === true;
@@ -240,7 +265,7 @@ export function applyConsentPreferences(preferences: TrackingConsentPreferences)
     window.gtag!("consent", "update", {
       analytics_storage: active && analyticsConsent ? "granted" : "denied",
       ad_storage: websiteAdsAllowed ? "granted" : "denied",
-      ad_user_data: websiteAdsAllowed ? "granted" : "denied",
+      ad_user_data: websiteAdsAllowed && !defaultMeasurement() ? "granted" : "denied",
       ad_personalization: "denied",
     });
     if (metaInitialized) window.fbq?.("consent", active && marketingConsent && metaContextAllowed() ? "grant" : "revoke");
@@ -325,8 +350,8 @@ export function trackConversion(type: string, value?: number, receipt?: string):
   if (isLead && FB_PIXEL_ID && marketingConsent) fbqEvent("track", "Lead", { content_name: type });
 }
 
-export function hasAnalyticsConsent(): boolean { return analyticsConsent && !!currentContext(); }
-export function hasMarketingConsent(): boolean { return marketingConsent && !!currentContext(); }
+export function hasAnalyticsConsent(): boolean { return !defaultMeasurement() && analyticsConsent && !!currentContext(); }
+export function hasMarketingConsent(): boolean { return !defaultMeasurement() && marketingConsent && !!currentContext(); }
 
 /**
  * Partner-program funnel events. Consent-gated like every other analytics event, sent to GA only (never the ad pixel),
@@ -681,11 +706,4 @@ export function trackFormAbandoned(formId: string) {
   if (!/^[a-z0-9_-]{1,64}$/.test(formId)) return;
   if (GA_ID) gtagEvent("event", "form_abandoned", { form_id: formId, event_category: "engagement" });
   if (FB_PIXEL_ID) fbqEvent("trackCustom", "FormAbandoned", { form_id: formId });
-}
-
-// Restore an existing affirmative choice before React mounts the banner and router.
-// A new visitor still has to choose. The router deduplicates this initial page view.
-if (typeof window !== "undefined" && currentContext()) {
-  const stored = getStoredCookieConsent();
-  if (stored.level && stored.preferences.analytics) applyConsentPreferences(stored.preferences);
 }
