@@ -1,3 +1,4 @@
+import { measurementPolicy } from "../services/measurement-region";
 import { capture } from "../services/intake-evidence";
 import { pool as evidencePool } from "../db";
 import type { Express } from "express";
@@ -86,6 +87,9 @@ function publicInboundCallerScope(req: { ip?: string; path?: string }): string {
 }
 
 export function registerPublicRoutes(app: Express) {
+  app.get("/api/public/measurement-policy", (req, res) => {
+    res.set("Cache-Control", "private, no-store").vary("Sec-GPC").json({ mode: measurementPolicy(req) });
+  });
   app.post(nativePath, parseNative);
   // Claim JSON public requests before any business mutation. The multipart
   // statement adapter has its own atomic command claim and is linked by its

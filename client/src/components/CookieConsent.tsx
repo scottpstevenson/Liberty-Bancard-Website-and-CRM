@@ -1,9 +1,10 @@
+import { resolveMode, blocked } from "@/lib/measurement-mode";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
 import { Shield, X, Settings, Check } from "lucide-react";
-import { applyConsentPreferences, getStoredCookieConsent, saveCookieConsent, type CookieConsentPreferences } from "@/lib/tracking";
+import { applyVisitorMode, getStoredCookieConsent, saveCookieConsent, type CookieConsentPreferences } from "@/lib/tracking";
 import { setPublicOverlayFlag } from "@/lib/public-overlay";
 
 export function CookieConsent() {
@@ -11,25 +12,43 @@ export function CookieConsent() {
   const [showPrefs, setShowPrefs] = useState(false);
   const [prefs, setPrefs] = useState<CookieConsentPreferences>(() => getStoredCookieConsent().preferences);
 
+  const [automatic, setAutomatic] = useState(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    const stored = getStoredCookieConsent();
-    setPrefs(stored.preferences);
-    if (stored.level) {
-      applyConsentPreferences(stored.preferences);
-      if (stored.preferences.marketing && (stored.preferences.adsWebsiteMeasurement === undefined || stored.preferences.adsMeasurement === undefined)) {
-        setShowPrefs(true);
-        setVisible(true);
+    let alive = true;
+    let generation = 0;
+    const refresh = async () => {
+      const current = ++generation;
+      const mode = await resolveMode();
+      if (!alive || current !== generation) return;
+      const stored = applyVisitorMode(mode);
+      setAutomatic(stored.automatic);
+      setPrefs(stored.preferences);
+      const update = stored.preferences.marketing && (stored.preferences.adsWebsiteMeasurement === undefined || stored.preferences.adsMeasurement === undefined);
+      setShowPrefs(update);
+      setVisible(!stored.level || update);
+      setReady(true);
+    };
+    const sync = (e: StorageEvent) => {
+      if (!e.key || e.key === "lb_cookie_prefs" || e.key === "lb_cookie_consent") {
+        applyVisitorMode(blocked() ? "blocked" : "opt-in");
+        void refresh();
       }
-    } else {
-      setVisible(true);
-    }
+    };
+    void refresh();
+    window.addEventListener("storage", sync);
+    return () => { alive = false; window.removeEventListener("storage", sync); };
   }, []);
 
   useEffect(() => {
-    const open = () => { setPrefs(getStoredCookieConsent().preferences); setShowPrefs(true); setVisible(true); };
+    const open = () => {
+      if (!automatic) setPrefs(getStoredCookieConsent().preferences);
+      setShowPrefs(true);
+      setVisible(true);
+    };
     window.addEventListener("lb:open-cookie-preferences", open);
     return () => window.removeEventListener("lb:open-cookie-preferences", open);
-  }, []);
+  }, [automatic]);
 
   // Consent takes precedence over the third-party chat launcher so its greeting
   // can never sit on top of Reject / Accept / Manage.
@@ -38,22 +57,25 @@ export function CookieConsent() {
     return () => setPublicOverlayFlag("consent", false);
   }, [visible]);
 
-  if (!visible) return null;
+  if (!visible || !ready) return null;
 
   const acceptAll = () => {
     const all = { necessary: true, analytics: true, marketing: true, functional: true, adsWebsiteMeasurement: true, adsMeasurement: true };
     saveCookieConsent("all", all);
+    setAutomatic(false);
     setVisible(false);
   };
 
   const rejectNonEssential = () => {
     const essential = { necessary: true, analytics: false, marketing: false, functional: false };
     saveCookieConsent("essential", essential);
+    setAutomatic(false);
     setVisible(false);
   };
 
   const savePrefs = () => {
     saveCookieConsent("custom", { ...prefs, necessary: true });
+    setAutomatic(false);
     setVisible(false);
   };
 
@@ -68,12 +90,18 @@ export function CookieConsent() {
         <div className="flex items-start gap-3">
           <Shield className="w-5 h-5 text-primary mt-0.5 shrink-0" />
           <div className="flex-1 space-y-3">
-            {!showPrefs ? (
+            {blocked() ? (
+              <p className="text-sm">Your browser’s privacy signal is active. Optional tracking is off.</p>
+            ) : !showPrefs ? (
               <>
                 <div>
-                  <p className="text-sm font-medium text-foreground mb-1">We value your privacy</p>
+                  <p className="text-sm font-medium text-foreground mb-1">Privacy choices</p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    We use cookies and similar technologies to improve your experience, analyze site traffic, personalize content, and measure Google campaigns. Measurement can include ad click identifiers, website actions, and reviewed CRM outcomes. Choose "Accept All" to allow these uses, manage your preferences, or reject non-essential cookies.{" "}
+                    {automatic
+                      ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
+                      : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
+                    Accept All also allows reviewed campaign outcomes and ad click IDs to be shared with Google.{" "}
+                    <a href="https://db-ip.com" rel="noreferrer" target="_blank" className="underline">IP location by DB-IP</a>{" | "}
                     <Link href="/privacy-policy" className="underline">Privacy Policy</Link>{" | "}
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
                   </p>
@@ -83,11 +111,11 @@ export function CookieConsent() {
                     Accept All
                   </Button>
                   <Button className="min-h-11" size="sm" variant="outline" onClick={rejectNonEssential} data-testid="button-cookie-reject">
-                    Reject Non-Essential
+                    {automatic ? "Opt out" : "Reject Non-Essential"}
                   </Button>
                   <Button className="min-h-11" size="sm" variant="ghost" onClick={() => setShowPrefs(true)} data-testid="button-cookie-manage">
                     <Settings className="w-3.5 h-3.5 mr-1" />
-                    Manage Preferences
+                    Preferences
                   </Button>
                 </div>
               </>
