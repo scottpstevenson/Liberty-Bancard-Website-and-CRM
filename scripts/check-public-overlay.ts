@@ -10,7 +10,7 @@ import {launchBrowser,type Session} from "./lib/public-site-browser";
  *
  * Phone viewport (390x844). The vendor chat script is NOT blocked, so the real
  * launcher paints, but this check never opens the chat panel, never types into
- * it and never creates a chat session. It only reads layout and performs
+ * it or sends messages. Accepting can create an attribution session. It only reads layout and performs
  * `elementFromPoint` hit-tests. Analytics hosts are blocked. Results are
  * Chromium evidence and are not a Safari/WebKit or real-iPhone pass.
  *
@@ -79,6 +79,8 @@ async function main(){
   const browser=await launchBrowser();
   try{
     const blockUrlParts=["google-analytics","googletagmanager","facebook.net"];
+    const offline = !!process.env.CI || process.argv.includes("--offline");
+    if (offline) blockUrlParts.push("leadconnectorhq.com", "msgsndr.com");
     const seeded={lb_cookie_consent:"essential",lb_cookie_prefs:JSON.stringify({necessary:true,analytics:false,marketing:false,functional:false})};
 
     // 1. First visit: consent banner must own the bottom of the screen.
@@ -86,8 +88,8 @@ async function main(){
       const s=await browser.newSession({width:390,height:844,mobile:true,blockUrlParts});
       await s.goto(`${base}/`,{settleMs:1500});
       await s.evaluate(HELPERS);
-      const widgetLoaded=await waitForWidget(s);
-      record("first-visit: vendor widget script loaded",widgetLoaded,widgetLoaded?"chat-widget present and API ready":"vendor did not load in this environment (no launcher to hit-test)");
+      const widgetLoaded=await s.evaluate<boolean>(`!!document.querySelector('chat-widget, #lb-highlevel-chat, script[src*="leadconnectorhq.com/loader"]')`);
+      record("first-visit: no chat or attribution loader before consent",!widgetLoaded,String(widgetLoaded));
       await new Promise(r=>setTimeout(r,1500));
       for(const id of ["button-cookie-reject","button-cookie-accept","button-cookie-manage"]){
         const h=await s.evaluate<any>(`window.__hit('[data-testid="${id}"]')`);
@@ -96,6 +98,14 @@ async function main(){
       const w=await s.evaluate<any>(`window.__widget()`);
       record("first-visit: launcher hidden while consent shows",widgetLoaded?widgetHidden(w)&&(await s.evaluate<string>(`window.__overlay()||''`)).includes("consent"):true,JSON.stringify(w));
       await s.screenshot(path.join(out,"first-visit.png"));
+      await s.evaluate(`document.querySelector('[data-testid="button-cookie-accept"]').click();true`);
+      await new Promise(r=>setTimeout(r,500));
+      const injected=await s.evaluate<boolean>(`!!document.querySelector('#lb-highlevel-chat[src="https://widgets.leadconnectorhq.com/loader.js"]')`);
+      record("explicit opt-in: chat loader requested",injected,String(injected));
+      if (!offline) {
+      const ready=await waitForWidget(s);
+      record("explicit opt-in: vendor widget script loaded",ready,ready?"chat-widget present and API ready":"vendor did not load after acceptance");
+      }
       await s.close();
     }
 
@@ -104,7 +114,8 @@ async function main(){
       const s=await browser.newSession({width:390,height:844,mobile:true,blockUrlParts,localStorage:seeded});
       await s.goto(`${base}/`,{settleMs:1500});
       await s.evaluate(HELPERS);
-      const widgetLoaded=await waitForWidget(s);
+      const widgetLoaded=await s.evaluate<boolean>(`!!document.querySelector('chat-widget, #lb-highlevel-chat')`);
+      record("essential-only: no vendor chat",!widgetLoaded,String(widgetLoaded));
       await s.evaluate(`window.scrollTo(0,Math.round(innerHeight*1.6));true`);
       await new Promise(r=>setTimeout(r,1500));
       const overlay=await s.evaluate<string>(`window.__overlay()||''`);
@@ -148,7 +159,8 @@ async function main(){
       const s=await browser.newSession({width:390,height:844,mobile:true,blockUrlParts,localStorage:seeded});
       await s.goto(`${base}/upload-statement`,{settleMs:1500});
       await s.evaluate(HELPERS);
-      const widgetLoaded=await waitForWidget(s);
+      const widgetLoaded=await s.evaluate<boolean>(`!!document.querySelector('chat-widget, #lb-highlevel-chat')`);
+      record("essential-only: no vendor chat",!widgetLoaded,String(widgetLoaded));
       const focused=await s.evaluate<boolean>(`(()=>{const f=document.querySelector('input[type="tel"],input[type="email"],input[type="text"]');if(!f)return false;f.scrollIntoView({block:'center'});f.focus();return document.activeElement===f;})()`);
       await new Promise(r=>setTimeout(r,700));
       const overlay=await s.evaluate<string>(`window.__overlay()||''`);
@@ -167,7 +179,8 @@ async function main(){
       const s=await browser.newSession({width:390,height:844,mobile:true,blockUrlParts,localStorage:seeded});
       await s.goto(`${base}/areas-served`,{settleMs:1500});
       await s.evaluate(HELPERS);
-      const widgetLoaded=await waitForWidget(s);
+      const widgetLoaded=await s.evaluate<boolean>(`!!document.querySelector('chat-widget, #lb-highlevel-chat')`);
+      record("essential-only: no vendor chat",!widgetLoaded,String(widgetLoaded));
       await s.evaluate(`window.scrollTo(0,document.documentElement.scrollHeight);true`);
       await new Promise(r=>setTimeout(r,1500));
       const overlay=await s.evaluate<string>(`window.__overlay()||''`);
