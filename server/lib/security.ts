@@ -69,6 +69,7 @@ export function getHelmetOptions(environment: SecurityEnvironment, publicAds = f
           "blob:",
           "*.google-analytics.com",
           ...adsMeasurementSources,
+          ...(publicAds ? ["ad.doubleclick.net"] : []),
           "*.googletagmanager.com",
           "*.facebook.com",
           "*.leadconnectorhq.com",
@@ -87,7 +88,7 @@ export function getHelmetOptions(environment: SecurityEnvironment, publicAds = f
           ...adsMeasurementSources,
           "*.facebook.com",
           "connect.facebook.net",
-          ...(publicAds ? ["ad.doubleclick.net"] : []),
+          ...(publicAds ? ["ad.doubleclick.net", "analytics.google.com", "stats.g.doubleclick.net"] : []),
         ],
         frameSrc: [
           "'self'",
