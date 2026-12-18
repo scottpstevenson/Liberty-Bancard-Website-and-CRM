@@ -266,8 +266,7 @@ export function ssrHtmlShell({
   <link rel="preload" href="/fonts/ibm-plex-sans-400.ttf" as="font" type="font/ttf" crossorigin="" />
   <link rel="preload" href="/fonts/ibm-plex-sans-700.ttf" as="font" type="font/ttf" crossorigin="" />
   <link rel="preload" href="/fonts/source-serif-4-latin-wght.woff2" as="font" type="font/woff2" crossorigin="" />
-  ${includeChatWidget ? `<!-- GHL Chat Widget (Trust Center / SMS opt-in compliance) -->
-  <script src="https://widgets.leadconnectorhq.com/loader.js" data-resources-url="https://widgets.leadconnectorhq.com/chat-widget/loader.js" data-widget-id="6a652f1fc4dda61f3fbae5f8" data-source="WEB_USER"></script>` : ""}
+  ${includeChatWidget ? '<meta name="liberty-chat" content="available">' : ""}
 
   ${schemaBlocks}
    <style data-ssr-fallback-styles>

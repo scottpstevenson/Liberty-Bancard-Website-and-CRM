@@ -15,7 +15,7 @@ export default function CookiePolicy() {
             Cookie Policy
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-cookie-policy-updated">
-            Last updated: February 19, 2026
+            Last updated: December 18, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
@@ -43,7 +43,7 @@ export default function CookiePolicy() {
 
                 <div>
                   <h3 className="text-base font-semibold text-foreground mb-1">Functional Cookies</h3>
-                  <p>These cookies enable the website to provide enhanced functionality and personalization. They may be set by us or by third-party providers whose services we have added to our pages. If you do not allow these cookies, some or all of these features may not function properly.</p>
+                  <p>HighLevel chat and its location and campaign tracking require both Functional and Marketing permissions. We store your choice in this browser, including the notice version and time. Each save keeps up to 20 choices from the last 180 days. You can withdraw in Cookie preferences. These cookies enable the website to provide enhanced functionality and personalization. They may be set by us or by third-party providers whose services we have added to our pages. If you do not allow these cookies, some or all of these features may not function properly.</p>
                 </div>
 
                 <div>

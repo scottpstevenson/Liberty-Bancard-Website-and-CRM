@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
             Privacy Policy
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-privacy-updated">
-            Last updated: February 19, 2026
+            Last updated: December 18, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
@@ -155,11 +155,11 @@ export default function PrivacyPolicy() {
                 <li><strong>Right to Know:</strong> Request disclosure of the categories and specific pieces of personal information we have collected, used, disclosed, or sold.</li>
                 <li><strong>Right to Delete:</strong> Request deletion of your personal information, subject to certain exceptions.</li>
                 <li><strong>Right to Correct:</strong> Request correction of inaccurate personal information.</li>
-                <li><strong>Right to Opt-Out of Sale/Sharing:</strong> We do not sell or share your personal information for cross-context behavioral advertising.</li>
+                <li><strong>Right to Opt-Out of Sale/Sharing:</strong> Use <Link href="/do-not-sell" className="underline">Do Not Sell or Share</Link> to stop advertising measurement.</li>
                 <li><strong>Right to Limit Use of Sensitive Personal Information:</strong> Direct us to limit use and disclosure of your sensitive personal information.</li>
                 <li><strong>Right to Non-Discrimination:</strong> We will not discriminate against you for exercising your privacy rights.</li>
               </ul>
-              <p className="mt-2">To exercise your rights, contact us at <a href="mailto:privacy@libertybancard.com" className="underline">privacy@libertybancard.com</a>. We will verify your identity before processing your request.</p>
+              <p className="mt-2">To exercise your rights, contact us at <a href="mailto:privacy@libertybancard.com" className="underline">privacy@libertybancard.com</a>. We may verify identity for access, correction or deletion requests.</p>
             </section>
 
             <section>
@@ -175,7 +175,7 @@ export default function PrivacyPolicy() {
             <section>
               <h2 className="text-xl font-display font-semibold text-foreground mb-3">Do Not Sell or Share My Personal Information</h2>
               <p>
-                We do not sell your personal information as defined by the CCPA/CPRA. We do not share your personal information for cross-context behavioral advertising. We do not use or disclose sensitive personal information for purposes other than those permitted by the CCPA/CPRA.
+                When advertising measurement is enabled, Google and Meta may receive IP addresses, browser identifiers, page visits and conversion events. This may count as sharing under California law. We honor Global Privacy Control. You can opt out without signing in or verifying your identity.
               </p>
             </section>
 

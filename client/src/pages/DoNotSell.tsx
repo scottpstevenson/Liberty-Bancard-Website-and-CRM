@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { optOutOfTracking } from "@/lib/tracking";
 import { SEO } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -6,6 +8,13 @@ import { trackPhoneCallClick } from "@/lib/analytics";
 import { Link } from "wouter";
 
 export default function DoNotSell() {
+  const [status, setStatus] = useState("");
+  const optOut = () => {
+    optOutOfTracking();
+    let saved = false;
+    try { saved = localStorage.getItem("lb_cookie_consent") === "essential"; } catch {}
+    setStatus(saved ? "Opt-out saved for this browser." : "Tracking stopped on this page. Browser storage is unavailable.");
+  };
   return (
     <div className="min-h-screen flex flex-col font-body overflow-x-hidden">
       <SEO title="Do Not Sell or Share My Personal Information" description="Liberty Bancard California Consumer Privacy Act (CCPA/CPRA) opt-out page. Exercise your right to opt out of the sale or sharing of personal information." path="/do-not-sell" />
@@ -16,10 +25,15 @@ export default function DoNotSell() {
             Do Not Sell or Share My Personal Information
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-do-not-sell-updated">
-            Last updated: February 19, 2026
+            Last updated: December 18, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
+            <section>
+              <p>Turn off optional tracking, advertising and chat in this browser. Repeat on other devices or use Global Privacy Control.</p>
+              <button type="button" className="mt-3 bg-primary text-primary-foreground rounded-md px-4 py-3" onClick={optOut}>Opt out of sale or sharing</button>
+              <p role="status">{status}</p>
+            </section>
             <section>
               <h2 className="text-xl font-display font-semibold text-foreground mb-3">California Consumer Privacy Act (CCPA/CPRA)</h2>
               <p>
@@ -33,7 +47,7 @@ export default function DoNotSell() {
                 <strong>Liberty Bancard does not sell your personal information</strong> as defined by the CCPA/CPRA. We do not disclose your personal information to third parties in exchange for monetary compensation.
               </p>
               <p className="mb-3">
-                <strong>Liberty Bancard does not share your personal information</strong> for cross-context behavioral advertising. We do not use your personal information for targeted advertising across other websites or services.
+                When advertising measurement is enabled, Google and Meta may receive IP addresses, browser identifiers, page visits and conversion events. This may count as sharing under California law. We honor Global Privacy Control. You can opt out without signing in or verifying your identity.
               </p>
               <p>
                 We do not use or disclose sensitive personal information for purposes other than those expressly permitted by the CCPA/CPRA (Cal. Civ. Code 1798.121).
@@ -64,7 +78,7 @@ export default function DoNotSell() {
                 <li><strong>Right to Know:</strong> Request disclosure of the categories and specific pieces of personal information we have collected about you in the past 12 months.</li>
                 <li><strong>Right to Delete:</strong> Request deletion of personal information we have collected about you, subject to certain exceptions.</li>
                 <li><strong>Right to Correct:</strong> Request correction of inaccurate personal information.</li>
-                <li><strong>Right to Opt-Out:</strong> Opt out of the sale or sharing of your personal information (we do not sell or share, but you may submit a request for the record).</li>
+                <li><strong>Right to Opt-Out:</strong> Opt out of the sale or sharing of your personal information.</li>
                 <li><strong>Right to Limit:</strong> Direct us to limit use and disclosure of your sensitive personal information to what is necessary for the purposes for which it was collected.</li>
                 <li><strong>Right to Non-Discrimination:</strong> We will not discriminate against you for exercising your privacy rights. You will not receive different pricing, quality of service, or access based on exercising your rights.</li>
               </ul>
@@ -86,10 +100,10 @@ export default function DoNotSell() {
                 </a>
               </div>
               <p className="mb-3">
-                Please include "California Privacy Rights Request" in the subject line and specify which right(s) you wish to exercise. We will verify your identity before processing your request. You may also designate an authorized agent to submit a request on your behalf, subject to verification.
+                Please include "California Privacy Rights Request" in the subject line and specify which right(s) you wish to exercise. We may verify identity for access, correction or deletion requests. You may also designate an authorized agent to submit a request on your behalf, subject to verification.
               </p>
               <p>
-                We will respond to verified requests within 45 days. If additional time is needed (up to an additional 45 days), we will notify you of the extension and the reason.
+                For access, deletion and correction, we will respond to verified requests within 45 days. If additional time is needed (up to an additional 45 days), we will notify you of the extension and the reason.
               </p>
             </section>
 

@@ -29,7 +29,7 @@ export default function CaliforniaPrivacy() {
             California Privacy Rights (CCPA/CPRA)
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-california-updated">
-            Last updated: February 19, 2026
+            Last updated: December 18, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
@@ -145,7 +145,7 @@ export default function CaliforniaPrivacy() {
                 <strong>Liberty Bancard does not sell your personal information</strong> as defined by the CCPA/CPRA. We do not exchange personal information for monetary or other valuable consideration.
               </p>
               <p>
-                <strong>Liberty Bancard does not share your personal information for cross-context behavioral advertising</strong> as defined by the CPRA. We do not disclose personal information to third parties for the purpose of targeting you with advertisements across different websites, applications, or services.
+                When advertising measurement is enabled, Google and Meta may receive IP addresses, browser identifiers, page visits and conversion events. This may count as sharing under California law. We honor Global Privacy Control. You can opt out without signing in or verifying your identity.
               </p>
             </section>
 
@@ -156,7 +156,7 @@ export default function CaliforniaPrivacy() {
                 <li><strong>Right to Know (Access):</strong> You have the right to request that we disclose the categories and specific pieces of personal information we have collected about you, the categories of sources, the business purposes for collection, and the categories of third parties with whom we share your information. You may request this information for the preceding 12 months.</li>
                 <li><strong>Right to Delete:</strong> You have the right to request deletion of your personal information, subject to certain exceptions (e.g., completing a transaction, detecting fraud, complying with legal obligations).</li>
                 <li><strong>Right to Correct:</strong> You have the right to request correction of inaccurate personal information that we maintain about you.</li>
-                <li><strong>Right to Opt-Out of Sale/Sharing:</strong> Although we do not sell or share your personal information, you may submit an opt-out request at any time. Visit our <Link href="/do-not-sell" className="underline">Do Not Sell or Share</Link> page.</li>
+                <li><strong>Right to Opt-Out of Sale/Sharing:</strong> You may submit an opt-out request at any time. Visit our <Link href="/do-not-sell" className="underline">Do Not Sell or Share</Link> page.</li>
                 <li><strong>Right to Limit Use of Sensitive Personal Information:</strong> You have the right to limit our use and disclosure of your sensitive personal information to purposes necessary to perform our services.</li>
                 <li><strong>Right to Non-Discrimination:</strong> We will not discriminate against you for exercising any of your CCPA/CPRA rights. We will not deny you services, charge different prices, provide a different level of service, or suggest you will receive different treatment for exercising your rights.</li>
               </ul>
@@ -171,7 +171,7 @@ export default function CaliforniaPrivacy() {
                 <li>Visiting our <Link href="/do-not-sell" className="underline">Do Not Sell or Share</Link> page</li>
               </ul>
               <p className="mt-3">
-                You may make a request up to twice in a 12-month period. We will verify your identity before processing your request by matching the information you provide with our records. If we cannot verify your identity, we may request additional information. You may also designate an authorized agent to submit requests on your behalf, provided you verify your identity and authorize the agent in writing.
+                The twice-yearly limit applies to requests to know, not opt-outs. We may verify identity for access, correction or deletion requests by matching the information you provide with our records. If we cannot verify your identity, we may request additional information. You may also designate an authorized agent to submit requests on your behalf, provided you verify your identity and authorize the agent in writing.
               </p>
             </section>
 
