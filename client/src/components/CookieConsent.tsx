@@ -1,17 +1,20 @@
 import { resolveMode, blocked } from "@/lib/measurement-mode";
+import { useLocation } from "wouter";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
 import { Shield, X, Settings, Check } from "lucide-react";
-import { applyVisitorMode, getStoredCookieConsent, saveCookieConsent, type CookieConsentPreferences } from "@/lib/tracking";
+import { chatPageAllowed, applyVisitorMode, getStoredCookieConsent, saveCookieConsent, type CookieConsentPreferences } from "@/lib/tracking";
 import { setPublicOverlayFlag } from "@/lib/public-overlay";
 
 export function CookieConsent() {
+  const [location] = useLocation();
   const [visible, setVisible] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
   const [prefs, setPrefs] = useState<CookieConsentPreferences>(() => getStoredCookieConsent().preferences);
 
+  const [chat, setChat] = useState(false);
   const [automatic, setAutomatic] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -22,6 +25,7 @@ export function CookieConsent() {
       const mode = await resolveMode();
       if (!alive || current !== generation) return;
       const stored = applyVisitorMode(mode);
+      setChat(stored.preferences.chatAttribution === true);
       setAutomatic(stored.automatic);
       setPrefs(stored.preferences);
       const update = stored.preferences.marketing && (stored.preferences.adsWebsiteMeasurement === undefined || stored.preferences.adsMeasurement === undefined);
@@ -35,9 +39,23 @@ export function CookieConsent() {
         void refresh();
       }
     };
+    const saved = (event: Event) => {
+      ++generation;
+      const choice = (event as CustomEvent<CookieConsentPreferences>).detail;
+      setPrefs(choice);
+      setAutomatic(false);
+      setChat(!!(choice.functional && choice.marketing && choice.chatAttribution));
+      setVisible(false);
+      setReady(true);
+    };
     void refresh();
+    window.addEventListener("lb:choice-saved", saved);
     window.addEventListener("storage", sync);
-    return () => { alive = false; window.removeEventListener("storage", sync); };
+    return () => {
+      alive = false;
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("lb:choice-saved", saved);
+    };
   }, []);
 
   useEffect(() => {
@@ -57,10 +75,30 @@ export function CookieConsent() {
     return () => setPublicOverlayFlag("consent", false);
   }, [visible]);
 
+  useEffect(() => {
+    if (!ready) return;
+    const loaded = document.getElementById("lb-highlevel-chat");
+    // HighLevel also creates an attribution session and has no teardown API.
+    if (!chat || blocked()) {
+      if (loaded && !getStoredCookieConsent().preferences.chatAttribution) window.location.reload();
+      return;
+    }
+    if (loaded || !document.querySelector('meta[name="liberty-chat"]') ||
+        !chatPageAllowed()) return;
+    const script = document.createElement("script");
+    script.id = "lb-highlevel-chat";
+    script.src = "https://widgets.leadconnectorhq.com/loader.js";
+    script.dataset.resourcesUrl = "https://widgets.leadconnectorhq.com/chat-widget/loader.js";
+    script.dataset.widgetId = "6a652f1fc4dda61f3fbae5f8";
+    script.dataset.source = "WEB_USER";
+    script.referrerPolicy = "no-referrer";
+    document.body.appendChild(script);
+  }, [chat, ready, location]);
+
   if (!visible || !ready) return null;
 
   const acceptAll = () => {
-    const all = { necessary: true, analytics: true, marketing: true, functional: true, adsWebsiteMeasurement: true, adsMeasurement: true };
+    const all = { necessary: true, analytics: true, marketing: true, functional: true, chatAttribution: true, adsWebsiteMeasurement: true, adsMeasurement: true };
     saveCookieConsent("all", all);
     setAutomatic(false);
     setVisible(false);
@@ -81,7 +119,13 @@ export function CookieConsent() {
 
   const togglePref = (key: keyof CookieConsentPreferences) => {
     if (key === "necessary") return;
-    setPrefs((p) => ({ ...p, [key]: !p[key] }));
+    setPrefs((p) => {
+      const next = { ...p, [key]: !p[key] };
+      if (!next.marketing) next.adsMeasurement = next.adsWebsiteMeasurement = false;
+      if (key === "functional") next.chatAttribution = next.functional;
+      if (!next.marketing) next.functional = next.chatAttribution = false;
+      return next;
+    });
   };
 
   return (
@@ -100,7 +144,7 @@ export function CookieConsent() {
                     {automatic
                       ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
                       : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
-                    Accept All also allows reviewed campaign outcomes and ad click IDs to be shared with Google.{" "}
+                    Accept All also enables HighLevel chat and its visit tracking, and lets Liberty share ad click IDs and reviewed campaign outcomes with Google. Change your choice anytime in Cookie preferences.{" "}
                     <a href="https://db-ip.com" rel="noreferrer" target="_blank" className="underline">IP location by DB-IP</a>{" | "}
                     <Link href="/privacy-policy" className="underline">Privacy Policy</Link>{" | "}
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
@@ -110,7 +154,7 @@ export function CookieConsent() {
                   <Button className="min-h-11" size="sm" onClick={acceptAll} data-testid="button-cookie-accept">
                     Accept All
                   </Button>
-                  <Button className="min-h-11" size="sm" variant="outline" onClick={rejectNonEssential} data-testid="button-cookie-reject">
+                  <Button className="min-h-11" size="sm" onClick={rejectNonEssential} data-testid="button-cookie-reject">
                     {automatic ? "Opt out" : "Reject Non-Essential"}
                   </Button>
                   <Button className="min-h-11" size="sm" variant="ghost" onClick={() => setShowPrefs(true)} data-testid="button-cookie-manage">
@@ -125,9 +169,9 @@ export function CookieConsent() {
                 <div className="space-y-2">
                   {([
                     { key: "necessary" as const, label: "Strictly Necessary", desc: "Required for the website to function. Cannot be disabled.", locked: true },
-                    { key: "functional" as const, label: "Functional", desc: "Enable enhanced functionality and personalization.", locked: false },
+                    { key: "functional" as const, label: "Functional", desc: "Enable HighLevel chat and its location and campaign tracking. Requires Marketing. Withdrawing chat permission reloads this page.", locked: false },
                     { key: "analytics" as const, label: "Analytics", desc: "Help us understand how visitors interact with our website.", locked: false },
-                    { key: "marketing" as const, label: "Marketing", desc: "Used to deliver relevant advertisements and track campaigns.", locked: false },
+                    { key: "marketing" as const, label: "Marketing", desc: "Allow Meta Pixel to measure visits and leads. Google Ads and chat have additional controls.", locked: false },
                     { key: "adsWebsiteMeasurement" as const, label: "Google website conversion measurement", desc: "With Marketing enabled, allow Google to use ad click identifiers and actions such as submitting an inquiry to measure ads. This tag does not send the contact details you enter.", locked: false },
                     { key: "adsMeasurement" as const, label: "Google campaign outcomes", desc: "With Marketing enabled, allow Liberty to share ad click identifiers and reviewed CRM outcomes with Google to measure campaigns. No names, emails or phone numbers are shared.", locked: false },
                   ]).map((item) => (
@@ -135,7 +179,7 @@ export function CookieConsent() {
                       key={item.key}
                       className="flex min-h-11 items-center gap-3 p-2 rounded-md hover-elevate cursor-pointer"
                     >
-                      <button type="button" role="switch" aria-label={item.label} aria-checked={prefs[item.key] === true} disabled={item.locked}
+                      <button type="button" role="switch" aria-label={item.label} aria-checked={prefs[item.key] === true} disabled={item.locked || (!prefs.marketing && ["functional", "adsWebsiteMeasurement", "adsMeasurement"].includes(item.key))}
                         className={`shrink-0 w-8 h-5 rounded-full relative transition-colors ${prefs[item.key] ? "bg-primary" : "bg-muted"} ${item.locked ? "opacity-60" : ""}`}
                         onClick={(e) => { e.preventDefault(); if (!item.locked) togglePref(item.key); }}
                       >
@@ -148,7 +192,8 @@ export function CookieConsent() {
                     </label>
                   ))}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button className="min-h-11" size="sm" onClick={rejectNonEssential}>Reject Non-Essential</Button>
                   <Button className="min-h-11" size="sm" onClick={savePrefs} data-testid="button-cookie-save-prefs">
                     <Check className="w-3.5 h-3.5 mr-1" />
                     Save Preferences

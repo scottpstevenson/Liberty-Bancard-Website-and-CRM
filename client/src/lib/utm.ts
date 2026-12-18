@@ -77,8 +77,9 @@ export function captureUTMParams(): void {
   }
   if (!read(LANDING_PAGE_KEY)) write(LANDING_PAGE_KEY, window.location.pathname);
   if (!allowed.marketing) { remove(CLICK_IDS_KEY); return; }
+  if (!allowed.adsMeasurement) remove(CLICK_IDS_KEY);
   const ids:Record<string,string|boolean>={};
-  for(const key of ['gclid','gbraid','wbraid']){const value=params.get(key);if(value&&/^[A-Za-z0-9_-]{1,500}$/.test(value))ids[key]=value;}
+  if (allowed.adsMeasurement) for(const key of ['gclid','gbraid','wbraid']){const value=params.get(key);if(value&&/^[A-Za-z0-9_-]{1,500}$/.test(value))ids[key]=value;}
   if(Object.keys(ids).length || params.has('fbclid') || params.has('msclkid'))write(CLICK_IDS_KEY,JSON.stringify({...ids,gclidPresent:!!ids.gclid,fbclidPresent:params.has('fbclid'),msclkidPresent:params.has('msclkid')}));
 }
 
@@ -92,7 +93,7 @@ export function getStoredUTMParams(): UTMParams {
     const landing = read(LANDING_PAGE_KEY); if (landing && publicTrackingContext(landing)) params.landingPage = landing;
     if (allowed.marketing) {
       const ids = JSON.parse(read(CLICK_IDS_KEY) || "{}");
-      for(const key of ["gclid","gbraid","wbraid"] as const)if(typeof ids[key]==="string"&&/^[A-Za-z0-9_-]{1,500}$/.test(ids[key]))params[key]=ids[key];
+      if (allowed.adsMeasurement) for(const key of ["gclid","gbraid","wbraid"] as const)if(typeof ids[key]==="string"&&/^[A-Za-z0-9_-]{1,500}$/.test(ids[key]))params[key]=ids[key];
       if (ids.gclidPresent === true) params.gclidPresent = true;
       if (ids.fbclidPresent === true) params.fbclidPresent = true;
       if (ids.msclkidPresent === true) params.msclkidPresent = true;

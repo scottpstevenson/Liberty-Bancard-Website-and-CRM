@@ -1146,9 +1146,7 @@ function PublicLayout() {
       </ErrorBoundary>
       {!isDashboard && !isThanksPage && !isAuthPage && !isMobile && !isUploadStatement && <StickyMobileCTA />}
       {!isDashboard && !isAuthPage && !isMobile && <CookieConsent />}
-      {/* The GHL chat widget is injected by the server-rendered HTML shell (server/ssrShared.ts),
-          not by client/index.html, so SPA-fallback entries do not load it. The coordinator keeps
-          it from covering consent, dialogs, focused fields and the sticky dock. */}
+      {/* CookieConsent gates the chat loader on eligible public pages. */}
       {!isDashboard && !isMobile && <PublicOverlayCoordinator />}
     </>
   );

@@ -36,6 +36,7 @@ export type CookieConsentPreferences = TrackingConsentPreferences & {
   necessary: boolean;
   functional: boolean;
   adsMeasurement?: boolean;
+  chatAttribution?: boolean;
 };
 
 const CONSENT_KEY = "lb_cookie_consent";
@@ -80,6 +81,9 @@ function metaContextAllowed() {
     (/^(gclid|fbclid|msclkid)$/.test(key) && /^[a-zA-Z0-9_-]{1,500}$/.test(value)) ||
     (/^(terminal|interest0)$/.test(key) && value === "yes")) &&
     !/@|%40|(?:email|phone|token|secret)=/i.test(document.referrer || "");
+}
+export function chatPageAllowed() {
+  return !blocked() && metaContextAllowed() && !window.location.hash;
 }
 function cleanProperties(input: Record<string, unknown> = {}) {
   const out: Record<string, unknown> = {};
@@ -195,6 +199,7 @@ export function getStoredCookieConsent(): { level: string | null; preferences: C
         analytics: parsed.analytics === true,
         marketing: parsed.marketing === true,
         functional: parsed.functional === true,
+        chatAttribution: parsed.chatAttribution === true && parsed.functional === true && parsed.marketing === true,
         adsWebsiteMeasurement: typeof parsed.adsWebsiteMeasurement === "boolean" ? parsed.adsWebsiteMeasurement : undefined,
         adsMeasurement: typeof parsed.adsMeasurement === "boolean" ? parsed.adsMeasurement : undefined,
       };
@@ -210,13 +215,19 @@ export function applyVisitorMode(mode: Mode) {
   setMode(mode);
   const stored = getStoredCookieConsent();
   if (blocked()) {
+    try {
+      if (localStorage.getItem(CONSENT_KEY) !== "essential") {
+        localStorage.setItem(CONSENT_KEY, "essential");
+        localStorage.removeItem(CONSENT_PREFS_KEY);
+      }
+    } catch {}
     revokeAdsMeasurement();
     clearTrackingCookies(true, true, true);
   }
   // Never infer a grant from broken, partial or inaccessible storage.
   let fresh = false;
   try { fresh = localStorage.getItem(CONSENT_KEY) === null && localStorage.getItem(CONSENT_PREFS_KEY) === null; } catch {}
-  const automatic = fresh && defaultMeasurement();
+  const automatic = fresh && defaultMeasurement() && window.location.pathname !== "/do-not-sell";
   if (!automatic && !blocked()) setMode("opt-in");
   const preferences = automatic
     ? { ...DEFAULT_COOKIE_PREFERENCES, analytics: true, marketing: true, adsWebsiteMeasurement: true, adsMeasurement: false }
@@ -227,20 +238,40 @@ export function applyVisitorMode(mode: Mode) {
 
 export function saveCookieConsent(level: string, preferences: CookieConsentPreferences): void {
   if (blocked()) { level = "essential"; preferences = DEFAULT_COOKIE_PREFERENCES; }
+  if (level === "essential") preferences = DEFAULT_COOKIE_PREFERENCES;
   if (defaultMeasurement()) setMode("opt-in");
   if(!preferences.marketing || !preferences.adsMeasurement)revokeAdsMeasurement();
   else retryAdsMeasurementRevocation();
   try {
+    const record = {
+      version: "2026-12-18.1", recordedAt: new Date().toISOString(), level,
+      necessary: true, analytics: preferences.analytics === true,
+      functional: preferences.functional === true, marketing: preferences.marketing === true,
+      chatAttribution: !!(preferences.functional && preferences.marketing && preferences.chatAttribution),
+      adsWebsiteMeasurement: !!(preferences.marketing && preferences.adsWebsiteMeasurement),
+      adsMeasurement: !!(preferences.marketing && preferences.adsMeasurement),
+    };
+    // A partially written choice must never restore the old grant.
+    localStorage.setItem(CONSENT_KEY, "essential");
+    localStorage.setItem(CONSENT_PREFS_KEY, JSON.stringify(record));
     localStorage.setItem(CONSENT_KEY, level);
-    localStorage.setItem(CONSENT_PREFS_KEY, JSON.stringify({
-      ...preferences,
-      adsWebsiteMeasurement: preferences.adsWebsiteMeasurement === true,
-      adsMeasurement: preferences.adsMeasurement === true,
-    }));
+    const key = "lb_privacy_history";
+    let previous: unknown = [];
+    try { previous = JSON.parse(localStorage.getItem(key) || "[]"); } catch {}
+    const cutoff = Date.now() - 180 * 86400000;
+    const recent = Array.isArray(previous) ? previous.filter(r => Date.parse(r?.recordedAt) >= cutoff) : [];
+    localStorage.setItem(key, JSON.stringify([...recent.slice(-19), record]));
   } catch {
     // Consent is still applied for this page even if persistence is unavailable.
   }
   applyConsentPreferences(preferences);
+  if (typeof window !== "undefined" && typeof CustomEvent !== "undefined")
+    window.dispatchEvent?.(new CustomEvent("lb:choice-saved", {detail: preferences}));
+}
+
+export function optOutOfTracking() {
+  saveCookieConsent("essential", DEFAULT_COOKIE_PREFERENCES);
+  clearTrackingCookies(true, true, true);
 }
 
 export function applyConsentPreferences(preferences: TrackingConsentPreferences): void {
