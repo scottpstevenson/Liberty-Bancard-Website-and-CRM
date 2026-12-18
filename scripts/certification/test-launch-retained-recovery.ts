@@ -20,6 +20,7 @@ try {
   const pricing = { outscraper: { version: 1, unitType: "result", amountMicros: 3000, billingSemantics: "per_unit_no_result_free" } };
   await pool.query("INSERT INTO mi09_pricing_schedule_snapshots(composite_hash,artifact_ids,schedule_json,captured_by,expires_at,notes) VALUES($1,'[]',$2::jsonb,$3,now()+interval '1 day','synthetic fixture only')", [createHash("sha256").update(JSON.stringify(pricing)).digest("hex"), JSON.stringify(pricing), actor]);
   await (await import("../helpers/sfp-runtime-test-identity")).selectSfpRuntimeTestRelease(actor);
+  await (await import("../helpers/outscraper-test-quote")).seedTestMapsQuote();
   await service.initializeDiscoveryDefinitions(actor);
   const def = (await pool.query("SELECT id FROM discovery_definitions ORDER BY query LIMIT 1")).rows[0].id;
   const run = await service.createDiscoveryRun(def, "preview", actor, randomUUID());
@@ -32,6 +33,7 @@ try {
   await service.processDiscoveryTick({ fetchImpl: transport });
   await pool.query("UPDATE discovery_runs SET next_poll_at=now() WHERE id=$1", [run.id]);
   await service.processDiscoveryTick({ fetchImpl: transport });
+  check(submits === 1 && (await pool.query("SELECT 1 FROM discovery_artifacts WHERE run_id=$1", [run.id])).rowCount === 1, "Synthetic discovery produced the retained artifact before recovery");
   // Reconstruct a prior ruleset's completed zero-row import, retaining the real artifact and operation produced above.
   const claim = await claimCsvExecution({ fileHash: createHash("sha256").update(`prior-v3:${run.id}`).digest("hex"), totalRows: 0, actorType: "system", actorId: actor, sourcePayload: [], metadata: { scheduledDiscoveryRunId: run.id, classifierVersion: 3 } });
   await completeImportExecution({ executionId: claim.execution.id, claimToken: claim.claimToken!, expectedRows: 0 });
