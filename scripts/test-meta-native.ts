@@ -35,14 +35,20 @@ async function main() {
     assert.equal((await send(sample,"wrong")).status,401);
     assert.equal((await send({...sample,form_id:"900000"})).status,403);
     assert.equal((await send({...sample,pewcConsent:true})).status,400);
-    for(let i=1;i<=3;i++){
-      const body={...sample,form_id:String(100000+i),lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][i-1]};
+    const v2=["29673961418924563","1507617477964722","1854277899155289"];
+    const codes=["under_10k","50k_to_100k","unsure"];
+    const labels=["Under $10,000","$50,000 to under $100,000","I’m not sure"];
+    for(const monthly_card_volume of [undefined,"garbage"]) {
+      assert.equal((await send({...sample,form_id:v2[0],monthly_card_volume})).status,400);
+    }
+    for(let i=1;i<=6;i++){
+      const body={...sample,form_id:v2[i-4]??String(100000+i),monthly_card_volume:codes[i-4],lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][(i-1)%3]};
       const r=await send(body);const receipt=await r.json();
       assert.equal(r.status,201,JSON.stringify(receipt));
       const replay=await send(body);assert.equal((await replay.json()).requestReceipt,receipt.requestReceipt);
       const location_id = "BbcWy2xmyg4izLjlFfLQ";
       const envelope = {location:{id:location_id},full_name:body.full_name,email:body.email,phone:body.phone_number,
-        customData:{...body,location_id,ad_id:"",campaign_id:""},pewcConsent:true};
+        customData:{...body,monthly_card_volume:labels[i-4]??"unsure",location_id,ad_id:"",campaign_id:""},pewcConsent:true};
       const highLevel = await send(envelope);
       assert.equal((await highLevel.json()).requestReceipt,receipt.requestReceipt);
       assert.equal((await send({...envelope,location:{id:"wrong"}})).status,400);
@@ -52,11 +58,13 @@ async function main() {
       assert.equal(rows[0].lifecycle_state,"review_required");
       const refs=rows[0].attribution_refs;
       assert.equal(refs.smsPermissionRequested,false);
+      if(i>3)assert.ok(refs.note.includes("Monthly card volume: "+labels[i-4]));
+      else assert.ok(!refs.note.includes("Monthly card volume:"));
       for(const value of [body.business_type,body.payment_channel,body.quote_interest,body.lead_id,body.form_id])assert.ok(refs.note.includes(value));
       assert.equal((await send({...body,company_name:"Conflicting payload"})).status,409);
       console.log("PASS",body.business_type,"Meta source, answers, no SMS consent, review task",rows[0].id,"replay and conflict");
     }
-    for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,3);
+    for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,6);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await pool.end();

@@ -6,10 +6,25 @@ import { generalInquirySchema } from "../../shared/public-inquiry";
 export const nativePath = "/api/webhooks/liberty-meta-intake";
 const id = z.string().regex(/^\d{6,24}$/);
 const answer = z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/);
+const volumeForms = new Map([
+  ["29673961418924563", "PROCESSING"],
+  ["1507617477964722", "RESTAURANT"],
+  ["1854277899155289", "AUTO_REPAIR"],
+]);
+const volumeLabels = new Map([
+  ["under_10k", "Under $10,000"],
+  ["10k_to_25k", "$10,000 to under $25,000"],
+  ["25k_to_50k", "$25,000 to under $50,000"],
+  ["50k_to_100k", "$50,000 to under $100,000"],
+  ["100k_plus", "$100,000 or more"],
+  ["not_processing", "I’m not taking cards yet"],
+  ["unsure", "I’m not sure"],
+]);
 const event = z.object({
   page_id: z.literal("655096924355180"), form_id: id, lead_id: id,
   full_name: answer, email: answer, phone_number: answer, company_name: answer,
   business_type: answer, payment_channel: answer, quote_interest: answer,
+  monthly_card_volume: answer.optional(),
   ad_id: id.optional(), campaign_id: id.optional(),
 }).strict();
 // Standard HighLevel Webhook sends a contact envelope plus the mapped fields.
@@ -24,6 +39,8 @@ function normalizeWebhook(body: any): unknown {
     full_name: body.full_name, email: body.email, phone_number: body.phone,
     company_name: fields.company_name, business_type: fields.business_type,
     payment_channel: fields.payment_channel, quote_interest: fields.quote_interest,
+    // A returning contact may retain an answer from a different form.
+    monthly_card_volume: volumeForms.has(fields.form_id) ? fields.monthly_card_volume || undefined : undefined,
     ad_id: fields.ad_id || undefined, campaign_id: fields.campaign_id || undefined,
   };
 }
@@ -43,7 +60,11 @@ export const parseNative: RequestHandler = (req,res,next) => {
   const parsed=event.safeParse(normalizeWebhook(req.body));
   if (!parsed.success) return void res.sendStatus(400);
   const d=parsed.data;
-  const form=forms.find(f=>f.id===d.form_id);
+  const versioned = volumeForms.get(d.form_id);
+  const form=versioned ? {name:versioned} : forms.find(f=>f.id===d.form_id);
+  const raw = versioned ? d.monthly_card_volume : undefined;
+  const volume = raw && (volumeLabels.get(raw) ?? [...volumeLabels.values()].find(label => label === raw));
+  if (versioned && !volume) return void res.sendStatus(400);
   if (!form) return void res.sendStatus(403);
   const inquiry=generalInquirySchema.safeParse({
     mode:"general_inquiry", name:d.full_name, businessName:d.company_name, email:d.email.toLowerCase(),
@@ -51,7 +72,7 @@ export const parseNative: RequestHandler = (req,res,next) => {
     utmSource:"meta",utmMedium:"paid_social",utmCampaign:d.campaign_id||"fl_native_quotes",
     utmContent:d.ad_id||form.name.toLowerCase(),landingPage:"meta:instant-form/"+d.form_id,
     note:["Meta Instant Form • "+form.name,"Business: "+d.business_type,"Payments: "+d.payment_channel,
-      "Request: "+d.quote_interest,"Meta lead "+d.lead_id+" / form "+d.form_id].join("\n")
+      "Request: "+d.quote_interest,...(volume ? ["Monthly card volume: "+volume] : []),"Meta lead "+d.lead_id+" / form "+d.form_id].join("\n")
   });
   if (!inquiry.success) return void res.sendStatus(400);
   // The CRM claim contract expects UUIDv4 syntax. Preserve a stable identity across webhook retries.
