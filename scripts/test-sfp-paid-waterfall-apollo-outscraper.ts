@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import { seedTestMapsQuote } from "./helpers/outscraper-test-quote";
 /**
  * Task #1999 (C3/C6/C7): proves executeSfpPaidPersonAndIdentityDiscovery
  * writes Apollo/Outscraper results into sfp_paid_candidate_evidence and
@@ -68,6 +69,7 @@ const fetchImpl: typeof fetch = async (url: any,init) => {
 };
 
 async function main() {
+  await seedTestMapsQuote();
   await pool.query(`UPDATE provider_controls SET enabled=true, circuit_state='closed',
       local_budget_units=1000, reserved_units=0, consumed_units=0
     WHERE provider IN ('apollo','outscraper')`);
