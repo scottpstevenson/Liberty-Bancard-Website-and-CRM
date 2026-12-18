@@ -13,6 +13,9 @@ process.env.GHL_BOOKING_CONFIRMATION_SMS_ENABLED = "false";
 delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 
+// The proposal timestamp is stored as UTC without a zone. Match CI when the
+// evidence trigger casts it to timestamptz on a local PostgreSQL instance.
+process.env.PGOPTIONS = [process.env.PGOPTIONS, "-c timezone=UTC"].filter(Boolean).join(" ");
 const h = await stage3BHttpFixture(async app => {
   (await import("../../server/routes/public")).registerPublicRoutes(app);
   (await import("../../server/routes/integrations")).registerIntegrationsRoutes(app);
@@ -330,7 +333,14 @@ try {
       SELECT source_type,source_id,source_version+1,stage,contact_id,deal_id,occurred_at,dimensions,record_class
       FROM conversion_journey_evidence WHERE source_type='inbound_request' AND source_id=$1 AND stage='lead'`,
     [lead.body.requestReceipt]);
-  const beforeRepair = await readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50 });
+  // Pin each snapshot after its writes on PostgreSQL's clock. JS milliseconds can
+  // truncate the cutoff to just before the latest microsecond-precision insert.
+  const readBookingSnapshot = async () => {
+    const { cutoff } = await first(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cutoff`);
+    return readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50, asOf: cutoff });
+  };
+  const beforeRepair = await readBookingSnapshot();
   check(beforeRepair.entered, 0, "The latest unlinked occurrence is excluded before reconciliation");
   const repairPath = "/api/analytics/conversion-cohort/reconcile";
   check((await h.request("manager", "POST", repairPath, {})).status, 403, "Only admins can reconcile conversion evidence");
@@ -339,7 +349,7 @@ try {
   check(repaired.status, 200, "Authorized reconciliation route completes");
   check(repaired.body.repaired, 1, "An explicit lead-to-contact-to-deal relationship repairs the occurrence");
   check((await reconcilePhase7ConversionEvidence()).repaired, 0, "Repeated reconciliation does not append another observation");
-  const report = await readConversionFunnel({ start: day, end: day, breakdown: "vertical", limit: 50 });
+  const report = await readBookingSnapshot();
   check(report.stages.map(stage => stage.count), [1, 1, 1, 1, 1, 1, 1], "All seven ordered stages report one journey");
   check(report.meta.coverage.unlinked, beforeRepair.meta.coverage.unlinked - 1,
     "Coverage only counts the current version of a repaired observation");
