@@ -4,6 +4,7 @@ import {withTransactionPhase} from "./lib/transaction-observability";
 import {summarizeFailureForLog} from "./lib/lock-trace";
 import cookieParser from "cookie-parser";
 import * as Sentry from "@sentry/node";
+import { installLandingCheck } from "./landing-check";
 import { registerRoutes } from "./routes";
 import { assertCro02PurposePolicies, assertCro02ShadowOnly } from "./services/commercial-resolution";
 import { runProductionSeedConvergence, convergeContactRecordClassBackfill, convergeSfpIdentityQuarantineBusiness9555, convergeSfpWrongSiteDerivedEvidence9555 } from "./services/production-seed-convergence";
@@ -234,6 +235,7 @@ const { helmet: securityHeaders, cors: corsMiddleware } = createSecurityMiddlewa
 app.use(securityHeaders);
 if (process.env.NODE_ENV === "production") app.use(redirectLibertyWww);
 app.use(corsMiddleware);
+installLandingCheck(app);
 // CORS failures are intentionally handled immediately after the CORS
 // middleware. The typed error has a fixed public message and never reflects
 // the rejected Origin header.

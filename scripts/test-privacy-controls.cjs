@@ -21,6 +21,9 @@ const code = req("esbuild").buildSync({
 }).outputFiles[0].text;
 (async () => {
   for (const [query, mode, expected] of [
+    ["utm_source=ig&utm_medium=paid_social&fbclid=example", "opt-out", true],
+    ["utm_source=fb&utm_medium=paid_social&fbclid=example", "blocked", false],
+    ["utm_source=fb&utm_medium=paid_social&token=secret", "opt-out", false],
     ["igsh=private&igsh=second&utm_source=ig&fbclid=example", "opt-out", true],
     ["igshid=private&utm_source=ig", "opt-out", true],
     ["mibextid=private&utm_source=fb", "opt-out", true],
@@ -34,12 +37,26 @@ const code = req("esbuild").buildSync({
       url: "https://libertybancard.com/payment-processing?" + query,
       runScripts: "outside-only",
     });
+    w.Date.now = () => Date.parse("2026-12-19T20:00:00Z");
     w.history.replaceState({ keep: 1 }, "", w.location.href);
     const views = [];
     w.fbq = (_, event) => { if (event === "PageView") views.push(w.location.href); };
-    w.fetch = async () => ({ ok: true, json: async () => ({ mode }) });
+    const diagnostics = [];
+    w.fetch = async (url, opts) => {
+      if (url === "/landing-check") diagnostics.push(opts);
+      return { ok: true, json: async () => ({ mode }) };
+    };
     w.eval(code);
     await new Promise(r => setTimeout(r, 150));
+    if (query.includes("paid_social") || query.includes("fbclid=")) {
+      assert.deepEqual(diagnostics.map(d=>d.headers["X-Landing-Stage"]).sort(),
+        expected ? ["allowed","boot","queued"] : ["boot", mode === "blocked" ? "restricted" : "unsafeUrl"]);
+      for (const d of diagnostics) {
+        assert.equal(d.referrerPolicy,"no-referrer");
+        assert.equal(d.credentials,"omit");
+        assert.doesNotMatch(JSON.stringify(d),/example|secret/);
+      }
+    } else assert.equal(diagnostics.length, 0);
     assert.equal(views.length, expected ? 1 : 0, query);
     assert.equal(w.history.state.keep, 1);
     if (expected) {
