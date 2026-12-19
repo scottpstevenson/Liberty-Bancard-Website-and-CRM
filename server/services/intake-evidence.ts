@@ -14,7 +14,11 @@ export function publicAddress(value: string) {
 
 // Policy is scoped to diagnostics. Never change Express auth, rate limits or replay scopes.
 // Configured path is ordered socket first, then XFF hops from right to left.
-export function visitor(req: Peer, path = process.env.INTAKE_PROXY_PATH || "") {
+const libertyEdge = "127.0.0.1/32;35.191.0.0/16,130.211.0.0/22;34.111.179.208/32";
+export function intakeProxyPath() {
+  return process.env.INTAKE_PROXY_PATH || (process.env.REPLIT_DEPLOYMENT ? libertyEdge : "");
+}
+export function visitor(req: Peer, path = intakeProxyPath()) {
   const unknown = { address: null, via: "unverified" };
   const peer = req.socket.remoteAddress || "";
   const raw = req.headers["x-forwarded-for"];
@@ -25,6 +29,7 @@ export function visitor(req: Peer, path = process.env.INTAKE_PROXY_PATH || "") {
   if (typeof raw !== "string" || raw.length > 1024) return unknown;
   const chain = [peer, ...raw.split(",").map(s => s.trim()).reverse()];
   const hops = path.split(";");
+  if (path === libertyEdge && chain.length !== hops.length + 1) return unknown;
   if (chain.length <= hops.length || chain.length > 16) return unknown;
   try {
     const matches = (v: string, rule: string) => {
@@ -95,9 +100,16 @@ export function wording(note:string) {
 }
 export function requestEvidence(req:Peer) {
   const network=visitor(req);
-  const {session,...attribution}=traffic(req.headers["x-liberty-visit"]);
+  const raw = req.headers["x-liberty-visit"];
+  const privacy = req.headers["sec-gpc"] === "1" || req.headers.dnt === "1";
+  const off = req.headers["x-liberty-visit-state"] === "off";
+  const {session,...attribution}=traffic(privacy || off ? undefined : raw);
+  const collection = privacy ? "Privacy signal" : off ? "Optional tracking off" :
+    !raw ? "Visit header missing" : session === undefined ? "Invalid visit header" :
+    attribution.source || attribution.referrer || attribution.googleClick || attribution.metaClick || attribution.microsoftClick
+      ? "Source evidence received" : "Visit received without source";
   const networkToken=token("network",network.address);
-  const facts={...device(req.headers["user-agent"]), ...attribution, via:networkToken ? network.via : "unverified"};
+  const facts={...device(req.headers["user-agent"]), ...attribution, collection, via:networkToken ? network.via : "unverified"};
   return {session,networkToken,facts};
 }
 export async function capture(db:Pool,req:Peer,receipt:string) {
