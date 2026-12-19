@@ -72,18 +72,36 @@ function gaEventContext() {
   // Keep the click ID out of persisted tag configuration, global settings and referrers.
   return currentContext(websiteAdsConsent && !!ADS_TAG_ID);
 }
-function metaContextAllowed() {
-  if (!currentContext()) return false;
-  // Meta reads document URLs itself. Suppress the pixel on token-bearing or arbitrary query routes.
+// Meta reads the document URL asynchronously. Remove only known share metadata,
+// before loading the SDK, and never pass that metadata to the vendor.
+let cleanedShareUrl: string | undefined;
+function cleanMetaShareLink() {
+  if (!marketingConsent || typeof window === "undefined" || !currentContext()) return;
   const params = new URLSearchParams(window.location.search);
+  const shareKeys = ["igsh", "igshid", "mibextid"];
+  if (!shareKeys.some(key => params.has(key))) return;
+  if (window.location.hash || window.location.pathname.startsWith("//")) return;
+  for (const key of shareKeys) params.delete(key);
+  if (!safeMetaParams(params)) return;
+  try {
+    const search = params.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + (search ? "?" + search : ""));
+    cleanedShareUrl = window.location.href;
+  } catch { /* The subsequent URL check still blocks unclean links. */ }
+}
+
+function safeMetaParams(params: URLSearchParams) {
   return [...params].every(([key, value]) =>
     (/^utm_(source|medium|campaign|content|term)$/.test(key) && !!safeCampaignValue(value)) ||
     (/^(gclid|fbclid|msclkid)$/.test(key) && /^[a-zA-Z0-9_-]{1,500}$/.test(value)) ||
     (/^(terminal|interest0)$/.test(key) && value === "yes")) &&
     !/@|%40|(?:email|phone|token|secret)=/i.test(document.referrer || "");
 }
+function metaContextAllowed() {
+  return !!currentContext() && safeMetaParams(new URLSearchParams(window.location.search));
+}
 export function chatPageAllowed() {
-  return !blocked() && metaContextAllowed() && !window.location.hash;
+  return !blocked() && metaContextAllowed() && !window.location.hash && (!cleanedShareUrl || cleanedShareUrl !== window.location.href);
 }
 function cleanProperties(input: Record<string, unknown> = {}) {
   const out: Record<string, unknown> = {};
@@ -283,6 +301,7 @@ export function applyConsentPreferences(preferences: TrackingConsentPreferences)
   analyticsConsent = preferences.analytics === true;
   marketingConsent = preferences.marketing === true;
   websiteAdsConsent = nextWebsiteAdsConsent;
+  cleanMetaShareLink();
   const active = !!currentContext();
   const websiteAdsAllowed = active && websiteAdsConsent && !!ADS_TAG_ID;
   ensureGtag();
