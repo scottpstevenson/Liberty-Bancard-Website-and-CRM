@@ -1,3 +1,5 @@
+import { metaEvent } from "../services/meta-capi";
+import { rateLimit as metaLimit } from "express-rate-limit";
 import { measurementPolicy } from "../services/measurement-region";
 import { capture } from "../services/intake-evidence";
 import { pool as evidencePool } from "../db";
@@ -87,6 +89,7 @@ function publicInboundCallerScope(req: { ip?: string; path?: string }): string {
 }
 
 export function registerPublicRoutes(app: Express) {
+  app.post("/api/public/meta-events", metaLimit({ windowMs: 60000, max: 30 }), metaEvent);
   app.get("/api/public/measurement-policy", (req, res) => {
     res.set("Cache-Control", "private, no-store").vary("Sec-GPC").json({ mode: measurementPolicy(req) });
   });

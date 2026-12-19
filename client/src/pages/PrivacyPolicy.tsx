@@ -53,6 +53,7 @@ export default function PrivacyPolicy() {
                 <li>Device data: IP address, browser type and version, operating system, device identifiers</li>
                 <li>Usage data: pages visited, time on page, click patterns, referring URLs, search terms</li>
                 <li>Location data: approximate geographic location derived from IP address</li>
+                <li>With Accept All or Meta server measurement enabled alongside Marketing, Liberty can send Meta visits and saved quote events on our processing and restaurant review pages through our server. Our server shares the site domain, time, event ID, browser type and Meta browser and click IDs. Form answers are excluded. Withdraw permission in Cookie preferences.</li>
                 <li>Cookie and tracking data: as described in our <Link href="/cookie-policy" className="underline">Cookie Policy</Link>. For visitors estimated to be in Florida, Google Analytics, Google Ads and Meta Pixel measure public website activity by default. Use Cookie preferences to opt out. This does not authorize promotional emails, texts or offline CRM uploads.</li>
               </ul>
             </section>

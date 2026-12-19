@@ -1,3 +1,4 @@
+import { quoteTicket } from "../services/meta-capi";
 /**
  * W-C public inquiry modes on /api/public/get-started.
  *
@@ -268,6 +269,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
 
     res.status(201).json({
       ...(accepted as object),
+      ...(mode === "general_inquiry" ? quoteTicket(accepted) : {}),
       reference: inboundShortRef(submissionId),
       inquiry: { mode, offerId: frozen.offer?.id ?? null, offerVersion: frozen.offer?.version ?? null },
     });

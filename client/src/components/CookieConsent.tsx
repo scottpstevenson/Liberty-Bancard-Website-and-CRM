@@ -99,7 +99,7 @@ export function CookieConsent() {
   if (!visible || !ready) return null;
 
   const acceptAll = () => {
-    const all = { necessary: true, analytics: true, marketing: true, functional: true, chatAttribution: true, adsWebsiteMeasurement: true, adsMeasurement: true };
+    const all = { metaServer: true, necessary: true, analytics: true, marketing: true, functional: true, chatAttribution: true, adsWebsiteMeasurement: true, adsMeasurement: true };
     saveCookieConsent("all", all);
     setAutomatic(false);
     setVisible(false);
@@ -122,7 +122,7 @@ export function CookieConsent() {
     if (key === "necessary") return;
     setPrefs((p) => {
       const next = { ...p, [key]: !p[key] };
-      if (!next.marketing) next.adsMeasurement = next.adsWebsiteMeasurement = false;
+      if (!next.marketing) next.metaServer = next.adsMeasurement = next.adsWebsiteMeasurement = false;
       if (key === "functional") next.chatAttribution = next.functional;
       if (!next.marketing) next.functional = next.chatAttribution = false;
       return next;
@@ -142,7 +142,7 @@ export function CookieConsent() {
                 <div>
                   <p className="hidden sm:block text-sm font-medium text-foreground mb-1">Privacy choices</p>
                   <div className="sm:hidden pr-8 text-xs leading-4">
-                    {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and ad data sharing.{" "}
+                    {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and Google and Meta data sharing.{" "}
                     <button type="button" className="underline font-medium min-h-11 min-w-11" aria-expanded={details}
                       aria-controls="privacy-disclosure" onClick={() => setDetails(!details)}>
                       {details ? "Less" : "Details"}
@@ -152,7 +152,7 @@ export function CookieConsent() {
                     {automatic
                       ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
                       : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
-                    Accept All also enables HighLevel chat and its visit tracking, and lets Liberty share ad click IDs and reviewed campaign outcomes with Google. Change your choice anytime in Cookie preferences.{" "}
+                    Accept All enables Meta server measurement with browser and click IDs and browser type. It also enables HighLevel chat and its visit tracking, and lets Liberty share ad click IDs and reviewed campaign outcomes with Google. Change your choice anytime in Cookie preferences.{" "}
                     <a href="https://db-ip.com" rel="noreferrer" target="_blank" className="underline">IP location by DB-IP</a>{" | "}
                     <Link href="/privacy-policy" className="underline">Privacy Policy</Link>{" | "}
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
@@ -180,6 +180,7 @@ export function CookieConsent() {
                     { key: "functional" as const, label: "Functional", desc: "Enable HighLevel chat and its location and campaign tracking. Requires Marketing. Withdrawing chat permission reloads this page.", locked: false },
                     { key: "analytics" as const, label: "Analytics", desc: "Help us understand how visitors interact with our website.", locked: false },
                     { key: "marketing" as const, label: "Marketing", desc: "Allow Meta Pixel to measure visits and leads. Google Ads and chat have additional controls.", locked: false },
+                    { key: "metaServer" as const, label: "Meta server measurement", desc: "With Marketing, share page and quote events, browser type and Meta browser and click IDs through Liberty’s server.", locked: false },
                     { key: "adsWebsiteMeasurement" as const, label: "Google website conversion measurement", desc: "With Marketing enabled, allow Google to use ad click identifiers and actions such as submitting an inquiry to measure ads. This tag does not send the contact details you enter.", locked: false },
                     { key: "adsMeasurement" as const, label: "Google campaign outcomes", desc: "With Marketing enabled, allow Liberty to share ad click identifiers and reviewed CRM outcomes with Google to measure campaigns. No names, emails or phone numbers are shared.", locked: false },
                   ]).map((item) => (
@@ -187,7 +188,7 @@ export function CookieConsent() {
                       key={item.key}
                       className="flex min-h-11 items-center gap-3 p-2 rounded-md hover-elevate cursor-pointer"
                     >
-                      <button type="button" role="switch" aria-label={item.label} aria-checked={prefs[item.key] === true} disabled={item.locked || (!prefs.marketing && ["functional", "adsWebsiteMeasurement", "adsMeasurement"].includes(item.key))}
+                      <button type="button" role="switch" aria-label={item.label} aria-checked={prefs[item.key] === true} disabled={item.locked || (!prefs.marketing && ["functional", "metaServer", "adsWebsiteMeasurement", "adsMeasurement"].includes(item.key))}
                         className={`shrink-0 w-8 h-5 rounded-full relative transition-colors ${prefs[item.key] ? "bg-primary" : "bg-muted"} ${item.locked ? "opacity-60" : ""}`}
                         onClick={(e) => { e.preventDefault(); if (!item.locked) togglePref(item.key); }}
                       >

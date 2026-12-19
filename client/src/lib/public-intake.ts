@@ -29,7 +29,7 @@ export type UnresolvedReason = "unreadable" | "network" | "server" | "in_progres
 
 export type IntakeOutcome =
   // `fresh` is false only when this exact receipt's conversions were already claimed (a replay of a confirmed save).
-  | { kind: "saved"; receipt: string; pendingReview: boolean; fresh?: boolean; emailConsent?: "recorded" | "not_recorded" | "unavailable"; reference?: string }
+  | { kind: "saved"; receipt: string; pendingReview: boolean; metaLeadTicket?: string; fresh?: boolean; emailConsent?: "recorded" | "not_recorded" | "unavailable"; reference?: string }
   | { kind: "recoverable"; receipt: string }
   | { kind: "unresolved"; receipt: string | null; reason: UnresolvedReason }
   | { kind: "rejected"; message: string; fieldErrors?: Record<string, string> };
@@ -148,7 +148,7 @@ export async function readIntakeOutcome(res: Response): Promise<IntakeOutcome> {
   if (body.status === "failed" || body.status === "cancelled") return { kind: "rejected", message: "We could not save that request. Please try again." };
   if (body.status === "claimed" || body.status === "processing") return { kind: "unresolved", receipt, reason: "in_progress" };
   const emailConsent = ["recorded", "not_recorded", "unavailable"].includes(body.emailConsent) ? body.emailConsent : undefined;
-  return { kind: "saved", receipt, pendingReview: body.status === "review_required", emailConsent };
+  return { kind: "saved", receipt, pendingReview: body.status === "review_required", ...(typeof body.metaLeadTicket === "string" ? { metaLeadTicket: body.metaLeadTicket } : {}), emailConsent };
 }
 
 /** Submit one intent. Never throws: every outcome is typed so the caller cannot show a false success. */
