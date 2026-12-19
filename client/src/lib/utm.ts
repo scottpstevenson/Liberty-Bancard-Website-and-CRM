@@ -1,4 +1,4 @@
-import { blocked, defaultMeasurement } from "./measurement-mode";
+import { awaitingPolicy, blocked, defaultMeasurement } from "./measurement-mode";
 import { adsMeasurementKey } from "./ads-measurement-consent";
 import { publicTrackingContext, safeCampaignValue } from "@shared/public-tracking-context";
 
@@ -55,7 +55,16 @@ function readCampaignFields(get: (query: string, field: string) => unknown): UTM
 
 export function captureUTMParams(): void {
   const allowed = consent();
-  if (!allowed.analytics && !allowed.marketing) { clearUTMParams(); return; }
+  if (!allowed.analytics && !allowed.marketing) {
+    // A fresh document mounts before regional policy resolves. Leave session data
+    // untouched and inaccessible until a decision. An explicit refusal clears now.
+    try {
+      if (awaitingPolicy() && localStorage.getItem("lb_cookie_consent") === null &&
+          localStorage.getItem("lb_cookie_prefs") === null) return;
+    } catch { /* Unavailable preferences fail closed. */ }
+    clearUTMParams();
+    return;
+  }
   if (!allowed.analytics) remove("lb_intake_session");
   if (!allowed.marketing) remove(CLICK_IDS_KEY);
   if (!publicTrackingContext(window.location.pathname)) return;
