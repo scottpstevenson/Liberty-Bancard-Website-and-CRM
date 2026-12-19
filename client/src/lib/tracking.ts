@@ -1,3 +1,5 @@
+import { markLanding, watchPixel } from "./landing-check";
+import { awaitingPolicy } from "./measurement-mode";
 import { blocked, defaultMeasurement, setMode, type Mode } from "./measurement-mode";
 import { revokeAdsMeasurement, retryAdsMeasurementRevocation } from "./ads-measurement-consent";
 import { publicTrackingContext, safeReferrer, safeCampaignValue } from "@shared/public-tracking-context";
@@ -159,6 +161,7 @@ function configureGaIfAllowed() {
 
 function loadAndInitializeMetaPixel() {
   if (!metaContextAllowed() || !FB_PIXEL_ID || !marketingConsent || metaInitialized || typeof window === "undefined" || typeof document === "undefined") return;
+  watchPixel(FB_PIXEL_ID);
   const f = window as Window & { _fbq?: (...args: any[]) => void };
   if (!f.fbq) {
     const n: any = (f.fbq = function () {
@@ -174,6 +177,8 @@ function loadAndInitializeMetaPixel() {
     metaScriptInjected = true;
     const script = document.createElement("script");
     script.async = true;
+    script.onload = () => markLanding("sdkLoaded");
+    script.onerror = () => markLanding("sdkError");
     script.src = "https://connect.facebook.net/en_US/fbevents.js";
     const firstScript = document.getElementsByTagName("script")[0];
     if (firstScript?.parentNode) firstScript.parentNode.insertBefore(script, firstScript);
@@ -302,6 +307,7 @@ export function applyConsentPreferences(preferences: TrackingConsentPreferences)
   marketingConsent = preferences.marketing === true;
   websiteAdsConsent = nextWebsiteAdsConsent;
   cleanMetaShareLink();
+  if (!awaitingPolicy()) markLanding(!marketingConsent ? "restricted" : !FB_PIXEL_ID ? "missingPixel" : !metaContextAllowed() ? "unsafeUrl" : "allowed");
   const active = !!currentContext();
   const websiteAdsAllowed = active && websiteAdsConsent && !!ADS_TAG_ID;
   ensureGtag();
@@ -348,6 +354,7 @@ function emitPageView() {
   }
   if (FB_PIXEL_ID && marketingConsent && metaInitialized && lastMarketingView !== key) {
     fbqEvent("track", "PageView");
+    if (metaContextAllowed() && window.fbq) markLanding("queued");
     lastMarketingView = key;
   }
   if ((GA_ID && analyticsConsent) || (FB_PIXEL_ID && marketingConsent)) previousPublicLocation = context.page_location;
