@@ -6,6 +6,7 @@ import express from "express";
 import pg from "pg";
 import { requestEvidence, capture, visitor, device, traffic, token, businessDomain } from "../services/intake-evidence";
 import { maintain, reviewQueue, setReview } from "../services/intake-review";
+import { setMode } from "../../client/src/lib/measurement-mode";
 import { captureUTMParams, intakeVisitHeaders } from "../../client/src/lib/utm";
 import { assertDisposableTestInfrastructure } from "../../scripts/test-infrastructure-guard";
 
@@ -42,7 +43,13 @@ test("consented first touch survives navigation, strips queries and clears on wi
   const meta=traffic(intakeVisitHeaders()["X-Liberty-Visit"]);
   assert.equal(meta.metaClick,true);assert.equal(meta.source,"ig");
   assert.doesNotMatch(JSON.stringify([...map]),/private/);
+  const snapshot=[...map];
   localStorage.getItem=()=>null;
+  assert.deepEqual(intakeVisitHeaders(),{"X-Liberty-Visit-State":"off"});
+  assert.deepEqual([...map],snapshot);
+  setMode("opt-out");
+  assert.equal(traffic(intakeVisitHeaders()["X-Liberty-Visit"]).source,"ig");
+  setMode("opt-in");
   assert.deepEqual(intakeVisitHeaders(),{"X-Liberty-Visit-State":"off"});assert.equal(map.size,0);
 });
 test("loopback HTTP to isolated PostgreSQL, matches, review, backfill and expiry",async()=>{

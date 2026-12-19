@@ -1,6 +1,7 @@
 // Ephemeral eligibility is never saved as an affirmative consent or offline upload permission.
 export type Mode = "opt-in" | "opt-out" | "blocked";
-let mode: Mode = "opt-in";
+let mode: Mode | undefined;
+export function awaitingPolicy() { return mode === undefined && !blocked(); }
 export function browserOptOut() {
   return typeof navigator !== "undefined" && (navigator.doNotTrack === "1" || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true);
 }
