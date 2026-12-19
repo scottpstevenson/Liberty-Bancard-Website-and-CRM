@@ -6,6 +6,7 @@ export function markLanding(stage: Stage) {
   if (!group || Date.now() >= expires || seen.has(stage) || window.location.pathname !== "/payment-processing") return;
   seen.add(stage);
   try {
+    // CSRF_EXEMPT: PUBLIC_FLOW - origin-checked anonymous counters omit cookies and have no account authority.
     void fetch("/landing-check", { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
       mode: "same-origin", keepalive: true, headers: { "X-Landing-Group": group, "X-Landing-Stage": stage }
     }).catch(() => {});
