@@ -16,7 +16,7 @@ import { INTEGRATIONS_META } from "./integrations-content";
 import { INDUSTRIES_HUB } from "./public-industries";
 import { HOME_META } from "./public-home-content";
 import { ABOUT_CONTACT_META } from "./public-contact-content";
-import { PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE } from "./public-overview-pages";
+import { RESTAURANT_REVIEW_PAGE, PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE } from "./public-overview-pages";
 import { FST_TITLE_FULL, FST_DESCRIPTION, FST_KEYWORDS } from "./free-smart-terminal-content";
 import { COMPARE_ENTRIES, RATES_PAGE, BEAT_SQUARE_STRIPE } from "./compare-content";
 import { proofOverviewPage, TESTIMONIAL_SUBMIT_COPY } from "./public-proof";
@@ -47,6 +47,7 @@ const PARTNER_SEO_ROUTE_DEFAULTS: Record<string, SeoRouteDefault> = Object.fromE
 export const SEO_ROUTE_DEFAULTS: Record<string, SeoRouteDefault> = {
   "/": { title: HOME_META.title, description: HOME_META.description, keywords: HOME_META.keywords, ogTemplate: "default", inSitemap: true },
   "/payment-processing": { title: PAYMENT_PROCESSING_PAGE.title, description: PAYMENT_PROCESSING_PAGE.description, keywords: PAYMENT_PROCESSING_PAGE.keywords, ogTemplate: "service", inSitemap: true },
+  "/restaurant-payment-review": { title: RESTAURANT_REVIEW_PAGE.title, description: RESTAURANT_REVIEW_PAGE.description, keywords: RESTAURANT_REVIEW_PAGE.keywords, ogTemplate: "service", inSitemap: false },
   "/pricing-and-programs": { title: PRICING_AND_PROGRAMS_PAGE.title, description: PRICING_AND_PROGRAMS_PAGE.description, keywords: PRICING_AND_PROGRAMS_PAGE.keywords, ogTemplate: "service", inSitemap: true },
   "/get-started": { title: GET_STARTED_PAGE.title, description: "Start your merchant account application or get a free processing review. Three quick paths: upload, calculate, or talk to a human.", ogTemplate: "default", inSitemap: true },
   "/upload-statement": { title: FSR_META.title, description: FSR_META.description, ogTemplate: "service", inSitemap: true },

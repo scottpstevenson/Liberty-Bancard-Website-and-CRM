@@ -472,6 +472,7 @@ function Router() {
         <Route path="/0-percent-processing" component={ZeroPercent} />
         <Route path="/beat-square-stripe" component={BeatSquareStripe} />
         <Route path="/free-smart-terminal" component={FreeSmartTerminal} />
+        <Route path="/restaurant-payment-review" component={PaymentProcessing} />
         <Route path="/payment-processing" component={PaymentProcessing} />
         <Route path="/pricing-and-programs" component={PricingPrograms} />
         <Route path="/about-contact" component={AboutContact} />

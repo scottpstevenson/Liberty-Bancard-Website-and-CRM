@@ -29,7 +29,7 @@ const PENDING_COPY = "Your inquiry is saved and follow-up is pending review. We 
  * General and new-business inquiries, including the compact processing quote request.
  * Both use the same saved-request, attribution and follow-up flow.
  */
-export function GeneralInquiryForm({ variant = "general" }: { variant?: "general" | "processing-quote" }) {
+export function GeneralInquiryForm({ variant = "general", restaurant = false }: { restaurant?: boolean; variant?: "general" | "processing-quote" }) {
   const quote = variant === "processing-quote";
   const prefix = quote ? "processing-quote" : "inquiry";
   const FormHeading = quote ? "h2" : "h3";
@@ -44,7 +44,7 @@ export function GeneralInquiryForm({ variant = "general" }: { variant?: "general
     mode: "general_inquiry" as const,
     ...personPayload(person),
     intent: quote ? "processing" : intent,
-    ...(note.trim() ? { note: note.trim() } : {}),
+    ...(restaurant ? { note: "Restaurant processing statement review requested." } : note.trim() ? { note: note.trim() } : {}),
     ...inquiryAttribution(),
   });
 
@@ -62,7 +62,7 @@ export function GeneralInquiryForm({ variant = "general" }: { variant?: "general
       // Once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
         trackFormSubmission("general_inquiry_submission");
-        trackConversion("general_inquiry_submission", undefined, outcome.receipt);
+        trackConversion("general_inquiry_submission", undefined, outcome.receipt, outcome.pendingReview ? undefined : outcome.metaLeadTicket);
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {
@@ -99,11 +99,11 @@ export function GeneralInquiryForm({ variant = "general" }: { variant?: "general
       data-testid={quote ? "form-processing-quote" : "form-general-inquiry"}
     >
       <div>
-        <FormHeading id={`${prefix}-heading`} className="public-h3" data-testid="inquiry-form-heading">{quote ? "Request a processing quote" : "Send us a short inquiry"}</FormHeading>
-        <p className="public-body public-secondary mt-1">{quote ? "We’ll talk through pricing and options." : "No statement, bank detail or application is needed to start a conversation."}</p>
+        <FormHeading id={`${prefix}-heading`} className="public-h3" data-testid="inquiry-form-heading">{restaurant ? "Get a free statement review" : quote ? "Request a processing quote" : "Send us a short inquiry"}</FormHeading>
+        <p className="public-body public-secondary mt-1">{restaurant ? "No upload needed. We’ll email you to arrange the review." : quote ? "We’ll talk through pricing and options." : "No statement, bank detail or application is needed to start a conversation."}</p>
       </div>
 
-      <InquiryPersonFields prefix={prefix} value={person} onChange={setPerson} errors={errors} showTextConsent={!quote} />
+      <InquiryPersonFields prefix={prefix} value={person} onChange={setPerson} errors={errors} hidePhone={restaurant} showTextConsent={!quote} />
       {!quote && (
         <>
           <InquirySelectField prefix={prefix} name="intent" label="What would you like to discuss?" required value={intent} onChange={setIntent} error={errors.intent}
@@ -133,7 +133,7 @@ export function GeneralInquiryForm({ variant = "general" }: { variant?: "general
       {submitError ? <p role="alert" className="text-sm text-destructive" data-testid="inquiry-submit-error">{submitError}</p> : null}
 
       <Button type="submit" size="lg" className="public-cta public-form-action w-full" style={{ minHeight: "var(--public-action-height, 3.25rem)" }} disabled={intake.submitting} data-testid="button-inquiry-submit">
-        {intake.submitting ? "Sending your inquiry…" : quote ? "Request my quote" : "Send inquiry"}
+        {intake.submitting ? "Sending your inquiry…" : restaurant ? "Request my free review" : quote ? "Request my quote" : "Send inquiry"}
       </Button>
       {!quote && <p className="text-center text-sm text-muted-foreground">
         Ready to apply? <Link href="/merchant-application" className="underline" data-testid="link-inquiry-application">Start the secure application</Link>.

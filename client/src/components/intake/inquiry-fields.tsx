@@ -175,17 +175,18 @@ interface PersonFieldsProps {
   onChange: (next: InquiryPersonValue) => void;
   errors: InquiryErrors;
   showTextConsent?: boolean;
+  hidePhone?: boolean;
 }
 
 /** Business name*, Your name*, Email*, Phone (optional) and the separate, unchecked, optional text-message permission. */
-export function InquiryPersonFields({ prefix, value, onChange, errors, showTextConsent = true }: PersonFieldsProps) {
+export function InquiryPersonFields({ prefix, value, onChange, errors, hidePhone = false, showTextConsent = true }: PersonFieldsProps) {
   const set = <K extends keyof InquiryPersonValue>(key: K, next: InquiryPersonValue[K]) => onChange({ ...value, [key]: next });
   return (
     <>
       <InquiryTextField prefix={prefix} name="businessName" label="Business name" required value={value.businessName} onChange={(v) => set("businessName", v)} error={errors.businessName} autoComplete="organization" maxLength={160} />
       <InquiryTextField prefix={prefix} name="name" label="Your name" required value={value.name} onChange={(v) => set("name", v)} error={errors.name} autoComplete="name" maxLength={120} />
       <InquiryTextField prefix={prefix} name="email" label="Email" required type="email" value={value.email} onChange={(v) => set("email", v)} error={errors.email} autoComplete="email" maxLength={160} />
-      <InquiryTextField prefix={prefix} name="phone" label="Phone" optional type="tel" value={value.phone} onChange={(v) => set("phone", v)} error={errors.phone} autoComplete="tel" maxLength={40} />
+      {!hidePhone && <InquiryTextField prefix={prefix} name="phone" label="Phone" optional type="tel" value={value.phone} onChange={(v) => set("phone", v)} error={errors.phone} autoComplete="tel" maxLength={40} />}
       {showTextConsent && <div>
         <PewcCheckbox id={`${prefix}-pewcConsent`} checked={value.pewcConsent} onCheckedChange={(checked) => set("pewcConsent", checked)} />
         {errors.pewcConsent ? <p role="alert" className="mt-1 text-sm text-destructive" data-testid={`${prefix}-pewcConsent-error`}>{errors.pewcConsent}</p> : null}

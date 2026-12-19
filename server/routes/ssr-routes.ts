@@ -11,7 +11,7 @@ import { getIndustriesHubHtml } from "../ssr/industries-hub";
 import { getOverviewPageHtml } from "../ssr/overview-pages";
 import { getAboutContactHtml } from "../ssr/about-contact";
 import { registerPartnerPageRoutes } from "./partner-pages";
-import { PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE } from "../../shared/public-overview-pages";
+import { RESTAURANT_REVIEW_PAGE, PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE } from "../../shared/public-overview-pages";
 import { ABOUT_CONTACT_PATH } from "../../shared/public-contact-content";
 import {
   getUploadStatementHtml,
@@ -167,7 +167,7 @@ export function registerSsrRoutes(app: Express) {
     res.send(html);
   });
 
-  for (const page of [PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE]) {
+  for (const page of [RESTAURANT_REVIEW_PAGE, PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE]) {
     app.get(page.path, (_req, res) => {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", PAGE_CACHE);

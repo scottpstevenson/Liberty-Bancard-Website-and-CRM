@@ -248,4 +248,25 @@ export const PRICING_AND_PROGRAMS_PAGE: OverviewPage = {
   },
 };
 
-export const OVERVIEW_PAGES: readonly OverviewPage[] = [PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE];
+export const RESTAURANT_REVIEW_PAGE: OverviewPage = {
+  path: "/restaurant-payment-review",
+  shortTitle: "Restaurant Card Processing Statement Review",
+  title: "Restaurant Card Processing Statement Review | Liberty Bancard",
+  description: "See how card fees add up across dine-in, takeout and online orders. Ask Liberty Bancard for a free restaurant processing statement review.",
+  keywords: "restaurant payment processing, restaurant statement review",
+  breadcrumbLabel: "Restaurant statement review",
+  h1: "What do card fees cost your restaurant?",
+  intro: "A quoted rate only tells part of the story. We’ll break down your monthly statement so you can see what you pay on top of network fees.",
+  sections: [{
+    id: "restaurant-fees", heading: "What we’ll check together", layout: "cards",
+    items: [
+      { title: "Dine-in and takeout", body: "Compare the way you take cards tableside, at the counter and online with the charges on your statement." },
+      { title: "Markup and monthly fees", body: "Separate processor markup from network costs, then look for recurring charges for equipment or software." },
+      { title: "Your current POS", body: "Talk through tips, split checks and online orders before you consider changing how you take payments." }
+    ]
+  }],
+  closing: {heading: "Have a question about a charge?", body: "Keep your statement handy for the conversation. Please leave account numbers out of your inquiry.",
+    primary: {label: "Request a review", href: "#restaurant-review"}, secondary: {label: "Explore processing", href: "/payment-processing"} }
+};
+
+export const OVERVIEW_PAGES: readonly OverviewPage[] = [PAYMENT_PROCESSING_PAGE, PRICING_AND_PROGRAMS_PAGE, RESTAURANT_REVIEW_PAGE];

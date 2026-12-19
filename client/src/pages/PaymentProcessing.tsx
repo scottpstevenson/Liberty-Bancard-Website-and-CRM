@@ -1,3 +1,4 @@
+import { useLocation } from "wouter";
 import { Phone } from "lucide-react";
 import { SEO } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
@@ -6,11 +7,13 @@ import { OverviewPageView } from "@/components/public/OverviewPageView";
 import { GeneralInquiryForm } from "@/components/intake/GeneralInquiryForm";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { PHONE_NUMBER, PHONE_TEL } from "@/lib/constants";
-import { PAYMENT_PROCESSING_PAGE } from "@shared/public-overview-pages";
+import { RESTAURANT_REVIEW_PAGE, PAYMENT_PROCESSING_PAGE } from "@shared/public-overview-pages";
 
 /** Overview page; copy lives in shared/public-overview-pages.ts and is shared with the server renderer. */
 export default function PaymentProcessing() {
-  const page = PAYMENT_PROCESSING_PAGE;
+  const [location] = useLocation();
+  const restaurant = location === RESTAURANT_REVIEW_PAGE.path;
+  const page = restaurant ? RESTAURANT_REVIEW_PAGE : PAYMENT_PROCESSING_PAGE;
   return (
     <div className="min-h-screen flex flex-col font-body overflow-x-hidden">
       <SEO
@@ -23,8 +26,8 @@ export default function PaymentProcessing() {
       <Navbar />
       <main className="marketing-surface flex-grow pt-[var(--public-header-height)] md:pt-24 dock-clearance-main md:pb-0">
         <OverviewPageView page={page} heroAside={
-          <div className="min-w-0 rounded-[var(--public-radius-card,1rem)] border-t-4 border-primary">
-            <GeneralInquiryForm variant="processing-quote" />
+          <div id={restaurant ? "restaurant-review" : undefined} className="scroll-mt-28 min-w-0 rounded-[var(--public-radius-card,1rem)] border-t-4 border-primary">
+            <GeneralInquiryForm key={page.path} restaurant={restaurant} variant="processing-quote" />
             <a
               href={PHONE_TEL}
               onClick={() => { void trackPhoneCallClick({ sourcePage: page.path }); }}
