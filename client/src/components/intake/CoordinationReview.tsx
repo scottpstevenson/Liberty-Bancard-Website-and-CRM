@@ -9,7 +9,7 @@ type Entry = Example & {
   received:string; domain:string|null; reviewed:boolean; reviewedAt:string|null;
   hosts:string[]; dnsChecked:string|null;
   matches:{label:string;count:number;examples:Example[]}[];
-  facts:{via:string;category?:string;os?:string;browser?:string;source?:string;medium?:string;
+  facts:{via:string;collection?:string;category?:string;os?:string;browser?:string;source?:string;medium?:string;
     campaign?:string;landing?:string;referrer?:string;googleClick?:boolean;metaClick?:boolean;microsoftClick?:boolean};
 };
 const key="/api/intake-center/coordination";
@@ -53,6 +53,7 @@ export function CoordinationReview(){
         <h3 className="font-semibold"><RecordLink row={row}/> · {new Date(row.received).toLocaleString()}</h3>
         <p>{row.receipt} · {row.domain || "Domain unknown"} · {row.hosts.join(", ") || (row.dnsChecked?"No public address found":"Hosting unknown")}</p>
         {row.matches.map(m=><p key={m.label}><strong>{m.label} ({m.count})</strong> {m.examples.map(x=><span key={x.receipt}> · <RecordLink row={x}/></span>)}</p>)}
+        <p>Attribution · {f.collection || "Collection status unavailable"}</p>
         <p>Visitor IP · {f.via} | Device · {[f.category,f.os,f.browser].filter(Boolean).join(" / ") || "Unknown"}</p>
         <p>Campaign evidence · {source||"Unknown"} | Referrer · {f.referrer||"Unknown"} | Landing · {f.landing||"Unknown"}</p>
         {row.reviewedAt && <p>Last reviewed {new Date(row.reviewedAt).toLocaleString()}</p>}

@@ -1,4 +1,4 @@
-import { requestEvidence } from "../services/intake-evidence";
+import { intakeProxyPath, requestEvidence } from "../services/intake-evidence";
 import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
 import {z} from 'zod';
@@ -12,7 +12,7 @@ export function registerIntakeCenterRoutes(app:Express){
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
  app.get('/api/intake-center/coordination/check',requireRole('admin','manager'),(req,res)=>{
    const {facts}=requestEvidence(req);
-   res.json({via:facts.via, proxyConfigured:!!process.env.INTAKE_PROXY_PATH,
+   res.json({via:facts.via, proxyConfigured:!!intakeProxyPath(),
      device:[facts.category,facts.os,facts.browser].join(' / '),
      sourceReceived:facts.source==='liberty_check' && facts.medium==='diagnostic' && facts.campaign==='review_queue'});
  });

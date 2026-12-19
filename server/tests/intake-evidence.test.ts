@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import express from "express";
 import pg from "pg";
-import { capture, visitor, device, traffic, token, businessDomain } from "../services/intake-evidence";
+import { requestEvidence, capture, visitor, device, traffic, token, businessDomain } from "../services/intake-evidence";
 import { maintain, reviewQueue, setReview } from "../services/intake-review";
 import { captureUTMParams, intakeVisitHeaders } from "../../client/src/lib/utm";
 import { assertDisposableTestInfrastructure } from "../../scripts/test-infrastructure-guard";
@@ -26,7 +26,7 @@ test("only the trusted suffix establishes the client",()=>{
 test("consented first touch survives navigation, strips queries and clears on withdrawal",()=>{
   const map=new Map<string,string>();
   Object.assign(globalThis,{sessionStorage:{getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>map.set(k,v),removeItem:(k:string)=>map.delete(k)},
-    localStorage:{getItem:()=>JSON.stringify({analytics:true,marketing:true})},
+    localStorage:{getItem:(k:string)=>k==="lb_cookie_consent"?"custom":JSON.stringify({analytics:true,marketing:true,adsWebsiteMeasurement:true})},
     document:{referrer:"https://www.google.com/search?q=secret"},window:{location:{pathname:"/",search:"?utm_source=google&utm_medium=cpc&gclid=private"}}});
   captureUTMParams();
   window.location.pathname="/about-contact";window.location.search="?utm_source=second";
@@ -34,8 +34,16 @@ test("consented first touch survives navigation, strips queries and clears on wi
   const f=traffic(header);
   assert.equal(f.source,"google");assert.equal(f.googleClick,true);assert.equal(f.referrer,"google.com");assert.equal(f.landing,"/");assert.ok(f.session);
   assert.doesNotMatch(header,/private|secret/);
+  assert.doesNotMatch(JSON.stringify([...map]),/private/);
+  map.clear();
+  window.location.pathname="/payment-processing";window.location.search="?utm_source=ig&utm_medium=paid_social&fbclid=private";
+  captureUTMParams();
+  window.location.pathname="/upload-statement";window.location.search="";
+  const meta=traffic(intakeVisitHeaders()["X-Liberty-Visit"]);
+  assert.equal(meta.metaClick,true);assert.equal(meta.source,"ig");
+  assert.doesNotMatch(JSON.stringify([...map]),/private/);
   localStorage.getItem=()=>null;
-  assert.deepEqual(intakeVisitHeaders(),{});assert.equal(map.size,0);
+  assert.deepEqual(intakeVisitHeaders(),{"X-Liberty-Visit-State":"off"});assert.equal(map.size,0);
 });
 test("loopback HTTP to isolated PostgreSQL, matches, review, backfill and expiry",async()=>{
   await assertDisposableTestInfrastructure({operation:"intake evidence"});
@@ -84,4 +92,28 @@ test("loopback HTTP to isolated PostgreSQL, matches, review, backfill and expiry
     await maintain(pool,async()=>[]);
     assert.equal((await reviewQueue(pool)).length,2);
   } finally {server.close();await q("ROLLBACK");await pool.end();}
+});
+
+test("deployed intake trusts only the observed chain and respects privacy",()=>{
+  const env={...process.env};
+  try {
+    delete process.env.INTAKE_PROXY_PATH;
+    process.env.REPLIT_DEPLOYMENT="1";
+    const chain="8.8.8.8,34.111.179.208,35.191.1.2";
+    const req=request(chain);
+    assert.equal(requestEvidence(req).networkToken,token("network","8.8.8.8"));
+    assert.equal(requestEvidence(request("1.1.1.1,"+chain)).networkToken,null);
+    assert.equal(requestEvidence(req).facts.collection,"Visit header missing");
+    req.headers["x-liberty-visit"]=encodeURIComponent(JSON.stringify({consent:true,source:"google"}));
+    req.headers.dnt="1";
+    assert.equal(requestEvidence(req).facts.source,undefined);
+    assert.equal(requestEvidence(req).facts.collection,"Privacy signal");
+    delete req.headers.dnt;
+    req.headers["x-liberty-visit-state"]="off";
+    assert.equal(requestEvidence(req).facts.collection,"Optional tracking off");
+  } finally {
+    process.env.INTAKE_PROXY_PATH=env.INTAKE_PROXY_PATH;
+    if(env.REPLIT_DEPLOYMENT===undefined) delete process.env.REPLIT_DEPLOYMENT;
+    else process.env.REPLIT_DEPLOYMENT=env.REPLIT_DEPLOYMENT;
+  }
 });

@@ -34,8 +34,8 @@ export interface UTMParams {
 
 function consent() {
   if (blocked()) return { analytics: false, marketing: false, adsMeasurement: false };
-  if (defaultMeasurement()) return { analytics: true, marketing: true, adsMeasurement: false };
-  try { if (!["all", "custom"].includes(localStorage.getItem("lb_cookie_consent") || "")) return { analytics:false, marketing:false, adsMeasurement:false }; const p = JSON.parse(localStorage.getItem("lb_cookie_prefs") || "{}"); return { analytics: p.analytics === true, marketing: p.marketing === true, adsMeasurement: p.adsMeasurement === true }; }
+  if (defaultMeasurement()) return { analytics: true, marketing: true, adsWebsiteMeasurement:true, adsMeasurement: false };
+  try { if (!["all", "custom"].includes(localStorage.getItem("lb_cookie_consent") || "")) return { analytics:false, marketing:false, adsMeasurement:false }; const p = JSON.parse(localStorage.getItem("lb_cookie_prefs") || "{}"); return { analytics: p.analytics === true, marketing: p.marketing === true, adsWebsiteMeasurement:p.adsWebsiteMeasurement === true, adsMeasurement: p.adsMeasurement === true }; }
   catch { return { analytics: false, marketing: false, adsMeasurement: false }; }
 }
 function read(key: string) { try { return sessionStorage.getItem(key); } catch { return null; } }
@@ -77,10 +77,28 @@ export function captureUTMParams(): void {
   }
   if (!read(LANDING_PAGE_KEY)) write(LANDING_PAGE_KEY, window.location.pathname);
   if (!allowed.marketing) { remove(CLICK_IDS_KEY); return; }
-  if (!allowed.adsMeasurement) remove(CLICK_IDS_KEY);
-  const ids:Record<string,string|boolean>={};
-  if (allowed.adsMeasurement) for(const key of ['gclid','gbraid','wbraid']){const value=params.get(key);if(value&&/^[A-Za-z0-9_-]{1,500}$/.test(value))ids[key]=value;}
-  if(Object.keys(ids).length || params.has('fbclid') || params.has('msclkid'))write(CLICK_IDS_KEY,JSON.stringify({...ids,gclidPresent:!!ids.gclid,fbclidPresent:params.has('fbclid'),msclkidPresent:params.has('msclkid')}));
+  // Keep only presence across navigation unless offline sharing is separately enabled.
+  const valid = (key:string) => /^[A-Za-z0-9_-]{1,500}$/.test(params.get(key) || "");
+  const google = ["gclid","gbraid","wbraid"].filter(valid);
+  const googleAllowed = allowed.adsWebsiteMeasurement || allowed.adsMeasurement;
+  const ids:Record<string,string|boolean> = {};
+  if (googleAllowed && google.length) {
+    ids.gclidPresent = true;
+    if (allowed.adsMeasurement) for (const key of google) ids[key] = params.get(key)!;
+  } else if (valid("fbclid")) ids.fbclidPresent = true;
+  else if (valid("msclkid")) ids.msclkidPresent = true;
+  else {
+    try {
+      const previous = JSON.parse(read(CLICK_IDS_KEY) || "{}");
+      if (googleAllowed && previous.gclidPresent === true) ids.gclidPresent = true;
+      if (allowed.adsMeasurement) for (const key of ["gclid","gbraid","wbraid"])
+        if (typeof previous[key] === "string" && /^[A-Za-z0-9_-]{1,500}$/.test(previous[key])) ids[key]=previous[key];
+      if (previous.fbclidPresent === true) ids.fbclidPresent = true;
+      if (previous.msclkidPresent === true) ids.msclkidPresent = true;
+    } catch { /* Discard malformed storage. */ }
+  }
+  if (Object.keys(ids).length) write(CLICK_IDS_KEY, JSON.stringify(ids));
+  else remove(CLICK_IDS_KEY);
 }
 
 export function getStoredUTMParams(): UTMParams {
@@ -164,7 +182,7 @@ export function intakeVisitHeaders(): Record<string,string> {
   try {
     const current = getStoredUTMParams();
     const allowed = consent();
-    if (!allowed.analytics && !allowed.marketing) return {};
+    if (!allowed.analytics && !allowed.marketing) return { "X-Liberty-Visit-State":"off" };
     const first = getFirstTouchUTMParams();
     return { "X-Liberty-Visit": encodeURIComponent(JSON.stringify({
       consent: true, session: allowed.analytics ? read("lb_intake_session") : null,
