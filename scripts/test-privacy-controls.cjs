@@ -20,6 +20,35 @@ const code = req("esbuild").buildSync({
   },
 }).outputFiles[0].text;
 (async () => {
+  for (const [query, mode, expected] of [
+    ["igsh=private&igsh=second&utm_source=ig&fbclid=example", "opt-out", true],
+    ["igshid=private&utm_source=ig", "opt-out", true],
+    ["mibextid=private&utm_source=fb", "opt-out", true],
+    ["igsh=private&token=secret", "opt-out", false],
+    ["igsh=private&extra=unknown", "opt-out", false],
+    ["igsh=private&utm_source=me%40example.org", "opt-out", false],
+    ["igsh=private", "blocked", false],
+    ["igsh=private", "opt-in", false],
+  ]) {
+    const { window: w } = new JSDOM('<script></script><div id="app"></div>', {
+      url: "https://libertybancard.com/payment-processing?" + query,
+      runScripts: "outside-only",
+    });
+    w.history.replaceState({ keep: 1 }, "", w.location.href);
+    const views = [];
+    w.fbq = (_, event) => { if (event === "PageView") views.push(w.location.href); };
+    w.fetch = async () => ({ ok: true, json: async () => ({ mode }) });
+    w.eval(code);
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(views.length, expected ? 1 : 0, query);
+    assert.equal(w.history.state.keep, 1);
+    if (expected) {
+      assert.doesNotMatch(views[0], /private|igsh|mibextid|second/);
+      assert.match(views[0], /utm_source=/);
+      if (query.includes("fbclid")) assert.match(views[0], /fbclid=example/);
+    } else assert.equal(w.location.search, "?" + query);
+    w.close();
+  }
   for (const mode of ["opt-out", "opt-in", "blocked", "error"]) {
     const { window: w } = new JSDOM(
       '<html><head><meta name="liberty-chat" content="available"><script></script></head><body><div id="app"></div></body></html>',

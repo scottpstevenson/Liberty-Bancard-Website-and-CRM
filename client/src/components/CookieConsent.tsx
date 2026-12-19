@@ -11,6 +11,7 @@ import { setPublicOverlayFlag } from "@/lib/public-overlay";
 export function CookieConsent() {
   const [location] = useLocation();
   const [visible, setVisible] = useState(false);
+  const [details, setDetails] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
   const [prefs, setPrefs] = useState<CookieConsentPreferences>(() => getStoredCookieConsent().preferences);
 
@@ -129,18 +130,25 @@ export function CookieConsent() {
   };
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-[9999] p-4" data-testid="cookie-consent-banner">
-      <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg">
+    <div className="fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]" data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
+      <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3 max-sm:relative">
         <div className="flex items-start gap-3">
-          <Shield className="w-5 h-5 text-primary mt-0.5 shrink-0" />
-          <div className="flex-1 space-y-3">
+          <Shield className="w-5 h-5 text-primary mt-0.5 shrink-0 max-sm:hidden" />
+          <div className="flex-1 min-w-0 space-y-3 max-sm:space-y-2">
             {blocked() ? (
-              <p className="text-sm">Your browser’s privacy signal is active. Optional tracking is off.</p>
+              <p className="text-sm pr-9">Your browser’s privacy signal is active. Optional tracking is off.</p>
             ) : !showPrefs ? (
               <>
                 <div>
-                  <p className="text-sm font-medium text-foreground mb-1">Privacy choices</p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <p className="hidden sm:block text-sm font-medium text-foreground mb-1">Privacy choices</p>
+                  <div className="sm:hidden pr-8 text-xs leading-4">
+                    {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and ad data sharing.{" "}
+                    <button type="button" className="underline font-medium min-h-6" aria-expanded={details}
+                      aria-controls="privacy-disclosure" onClick={() => setDetails(!details)}>
+                      {details ? "Less" : "Details"}
+                    </button>
+                  </div>
+                  <p id="privacy-disclosure" className={`text-xs text-muted-foreground leading-relaxed ${details ? "mt-2" : "hidden sm:block"}`}>
                     {automatic
                       ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
                       : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
@@ -150,22 +158,22 @@ export function CookieConsent() {
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button className="min-h-11" size="sm" onClick={acceptAll} data-testid="button-cookie-accept">
+                <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-1">
+                  <Button className="min-h-11 max-sm:px-1" size="sm" onClick={acceptAll} data-testid="button-cookie-accept">
                     Accept All
                   </Button>
-                  <Button className="min-h-11" size="sm" onClick={rejectNonEssential} data-testid="button-cookie-reject">
+                  <Button className="min-h-11 max-sm:px-1 max-sm:whitespace-normal max-sm:leading-4" size="sm" onClick={rejectNonEssential} data-testid="button-cookie-reject">
                     {automatic ? "Opt out" : "Reject Non-Essential"}
                   </Button>
-                  <Button className="min-h-11" size="sm" variant="ghost" onClick={() => setShowPrefs(true)} data-testid="button-cookie-manage">
-                    <Settings className="w-3.5 h-3.5 mr-1" />
+                  <Button className="min-h-11 max-sm:px-2" size="sm" variant="ghost" onClick={() => setShowPrefs(true)} data-testid="button-cookie-manage">
+                    <Settings className="w-3.5 h-3.5 mr-1 max-sm:hidden" />
                     Preferences
                   </Button>
                 </div>
               </>
             ) : (
               <>
-                <p className="text-sm font-medium text-foreground">Cookie Preferences</p>
+                <p className="text-sm font-medium text-foreground pr-9">Cookie Preferences</p>
                 <div className="space-y-2">
                   {([
                     { key: "necessary" as const, label: "Strictly Necessary", desc: "Required for the website to function. Cannot be disabled.", locked: true },
@@ -205,7 +213,7 @@ export function CookieConsent() {
               </>
             )}
           </div>
-          <button onClick={rejectNonEssential} className="text-muted-foreground hover:text-foreground -m-2 flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
+          <button onClick={rejectNonEssential} className="max-sm:absolute max-sm:right-0 max-sm:top-0 max-sm:m-0 text-muted-foreground hover:text-foreground -m-2 flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
             <X className="w-4 h-4" />
           </button>
         </div>

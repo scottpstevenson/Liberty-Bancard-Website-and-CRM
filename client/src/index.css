@@ -780,3 +780,12 @@ html[data-public-overlay~="conversion"]:not([data-public-chat-active]) chat-widg
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* Keep the mobile keyboard and focused quote fields clear. No consent decision is made. */
+@media (max-width: 639px) {
+  html[data-public-overlay~="field"] [data-testid="cookie-consent-banner"][data-compact="true"] {
+    display: none;
+  }
+  html[data-public-overlay~="consent"] { scroll-padding-bottom: 10rem; }
+  body:has([data-testid="cookie-consent-banner"]) { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
+}
