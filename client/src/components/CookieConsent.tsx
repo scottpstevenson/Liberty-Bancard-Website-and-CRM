@@ -143,7 +143,7 @@ export function CookieConsent() {
                   <p className="hidden sm:block text-sm font-medium text-foreground mb-1">Privacy choices</p>
                   <div className="sm:hidden pr-8 text-xs leading-4">
                     {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and ad data sharing.{" "}
-                    <button type="button" className="underline font-medium min-h-6" aria-expanded={details}
+                    <button type="button" className="underline font-medium min-h-11 min-w-11" aria-expanded={details}
                       aria-controls="privacy-disclosure" onClick={() => setDetails(!details)}>
                       {details ? "Less" : "Details"}
                     </button>
