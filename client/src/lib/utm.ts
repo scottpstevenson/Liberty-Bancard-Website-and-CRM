@@ -1,3 +1,4 @@
+import { discoverySource } from "@shared/discovery-source";
 import { awaitingPolicy, blocked, defaultMeasurement } from "./measurement-mode";
 import { adsMeasurementKey } from "./ads-measurement-consent";
 import { publicTrackingContext, safeCampaignValue } from "@shared/public-tracking-context";
@@ -53,6 +54,14 @@ function readCampaignFields(get: (query: string, field: string) => unknown): UTM
   return fields;
 }
 
+function externalHost() {
+  try {
+    const ref = new URL(document.referrer);
+    if (/^https?:$/.test(ref.protocol) && ref.hostname !== window.location.hostname) return ref.hostname;
+  } catch { /* No usable referrer. */ }
+  return "";
+}
+
 export function captureUTMParams(): void {
   const allowed = consent();
   if (!allowed.analytics && !allowed.marketing) {
@@ -70,19 +79,12 @@ export function captureUTMParams(): void {
   if (!publicTrackingContext(window.location.pathname)) return;
   if (allowed.analytics && !read("lb_intake_session") && globalThis.crypto?.randomUUID)
     write("lb_intake_session", globalThis.crypto.randomUUID());
-  if (read("lb_intake_referrer") === null) {
-    let host = "";
-    try {
-      const ref = new URL(document.referrer);
-      if (/^https?:$/.test(ref.protocol) && ref.hostname !== window.location.hostname) host = ref.hostname;
-    } catch { /* Missing referrer stays unknown. */ }
-    write("lb_intake_referrer", host);
-  }
+  if (read("lb_intake_referrer") === null) write("lb_intake_referrer", externalHost());
   const params = new URLSearchParams(window.location.search);
   const touch = readCampaignFields((query) => params.get(query));
-  if (Object.keys(touch).length) {
+  if (touch.utmSource || (!read(UTM_STORAGE_KEY) && Object.keys(touch).length)) {
     write(UTM_STORAGE_KEY, JSON.stringify(touch));
-    if (!read(FIRST_TOUCH_KEY)) write(FIRST_TOUCH_KEY, JSON.stringify(touch));
+    if (touch.utmSource && !read(FIRST_TOUCH_KEY)) write(FIRST_TOUCH_KEY, JSON.stringify(touch));
   }
   if (!read(LANDING_PAGE_KEY)) write(LANDING_PAGE_KEY, window.location.pathname);
   if (!allowed.marketing) { remove(CLICK_IDS_KEY); return; }
@@ -187,18 +189,31 @@ export function buildAttributedBookingUrl(baseUrl: string, context: BookingUrlCo
   }
 }
 
-export function intakeVisitHeaders(): Record<string,string> {
+export function intakeVisitHeaders(answer?: string): Record<string,string> {
+  const reported = discoverySource(answer);
+  const headers: Record<string,string> = reported ? { "X-Liberty-Reported-Source": reported } : {};
   try {
     const current = getStoredUTMParams();
     const allowed = consent();
-    if (!allowed.analytics && !allowed.marketing) return { "X-Liberty-Visit-State":"off" };
+    if (!allowed.analytics && !allowed.marketing) return { ...headers, "X-Liberty-Visit-State":"off" };
     const first = getFirstTouchUTMParams();
-    return { "X-Liberty-Visit": encodeURIComponent(JSON.stringify({
+    // If storage is unavailable, use only the current approved public route.
+    const storageMissing = !read(LANDING_PAGE_KEY);
+    const here = storageMissing && publicTrackingContext(window.location.pathname);
+    const query = new URLSearchParams(here ? window.location.search : "");
+    const latest = here ? readCampaignFields(key => query.get(key)) : current;
+    const click = (key: string) => allowed.marketing && /^[A-Za-z0-9_-]{1,500}$/.test(query.get(key) || "");
+    return { ...headers, "X-Liberty-Visit": encodeURIComponent(JSON.stringify({
       consent: true, session: allowed.analytics ? read("lb_intake_session") : null,
-      landing: current.landingPage, referrer: read("lb_intake_referrer"),
-      source: first.utmSource, medium: first.utmMedium, campaign: first.utmCampaign,
-      googleClick: Boolean(current.gclidPresent || current.gbraid || current.wbraid),
-      metaClick: current.fbclidPresent, microsoftClick: current.msclkidPresent,
+      landing: current.landingPage || (here ? window.location.pathname : undefined), storageMissing,
+      referrer: read("lb_intake_referrer") ?? (here ? externalHost() : undefined),
+      source: first.utmSource ?? latest.utmSource,
+      medium: first.utmSource ? first.utmMedium : latest.utmMedium,
+      campaign: first.utmSource ? first.utmCampaign : latest.utmCampaign,
+      latestSource: latest.utmSource, latestMedium: latest.utmMedium, latestCampaign: latest.utmCampaign,
+      googleClick: Boolean(current.gclidPresent || current.gbraid || current.wbraid ||
+        ((allowed.adsWebsiteMeasurement || allowed.adsMeasurement) && ["gclid","gbraid","wbraid"].some(click))),
+      metaClick: current.fbclidPresent || click("fbclid"), microsoftClick: current.msclkidPresent || click("msclkid"),
     })) };
-  } catch { return {}; }
+  } catch { return headers; }
 }

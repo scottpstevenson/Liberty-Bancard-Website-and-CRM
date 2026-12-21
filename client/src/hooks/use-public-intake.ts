@@ -1,3 +1,4 @@
+import { useDiscoverySource } from "./use-discovery-source";
 import { useCallback, useEffect, useState } from "react";
 import {
   checkIntakeStatus, checkStatementStatus, claimStatementAnalytics, classifyStatementResponse, clearIntent,
@@ -20,6 +21,7 @@ export type PublicIntakeState =
  */
 export function usePublicIntake(form: IntakeForm, path: string) {
   const [state, setState] = useState<PublicIntakeState>({ phase: "idle" });
+  const { field: sourceField, answer } = useDiscoverySource();
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState<string | null>(null);
 
@@ -43,7 +45,7 @@ export function usePublicIntake(form: IntakeForm, path: string) {
   const submit = useCallback(async (payload: Record<string, unknown>) => {
     setCheckNote(null);
     setState({ phase: "submitting" });
-    return apply(await submitPublicIntake(form, path, payload));
+    return apply(await submitPublicIntake(form, path, payload, answer.current?.value));
   }, [apply, form, path]);
 
   const check = useCallback(async () => {
@@ -66,7 +68,7 @@ export function usePublicIntake(form: IntakeForm, path: string) {
     setState((current) => (current.phase === "saved" ? { phase: "idle" } : current));
   }, [form]);
 
-  return { state, submit, check, dismiss, acknowledgeSaved, checking, checkNote, submitting: state.phase === "submitting" };
+  return { sourceField, state, submit, check, dismiss, acknowledgeSaved, checking, checkNote, submitting: state.phase === "submitting" };
 }
 
 export type StatementUploadState =
@@ -87,6 +89,7 @@ export type StatementUploadState =
  */
 export function usePublicStatementUpload() {
   const [state, setState] = useState<StatementUploadState>({ phase: "idle" });
+  const { field: sourceField, answer } = useDiscoverySource();
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState<string | null>(null);
 
@@ -126,7 +129,7 @@ export function usePublicStatementUpload() {
     formData.append("statementFile", file);
     const sent = await sendStatementUpload(formData, intent.key, (percent) => {
       setState(percent >= 100 ? { phase: "confirming" } : { phase: "uploading", percent });
-    });
+    }, answer.current?.value);
     const outcome: StatementOutcome = sent ? classifyStatementResponse(sent.status, sent.text) : { kind: "unresolved", receipt: intent.receipt, reason: "network" };
     recordStatementOutcome(intent, outcome);
     return apply(outcome);
@@ -152,5 +155,5 @@ export function usePublicStatementUpload() {
 
   const dismiss = useCallback(() => { clearStatementIntent(); setCheckNote(null); setState({ phase: "idle" }); }, []);
 
-  return { state, submit, check, dismiss, checking, checkNote, busy: state.phase === "uploading" || state.phase === "confirming" };
+  return { sourceField, state, submit, check, dismiss, checking, checkNote, busy: state.phase === "uploading" || state.phase === "confirming" };
 }

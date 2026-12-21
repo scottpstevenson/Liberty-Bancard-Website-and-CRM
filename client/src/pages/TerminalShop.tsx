@@ -1,3 +1,4 @@
+import { useDiscoverySource } from "@/hooks/use-discovery-source";
 import { intakeVisitHeaders } from "@/lib/utm";
 import { PublicImage } from "@/components/public/PublicImage";
 import type { PublicImageId } from "@/lib/public-imagery";
@@ -236,6 +237,7 @@ interface CartItem {
 type CheckoutStep = "browse" | "cart" | "info" | "confirm";
 
 export default function TerminalShop() {
+  const discovery = useDiscoverySource();
   const { toast } = useToast();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [step, setStep] = useState<CheckoutStep>("browse");
@@ -314,7 +316,7 @@ export default function TerminalShop() {
       idempotencyKeyRef.current ??= crypto.randomUUID();
       const response = await fetch("/api/equipment-order", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...intakeVisitHeaders(), "Idempotency-Key": idempotencyKeyRef.current },
+        headers: { "Content-Type": "application/json", ...intakeVisitHeaders(discovery.answer.current?.value), "Idempotency-Key": idempotencyKeyRef.current },
         body: JSON.stringify({ ...form, items: orderItems, referralCode: refCode, promoCode: promoCode || undefined, ...utmParams }),
       });
       if (!response.ok) {
@@ -919,6 +921,7 @@ export default function TerminalShop() {
                   </CardContent>
                 </Card>
 
+                {discovery.field}
                 <Button
                   size="lg"
                   className="w-full gap-2"

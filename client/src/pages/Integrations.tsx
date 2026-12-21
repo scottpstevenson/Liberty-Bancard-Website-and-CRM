@@ -1,3 +1,4 @@
+import { useDiscoverySource } from "@/hooks/use-discovery-source";
 import { intakeVisitHeaders } from "@/lib/utm";
 import { useState, useRef } from "react";
 import { SEO, type StructuredData } from "@/components/SEO";
@@ -71,6 +72,7 @@ const integrationsSchema: StructuredData = {
 };
 
 export default function Integrations() {
+  const discovery = useDiscoverySource();
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const { toast } = useToast();
   const [requestForm, setRequestForm] = useState({
@@ -89,7 +91,7 @@ export default function Integrations() {
     mutationFn: async (payload: typeof requestForm) => {
       idempotencyKeyRef.current ??= crypto.randomUUID();
       const res = await apiRequest("POST", "/api/public/integration-request", payload, {
-        ...intakeVisitHeaders(), "Idempotency-Key": idempotencyKeyRef.current,
+        ...intakeVisitHeaders(discovery.answer.current?.value), "Idempotency-Key": idempotencyKeyRef.current,
       });
       return res.json();
     },
@@ -480,6 +482,7 @@ export default function Integrations() {
                       />
                     </div>
 
+                    {discovery.field}
                     <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between pt-2">
                       <p className="text-xs text-muted-foreground">
                         We'll only use your info to reply about this request.

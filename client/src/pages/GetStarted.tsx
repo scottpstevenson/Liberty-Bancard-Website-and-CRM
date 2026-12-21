@@ -709,6 +709,7 @@ function GetStartedQuiz() {
                   </div>
                 )}
 
+                {step === TOTAL_STEPS && intake.sourceField}
                 <div className="flex justify-between items-center mt-8 pt-6 border-t border-border gap-4">
                   <Button
                     type="button"

@@ -95,6 +95,7 @@ export function HomeCallbackForm() {
         onRetry={"restored" in callbackIntake.state && callbackIntake.state.restored ? undefined : handleCallbackSubmit}
         onDismiss={callbackIntake.dismiss}
       />
+      {callbackIntake.sourceField}
       <Button className="public-cta w-full gap-2" onClick={handleCallbackSubmit} disabled={cbSubmitting || !cbName.trim() || !cbPhone.trim()} data-testid="button-callback-submit">
         {cbSubmitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Phone className="h-4 w-4" aria-hidden="true" />}
         Request a Callback

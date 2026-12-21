@@ -72,6 +72,7 @@ export function ContactBubble() {
                   onRetry={"restored" in intake.state && intake.state.restored ? undefined : handleSubmit}
                   onDismiss={intake.dismiss}
                 />
+                {intake.sourceField}
                 <Button className="w-full gap-2" onClick={handleSubmit} disabled={submitting || !name.trim() || !phone.trim()} data-testid="button-bubble-submit">
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />}
                   Request Callback
