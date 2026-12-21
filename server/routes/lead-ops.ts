@@ -273,6 +273,7 @@ export function registerLeadOpsRoutes(app: Express) {
           businessName: inquiryContext.businessName,
           businessType: inquiryContext.businessType ?? null,
           volumeBand: volumeBandLabel(inquiryContext.volumeBand),
+          acceptingCards: inquiryContext.acceptingCards === "yes" ? "Yes" : inquiryContext.acceptingCards === "no" ? "No" : null,
           currentlyLeasing: leaseAnswerLabel(inquiryContext.currentlyLeasing),
           intent: generalIntentLabel(inquiryContext.intent),
           phoneProvided: inquiryContext.phoneProvided,

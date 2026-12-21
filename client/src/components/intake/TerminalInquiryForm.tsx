@@ -6,6 +6,8 @@ import { usePublicIntake } from "@/hooks/use-public-intake";
 import { PublicIntakeNotice } from "@/components/PublicIntakeNotice";
 import { trackConversion, trackFormSubmission } from "@/lib/tracking";
 import {
+  TERMINAL_INDUSTRIES,
+  type TerminalIndustry,
   INQUIRY_BUSINESS_TYPES,
   INQUIRY_LEASE_ANSWERS,
   INQUIRY_VOLUME_BANDS,
@@ -16,6 +18,7 @@ import { FST_EQUIPMENT_TERMS_DISCLOSURE, FST_STATEMENT_REVIEW_PATH } from "@shar
 import {
   EMPTY_PERSON,
   InquiryPersonFields,
+  InquiryTextField,
   InquirySelectField,
   REQUIRED_ERROR,
   focusFirstError,
@@ -35,10 +38,13 @@ const PENDING_COPY = "Your terminal inquiry is saved and follow-up is pending re
  * The terminal-specific eligibility inquiry: the offer-specific mode of the existing /get-started intake. Intake bands here
  * are questions for staff review, never approval thresholds. No statement is required, and nothing here promises equipment.
  */
-export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }) {
+export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal" | null; industry?: TerminalIndustry }) {
   const intake = usePublicIntake("equipment_inquiry", "/api/public/get-started");
   const [person, setPerson] = useState(EMPTY_PERSON);
-  const [businessType, setBusinessType] = useState("");
+  const [selectedType, setBusinessType] = useState("");
+  const businessType = industry ? TERMINAL_INDUSTRIES[industry] : selectedType;
+  const [acceptingCards, setAcceptingCards] = useState("");
+  const order = industry ? ["acceptingCards", "volumeBand", "businessName", "name", "email", "phone"] : FIELD_ORDER;
   const [volumeBand, setVolumeBand] = useState("");
   const [currentlyLeasing, setCurrentlyLeasing] = useState("");
   const [errors, setErrors] = useState<InquiryErrors>({});
@@ -52,7 +58,7 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
     ...personPayload(person),
     businessType,
     volumeBand,
-    currentlyLeasing,
+    ...(industry ? { terminalIndustry: industry, acceptingCards } : { currentlyLeasing }),
     ...inquiryAttribution(),
   });
 
@@ -60,7 +66,9 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
     const next = validatePerson(person);
     if (!businessType) next.businessType = REQUIRED_ERROR;
     if (!volumeBand) next.volumeBand = REQUIRED_ERROR;
-    if (!currentlyLeasing) next.currentlyLeasing = REQUIRED_ERROR;
+    if (industry && !person.phone.trim()) next.phone = REQUIRED_ERROR;
+    if (industry && !acceptingCards) next.acceptingCards = REQUIRED_ERROR;
+    if (!industry && !currentlyLeasing) next.currentlyLeasing = REQUIRED_ERROR;
     return next;
   };
 
@@ -69,7 +77,7 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
     const next = validate();
     setErrors(next);
     if (Object.keys(next).length) {
-      focusFirstError(PREFIX, next, FIELD_ORDER);
+      focusFirstError(PREFIX, next, order);
       return;
     }
     const outcome = await intake.submit(buildPayload());
@@ -78,12 +86,12 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
       // Conversion fires only after a confirmed save, never for a pending, unreadable or failed response, and once per saved request.
       if (outcome.fresh !== false) {
         trackFormSubmission("terminal_inquiry_submission");
-        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt);
+        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, industry && !outcome.pendingReview ? outcome.metaLeadTicket : undefined);
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {
         setErrors(outcome.fieldErrors);
-        focusFirstError(PREFIX, outcome.fieldErrors, FIELD_ORDER);
+        focusFirstError(PREFIX, outcome.fieldErrors, order);
       }
       setSubmitError("We couldn’t send your request. Please check your details and try again. If the problem continues, contact Liberty Bancard.");
     }
@@ -105,7 +113,7 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
           <dl className="mx-auto mb-4 max-w-sm text-left text-sm" data-testid="terminal-success-recap">
             <div className="flex justify-between gap-4 py-1"><dt className="text-muted-foreground">Business type</dt><dd>{recap.businessType}</dd></div>
             <div className="flex justify-between gap-4 py-1"><dt className="text-muted-foreground">Monthly card volume</dt><dd>{volumeBandLabel(recap.volumeBand)}</dd></div>
-            <div className="flex justify-between gap-4 py-1"><dt className="text-muted-foreground">Currently leasing a terminal</dt><dd>{leaseAnswerLabel(recap.currentlyLeasing)}</dd></div>
+            <div className="flex justify-between gap-4 py-1"><dt className="text-muted-foreground">{industry ? "Currently accepting cards" : "Currently leasing a terminal"}</dt><dd>{industry ? (acceptingCards === "yes" ? "Yes" : "No") : leaseAnswerLabel(recap.currentlyLeasing)}</dd></div>
           </dl>
         ) : null}
         <p className="text-xs text-muted-foreground">This inquiry is a request for review. It is not an application or an approval.</p>
@@ -120,10 +128,37 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
     <form
       noValidate
       onSubmit={(event) => { event.preventDefault(); void submit(); }}
-      className="public-card space-y-4 bg-card p-5 text-foreground sm:p-6"
+      className={industry ? "offer-form" : "public-card space-y-4 bg-card p-5 text-foreground sm:p-6"}
       data-testid="form-terminal-inquiry"
       aria-describedby="terminal-terms"
     >
+      {industry ? <>
+        <div>
+          <h2 className="text-[1.65rem] font-bold tracking-tight text-[#0b2051]">Check your eligibility</h2>
+          <p className="mt-1 text-[15px] leading-snug text-slate-600">Get a quote for your {industry === "auto-repair" ? "repair shop" : "restaurant"}. No application or statement needed.</p>
+        </div>
+        <div className="offer-fields">
+          <InquirySelectField prefix={PREFIX} name="acceptingCards" label="Accepting cards?" required value={acceptingCards}
+            onChange={v => {
+              setAcceptingCards(v);
+              setVolumeBand(prev => v === "no" ? "not_processing_yet" : prev === "not_processing_yet" ? "" : prev);
+            }}
+            options={[{value:"yes",label:"Yes"},{value:"no",label:"No"}]} error={errors.acceptingCards} />
+          <InquirySelectField prefix={PREFIX} name="volumeBand" label="Monthly card volume" required value={volumeBand} onChange={v => {
+            setVolumeBand(v);
+            if (v === "not_processing_yet") setAcceptingCards("no");
+          }} error={errors.volumeBand} options={INQUIRY_VOLUME_BANDS.filter(b => !acceptingCards || (b.code === "not_processing_yet") === (acceptingCards === "no")).map(b => ({value:b.code,label:b.label}))} />
+          {(["businessName","name","email","phone"] as const).map(key => (
+            <InquiryTextField key={key} prefix={PREFIX} name={key} required
+              label={{businessName:"Business name",name:"Full name",email:"Email",phone:"Phone number"}[key]}
+              autoComplete={{businessName:"organization",name:"name",email:"email",phone:"tel"}[key]}
+              type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
+              maxLength={{businessName:160,name:120,email:160,phone:40}[key]}
+              value={person[key]} onChange={v => setPerson(prev => ({...prev,[key]:v}))} error={errors[key]} />
+          ))}
+        </div>
+        <p id="terminal-terms" className="text-sm leading-snug text-slate-600">Free placement requires approval and active Liberty processing. Fees, minimums and <a href="#conditions" className="underline">return terms</a> apply. Liberty will contact you about your quote. <a className="underline" href="/privacy-policy">Privacy policy</a></p>
+      </> : <>
       <InquiryPersonFields prefix={PREFIX} value={person} onChange={setPerson} errors={errors} />
       <InquirySelectField prefix={PREFIX} name="businessType" label="Business type" required value={businessType} onChange={setBusinessType} error={errors.businessType}
         options={INQUIRY_BUSINESS_TYPES.map((type) => ({ value: type, label: type }))} />
@@ -139,6 +174,7 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
         <p className="mt-2">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p>
       </div>
 
+      </>}
       <PublicIntakeNotice
         state={intake.state}
         testIdPrefix="terminal-intake"
@@ -153,12 +189,12 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
 
       {intake.sourceField}
       <Button type="submit" size="lg" className="public-cta public-form-action w-full" style={{ minHeight: "var(--public-action-height, 3.25rem)" }} disabled={intake.submitting} data-testid="button-terminal-submit">
-        {intake.submitting ? "Sending your request…" : "Discuss my setup"}
+        {intake.submitting ? "Sending your request…" : industry ? "Request my quote" : "Discuss my setup"}
       </Button>
-      <p className="text-center text-sm text-muted-foreground">
+      {!industry && <p className="text-center text-sm text-muted-foreground">
         Already accepting cards?{" "}
         <Link href={FST_STATEMENT_REVIEW_PATH} className="underline" data-testid="link-terminal-statement-review">Get a statement review.</Link>
-      </p>
+      </p>}
     </form>
   );
 }

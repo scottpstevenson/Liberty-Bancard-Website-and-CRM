@@ -59,6 +59,7 @@ export interface InboundRequestRow {
     businessName: string;
     businessType: string | null;
     volumeBand: string | null;
+    acceptingCards?: string | null;
     currentlyLeasing: string | null;
     intent: string | null;
     phoneProvided: boolean;
@@ -360,6 +361,7 @@ function RequestDetails({ row }: { row: InboundRequestRow }) {
           {inquiry.intent && <div><span className="text-muted-foreground">Discuss: </span>{inquiry.intent}</div>}
           {inquiry.businessType && <div><span className="text-muted-foreground">Business type: </span>{inquiry.businessType}</div>}
           {inquiry.volumeBand && <div><span className="text-muted-foreground">Monthly card volume: </span>{inquiry.volumeBand}</div>}
+          {inquiry.acceptingCards && <div><span className="text-muted-foreground">Currently accepting cards: </span>{inquiry.acceptingCards}</div>}
           {inquiry.currentlyLeasing && <div><span className="text-muted-foreground">Currently leasing a terminal: </span>{inquiry.currentlyLeasing}</div>}
           <div className="text-muted-foreground">{inquiry.phoneProvided ? "Phone provided" : "No phone provided"}{inquiry.smsPermissionRequested ? " · text-message permission given" : ""}</div>
           {inquiry.note && <div className="break-words"><span className="text-muted-foreground">Note: </span>{inquiry.note}</div>}

@@ -38,6 +38,7 @@ const MerchantStatementUpload = lazy(() => import("@/pages/MerchantStatementUplo
 const ZeroPercent = lazy(() => import("@/pages/ZeroPercent"));
 const BeatSquareStripe = lazy(() => import("@/pages/BeatSquareStripe"));
 const AboutContact = lazy(() => import("@/pages/AboutContact"));
+const TerminalOffer = lazy(() => import("@/pages/TerminalOffer"));
 const PaymentProcessing = lazy(() => import("@/pages/PaymentProcessing"));
 const PricingPrograms = lazy(() => import("@/pages/PricingPrograms"));
 const Estimate = lazy(() => import("@/pages/Estimate"));
@@ -472,6 +473,8 @@ function Router() {
         <Route path="/0-percent-processing" component={ZeroPercent} />
         <Route path="/beat-square-stripe" component={BeatSquareStripe} />
         <Route path="/free-smart-terminal" component={FreeSmartTerminal} />
+        <Route path="/offers/auto-repair" component={TerminalOffer} />
+        <Route path="/offers/restaurants" component={TerminalOffer} />
         <Route path="/restaurant-payment-review" component={PaymentProcessing} />
         <Route path="/payment-processing" component={PaymentProcessing} />
         <Route path="/pricing-and-programs" component={PricingPrograms} />
@@ -1137,6 +1140,7 @@ function PublicLayout() {
   const isThanksPage = location.startsWith("/thanks");
   const isAuthPage = location === "/login" || location === "/forgot-password" || location === "/reset-password" || location === "/verify-email";
   const isMobile = location.startsWith("/mobile");
+  const isTerminalOffer = location === "/offers/auto-repair" || location === "/offers/restaurants";
   const isUploadStatement = location.startsWith("/upload-statement");
   const isMarketing = isMarketingRoute(location);
 
@@ -1145,8 +1149,8 @@ function PublicLayout() {
       <ErrorBoundary key={location}>
         <Router />
       </ErrorBoundary>
-      {!isDashboard && !isThanksPage && !isAuthPage && !isMobile && !isUploadStatement && <StickyMobileCTA />}
-      {!isDashboard && !isAuthPage && !isMobile && <CookieConsent />}
+      {!isDashboard && !isThanksPage && !isAuthPage && !isMobile && !isUploadStatement && !isTerminalOffer && <StickyMobileCTA />}
+      {!isDashboard && !isAuthPage && !isMobile && !isTerminalOffer && <CookieConsent />}
       {/* CookieConsent gates the chat loader on eligible public pages. */}
       {!isDashboard && !isMobile && <PublicOverlayCoordinator />}
     </>

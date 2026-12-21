@@ -376,7 +376,7 @@ function pairedMeta(name: "PageView" | "Lead", props = {}, ticket?: string) {
   if (import.meta.env?.VITE_META_CAPI_ENABLED !== "true" || FB_PIXEL_ID !== "1569730127713593" ||
       !marketingConsent || blocked() || defaultMeasurement() || !stored.preferences.metaServer ||
       !metaContextAllowed() || window.location.hash || !metaInitialized || !window.fbq ||
-      !["/payment-processing", "/restaurant-payment-review"].includes(path) ||
+      !["/payment-processing", "/restaurant-payment-review", "/offers/auto-repair", "/offers/restaurants"].includes(path) ||
       (name === "Lead" && !ticket) || !window.crypto?.randomUUID) {
     return fbqEvent("track", name, props);
   }

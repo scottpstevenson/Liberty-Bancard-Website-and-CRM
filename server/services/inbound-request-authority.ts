@@ -1036,6 +1036,7 @@ function inquiryReviewCopy(request: InboundRequest): { title: string; descriptio
     const lease = INQUIRY_LEASE_ANSWERS.find((a) => a.code === refs.currentlyLeasing)?.label;
     if (typeof refs.businessType === "string") parts.push(`business type: ${refs.businessType}`);
     if (band) parts.push(`monthly card volume: ${band}`);
+    if (refs.acceptingCards === "yes" || refs.acceptingCards === "no") parts.push(`accepting cards: ${refs.acceptingCards}`);
     if (lease) parts.push(`current terminal lease: ${lease}`);
     const offer = refs.offer as { id?: string } | null;
     if (offer?.id) parts.push(`offer: ${offer.id}`);

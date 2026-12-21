@@ -108,6 +108,9 @@ const person = {
   pewcConsent: z.boolean().optional(),
 };
 
+export const TERMINAL_INDUSTRIES = { "auto-repair": "Automotive", restaurants: "Restaurant" } as const;
+export type TerminalIndustry = keyof typeof TERMINAL_INDUSTRIES;
+
 export const equipmentInquirySchema = z.object({
   mode: z.literal("equipment_inquiry"),
   /** Allowlisted route value; the server resolves id/version/intent. Unknown values fail validation. */
@@ -115,9 +118,25 @@ export const equipmentInquirySchema = z.object({
   ...person,
   businessType: z.enum(INQUIRY_BUSINESS_TYPES),
   volumeBand: z.enum(INQUIRY_VOLUME_BAND_CODES),
-  currentlyLeasing: z.enum(["yes", "no", "not_sure"]),
+  currentlyLeasing: z.enum(["yes", "no", "not_sure"]).optional(),
+  terminalIndustry: z.enum(["auto-repair", "restaurants"]).optional(),
+  acceptingCards: z.enum(["yes", "no"]).optional(),
   ...attribution,
-}).strict();
+}).strict().superRefine((data, ctx) => {
+  const issue = (field: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
+  if (!data.terminalIndustry) {
+    if (!data.currentlyLeasing) issue("currentlyLeasing", "Select a lease answer.");
+    if (data.acceptingCards) issue("acceptingCards", "Unexpected answer.");
+    return;
+  }
+  if (data.offer !== "free-terminal") issue("offer", "Unsupported offer.");
+  if (data.businessType !== TERMINAL_INDUSTRIES[data.terminalIndustry]) issue("businessType", "Invalid business type.");
+  if (!data.phone) issue("phone", "Enter a phone number.");
+  if (!data.acceptingCards) issue("acceptingCards", "Select yes or no.");
+  else if ((data.acceptingCards === "no") !== (data.volumeBand === "not_processing_yet"))
+    issue("volumeBand", "Choose a volume that matches your card acceptance.");
+  if (data.currentlyLeasing !== undefined) issue("currentlyLeasing", "Unexpected lease answer.");
+});
 
 export const generalInquirySchema = z.object({
   mode: z.literal("general_inquiry"),
@@ -148,6 +167,8 @@ export interface InquiryContext {
   businessType?: string;
   volumeBand?: InquiryVolumeBand;
   currentlyLeasing?: InquiryLeaseAnswer;
+  acceptingCards?: "yes" | "no";
+  terminalIndustry?: TerminalIndustry;
   intent?: InquiryGeneralIntent;
   phoneProvided: boolean;
   smsPermissionRequested: boolean;
