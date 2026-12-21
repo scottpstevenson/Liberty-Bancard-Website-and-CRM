@@ -1,3 +1,4 @@
+import { useDiscoverySource } from "@/hooks/use-discovery-source";
 import { intakeVisitHeaders } from "@/lib/utm";
 import { merchantApplicationIntro, merchantApplicationSeo, merchantApplicationSteps } from "@shared/merchant-application-content";
 import { useState, useEffect, useRef } from "react";
@@ -91,6 +92,7 @@ const stepIcons = [Building2, User, Landmark, CreditCard, Monitor, FileCheck] as
 const stepInfo = merchantApplicationSteps.map((label, index) => ({ label, icon: stepIcons[index] }));
 
 export default function MerchantApplication() {
+  const discovery = useDiscoverySource();
   const [currentStep, setCurrentStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -819,7 +821,7 @@ export default function MerchantApplication() {
         headers: {
           "Content-Type": "application/json",
           "X-Draft-Token": draftToken!,
-          ...intakeVisitHeaders(),
+          ...intakeVisitHeaders(discovery.answer.current?.value),
           "Idempotency-Key": intent.key,
           ...csrfHeader(),
         },
@@ -1767,6 +1769,7 @@ export default function MerchantApplication() {
                   );
                 })()}
 
+                {currentStep === TOTAL_STEPS && discovery.field}
                 <div className="flex items-center justify-between gap-4 mt-8 pt-4 border-t">
                   {currentStep > 1 ? (
                     <Button

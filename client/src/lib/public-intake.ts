@@ -152,13 +152,13 @@ export async function readIntakeOutcome(res: Response): Promise<IntakeOutcome> {
 }
 
 /** Submit one intent. Never throws: every outcome is typed so the caller cannot show a false success. */
-export async function submitPublicIntake(form: IntakeForm, path: string, payload: Record<string, unknown>): Promise<IntakeOutcome> {
+export async function submitPublicIntake(form: IntakeForm, path: string, payload: Record<string, unknown>, reportedSource?: string): Promise<IntakeOutcome> {
   const { intent, blockedBy } = await intentFor(form, payload);
   // An earlier request of this form is unconfirmed and the details differ: do not send, do not rotate the key.
   if (blockedBy) return { kind: "unresolved", receipt: blockedBy.receipt, reason: "different_request_pending" };
   let outcome: IntakeOutcome;
   try {
-    const res = await apiRequest("POST", path, payload, { ...intakeVisitHeaders(), "Idempotency-Key": intent.key });
+    const res = await apiRequest("POST", path, payload, { ...intakeVisitHeaders(reportedSource), "Idempotency-Key": intent.key });
     outcome = await readIntakeOutcome(res);
   } catch (error) {
     const { status, fieldErrors } = classifyRequestError(error);
@@ -373,12 +373,12 @@ export function claimStatementAnalytics(receipt: string): boolean {
 }
 
 /** Send the multipart body with real byte progress. Resolves with the raw status/text, or null on a network failure. */
-export function sendStatementUpload(formData: FormData, key: string, onProgress: (percent: number) => void): Promise<{ status: number; text: string } | null> {
+export function sendStatementUpload(formData: FormData, key: string, onProgress: (percent: number) => void, reportedSource?: string): Promise<{ status: number; text: string } | null> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.withCredentials = true;
     xhr.open("POST", "/api/public/statement-upload");
-    for (const [name, value] of Object.entries(intakeVisitHeaders())) xhr.setRequestHeader(name, value);
+    for (const [name, value] of Object.entries(intakeVisitHeaders(reportedSource))) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader("Idempotency-Key", key);
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));

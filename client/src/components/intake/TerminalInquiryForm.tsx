@@ -151,6 +151,7 @@ export function TerminalInquiryForm({ offer }: { offer: "free-terminal" | null }
 
       {submitError ? <p role="alert" className="text-sm text-destructive" data-testid="terminal-submit-error">{submitError}</p> : null}
 
+      {intake.sourceField}
       <Button type="submit" size="lg" className="public-cta public-form-action w-full" style={{ minHeight: "var(--public-action-height, 3.25rem)" }} disabled={intake.submitting} data-testid="button-terminal-submit">
         {intake.submitting ? "Sending your request…" : "Discuss my setup"}
       </Button>

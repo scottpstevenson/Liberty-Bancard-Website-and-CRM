@@ -764,6 +764,7 @@ export default function UploadStatement() {
                       </div>
                     )}
 
+                    {intake.sourceField}
                     <Button
                       type="submit"
                       className="public-form-action statement-submit w-full text-base font-bold"

@@ -1,3 +1,4 @@
+import { discoverySource } from "../../shared/discovery-source";
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
@@ -91,6 +92,8 @@ export function campaignFacts(v:Record<string,unknown>) {
       landing: typeof v.landing==="string" && v.landing.startsWith("/") && publicTrackingContext(v.landing) ? v.landing : null,
       referrer: typeof v.referrer==="string" ? domainOf(v.referrer) : null,
       source: safeCampaignValue(v.source), medium: safeCampaignValue(v.medium), campaign: safeCampaignValue(v.campaign,true),
+      latestSource: safeCampaignValue(v.latestSource), latestMedium: safeCampaignValue(v.latestMedium),
+      latestCampaign: safeCampaignValue(v.latestCampaign,true), storageMissing: v.storageMissing===true,
       googleClick: v.googleClick===true, metaClick:v.metaClick===true, microsoftClick:v.microsoftClick===true
   };
 }
@@ -106,10 +109,11 @@ export function requestEvidence(req:Peer) {
   const {session,...attribution}=traffic(privacy || off ? undefined : raw);
   const collection = privacy ? "Privacy signal" : off ? "Optional tracking off" :
     !raw ? "Visit header missing" : session === undefined ? "Invalid visit header" :
-    attribution.source || attribution.referrer || attribution.googleClick || attribution.metaClick || attribution.microsoftClick
-      ? "Source evidence received" : "Visit received without source";
+    attribution.source || attribution.latestSource || attribution.referrer || attribution.googleClick || attribution.metaClick || attribution.microsoftClick
+      ? "Source evidence received" : attribution.storageMissing ? "Landing unavailable or storage restricted" : "Visit received without source";
   const networkToken=token("network",network.address);
-  const facts={...device(req.headers["user-agent"]), ...attribution, collection, via:networkToken ? network.via : "unverified"};
+  const reportedSource = discoverySource(req.headers["x-liberty-reported-source"]);
+  const facts={reportedSource, ...device(req.headers["user-agent"]), ...attribution, collection, via:networkToken ? network.via : "unverified"};
   return {session,networkToken,facts};
 }
 export async function capture(db:Pool,req:Peer,receipt:string) {

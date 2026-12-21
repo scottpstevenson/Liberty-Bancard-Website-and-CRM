@@ -9,7 +9,7 @@ type Entry = Example & {
   received:string; domain:string|null; reviewed:boolean; reviewedAt:string|null;
   hosts:string[]; dnsChecked:string|null;
   matches:{label:string;count:number;examples:Example[]}[];
-  facts:{via:string;collection?:string;category?:string;os?:string;browser?:string;source?:string;medium?:string;
+  facts:{reportedSource?:string;latestSource?:string;latestMedium?:string;latestCampaign?:string;storageMissing?:boolean;via:string;collection?:string;category?:string;os?:string;browser?:string;source?:string;medium?:string;
     campaign?:string;landing?:string;referrer?:string;googleClick?:boolean;metaClick?:boolean;microsoftClick?:boolean};
 };
 const key="/api/intake-center/coordination";
@@ -48,14 +48,20 @@ export function CoordinationReview(){
     {update.isError && <p role="alert">Review could not be saved.</p>}
     {rows?.slice(0,limit).map(row=>{
       const f=row.facts;
-      const source=[f.source,f.medium,f.campaign,f.googleClick&&"Google click ID",f.metaClick&&"Meta click ID",f.microsoftClick&&"Microsoft click ID"].filter(Boolean).join(" · ");
+      const source=[f.source,f.medium,f.campaign].filter(Boolean).join(" · ");
+      const latest=[f.latestSource,f.latestMedium,f.latestCampaign].filter(Boolean).join(" · ");
+      const signals=[f.googleClick&&"Google",f.metaClick&&"Meta",f.microsoftClick&&"Microsoft"].filter(Boolean).join(", ");
       return <article key={row.receipt} className="space-y-2 break-words border-t py-4 text-sm">
         <h3 className="font-semibold"><RecordLink row={row}/> · {new Date(row.received).toLocaleString()}</h3>
         <p>{row.receipt} · {row.domain || "Domain unknown"} · {row.hosts.join(", ") || (row.dnsChecked?"No public address found":"Hosting unknown")}</p>
         {row.matches.map(m=><p key={m.label}><strong>{m.label} ({m.count})</strong> {m.examples.map(x=><span key={x.receipt}> · <RecordLink row={x}/></span>)}</p>)}
         <p>Attribution · {f.collection || "Collection status unavailable"}</p>
         <p>Visitor IP · {f.via} | Device · {[f.category,f.os,f.browser].filter(Boolean).join(" / ") || "Unknown"}</p>
-        <p>Campaign evidence · {source||"Unknown"} | Referrer · {f.referrer||"Unknown"} | Landing · {f.landing||"Unknown"}</p>
+        <p>First tagged campaign · {source||"Unknown"}</p>
+        {latest && <p>Latest tagged campaign · {latest}</p>}
+        {signals && <p>Click signals · {signals} (paid source unverified)</p>}
+        {f.reportedSource && <p>Visitor reported · {f.reportedSource} (self-reported)</p>}
+        <p>Referrer · {f.referrer||"Unknown"} | Landing · {f.landing||"Unknown"}</p>
         {row.reviewedAt && <p>Last reviewed {new Date(row.reviewedAt).toLocaleString()}</p>}
         {(row.matches.length>0 || row.reviewed) && <Button size="sm" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({receipt:row.receipt,reviewed:!row.reviewed})}>{row.reviewed?"Reopen":"Mark reviewed"}</Button>}
       </article>;

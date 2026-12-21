@@ -132,6 +132,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
 
       {submitError ? <p role="alert" className="text-sm text-destructive" data-testid="inquiry-submit-error">{submitError}</p> : null}
 
+      {intake.sourceField}
       <Button type="submit" size="lg" className="public-cta public-form-action w-full" style={{ minHeight: "var(--public-action-height, 3.25rem)" }} disabled={intake.submitting} data-testid="button-inquiry-submit">
         {intake.submitting ? "Sending your inquiry…" : restaurant ? "Request my free review" : quote ? "Request my quote" : "Send inquiry"}
       </Button>
