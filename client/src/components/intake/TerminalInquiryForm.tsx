@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
+import { terminalIntentSlot } from "@/lib/public-intake";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { PublicIntakeNotice } from "@/components/PublicIntakeNotice";
 import { trackConversion, trackFormSubmission } from "@/lib/tracking";
@@ -39,7 +40,7 @@ const PENDING_COPY = "Your terminal inquiry is saved and follow-up is pending re
  * are questions for staff review, never approval thresholds. No statement is required, and nothing here promises equipment.
  */
 export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal" | null; industry?: TerminalIndustry }) {
-  const intake = usePublicIntake("equipment_inquiry", "/api/public/get-started");
+  const intake = usePublicIntake(terminalIntentSlot(industry), "/api/public/get-started");
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [selectedType, setBusinessType] = useState("");
   const businessType = industry ? TERMINAL_INDUSTRIES[industry] : selectedType;
