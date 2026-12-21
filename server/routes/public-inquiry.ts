@@ -129,11 +129,13 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
       mode,
       offer: offer ? { id: offer.id, version: offer.version, intent: offer.intent } : null,
       businessName: data.businessName,
-      ...(mode === "equipment_inquiry"
+      ...(data.mode === "equipment_inquiry"
         ? {
-          businessType: (data as { businessType: string }).businessType,
-          volumeBand: (data as { volumeBand: InquiryContext["volumeBand"] }).volumeBand,
-          currentlyLeasing: (data as { currentlyLeasing: InquiryContext["currentlyLeasing"] }).currentlyLeasing,
+          businessType: data.businessType,
+          volumeBand: data.volumeBand,
+          ...(data.terminalIndustry
+            ? { terminalIndustry: data.terminalIndustry, acceptingCards: data.acceptingCards }
+            : { currentlyLeasing: data.currentlyLeasing }),
         }
         : {
           intent: (data as { intent: InquiryContext["intent"] }).intent,
@@ -219,7 +221,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
     await bindOccurrenceProgress(submissionId, { contactId: contact.id, dealId: deal.id });
 
     const summary = mode === "equipment_inquiry"
-      ? `${data.businessName} — ${(data as { businessType: string }).businessType}; volume: ${volumeBandLabel(frozen.volumeBand) ?? "n/a"}; current lease: ${leaseAnswerLabel(frozen.currentlyLeasing) ?? "n/a"}`
+      ? `${data.businessName} — ${(data as { businessType: string }).businessType}; volume: ${volumeBandLabel(frozen.volumeBand) ?? "n/a"}; ${frozen.acceptingCards ? "accepting cards: " + frozen.acceptingCards : "current lease: " + (leaseAnswerLabel(frozen.currentlyLeasing) ?? "n/a")}`
       : `${data.businessName} — interested in: ${generalIntentLabel(frozen.intent) ?? "n/a"}`;
     await ensureOccurrenceNotification(submissionId, {
       channel: "#sales",
@@ -269,7 +271,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
 
     res.status(201).json({
       ...(accepted as object),
-      ...(mode === "general_inquiry" ? quoteTicket(accepted) : {}),
+      ...(mode === "general_inquiry" || frozen.terminalIndustry ? quoteTicket(accepted) : {}),
       reference: inboundShortRef(submissionId),
       inquiry: { mode, offerId: frozen.offer?.id ?? null, offerVersion: frozen.offer?.version ?? null },
     });

@@ -8,7 +8,7 @@ import { Shield, X, Settings, Check } from "lucide-react";
 import { chatPageAllowed, applyVisitorMode, getStoredCookieConsent, saveCookieConsent, type CookieConsentPreferences } from "@/lib/tracking";
 import { setPublicOverlayFlag } from "@/lib/public-overlay";
 
-export function CookieConsent() {
+export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
   const [location] = useLocation();
   const [visible, setVisible] = useState(false);
   const [details, setDetails] = useState(false);
@@ -130,7 +130,7 @@ export function CookieConsent() {
   };
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]" data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
+    <div className={inline && !showPrefs ? "offer-privacy" : "fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]"} data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
       <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3 max-sm:relative">
         <div className="flex items-start gap-3">
           <Shield className="w-5 h-5 text-primary mt-0.5 shrink-0 max-sm:hidden" />
@@ -141,14 +141,14 @@ export function CookieConsent() {
               <>
                 <div>
                   <p className="hidden sm:block text-sm font-medium text-foreground mb-1">Privacy choices</p>
-                  <div className="sm:hidden pr-8 text-xs leading-4">
+                  <div className={inline ? "pr-6 text-[13px] leading-[1.4]" : "sm:hidden pr-8 text-xs leading-4"}>
                     {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and Google and Meta data sharing.{" "}
                     <button type="button" className="underline font-medium min-h-11 min-w-11" aria-expanded={details}
                       aria-controls="privacy-disclosure" onClick={() => setDetails(!details)}>
                       {details ? "Less" : "Details"}
                     </button>
                   </div>
-                  <p id="privacy-disclosure" className={`text-xs text-muted-foreground leading-relaxed ${details ? "mt-2" : "hidden sm:block"}`}>
+                  <p id="privacy-disclosure" className={`text-xs text-muted-foreground leading-relaxed ${details ? "mt-2" : inline ? "hidden" : "hidden sm:block"}`}>
                     {automatic
                       ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
                       : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
