@@ -1,3 +1,4 @@
+import type { TerminalIndustry } from "@shared/public-inquiry";
 import { intakeVisitHeaders } from "@/lib/utm";
 import { apiRequest } from "@/lib/queryClient";
 import { STATEMENT_UPLOAD_LIMITS } from "@shared/statement-upload-limits";
@@ -16,7 +17,12 @@ import { STATEMENT_UPLOAD_LIMITS } from "@shared/statement-upload-limits";
 export type IntakeForm =
   | "estimate" | "get_started" | "callback_home" | "callback_bubble" | "callback_help" | "statement_upload"
   // One storage slot per semantic form/mode: a still-pending equipment inquiry is never replaced by a general inquiry or a support request.
-  | "equipment_inquiry" | "general_inquiry" | "support";
+  | "equipment_inquiry" | `equipment_inquiry:${TerminalIndustry}` | "general_inquiry" | "support";
+
+// Separate browser recovery slots. The server still receives the same equipment_inquiry mode.
+export function terminalIntentSlot(industry?: TerminalIndustry): IntakeForm {
+  return industry ? `equipment_inquiry:${industry}` : "equipment_inquiry";
+}
 
 /**
  * Why a request is unresolved.
