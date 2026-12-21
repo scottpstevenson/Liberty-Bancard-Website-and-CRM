@@ -7,6 +7,7 @@
  * schedule and journey authority. No message leaves the machine and no provider is called.
  */
 import assert from "node:assert/strict";
+import http from "node:http";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { SFP_TEST_COLD_DOMAIN, SFP_TEST_COLD_FROM, startSfpColdSmtpFixture } from "./sfp-cold-smtp-fixture";
@@ -75,6 +76,66 @@ let checks = 0;
 const check = (value: unknown, message: string) => { assert(value, message); checks++; };
 const one = async (q: string, p: unknown[] = []) => (await pool.query(q, p)).rows[0];
 const DAY = 86_400_000;
+
+async function verifyTrackedSequenceReceipt(email: Captured, recipient: Rec) {
+  const { default: express } = await import("express");
+  const { registerEmailEngagementRoutes, registerSentEmailRoutes } = await import("../../server/routes/sent-email");
+  const body = email.data.replace(/=\r\n/g, "").replace(/=3D/g, "=");
+  const pixel = body.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
+  const links = Array.from(body.matchAll(/href="([^"]+\/email-engagement\/click\/[^"]+)"/g), match => match[1]);
+  assert.ok(pixel, "The worker attaches a signed open pixel");
+  assert.ok(links.length, "The worker signs the released first-touch CTAs");
+  const receipt = await one(`SELECT id, subject, smtp_receipt, sent_content FROM outbound_send_log
+    WHERE sequence_enrollment_id=$1 AND to_address=$2 AND step_order=1 AND status='sent'`, [recipient.enrollmentId, recipient.email]);
+  assert.ok(receipt, "The worker wrote the exact synthetic recipient's send receipt");
+
+  assert.equal(receipt.smtp_receipt.queueId, "1AbC3D-000005-2z");
+  for (const url of [pixel, ...links]) {
+    assert.ok(receipt.sent_content.html.includes(url), "Saved first-touch HTML matches the tracking URLs sent over SMTP");
+  }
+
+  const app = express();
+  app.use((req, _res, next) => {
+    Object.assign(req, { isAuthenticated: () => true, user: { id: "sfp-tracking-cert", role: "admin" } });
+    next();
+  });
+  registerEmailEngagementRoutes(app);
+  registerSentEmailRoutes(app);
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+  const visit = (url: string) => fetch(base + new URL(url).pathname, { redirect: "manual" });
+  const sentEmail = () => fetch(`${base}/api/inbox/sent-email?receipt=${receipt.id}`).then(res => {
+    assert.equal(res.status, 200);
+    return res.json().then(({ items }) => {
+      assert.equal(items.length, 1);
+      assert.equal(items[0].id, receipt.id);
+      return items[0];
+    });
+  });
+  try {
+    const initial = await sentEmail();
+    check(initial.recipient === recipient.email && initial.openedAt === null && initial.clickedAt === null,
+      "Sent Emails has the real SFP send receipt before any engagement");
+    check((await visit(pixel)).headers.get("content-type") === "image/gif", "Opening the SFP email loads the tracking pixel");
+    const opened = await sentEmail();
+    check(Number.isFinite(Date.parse(opened.openedAt)) && opened.clickedAt === null,
+      "The pixel records an open independently of clicks");
+    const destinations = await Promise.all(links.map(async link => {
+      const response = await visit(link);
+      assert.equal(response.status, 302);
+      return response.headers.get("location");
+    }));
+    check(destinations.includes("https://libertybancard.com/book") && destinations.includes("https://libertybancard.com/upload-statement"),
+      "Both signed SFP links resolve to Liberty's booking and statement-review pages");
+    const tracked = await sentEmail();
+    check(tracked.id === receipt.id && tracked.source === "sequence" && tracked.subject === receipt.subject &&
+      tracked.step === 1 && tracked.openedAt === opened.openedAt && Number.isFinite(Date.parse(tracked.clickedAt)),
+      "The same SFP step-one receipt shows the open and click timestamps in Sent Emails");
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+  }
+}
 
 // ── Environment ──────────────────────────────────────────────────────────────
 async function openPause() {
@@ -325,10 +386,19 @@ try {
   check(capRelease.p.size === 2 && capRelease.p.dailyCapacityRemaining === 2 && capRelease.release.enrollmentIds.length === 2, "A 30/day-class sender cannot be released beyond its remaining capacity");
   process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED = "true";
   process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET = "local-fixture-email-engagement-key-no-live-access";
-  await tick();
-  delete process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED;
-  delete process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET;
-  check(captured.every(email => email.data.replace(/=\r\n/g, "").includes("/email-engagement/open/")), "Released SFP emails carry an open signal when enabled");
+  try {
+    await tick();
+    check(captured.length === 2 && captured.every(email => email.data.replace(/=\r\n/g, "").includes("/email-engagement/open/")),
+      "Both released SFP emails carry an open pixel when enabled");
+    const trackedRecipient = cap.find(recipient => recipient.enrollmentId === capRelease.release.enrollmentIds[0]);
+    assert.ok(trackedRecipient);
+    const trackedMessage = captured.find(email => email.rcpt.some(line => line.includes(trackedRecipient.email)));
+    assert.ok(trackedMessage);
+    await verifyTrackedSequenceReceipt(trackedMessage, trackedRecipient);
+  } finally {
+    delete process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED;
+    delete process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET;
+  }
   const sentNow = cap.filter(r => sentTo(r.email) === 1).length;
   check(sentNow === 2, "Both admitted first touches send");
   const after = await capacityLib.readSenderCapacity();
