@@ -40,7 +40,7 @@ export default function TerminalOffer() {
           <section className="offer-hero">
             <img src={`/images/public/offer-${industry}.webp`} alt={auto ? "A customer tapping a card at a repair shop" : "A guest paying at the table"} width={1122} height={1402} fetchPriority="high" />
             <div className="offer-copy">
-              <p className="offer-kicker">Florida {auto ? "auto repair" : "restaurants"}</p>
+              <p className="offer-kicker">{auto ? "Auto repair shops" : "Restaurants"}</p>
               <h1>A free terminal<br />for your {auto ? "shop" : "restaurant"}.</h1>
               <p className="mt-3 max-w-md text-base leading-snug text-white md:text-lg">{auto ? "Take a deposit on parts and settle the balance when the driver picks up the keys." : "Take payments where your guests are, from the lunch counter to the last table of the night."}</p>
             </div>
