@@ -1,3 +1,4 @@
+import { sfpFailure } from "./sfp-delivery";
 import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { readSfpColdMailbox, resolvePolicy, resolveSfpColdSenderPolicy, assertNotProhibitedSync, isProhibitedAddress } from "./sender-policy";
@@ -114,6 +115,7 @@ export interface SmtpSendResult {
   fromAddress?: string;
   error?: string;
   outcome?: SmtpSendOutcome;
+  sfpFailure?: import("./sfp-delivery").SfpFailure;
   sentContent?: import("./outbound-send-log").SentEmailContent;
   smtpReceipt?: import("./outbound-send-log").SmtpAcceptanceReceipt;
 }
@@ -257,6 +259,10 @@ async function sendSmtpEmailCore(params: {
     });
   } catch (error: any) {
     return { success: false, error: error.message ?? "COMPLIANCE_CONFIGURATION_UNAVAILABLE" };
+  }
+  if ((useSfpColdTransport || seedLoader) && isCommercial && rendered.text) {
+    // Keep the actual commercial disclosure and signed unsubscribe URL in both parts.
+    rendered.text = rendered.text.replace(/^\[\/?CAN-SPAM-FOOTER\]\r?\n?/gm, "").trimEnd();
   }
   // Final commercial classification boundary. No-contact exceptions are limited
   // to server-owned operational/security sender categories, never marketing.
@@ -546,6 +552,8 @@ async function _sendSmtpEmailInner(params: {
     };
   } catch (err: any) {
     console.error(`[SMTP] Failed to send email to ${redactToken(params.to)}:`, err.message);
-    return { success: false, error: err.message, outcome: classifySmtpFailure(err) };
+    const outcome = classifySmtpFailure(err);
+    return { success: false, error: err.message, outcome,
+      ...(useSfpColdTransport && outcome === "unsent" ? { sfpFailure: sfpFailure(err) } : {}) };
   }
 }

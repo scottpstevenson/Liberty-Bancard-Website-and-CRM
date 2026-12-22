@@ -240,8 +240,8 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
   const occurrenceId = randomUUID();
   const id = Buffer.from(occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
   const diagnostic = diagnosticKeys.has(message.packageKey);
-  const { html } = diagnostic ? message : addEmailEngagement({ html: message.html }, { source: "seed", id });
-  if (!diagnostic && !html.includes("/api/email-engagement/open/seed." + id + ".")) {
+  const { html } = diagnostic ? message : addEmailEngagement({ html: message.html }, { source: "seed", id }, { trackOpens: false });
+  if (!diagnostic && (!html.includes("/api/email-engagement/click/seed." + id + ".") || html.includes("/api/email-engagement/open/"))) {
     throw new SeedTestError("SEED_TRACKING_UNAVAILABLE", 409);
   }
   if (!diagnostic && message.stepOrder === 1 && !["/book", "/upload-statement"].every(path =>

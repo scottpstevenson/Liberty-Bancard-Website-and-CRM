@@ -52,6 +52,7 @@ export function decodeEngagementDestination(encoded: string) {
 export function addEmailEngagement(
   parts: { html: string; text?: string },
   receipt: TrackingReceipt,
+  options: { trackOpens?: boolean } = {},
 ): { html: string; text?: string } {
   const key = secret();
   if (process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED !== "true" || !key ||
@@ -67,6 +68,7 @@ export function addEmailEngagement(
     const href = $(link).attr("href");
     if (href) $(link).attr("href", trackedLink(href));
   });
+  if (options.trackOpens === false) return { ...parts, html: $.html() };
   const pixel = `<img src="${endpoint}/open/${token(key, receipt, "open")}.gif" width="1" height="1" alt="" style="width:1px;height:1px;border:0" />`;
   const html = $.html();
   return {

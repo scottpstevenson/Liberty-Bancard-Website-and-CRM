@@ -892,6 +892,10 @@ export async function resolveCanonicalHold(
       } else return refuse("UNCERTAIN_DELIVERY_REQUIRES_DECISION");
     } else if (resolution !== "clear_hold") {
       return refuse("RESOLUTION_NOT_APPLICABLE");
+    } else if (marker.hold === "SEND_ATTEMPT_FAILED" && marker.holdDetail?.senderHold) {
+      const { clearSfpSenderHold } = await import("./sfp-delivery");
+      if (!await clearSfpSenderHold(client, marker.holdDetail.senderHold, enrollmentId, marker.holdDetail.kind))
+        return refuse("SFP_SENDER_HOLD_MISMATCH");
     }
     const r = await client.query(
       `UPDATE sequence_enrollments SET status='active', next_action_at=$2::timestamptz, updated_at=NOW(),
