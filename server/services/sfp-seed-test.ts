@@ -131,12 +131,19 @@ export async function revokeSeedMailbox(): Promise<{ revoked: boolean }> {
 }
 
 // Only these completed December 17 occurrences are eligible for one fresh staff run.
-// Keep the original enrollment in place. Any second row permanently closes the exception.
+// Keep the original enrollment in place. The separate Dec 22 release check requires both exact historical IDs.
 const retestOrigins = new Set([
   "d3e2621f-2271-4719-8e57-47f4dbfb5fdd",
   "a28287b2-98b6-4623-a5f2-4a5c5ca5e487",
   "1d43882b-0f85-43e0-8bb7-6f8f3e52c516",
   "952c51e1-1575-4fee-9dde-fbb09915b262",
+]);
+// Each pair belongs to one allowlisted mailbox. A third row consumes this release check.
+const releaseChecks = new Map([
+  ["952c51e1-1575-4fee-9dde-fbb09915b262", "6f52e76e-37f6-4b65-98f5-4652d5c6169d"],
+  ["1d43882b-0f85-43e0-8bb7-6f8f3e52c516", "12fb75c1-b4f3-42e2-bce4-cb017601ad2a"],
+  ["a28287b2-98b6-4623-a5f2-4a5c5ca5e487", "88849a50-0c2e-47fc-8af8-0d46d9700d5c"],
+  ["d3e2621f-2271-4719-8e57-47f4dbfb5fdd", "495b6f22-86bf-483a-8690-32139b92e437"],
 ]);
 const onceHashes = new Set([
   "02ffed9df08826e480a22245630f915e66a68db0a47dc378f17de7516ae4e0fc",
@@ -270,12 +277,20 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
       const prior = await client.query(`SELECT metadata->>'occurrenceId' AS occurrence,
           (status='completed' AND current_step=1 AND next_action_at IS NULL AND completed_at < $2::timestamptz
            AND contact_id IS NULL AND deal_id IS NULL AND sequence_id=$3) AS eligible
-        FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 LIMIT 2`,
+        FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 ORDER BY completed_at, id LIMIT 3`,
         [auth.mailboxHash, live.authorizedAt, message.sequenceId]);
       const previous = prior.rows[0];
-      if (previous && !(prior.rows.length === 1 && previous.eligible && retestOrigins.has(previous.occurrence)
+      const originalRetest = prior.rows.length === 1 && retestOrigins.has(previous.occurrence);
+      const releaseRetest = prior.rows.length === 2 && releaseChecks.has(previous.occurrence)
+        && releaseChecks.get(previous.occurrence) === prior.rows[1].occurrence;
+      if (previous && !((originalRetest || releaseRetest) && prior.rows.every(r => r.eligible)
         && live.maxMessages === 1 && live.sentCount === 0)) {
         throw new SeedTestError("STAFF_ALREADY_ENROLLED", 409);
+      }
+      if (releaseRetest) {
+        const paused = await client.query(`SELECT 1 FROM system_settings
+          WHERE key='coldEmailChannelPaused' AND value='true'::jsonb FOR SHARE`);
+        if (!paused.rowCount) throw new SeedTestError("STAFF_RETEST_REQUIRES_PAUSE", 409);
       }
       const row = await client.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,next_action_at,metadata)
         SELECT $1,'staff_once',0,NULL,$2::jsonb WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)
