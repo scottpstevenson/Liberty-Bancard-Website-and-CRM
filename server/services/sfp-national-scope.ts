@@ -53,3 +53,12 @@ export const safeToValidate = sql`(SELECT count(*)>0 AND bool_and(status IS NOT 
   AND (SELECT value #>> '{}' FROM system_settings WHERE key='outboundDailyEmailCap')='200'
   AND (SELECT daily_limit FROM sending_identities WHERE email_address='sales@meetlibertybancard.com')=30
   AND EXISTS (SELECT 1 FROM provider_controls WHERE provider='zerobounce' AND enabled AND circuit_state='closed')`;
+
+// Same legacy bootstrap as canonical preparation, fenced to the selected address.
+export function initializeNationalAddress(id:number,business:number,token:string){
+  return sql`UPDATE contacts SET email_mutation_generation=1,email_token_hash=${token}
+    WHERE id=${id} AND business_id=${business} AND email_mutation_generation=0
+      AND (email_token_hash IS NULL OR email_token_hash=${token})
+      AND encode(sha256(convert_to(lower(trim(email)),'UTF8')),'hex')=${token}
+    RETURNING email_mutation_generation`;
+}

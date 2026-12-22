@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
 import { relationshipReasonsSql } from "@shared/relationship-evidence-sql";
-import { candidate, domestic, floridaFirst, prior, proofPurpose, region, safeToValidate } from "./sfp-national-scope";
+import { initializeNationalAddress, candidate, domestic, floridaFirst, prior, proofPurpose, region, safeToValidate } from "./sfp-national-scope";
 import { businessLacksDbprLineageSql } from "./dbpr";
 import { evaluateContactDecisions } from "./contactability";
 import { isCanonicallySuppressed } from "./cro03/sfp-outreach-policy";
@@ -102,6 +102,12 @@ export async function runNationalProof(){
     ORDER BY ${floridaFirst} LIMIT 25`);
    const result:string[]=[];
    for(const t of targets){
+     if(Number(t.generation)===0){
+       const [initialized]=await rows(tx,initializeNationalAddress(t.id,t.business_id,t.token));
+       if(!initialized) continue;
+       t.generation=initialized.email_mutation_generation;
+     }
+     if(!(Number(t.generation)>0)) continue;
      const [v]=await rows(tx,sql`INSERT INTO validation_intents(contact_id,normalized_email_token_hash,subject_generation,policy_version,purpose)
        VALUES(${t.id},${t.token},${t.generation},${EMAIL_VALIDATION_POLICY_VERSION},${proofPurpose}) ON CONFLICT DO NOTHING RETURNING id`);
      if(!v) continue;
