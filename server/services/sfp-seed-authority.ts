@@ -73,7 +73,7 @@ export async function verifySeedTransportCapability(
   params: { to: string; subject: string; html: string; text?: string; category?: string; contactId?: number;
     intendedRecipientContactId?: number; inboundRequestId?: string; commercialPurpose?: string },
   capability: { receiptKey: string; occurrenceId: string },
-): Promise<{ ok: true; complianceLoader: CommercialComplianceLoader } | { ok: false; error: string }> {
+): Promise<{ ok: true; neutral?: "mailforge" | "sendgrid"; complianceLoader: CommercialComplianceLoader } | { ok: false; error: string }> {
   try {
     if (params.category !== "cold_outreach") return { ok: false, error: "SEED_CATEGORY_MUST_BE_COLD_OUTREACH" };
     if (params.contactId !== undefined || params.intendedRecipientContactId !== undefined || params.inboundRequestId) {
@@ -96,6 +96,20 @@ export async function verifySeedTransportCapability(
     // The lease is for exactly the message the operator approved: same rendered subject and body, nothing appended.
     if (params.text || receipt.messageHash !== seedMessageHash(params.subject, params.html)) {
       return { ok: false, error: "SEED_MESSAGE_NOT_THE_APPROVED_MESSAGE" };
+    }
+    if (receipt.packageKey.startsWith("staff.")) {
+      const { permitsStaffEnrollment } = await import("./sfp-seed-test");
+      const bound = await pool.query(`SELECT 1 FROM system_settings WHERE key=$1 AND value->>'occurrenceId'=$2
+        AND EXISTS (SELECT 1 FROM system_settings WHERE key='coldEmailChannelPaused' AND value='true'::jsonb)
+        AND NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)`,
+        ["staff_placement_v1:" + receipt.mailboxHash + ":" + receipt.packageKey, receipt.occurrenceId, recipient]);
+      if (!bound.rowCount || !permitsStaffEnrollment(recipient) || receipt.stepOrder !== 1)
+        return { ok:false, error:"STAFF_DIAGNOSTIC_GUARD" };
+      if (receipt.packageKey === "staff.mailforge.neutral" || receipt.packageKey === "staff.sendgrid.neutral") {
+        return { ok:true, neutral:receipt.packageKey === "staff.sendgrid.neutral" ? "sendgrid" : "mailforge",
+          complianceLoader: async () => ({ok:false, error:"STAFF_NEUTRAL_ONLY"}) };
+      }
+      if (receipt.packageKey !== "staff.mailforge.direct") return {ok:false,error:"STAFF_DIAGNOSTIC_UNKNOWN"};
     }
     const { getCommercialComplianceConfig } = await import("./can-spam-footer");
     const { generateSeedUnsubscribeToken } = await import("./unsubscribe-token");

@@ -98,7 +98,7 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
         </dl>
         {query.data?.smtpReceipt && (
           <details open className="rounded-lg border px-4 py-3 text-sm">
-            <summary className="cursor-pointer font-medium">Mailforge acceptance details</summary>
+            <summary className="cursor-pointer font-medium">{sender === "support@libertybancard.com" ? "SMTP acceptance details" : "Mailforge acceptance details"}</summary>
             <dl className="mt-3 space-y-1">
               <dt className="text-muted-foreground">Queue ID</dt>
               <dd className="break-all font-mono text-xs">{query.data.smtpReceipt.queueId ?? "Unavailable"}</dd>
