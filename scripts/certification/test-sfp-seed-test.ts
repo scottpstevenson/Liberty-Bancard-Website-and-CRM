@@ -466,6 +466,23 @@ if (staff) {
   check(JSON.stringify(await snapshot()) === JSON.stringify({...baseline, enrollments:baseline.enrollments+1}),
     "Staff worker leaves prospect records, counters and pause controls unchanged");
   await seed.revokeSeedMailbox();
+  const fresh = () => seed.authorizeSeedMailbox({mailbox: staff, actorId:"cert", maxMessages:1});
+  await fresh();
+  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "Fresh authorization alone cannot repeat an arbitrary enrollment");
+  // Recreate one of the four approved historical occurrences in the disposable database.
+  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
+    completed_at=now()-interval '4 days' WHERE id=$1`, [id,"d3e2621f-2271-4719-8e57-47f4dbfb5fdd"]);
+  const repeat = (await runOnce()).receipt;
+  const done = await one("SELECT * FROM sequence_enrollments WHERE id=$1", [repeat.workerEnrollmentId]);
+  check(repeat.state==="sent" && done.id!==id && done.status==="completed" && done.current_step===1
+    && done.next_action_at===null && done.contact_id===null && done.deal_id===null, "Approved retest stops after Email 1");
+  await fresh();
+  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "A third enrollment is refused even with fresh authorization");
+  check(captured.length===start+2 && captured[start+1].rcpt.length===1 && captured[start+1].rcpt[0].includes(staff)
+    && coldSmtp.dedicatedConnections()===connections+2, "Only one additional staff delivery through dedicated SMTP");
+  check(JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+2}),
+    "Retest preserves original enrollment, prospect counts, caps and pause controls");
+  await seed.revokeSeedMailbox();
 } else console.log("SKIP positive staff worker check without SFP_CERT_STAFF_MAILBOX");
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;
