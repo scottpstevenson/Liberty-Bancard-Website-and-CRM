@@ -17,6 +17,7 @@
  *
  * Permitted capability group names (defined in WORKER_CAPABILITY_GROUPS):
  *   critical-commands   — deal-stage-effects, chargeback-commands, statement-upload
+ *   processor-boarding — local reviewed processor submission and Payarc lifecycle only
  *   deal-stage-effects  — deal-stage-effects only
  *   statement-upload    — statement-upload only (narrow; excludes the rest of critical-commands)
  *   ghl-integration     — ghl-sync, ghl-enrollment-recovery, voicemail-sync

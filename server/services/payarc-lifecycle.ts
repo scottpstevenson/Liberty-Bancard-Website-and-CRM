@@ -235,6 +235,7 @@ export function startPayarcLifecycleWorker(
     return;
   if (workerStarted) return;
   workerStarted = true;
+  console.log(JSON.stringify({event:"payarc_lifecycle:started",signatureEmailsEnabled:process.env.PAYARC_SIGNATURE_ENABLED === "true",statusSyncEnabled:process.env.PAYARC_STATUS_SYNC_ENABLED === "true"}));
   const timer = setInterval(() => {
     void reconcilePayarcCases(refresh).catch(() =>
       console.error("[PayarcLifecycle] reconciliation failed"),
