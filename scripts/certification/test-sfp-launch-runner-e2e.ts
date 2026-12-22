@@ -13,6 +13,7 @@ applyCertificationProviderDenyBoundary({ fatal: true });
 // ── Local fake SMTP server: the real nodemailer transport talks to it ───────
 interface Captured { from: string; rcpt: string[]; data: string }
 const captured: Captured[] = [];
+let refusal: string | undefined;
 const smtp = net.createServer((sock) => {
   let inData = false; let buf = ""; let cur: Captured = { from: "", rcpt: [], data: "" };
   sock.write("220 fake ESMTP\r\n");
@@ -23,6 +24,11 @@ const smtp = net.createServer((sock) => {
         const end = buf.indexOf("\r\n.\r\n");
         if (end < 0) return;
         cur.data = buf.slice(0, end); buf = buf.slice(end + 5); inData = false;
+        if (refusal) {
+          sock.write(refusal + "\r\n");
+          cur = { from: "", rcpt: [], data: "" };
+          continue;
+        }
         captured.push(cur); cur = { from: "", rcpt: [], data: "" };
         sock.write("250 OK queued\r\n"); continue;
       }
@@ -228,14 +234,38 @@ try {
   await setAccountCounter(capacity.SFP_NEW_CONTACT_SCOPE, 0);
   await pool.query("UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1", [enrollmentId]);
 
+  // Exercise actual Nodemailer replies on the isolated TLS fixture.
+  const expireClock = () => pool.query("UPDATE system_settings SET value=value || jsonb_build_object('nextAt',now()-interval '1 minute') WHERE key=$1",
+    ["sfp_delivery_clock:"+SFP_SALES_ADDRESS]);
+  refusal = "451 4.7.0 Try later";
+  await processSequenceEnrollments({canonicalReleaseOnly:true});
+  e = await enrollment();
+  check(e.status === "active" && Number(e.current_step) === 0 && new Date(e.next_action_at).getTime() > Date.now()+59*60000 &&
+    (await capacity.readSenderCapacity()).globalUsed === 0, "451 defers the same step for an hour and returns quota");
+  await expireClock();
+  await pool.query("UPDATE sequence_enrollments SET next_action_at=now()-interval '1 minute' WHERE id=$1", [enrollmentId]);
+  refusal = "554 5.7.1 Policy rejection";
+  await processSequenceEnrollments({canonicalReleaseOnly:true});
+  e = await enrollment();
+  check(e.status === "paused" && !e.next_action_at && e.metadata.canonicalRelease.holdDetail.kind === "policy" &&
+    (await capacity.readSenderCapacity()).globalUsed === 0, "554 holds the journey without an automatic retry");
+  const { sfpSlotAvailable } = await import("../../server/services/sfp-delivery");
+  await expireClock();
+  check(!await sfpSlotAvailable(pool,SFP_SALES_ADDRESS), "Sender policy hold persists across ticks");
+  check((await release.resolveCanonicalHold(enrollmentId,"clear_hold")).resolved &&
+    await sfpSlotAvailable(pool,SFP_SALES_ADDRESS), "Explicit resolution clears the corresponding sender hold");
+  refusal = undefined;
+  const beforeSuccess = coldSmtp.dedicatedConnections();
   // Step 1 send.
   await processSequenceEnrollments({ canonicalReleaseOnly: true });
   e = await enrollment();
-  check(captured.length === 1 && coldSmtp.dedicatedConnections() === 1, "Released step 1 is delivered once through the dedicated TLS connection");
+  check(captured.length === 1 && coldSmtp.dedicatedConnections() === beforeSuccess + 1, "Released step 1 is delivered once through the dedicated TLS connection");
   const m1 = captured[0].data;
   check(/^From: .*sales@meetlibertybancard\.com/mi.test(m1) && /^Reply-To: .*sales@meetlibertybancard\.com/mi.test(m1), "Sales From and Reply-To are independent of the SMTP login");
   check(/List-Unsubscribe:\s*<https:\/\/liberty\.example\.test\/unsubscribe\?t=/i.test(m1) && /List-Unsubscribe-Post: List-Unsubscribe=One-Click/i.test(m1), "Signed List-Unsubscribe and one-click headers are present");
   const decoded = m1.replace(/=\r\n/g, "").replace(/=3D/g, "=");
+  check(!decoded.includes("CAN-SPAM-FOOTER") && !decoded.includes("/email-engagement/open/") &&
+    /multipart\/alternative/i.test(decoded), "Clean multipart SFP message without an open pixel");
   check(decoded.includes("Hi Maria,") && /interested in a free statement review/.test(decoded),
     "Touch 1 keeps the personalized greeting and statement-review offer");
   check(decoded.split(bookingLink).length === 2 && decoded.split(reviewLink).length === 2,
@@ -260,6 +290,11 @@ try {
   check(queuedFollowUp.committedNext24h === 1 && queuedFollowUp.committedFirstEmails === 0 && queuedFollowUp.remaining === 199,
     "Scheduling a follow-up leaves all 199 unused new-contact slots available");
   await setAccountCounter(capacity.SFP_NEW_CONTACT_SCOPE, 200);
+  await processSequenceEnrollments({ canonicalReleaseOnly: true });
+  check(captured.length === 1 && Number((await enrollment()).current_step) === 1 &&
+    (await capacity.readSenderCapacity()).globalUsed === 200, "Due follow-up obeys the shared mailbox clock without consuming quota");
+  await pool.query("UPDATE system_settings SET value=value || jsonb_build_object('nextAt',now()-interval '1 minute') WHERE key=$1",
+    ["sfp_delivery_clock:"+SFP_SALES_ADDRESS]);
   await Promise.all([processSequenceEnrollments({ canonicalReleaseOnly: true }), processSequenceEnrollments({ canonicalReleaseOnly: true })]);
   check(captured.length === 2, "Two concurrent workers produce exactly one touch-2 delivery");
   check((await capacity.readSenderCapacity()).globalUsed === 200,

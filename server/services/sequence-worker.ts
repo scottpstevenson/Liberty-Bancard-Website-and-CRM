@@ -1,3 +1,5 @@
+import { pool as deliveryPool } from "../db";
+import { applySfpFailure, claimSfpSlot, sfpSlotAvailable, sfpRetryMinutes, type SfpFailure } from "./sfp-delivery";
 import {
   HIGHLEVEL_CONTACT_REQUIRED_REASON, evaluateCanonicalAuthority, reconcileCanonicalReleases, settleCanonicalEnrollment, holdCanonicalEnrollment,
   recordUnsentRetry, recordHeldReservation, MAX_UNSENT_RETRIES,
@@ -381,7 +383,7 @@ export async function processSequenceEnrollments(
       const {addEmailEngagement} = await import("./email-engagement");
       const body = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body,step.stepOrder,SFP_FIRST_EMAIL_CTA_REVISION),ctx);
       const id = Buffer.from(capability.occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
-      const tracked = addEmailEngagement({html:body},{source:"seed",id});
+      const tracked = addEmailEngagement({html:body},{source:"seed",id},{trackOpens:false});
       delivery = await sequenceTransport(true)({to:auth.mailbox, subject:renderSfpLaunchSubject(step.subject,ctx),
         html:tracked.html,category:"cold_outreach",unsubscribeMailto:ctx.agentEmail,seedTest:capability});
       return delivery;
@@ -447,7 +449,15 @@ export async function processSequenceEnrollments(
       });
     });
 
-    for (const enrollment of dueEnrollments) {
+    const pacedMailboxes = new Set<string>();
+    // Keep the oldest due SFP step first, including follow-ups.
+    const isReleased = (row: typeof dueEnrollments[number]) =>
+      Boolean((row.metadata as { canonicalRelease?: unknown } | null)?.canonicalRelease);
+    const released = dueEnrollments.filter(isReleased).sort((a,b) =>
+      Number(a.nextActionAt) - Number(b.nextActionAt) || a.id - b.id);
+    let releasedIndex = 0;
+    for (const due of dueEnrollments) {
+      const enrollment = isReleased(due) ? released[releasedIndex++] : due;
       heartbeat.assertOwned();
       let canonicalJourney = false;
       try {
@@ -1567,6 +1577,11 @@ export async function processSequenceEnrollments(
               // The account quota applies to first emails; all steps record sender usage.
               let senderReservation: CapacityReservation | null = null;
               const canonicalCapacityPath = sfpLaunchStep && canonicalReleaseAdmitted && useSmtpForThisStep;
+              const mailbox = canonicalCapacityPath ? sfpContext.agentEmail.trim().toLowerCase() : "";
+              if (canonicalCapacityPath && (pacedMailboxes.has(mailbox) || !await sfpSlotAvailable(deliveryPool, mailbox))) {
+                pacedMailboxes.add(mailbox);
+                continue;
+              }
               const releaseColdCapReservation = async (): Promise<void> => {
                 if (senderReservation) {
                   const held = senderReservation;
@@ -1739,6 +1754,7 @@ export async function processSequenceEnrollments(
                 processed++;
                 continue;
               }
+              let failureKind: SfpFailure | undefined;
               let emailDispatchAuthorized = false;
               let canonicalSmtpOutcome: "unsent" | "uncertain" | null = null;
               const authorizeClaimedEmailDispatch = async (): Promise<boolean> => {
@@ -1795,7 +1811,8 @@ export async function processSequenceEnrollments(
               };
 
               const trackedEmailBody = () => testRedirectTo || phase7Experiment ? emailBody :
-                addEmailEngagement({ html: emailBody }, { source: "sequence", id: emailSendClaimId.attemptId }).html;
+                addEmailEngagement({ html: emailBody }, { source: "sequence", id: emailSendClaimId.attemptId },
+                  { trackOpens: !(sfpLaunchStep || canonicalReleaseAdmitted) }).html;
               try {
                 if (useGmailForThisStep && contact?.email) {
                   // Gmail API: department/staff email via OAuth2 (non-cold sequences)
@@ -1850,6 +1867,16 @@ export async function processSequenceEnrollments(
                   const appUrlForToken = getCanonicalUrl();
                   const token = generateUnsubscribeToken(enrollment.contactId);
                   const unsubscribeUrl = `${appUrlForToken}/unsubscribe?t=${encodeURIComponent(token)}`;
+                  if (canonicalCapacityPath) {
+                    // Check once per mailbox per tick. A busy clock leaves the same step due,
+                    // releases its quota and never advances it or contacts the provider.
+                    pacedMailboxes.add(mailbox);
+                    if (!await claimSfpSlot(deliveryPool, mailbox)) {
+                      await releaseColdCapReservation();
+                      await reopenUnsentAttempt({ idempotencyKey: emailIdemKey, failureReason: "SFP_MAILBOX_WAIT" });
+                      continue;
+                    }
+                  }
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                   const sendSequenceEmail = sequenceTransport(needsSfpColdSmtp);
                   const result = await sendSequenceEmail({
@@ -1863,6 +1890,7 @@ export async function processSequenceEnrollments(
                     ...(phase7Experiment ? { phase7Attempt: { idempotencyKey: emailIdemKey } } : {}),
                   });
                   if (!result.success) {
+                    failureKind = result.sfpFailure;
                     if (canonicalCapacityPath) canonicalSmtpOutcome = result.outcome === "unsent" ? "unsent" : "uncertain";
                     throw new Error(result.error || "SMTP send failed");
                   }
@@ -1950,13 +1978,20 @@ export async function processSequenceEnrollments(
                   } else if (canonicalSmtpOutcome === "unsent") {
                     // The transport proved the message was not accepted: allowance is returned, same step retried (bounded).
                     await releaseColdCapReservation();
-                    await reopenUnsentAttempt({ idempotencyKey: emailIdemKey, failureReason });
+                    const kind = failureKind ?? "permanent";
                     const tries = await recordUnsentRetry(enrollment.id, step.stepOrder ?? 0);
-                    if (tries >= MAX_UNSENT_RETRIES) {
-                      await holdCanonicalEnrollment(enrollment.id, "REPEATED_UNSENT", { idempotencyKey: emailIdemKey, attempts: tries, failureReason });
+                    // Leave the dispatch claim fenced until the hold/backoff is durable.
+                    await applySfpFailure(deliveryPool, mailbox, kind, tries, enrollment.id);
+                    if (kind !== "temporary" || tries >= MAX_UNSENT_RETRIES) {
+                      await holdCanonicalEnrollment(enrollment.id, kind === "temporary" ? "REPEATED_UNSENT" : "SEND_ATTEMPT_FAILED",
+                        { idempotencyKey: emailIdemKey, attempts: tries, failureReason, kind,
+                          ...(kind === "policy" || kind === "authentication" ? { senderHold: mailbox } : {}) });
                     } else {
-                      await storage.updateSequenceEnrollment(enrollment.id, { nextActionAt: new Date(Date.now() + 15 * 60 * 1000) });
+                      await storage.updateSequenceEnrollment(enrollment.id, {
+                        nextActionAt: new Date(Date.now() + sfpRetryMinutes(tries) * 60_000),
+                      });
                     }
+                    await reopenUnsentAttempt({ idempotencyKey: emailIdemKey, failureReason });
                   } else {
                     // Outcome unknown: the message may have been delivered. Keep the allowance consumed, leave the
                     // attempt un-reclaimable and hold the journey for an explicit operator decision.

@@ -279,8 +279,8 @@ const norm = msg.all.replace(/\r\n/g, "\n");
 const occurs = (re: RegExp) => (norm.match(re) ?? []).length;
 check(/^"?Scott Stevenson"?\s*</.test(msg.header("From") ?? ""), "The From display name is Scott Stevenson");
 check(occurs(/data-sfp-signature/g) === 1 && occurs(/data-can-spam-footer/g) === 1, "The HTML part has one signature and one transport footer");
-check(occurs(/\[CAN-SPAM-FOOTER\]/g) === 1 && occurs(/Scott Stevenson\nLiberty Bancard\n786-375-9726 \| libertybancard\.com/g) === 1, "The plain-text part has one signature and one transport footer");
-check(occurs(/<img\b/g) === 2 && msg.all.includes('src="https://libertybancard.com/logo-blue.png"') && msg.all.includes('alt="Liberty Bancard logo"'), "One small existing logo with descriptive alt text");
+check(occurs(/CAN-SPAM-FOOTER/g) === 0 && occurs(/Commercial message from Liberty Bancard/g) === 2 && occurs(/Scott Stevenson\nLiberty Bancard\n786-375-9726 \| libertybancard\.com/g) === 1, "The plain-text part has one signature and one transport footer");
+check(occurs(/<img\b/g) === 1 && !norm.includes("/api/email-engagement/open/") && msg.all.includes('src="https://libertybancard.com/logo-blue.png"') && msg.all.includes('alt="Liberty Bancard logo"'), "One small existing logo with descriptive alt text");
 check(msg.all.indexOf("<img") > msg.all.indexOf("data-sfp-signature") && msg.all.indexOf("<img") < msg.all.indexOf("data-can-spam-footer"), "The logo sits beneath the signature and above the transport footer");
 check(!/\{\{|\}\}|undefined|\[object/.test(msg.all), "No unresolved placeholders reach the recipient");
 check(msg.all.includes('/api/email-engagement/click/seed.') && msg.all.includes('/Lw"'), "The signature website link is present");
@@ -401,11 +401,11 @@ const savedSeed = await one(`SELECT recipient, sender, subject, content, smtp_re
 check(savedSeed.recipient === mailbox && savedSeed.sender === mailforgeAddress && savedSeed.subject === mailforgePreview.subject,
   "The saved copy matches the authorized staff mailbox, real sender and rendered subject");
 check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.content.html.includes("seed.")
-  && savedSeed.content.text.includes("[CAN-SPAM-FOOTER]"),
+  && !savedSeed.content.text.includes("CAN-SPAM-FOOTER") && savedSeed.content.text.includes("Unsubscribe: https://"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
 assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123" });
 const { recordEmailEngagement } = await import("../../server/services/email-engagement");
-const pixel = savedSeed.content.html.match(/open\/(seed[.][^.]+[.][^.]+)\.gif/)[1];
+check(!savedSeed.content.html.includes("/api/email-engagement/open/"), "SFP sends no open pixel");
 const clicks = [...savedSeed.content.html.matchAll(/click\/(seed[.][^/]+)\/([a-zA-Z0-9_-]+)/g)];
 for (const path of ["/book", "/upload-statement", "/"]) {
   const link = clicks.find(m => Buffer.from(m[2], "base64url").toString() === path);
@@ -414,11 +414,10 @@ for (const path of ["/book", "/upload-statement", "/"]) {
 const signals = async () => (await one("SELECT value FROM system_settings WHERE value->>'occurrenceId'=$1 AND starts_with(key,'sfp_seed_test_receipt:')", [mailforgeSend.receipt.occurrenceId])).value;
 await recordEmailEngagement(clicks[0][1], "click", "tampered");
 check(!(await signals()).clickedAt, "Reject changed destination");
-await recordEmailEngagement(pixel, "open");
 await recordEmailEngagement(clicks[0][1], "click", clicks[0][2]);
 const firstSignals = await signals();
-await recordEmailEngagement(pixel, "open");
-check(firstSignals.openedAt && firstSignals.clickedAt && (await signals()).openedAt === firstSignals.openedAt, "Staff signals recorded once");
+await recordEmailEngagement(clicks[0][1], "click", clicks[0][2]);
+check(!firstSignals.openedAt && firstSignals.clickedAt && (await signals()).clickedAt === firstSignals.clickedAt, "Only the first staff click is recorded");
 check(await count("sfp_seed_sent_emails") === 2, "Only accepted staff emails have saved copies");
 
 await pool.query(`UPDATE outbound_pause_control SET state='unpaused'`);
