@@ -1,4 +1,4 @@
-import { isLocalOutboxWorkerSelected } from "./background-profile";
+import { isProcessorBoardingWorkerSelected } from "./background-profile";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -17,7 +17,7 @@ export async function readPayarcLifecycle(dealId: number) {
   return c
     ? {
         ...c,
-        workerSelected: isLocalOutboxWorkerSelected(),
+        workerSelected: isProcessorBoardingWorkerSelected(),
         signatureWorkerEnabled: process.env.PAYARC_SIGNATURE_ENABLED === "true",
         statusWorkerEnabled: process.env.PAYARC_STATUS_SYNC_ENABLED === "true",
       }
@@ -111,6 +111,15 @@ export async function dispatchPayarcSignature(dealId: number) {
         tx,
       );
       if (!verdict.ready) return false;
+      // A historical GHL agreement (or unresolved dispatch) needs staff reconciliation, never a second invitation.
+      const [legacy] = rows(await tx.execute(sql`SELECT a.esign_document_id,a.esign_status,
+        EXISTS(SELECT 1 FROM audit_logs l WHERE l.entity_type='merchant_application' AND l.entity_id=a.id
+          AND l.action='merchant_application_esign_dispatch_started') AS dispatch_started
+        FROM merchant_applications a WHERE a.id=${c.application_id}`));
+      if (!legacy || legacy.esign_document_id || ["sent", "signed"].includes(legacy.esign_status) || legacy.dispatch_started) {
+        failureCode = "SIGNATURE_LEGACY_AGREEMENT_REVIEW_REQUIRED";
+        return false;
+      }
       try {
         const payload = await readPayarcPreparation(c.application_id, tx);
         return (
@@ -121,7 +130,7 @@ export async function dispatchPayarcSignature(dealId: number) {
         return false;
       }
     });
-    if (!stillReviewed) failureCode = "SIGNATURE_REVIEW_CHANGED";
+    if (!stillReviewed && !failureCode) failureCode = "SIGNATURE_REVIEW_CHANGED";
   }
   const result = !failureCode
     ? await requestPayarcSignature(c.merchant_code, base.baseUrl)

@@ -1391,6 +1391,9 @@ export async function requestEsignSend(params: {
 
     if (row.esignStatus === "sent" && row.esignDocumentId) return { status: "sent" };
 
+    // Payarc owns the agreement after staff review. Never queue a second GHL processing agreement.
+    if (process.env.PAYARC_SIGNATURE_ENABLED === "true") return { status: "awaiting_review" };
+
     const current = String((row as any).esignSendState ?? "idle");
     if (current !== "idle" && current !== "failed") return { status: "pending" };
 
