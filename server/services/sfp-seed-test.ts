@@ -149,8 +149,34 @@ export function permitsStaffEnrollment(mailbox: string) {
   return onceHashes.has(hashSeedMailbox(mailbox));
 }
 
-async function buildSeedMessage(packageKey: string, stepOrder: number, auth: SeedAuthorization) {
+const diagnosticKeys = new Set(["staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
+async function diagnosticGuard(auth: SeedAuthorization) {
+  if (!permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
+    throw new SeedTestError("STAFF_DIAGNOSTIC_MAILBOX_DENIED", 403);
+  const result = await pool.query(`SELECT 1 FROM system_settings WHERE key='coldEmailChannelPaused'
+    AND value='true'::jsonb AND NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$1)`, [auth.mailbox]);
+  if (!result.rowCount) throw new SeedTestError("STAFF_DIAGNOSTIC_REQUIRES_PAUSE_AND_NONCONTACT");
+}
+
+async function buildSeedMessage(packageKey: string, stepOrder: number, auth: SeedAuthorization): Promise<{
+  sequenceId: number; workerEligible: boolean; packageKey: string; contentHash: string; stepOrder: number;
+  subject: string; html: string; fromAddress: string; unresolvedPlaceholders: string[]; previewHash: string;
+}> {
   if (typeof packageKey !== "string" || !Number.isInteger(stepOrder) || stepOrder < 1) throw new SeedTestError("SEED_MESSAGE_SELECTION_INVALID", 400);
+  if (diagnosticKeys.has(packageKey)) {
+    await diagnosticGuard(auth);
+    if (stepOrder !== 1) throw new SeedTestError("STAFF_DIAGNOSTIC_STEP");
+    const original = await buildSeedMessage(oncePackage, 1, auth);
+    if (original.fromAddress.toLowerCase() !== "sales@meetlibertybancard.com")
+      throw new SeedTestError("STAFF_DIAGNOSTIC_IDENTITY");
+    const direct = packageKey === "staff.mailforge.direct";
+    const fromAddress = packageKey === "staff.sendgrid.neutral" ? "support@libertybancard.com" : original.fromAddress;
+    const subject = direct ? original.subject : "Liberty staff mailbox check";
+    const html = direct ? original.html : "<p>Hi Matt,</p><p>This is a Liberty Bancard staff email to check delivery. No action is needed.</p>";
+    if (/email-engagement\//i.test(html)) throw new SeedTestError("STAFF_DIAGNOSTIC_TRACKING");
+    const previewHash = sha256(JSON.stringify([original.previewHash, packageKey, fromAddress, subject, html]));
+    return { ...original, workerEligible: false, packageKey, subject, html, fromAddress, previewHash };
+  }
   const pkg = (await pool.query(
     `SELECT package_key, sequence_id, content_hash FROM sfp_campaign_package_versions WHERE lifecycle_state='current' AND package_key=$1`,
     [packageKey])).rows[0];
@@ -183,7 +209,7 @@ export async function previewSeedSend(input: { packageKey: string; stepOrder: nu
     mailbox: auth.mailbox, authorizationExpiresAt: auth.expiresAt, remainingMessages: Math.max(0, auth.maxMessages - auth.sentCount),
     blockedBecause: problem, outboundPause: pause,
     ...message,
-    notes: ["The transport adds the compliance footer and a seed-only unsubscribe link and headers at send time.",
+    notes: diagnosticKeys.has(message.packageKey) ? ["Staff only. No engagement tracking or follow-ups."] : ["The transport adds the compliance footer and a seed-only unsubscribe link and headers at send time.",
       "Nothing is sent by this preview."],
   };
 }
@@ -213,11 +239,12 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
 
   const occurrenceId = randomUUID();
   const id = Buffer.from(occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
-  const { html } = addEmailEngagement({ html: message.html }, { source: "seed", id });
-  if (!html.includes("/api/email-engagement/open/seed." + id + ".")) {
+  const diagnostic = diagnosticKeys.has(message.packageKey);
+  const { html } = diagnostic ? message : addEmailEngagement({ html: message.html }, { source: "seed", id });
+  if (!diagnostic && !html.includes("/api/email-engagement/open/seed." + id + ".")) {
     throw new SeedTestError("SEED_TRACKING_UNAVAILABLE", 409);
   }
-  if (message.stepOrder === 1 && !["/book", "/upload-statement"].every(path =>
+  if (!diagnostic && message.stepOrder === 1 && !["/book", "/upload-statement"].every(path =>
     html.includes("/" + Buffer.from(path).toString("base64url") + '"'))) {
     throw new SeedTestError("SEED_TRACKED_LINK_MISSING", 409);
   }
@@ -255,6 +282,13 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
         RETURNING id`, [message.sequenceId, JSON.stringify({staffOnceHash: auth.mailboxHash, occurrenceId}), auth.mailbox]);
       if (!row.rowCount) throw new SeedTestError("SEED_MAILBOX_IS_A_CONTACT",409);
       receipt.workerEnrollmentId = row.rows[0].id;
+    }
+    if (diagnostic) {
+      // Durable per-variant reservation survives reauthorization, timeouts and process restarts.
+      const slot = await client.query(`INSERT INTO system_settings(key,value,updated_at)
+        VALUES($1,jsonb_build_object('occurrenceId',$2::text),now()) ON CONFLICT(key) DO NOTHING RETURNING id`,
+        ["staff_placement_v1:" + auth.mailboxHash + ":" + message.packageKey, occurrenceId]);
+      if (!slot.rowCount) throw new SeedTestError("STAFF_DIAGNOSTIC_ALREADY_ATTEMPTED");
     }
     const inserted = await client.query(`INSERT INTO system_settings(key,value,updated_at) VALUES($1,$2::jsonb,NOW())
       ON CONFLICT(key) DO NOTHING RETURNING id`, [key, JSON.stringify(receipt)]);

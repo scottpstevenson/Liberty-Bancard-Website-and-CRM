@@ -96,6 +96,13 @@ export function SfpStaffEmailTest() {
     packageKey: pkg.packageKey,
     stepOrder: step.stepOrder,
   }))) ?? [];
+  if (catalog.data) {
+    for (const [packageKey,label] of [
+      ["staff.mailforge.neutral","Mailforge · Neutral staff check"],
+      ["staff.mailforge.direct","Mailforge · Trades Email 1 without tracking"],
+      ["staff.sendgrid.neutral","SendGrid · Neutral staff check"],
+    ]) options.push({value:packageKey + ":1", label, packageKey, stepOrder:1});
+  }
   const activeOption = options.find(option => option.value === selection) ?? options[0];
   const activeAuthorization = status.data?.authorization && !status.data.blockedBecause
     ? status.data.authorization : null;
@@ -213,7 +220,9 @@ export function SfpStaffEmailTest() {
               <div><dt className="text-muted-foreground">To</dt><dd className="break-all font-medium">{preview.mailbox}</dd></div>
             </dl>
             <EmailPreviewContent subject={preview.subject} body={preview.html} showComplianceNotice={false} />
-            <p className="text-xs text-muted-foreground">Sending adds signed open and click tracking, the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics.</p>
+            <p className="text-xs text-muted-foreground">{preview.packageKey.startsWith("staff.") ?
+                "One message only. No open or click tracking, enrollment or follow-up. Check the receiving folder separately." :
+                "Sending adds signed open and click tracking, the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics."}</p>
             {preview.unresolvedPlaceholders.length > 0 && <p role="alert" className="text-sm text-destructive">This template has unresolved fields. Choose another template.</p>}
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !canSend || Boolean(lastAttempt) || send.isError}
@@ -233,18 +242,18 @@ export function SfpStaffEmailTest() {
         <section aria-label="Recent staff test receipts" className="space-y-2 border-t pt-4">
           <h3 className="text-sm font-semibold">Recent test receipts</h3>
           {!status.data?.receipts.length && <p className="text-sm text-muted-foreground">{status.isPending ? "Loading receipts…" : "No staff test receipts available."}</p>}
-          {status.data?.receipts.slice(0, 5).map(item => (
+          {status.data?.receipts.slice(0, 12).map(item => (
             <div key={item.idempotencyKey} className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm">
               <div className="min-w-0 space-y-1">
-                <p>{formatTime(item.finishedAt ?? item.claimedAt)} · Email {item.stepOrder}{item.workerEnrollmentId ? ` · Enrollment #${item.workerEnrollmentId} · No follow-up` : ""}</p>
+                <p>{formatTime(item.finishedAt ?? item.claimedAt)} · {item.packageKey} · Email {item.stepOrder}{item.workerEnrollmentId ? ` · Enrollment #${item.workerEnrollmentId} · No follow-up` : ""}</p>
                 <p className="break-all text-xs text-muted-foreground">Receipt {item.occurrenceId}</p>
                 {item.replyReceivedAt && <p className="text-xs text-muted-foreground">Reply received {formatTime(item.replyReceivedAt)}</p>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {item.bouncedAt ? <Badge variant="destructive">Bounced · {item.rejection} · {formatTime(item.bouncedAt)}</Badge>
-                  : <Badge variant="outline">{receiptLabels[item.state]}</Badge>}
+                  : <Badge variant="outline">{item.packageKey === "staff.sendgrid.neutral" && item.state === "sent" ? "Accepted by SendGrid" : receiptLabels[item.state]}</Badge>}
                 {item.replyReceivedAt && <Badge>Reply tracked</Badge>}
-                {!item.bouncedAt && !item.replyReceivedAt && item.state === "sent" && <Badge variant="secondary">Waiting for reply</Badge>}
+                {!item.bouncedAt && !item.replyReceivedAt && item.state === "sent" && <Badge variant="secondary">{item.packageKey.startsWith("staff.") ? "Placement unverified" : "Waiting for reply"}</Badge>}
               </div>
             </div>
           ))}

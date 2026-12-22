@@ -237,16 +237,18 @@ async function sendSmtpEmailCore(params: {
   // SMTP boundary, so an inherited fence records and terminalizes the attempt.
   await denyCro03cForbiddenEffect("smtp_email");
   const isCommercial = params.category === "cold_outreach" || params.commercialPurpose === "marketing_outreach";
+  let neutral: "mailforge" | "sendgrid" | undefined;
   let seedLoader: CommercialComplianceLoader | undefined;
   if (params.seedTest) {
     const { verifySeedTransportCapability } = await import("./sfp-seed-authority");
     const verdict = await verifySeedTransportCapability(params, params.seedTest);
     if (!verdict.ok) return { success: false, error: verdict.error, outcome: "unsent" };
     seedLoader = verdict.complianceLoader;
+    neutral = verdict.neutral;
   }
   let rendered;
   try {
-    rendered = await renderEmailPartsForPurpose({
+    rendered = neutral ? {html: params.html, text: undefined, complianceConfig: undefined} : await renderEmailPartsForPurpose({
       html: params.html,
       text: params.text,
       purpose: isCommercial ? "marketing_outreach" : "transactional_response",
@@ -350,6 +352,36 @@ async function sendSmtpEmailCore(params: {
         const final=await (await import("./team-intake-alerts")).markTeamIntakeAlertDispatch(params,params.teamIntakeAlert);
         if(!final.ok)return {success:false,error:final.error,outcome:"unsent"};
         if(!await recheckSeedLeaseEpoch(decision.epoch))return {success:false,error:"TEAM_INTAKE_EPOCH_CHANGED",outcome:"unsent"};
+      }
+      if (neutral) {
+        // Only the durable, one-use seed receipt can select a neutral staff transport.
+        // Construct the envelope here, without carrying over caller-supplied headers.
+        const sg = neutral === "sendgrid";
+        const from = sg ? resolvePolicy("support").from : readSfpColdMailbox();
+        if (from !== (sg ? "support@libertybancard.com" : "sales@meetlibertybancard.com") ||
+            process.env.EMAIL_OVERRIDE_TO?.trim()) return {success:false, outcome:"unsent", error:"STAFF_ROUTE_MISMATCH"};
+        assertNotProhibitedSync(from, "staff diagnostic");
+        const config = sg ? {host: "smtp.sendgrid.net", port: 465, user:"apikey",
+          pass: process.env.SMTP_HOST?.trim().toLowerCase() === "smtp.sendgrid.net" && process.env.SMTP_USER === "apikey"
+            ? process.env.SMTP_PASS : process.env.SENDGRID_API_KEY} : readSfpColdSmtpConfig();
+        if (!config?.pass || (!sg && /gmail|googlemail|sendgrid/i.test(config.host)))
+          return {success:false, outcome:"unsent",error:"STAFF_ROUTE_UNAVAILABLE"};
+        const transport = nodemailer.createTransport({
+          host:config.host, port:config.port, secure:config.port===465, requireTLS:config.port!==465,
+          auth:{user:config.user,pass:config.pass},disableFileAccess:true,disableUrlAccess:true,
+          connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+        });
+        const text = params.html.replace(/<\/p>/g,"\n\n").replace(/<p>/g,"").trim();
+        const info = await transport.sendMail({from: "Liberty Bancard <"+from+">",replyTo:from,to:params.to,
+          subject:params.subject,text,...(sg ? {headers:{"X-SMTPAPI":JSON.stringify({filters:{
+            clicktrack:{settings:{enable:0}},opentrack:{settings:{enable:0}},subscriptiontrack:{settings:{enable:0}}
+          }})}} : {})}).catch((failure: unknown) => {
+          throw Object.assign(new Error("STAFF_SMTP_FAILED"), {staffOutcome: classifySmtpFailure(failure)});
+        });
+        const response=String(info.response ?? "").slice(0,4096);
+        return {success:true,outcome:"sent",messageId:info.messageId,fromAddress:from,
+          smtpReceipt:{response,queueId:/queued as ([a-z0-9_-]+)/i.exec(response)?.[1] ?? null},
+          sentContent:{html:params.html,text}};
       }
       const result = await _sendSmtpEmailInner(
         { ...params, html: rendered.html, text: rendered.text },

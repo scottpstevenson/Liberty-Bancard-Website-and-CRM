@@ -483,6 +483,49 @@ if (staff) {
   check(JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+2}),
     "Retest preserves original enrollment, prospect counts, caps and pause controls");
   await seed.revokeSeedMailbox();
+  const checkVariant = async (packageKey: string) => {
+    const preview = await seed.previewSeedSend({packageKey, stepOrder:1});
+    return seed.executeSeedSend({packageKey, stepOrder:1, previewHash:preview.previewHash,
+      idempotencyKey:randomUUID(),actorId:"cert"});
+  };
+  const neutral = "staff.mailforge.neutral";
+  await seed.authorizeSeedMailbox({mailbox, actorId:"cert"});
+  await expectError(() => checkVariant(neutral),"STAFF_DIAGNOSTIC_MAILBOX_DENIED","Only allowlisted staff");
+  await fresh();
+  await storage.setSystemSetting("coldEmailChannelPaused",false);
+  await expectError(() => checkVariant(neutral),"STAFF_DIAGNOSTIC_REQUIRES_PAUSE_AND_NONCONTACT","Requires paused prospects");
+  await storage.setSystemSetting("coldEmailChannelPaused",true);
+  const before = await snapshot();
+  const offset = captured.length;
+  await expectError(() => seed.previewSeedSend({packageKey:neutral,stepOrder:2}),"STAFF_DIAGNOSTIC_STEP","No follow-ups");
+  check((await checkVariant(neutral)).receipt.state==="sent","Neutral via Mailforge");
+  await fresh();
+  await expectError(() => checkVariant(neutral),"STAFF_DIAGNOSTIC_ALREADY_ATTEMPTED","Reauthorization cannot duplicate a test");
+  check((await checkVariant("staff.mailforge.direct")).receipt.state==="sent","Direct campaign copy");
+  const direct = parseMessage(captured[offset+1].data);
+  check(!direct.all.includes("/api/email-engagement/") && direct.all.includes("/book") &&
+    direct.all.includes("/upload-statement") && !!direct.header("List-Unsubscribe"),"Direct CTAs and compliance without engagement");
+  await fresh();
+  const mailer = (await import("nodemailer")).default;
+  const saved = mailer.createTransport;
+  process.env.SENDGRID_API_KEY="fixture-only";
+  mailer.createTransport = ((opts:any) => {
+    assert.equal(opts.host,"smtp.sendgrid.net");
+    assert.equal(opts.auth.user,"apikey");
+    assert.equal(opts.secure,true);
+    return saved({host:"127.0.0.1",port:Number(process.env.SMTP_PORT),secure:false});
+  }) as typeof saved;
+  try {
+    check((await checkVariant("staff.sendgrid.neutral")).receipt.state==="sent","SendGrid control");
+  } finally { mailer.createTransport=saved; delete process.env.SENDGRID_API_KEY; }
+  const a=parseMessage(captured[offset].data), d=parseMessage(captured[offset+2].data);
+  check(a.all===d.all && a.header("Subject")===d.header("Subject") && a.all.includes("Hi Matt") &&
+    !/https?:|786-|Biscayne|<img/.test(a.all),"Identical plain-text neutral controls");
+  check(a.header("From")?.includes(mailforgeAddress) && d.header("From")?.includes("support@libertybancard.com")
+    && d.header("X-SMTPAPI")?.includes("clicktrack"),"Route identities and tracking controls");
+  check(captured.length===offset+3 && captured.slice(offset).every(x=>x.rcpt.length===1 && x.rcpt[0].includes(staff)) &&
+    JSON.stringify(before)===JSON.stringify(await snapshot()),"Only three staff sends and no enrollment, cap or pause effects");
+  await seed.revokeSeedMailbox();
 } else console.log("SKIP positive staff worker check without SFP_CERT_STAFF_MAILBOX");
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;
