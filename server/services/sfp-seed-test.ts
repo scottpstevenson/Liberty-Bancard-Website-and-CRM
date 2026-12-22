@@ -130,7 +130,14 @@ export async function revokeSeedMailbox(): Promise<{ revoked: boolean }> {
   return { revoked: (result.rowCount ?? 0) > 0 };
 }
 
-// One operator-approved run. Never use a recipient supplied by the worker caller.
+// Only these completed December 17 occurrences are eligible for one fresh staff run.
+// Keep the original enrollment in place. Any second row permanently closes the exception.
+const retestOrigins = new Set([
+  "d3e2621f-2271-4719-8e57-47f4dbfb5fdd",
+  "a28287b2-98b6-4623-a5f2-4a5c5ca5e487",
+  "1d43882b-0f85-43e0-8bb7-6f8f3e52c516",
+  "952c51e1-1575-4fee-9dde-fbb09915b262",
+]);
 const onceHashes = new Set([
   "02ffed9df08826e480a22245630f915e66a68db0a47dc378f17de7516ae4e0fc",
   "627b3bacc831e27e0a30ce7a2ced34a9e80ed52499fb614a5cbdf7789fcfbf97",
@@ -233,8 +240,16 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
     }
     if (input.workerOnce) {
       // Authorization row is locked across the duplicate check and insertion.
-      const prior = await client.query("SELECT 1 FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 LIMIT 1", [auth.mailboxHash]);
-      if (prior.rowCount) throw new SeedTestError("STAFF_ALREADY_ENROLLED", 409);
+      const prior = await client.query(`SELECT metadata->>'occurrenceId' AS occurrence,
+          (status='completed' AND current_step=1 AND next_action_at IS NULL AND completed_at < $2::timestamptz
+           AND contact_id IS NULL AND deal_id IS NULL AND sequence_id=$3) AS eligible
+        FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 LIMIT 2`,
+        [auth.mailboxHash, live.authorizedAt, message.sequenceId]);
+      const previous = prior.rows[0];
+      if (previous && !(prior.rows.length === 1 && previous.eligible && retestOrigins.has(previous.occurrence)
+        && live.maxMessages === 1 && live.sentCount === 0)) {
+        throw new SeedTestError("STAFF_ALREADY_ENROLLED", 409);
+      }
       const row = await client.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,next_action_at,metadata)
         SELECT $1,'staff_once',0,NULL,$2::jsonb WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)
         RETURNING id`, [message.sequenceId, JSON.stringify({staffOnceHash: auth.mailboxHash, occurrenceId}), auth.mailbox]);
