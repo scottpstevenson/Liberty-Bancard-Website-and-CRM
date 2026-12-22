@@ -17,6 +17,7 @@ import { db } from "../../db";
 import { processorActivationSnapshots } from "../../../shared/schema";
 import { and, eq, desc } from "drizzle-orm";
 import { resolveOperationSnapshot } from "./operation-snapshot";
+import { checkProcessorBaseUrl, type ProcessorEnvironment } from "./processor-base-url";
 
 export { resolveOperationSnapshot };
 
@@ -30,6 +31,7 @@ interface AdapterRecord {
   errorCount: number;
   cachedHealthState: ProcessorHealthState | null;
   healthStateAt: Date | null;
+  connectionEnvironment: ProcessorEnvironment | null;
 }
 
 const adapters = new Map<string, AdapterRecord>();
@@ -55,6 +57,7 @@ function initRegistry() {
     errorCount: 0,
     cachedHealthState: null,
     healthStateAt: null,
+    connectionEnvironment: null,
   });
 
   // Mock: enabled ONLY in non-production environments.
@@ -85,6 +88,7 @@ function initRegistry() {
     errorCount: 0,
     cachedHealthState: null,
     healthStateAt: null,
+    connectionEnvironment: null,
   });
 }
 
@@ -347,6 +351,9 @@ export async function getProcessorHealthState(name: string = "payarc"): Promise<
     return record.cachedHealthState;
   }
 
+  // Do not retain a previous successful environment when a fresh probe is held or fails.
+  record.connectionEnvironment = null;
+
   // REV-05A: Check activation snapshot FIRST, applying the same full checks
   // as requireConfirmedActivationSnapshot (status, entitlement, board_merchant
   // op, authorizedBaseUrl). A verified adapter with no qualifying snapshot or
@@ -415,6 +422,12 @@ export async function getProcessorHealthState(name: string = "payarc"): Promise<
     // REV-05A: Pass the snapshot's authorized URL to the adapter so the identity
     // probe targets only the owner-approved endpoint, not an arbitrary env var.
     const state = await record.adapter.getHealthState(snapshotAuthorizedBaseUrl);
+    if (state === "sandbox_verified" || state === "production_authorized") {
+      // The adapter's legacy success enum does not identify the host it actually probed.
+      // Keep environment as display metadata without changing any activation authority.
+      const base = checkProcessorBaseUrl(name, snapshotAuthorizedBaseUrl);
+      if (base.ok) record.connectionEnvironment = base.environment;
+    }
     record.cachedHealthState = state;
     record.healthStateAt = new Date();
     return state;
@@ -437,6 +450,7 @@ export function getAllAdapterStatuses(): AdapterHealthStatus[] {
       enabled: record.enabled,
       configured,
       healthState: record.cachedHealthState ?? (record.enabled ? "configured_unverified" : "disabled"),
+      connectionEnvironment: record.connectionEnvironment,
       lastSuccessAt: record.lastSuccessAt,
       lastErrorAt: record.lastErrorAt,
       lastError: record.lastError,
