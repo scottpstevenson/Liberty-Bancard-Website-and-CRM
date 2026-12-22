@@ -1,0 +1,13 @@
+# Nationwide SFP qualification with Florida priority
+
+Matt approved expanding continuous qualification to the United States, prioritizing Florida and starting with existing CRM contacts. Outreach stays paused. Preserve the account cap of 200 and the sender cap of 30.
+
+## Implementation plan
+1. Use current production CRM contacts and canonical businesses first. Normalize 50 states and DC. Prefer Florida while reserving progress for other states. Hold conflicts, missing US evidence and non-US records. Preserve historical frozen cohorts and their reports. Remove frozen membership as a prerequisite for routine discovery promotion. Do not rewrite legacy campaigns or change the sending worker's authority.
+2. Reuse existing verified business relationships and independently supported matching, including alternative ownership evidence for businesses without a website. Deduplicate normalized addresses, quarantine shared service addresses and ambiguous links, and exclude previous SFP recipients, opt-outs, complaints, bounces, do-not-contact records, customers and active deals. Preserve suppression checks at processing time.
+3. Include existing merchant industries plus restaurants, retail, liquor and convenience, pet care and independent lodging. Use deterministic classification first, with permitted OpenAI classification for unresolved cases within existing limits. Hold uncertain results and industries without approved content. Keep aging records available for refresh. Reuse current validation and revalidate expired evidence. Never treat age alone as permanent disqualification.
+4. Test only affected geography, matching, promotion, classification, validation and no-send safeguards. Verify live pause, caps, provider budgets and the deployed version before processing. Start with a bounded Florida-first batch of existing contacts, using at most 25 new ZeroBounce validations for the first proof within existing authorized credits. Keep broad automatic validation off. No provider purchases, increased limits, additional paid searches, campaign activation, release, messaging or follow-ups.
+5. Report actual matched, held, previously contacted, attempted and validated counts separately. Check idempotency and verify no outbound work was created. Stop on unclear budget, suppression or pause status. Roll back by disabling the new processing path, retaining receipts and prior history.
+
+## Alternatives considered
+Editing the old frozen membership would change historical reporting. Bulk validation of all CRM addresses would spend credits on duplicates and unrelated mailboxes. Continuous qualified processing keeps the historical evidence and limits paid work to supported recipients.

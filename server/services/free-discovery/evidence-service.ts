@@ -1,3 +1,4 @@
+import { stagedScope,region,floridaFirst } from "../sfp-national-scope";
 /**
  * Task #1978: Free-discovery candidate evidence service.
  *
@@ -345,7 +346,7 @@ export type PromotionResult =
  *   - Does NOT write to contacts, GHL, campaigns, or outreach.
  */
 export async function promoteCandidateForValidation(candidateId: string,
-  routine?: { cohortRunId: string }): Promise<PromotionResult> {
+  routine?: { cohortRunId?: string }): Promise<PromotionResult> {
   // Both the health page and producer use the same effective control.
   const { isSfpValidationPromotionEnabled } = await import("../cro03/south-florida-prospecting");
   if (!(await isSfpValidationPromotionEnabled())) {
@@ -363,9 +364,8 @@ export async function promoteCandidateForValidation(candidateId: string,
   }
   if (routine) {
     // Routine SFP is not the separately restricted MI-09/CRO03C pilot lane.
-    // Admission is bound to a frozen, current active-program cohort, not a
-    // generic staged row or the adjacent certificate diagnostics.
-    const membership = rows(await db.execute(sql`
+    const membership = rows(await db.execute(!routine.cohortRunId ?
+      sql`SELECT 1 FROM free_discovery_candidates f WHERE f.id=${candidateId}::uuid AND f.field='email' AND ${stagedScope("f")}` : sql`
       SELECT m.business_id FROM sfp_cohort_members m
       JOIN sfp_cohort_runs r ON r.id=m.cohort_run_id
       JOIN sfp_programs p ON p.id=r.program_id AND p.is_active=TRUE
@@ -467,7 +467,7 @@ export async function promoteCandidateForValidation(candidateId: string,
     UPDATE free_discovery_candidates
        SET disposition = 'validation_admitted'
      WHERE id = ${candidateId}::uuid AND disposition = 'staged'
-       AND ${routine ? sql`EXISTS (
+       AND ${routine && !routine.cohortRunId ? stagedScope("free_discovery_candidates") : routine ? sql`EXISTS (
          SELECT 1 FROM sfp_cohort_members m
          JOIN sfp_cohort_runs r ON r.id=m.cohort_run_id
          JOIN sfp_programs p ON p.id=r.program_id AND p.is_active=TRUE
@@ -508,10 +508,13 @@ export async function promoteCandidateForValidation(candidateId: string,
   });
 }
 
-/** Bounded, frozen-program-scoped producer for the existing routine consumer. */
+/** Bounded national producer with explicit historical scope for the existing routine consumer. */
 export async function promoteRoutineSfpValidationCandidates(limit = 25, cohortRunId?: string) {
   const bounded = Math.min(50, Math.max(1, Math.floor(limit)));
-  const candidates = rows(await db.execute(sql`
+  const candidates = rows(await db.execute(!cohortRunId ? sql`
+    SELECT id FROM (SELECT f.id,${region} region FROM free_discovery_candidates f JOIN businesses b ON b.id=f.business_id
+      WHERE f.disposition='staged' AND f.field='email' AND ${stagedScope("f")}) verified
+    ORDER BY ${floridaFirst} LIMIT ${bounded}` : sql`
     SELECT DISTINCT ON (f.id) f.id,r.id cohort_run_id
     FROM free_discovery_candidates f
     JOIN sfp_cohort_members m ON m.business_id=f.business_id
@@ -526,7 +529,7 @@ export async function promoteRoutineSfpValidationCandidates(limit = 25, cohortRu
     lane: "routine_sfp", reasons: {} as Record<string, number> };
   for (const candidate of candidates) {
     try {
-      const outcome = await promoteCandidateForValidation(String(candidate.id), { cohortRunId: String(candidate.cohort_run_id) });
+      const outcome = await promoteCandidateForValidation(String(candidate.id), { cohortRunId });
       if (outcome.status === "PROMOTED") result.promoted++;
       else { result.skipped++; result.reasons[outcome.reason] = (result.reasons[outcome.reason] ?? 0) + 1; }
     } catch (error: any) {

@@ -3595,6 +3595,14 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
     }
   });
 
+  app.get("/api/lead-ops/national",requireRole("admin"),async (_req,res)=>{
+    try { res.json(await (await import("../services/sfp-national")).nationalReport()); }
+    catch(error){serverError(res,error);}
+  });
+  app.post("/api/lead-ops/national",requireRole("admin"),async (_req,res)=>{
+    try { res.json(await (await import("../services/sfp-national")).runNationalProof()); }
+    catch(error){serverError(res,error);}
+  });
   // ── GET /api/lead-ops/candidates/promotion-state ────────────────────────────
   app.post("/api/lead-ops/candidates/routine-promotion", requireRole("admin"), async (req, res) => {
     const limit = req.body?.limit === undefined ? 25 : Number(req.body.limit);
@@ -3624,13 +3632,10 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
       const validationAdmittedCount = ((await db.execute(sql`
         SELECT COUNT(*)::int AS cnt FROM free_discovery_candidates WHERE disposition = 'validation_admitted'
       `)) as any).rows?.[0]?.cnt ?? 0;
+      const {stagedScope}=await import("../services/sfp-national-scope");
       const scopedStaged = Number(((await db.execute(sql`
         SELECT COUNT(*)::int AS cnt FROM free_discovery_candidates f
-        WHERE f.disposition='staged' AND f.field='email' AND EXISTS (
-          SELECT 1 FROM sfp_cohort_members m JOIN sfp_cohort_runs r ON r.id=m.cohort_run_id
-          JOIN sfp_programs p ON p.id=r.program_id AND p.is_active=TRUE
-          WHERE m.business_id=f.business_id AND r.cohort_state='frozen'
-            AND r.voided_at IS NULL AND r.superseded_at IS NULL)
+        WHERE f.disposition='staged' AND f.field='email' AND ${stagedScope("f")}
       `)) as any).rows?.[0]?.cnt ?? 0);
       const gateOpen = enabled && runtimeOwner.ready && provider.ready && scopedStaged > 0;
       let note: string;
@@ -3641,7 +3646,7 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
       } else if (!provider.ready) {
         note = `Routine SFP validation provider is held: ${provider.reason}.`;
       } else if (scopedStaged === 0) {
-        note = "No staged email candidates belong to a current frozen active-program SFP cohort. Global staged inventory is not admitted work.";
+        note = "No staged email candidates match a verified US CRM address in scope. Global staged inventory is not admitted work.";
       } else {
         note = "Promotion gate is OPEN. Candidates still need identity, provider, validation and policy checks; an open gate is not proof of output.";
       }
