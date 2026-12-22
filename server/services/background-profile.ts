@@ -17,6 +17,7 @@
  *
  * Permitted capability group names (defined in WORKER_CAPABILITY_GROUPS):
  *   critical-commands   — deal-stage-effects, chargeback-commands, statement-upload
+ *   processor-boarding — local reviewed processor submission and Payarc lifecycle only
  *   deal-stage-effects  — deal-stage-effects only
  *   statement-upload    — statement-upload only (narrow; excludes the rest of critical-commands)
  *   ghl-integration     — ghl-sync, ghl-enrollment-recovery, voicemail-sync
@@ -73,6 +74,8 @@ export const WORKER_CAPABILITY_GROUPS = {
     "chargeback-commands",
     "statement-upload",
   ],
+  // Only the local processor submission/signature/status workers; no physical queues or GHL outbox.
+  "processor-boarding": [],
   "deal-stage-effects": ["deal-stage-effects"],
   /**
    * Narrow capability: ONLY the physical `statement-upload` queue and its consumer. A public statement upload is
@@ -385,6 +388,12 @@ export function isLocalOutboxWorkerSelected(): boolean {
   if (profile === "core" || profile === "full") return true;
   if (profile === "selective") return getSelectiveGroups().includes("critical-commands");
   return false;
+}
+
+/** Narrow selection for reviewed processor submissions and their lifecycle only. */
+export function isProcessorBoardingWorkerSelected(): boolean {
+  return isLocalOutboxWorkerSelected() ||
+    (getBackgroundProfile() === "selective" && getSelectiveGroups().includes("processor-boarding"));
 }
 
 /** Profile-level physical queue selection (independent from capability groups). */

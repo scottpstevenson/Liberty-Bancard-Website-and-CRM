@@ -223,12 +223,30 @@ try {
     "Signature transport closed by default",
   );
   process.env.PAYARC_SIGNATURE_ENABLED = "true";
+  const appService = await import("../server/services/merchant-application-service");
+  eq(await appService.requestEsignSend({appId:a.id,actor:"public"}),{status:"awaiting_review"},"Public intake cannot queue a duplicate GHL agreement while Payarc signing owns delivery");
+  const ghlWorker = await import("../server/services/merchant-application-outbox-worker");
+  let ghlSends=0;
+  process.env.GHL_MERCHANT_AGREEMENT_TEMPLATE_ID="fixture-legacy-template";
+  ghlWorker.__test__.testOverrides.sendDocumentForEsign=async()=>{ghlSends++;return {documentId:"must-not-send"};};
+  await ghlWorker.__test__.__handleEsignSend({applicationId:a.id} as any);
+  eq(ghlSends,0,"Legacy queued GHL agreement is suppressed even with a configured template");
+  // Suppression legitimately changes the application revision; staff must review again.
+  await prep.savePayarcPreparation(a.id,extras,h.email("admin"));
+
   await prep.savePayarcPreparation(a.id,{...extras,BusinessSummary:"Changed after creating lead"},h.email("admin"));
   eq((await lifecycle.dispatchPayarcSignature(d.id)).state,"failed","Changed application must be corrected at Payarc before signature");
   eq(validations,0,"Stale provider payload sends no validation or signature request");
   eq((await lifecycle.readPayarcLifecycle(d.id)).last_error,"SIGNATURE_PAYLOAD_CHANGED","Changed payload has a specific CRM hold");
   await prep.savePayarcPreparation(a.id,extras,h.email("admin"));
   await q("UPDATE payarc_cases SET signature_state='pending' WHERE deal_id=$1",[d.id]);
+  // A historical agreement prevents a second provider invitation without erasing its evidence.
+  await q("UPDATE merchant_applications SET esign_document_id='legacy-doc' WHERE id=$1",[a.id]);
+  eq((await lifecycle.dispatchPayarcSignature(d.id)).state,"failed","Historical GHL agreement holds Payarc signature delivery");
+  eq(signatures,0,"Historical GHL document sends no Payarc signature email");
+  eq((await lifecycle.readPayarcLifecycle(d.id)).last_error,"SIGNATURE_LEGACY_AGREEMENT_REVIEW_REQUIRED","Duplicate agreement hold is explicit");
+  await q("UPDATE merchant_applications SET esign_document_id=NULL WHERE id=$1",[a.id]);
+  await q("UPDATE payarc_cases SET signature_state='pending',signature_attempts=0 WHERE deal_id=$1",[d.id]);
   await Promise.all([
     lifecycle.dispatchPayarcSignature(d.id),
     lifecycle.dispatchPayarcSignature(d.id),

@@ -41,11 +41,11 @@ export default function ThanksApplication() {
   const nextSteps = [
     {
       step: 1,
-      title: "Sign your Merchant Processing Agreement",
+      title: esignStatus === "sent" ? "Sign your Merchant Processing Agreement" : "Staff review, then Payarc signing",
       description: esignStatus === "sent"
         ? `A signature request was sent to ${contactEmail || "the email on your application"}. Check your inbox and spam folder and complete the e-signature.`
-        : `We have not confirmed that an agreement was sent yet. Our team will follow up using the email on your application. If you do not hear from us, contact support below.`,
-      urgent: true,
+        : `Our team will review your application first. After we submit it to Payarc, you will receive an email invitation to review and sign your merchant application. Contact us below if you need help.`,
+      urgent: esignStatus === "sent",
     },
     {
       step: 2,
