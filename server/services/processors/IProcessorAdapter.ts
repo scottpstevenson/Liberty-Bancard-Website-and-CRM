@@ -246,6 +246,8 @@ export interface AdapterHealthStatus {
   enabled: boolean;
   configured: boolean;
   healthState: ProcessorHealthState;
+  /** Environment of the successful, snapshot-authorized connection probe; display metadata only. */
+  connectionEnvironment: "sandbox" | "production" | null;
   lastSuccessAt: Date | null;
   lastErrorAt: Date | null;
   lastError: string | null;
