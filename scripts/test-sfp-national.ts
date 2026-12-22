@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {sql} from "drizzle-orm";
 import {PgDialect} from "drizzle-orm/pg-core";
 import pg from "pg";
-import {candidate,floridaFirst,region,safeToValidate,stagedScope,usStates} from "../server/services/sfp-national-scope";
+import {createHash} from "node:crypto";
+import {initializeNationalAddress,candidate,floridaFirst,region,safeToValidate,stagedScope,usStates} from "../server/services/sfp-national-scope";
 const host=process.env.SFP_TEST_SOCKET;
 assert(host?.startsWith("/tmp/nationalpg."));
 const client=new pg.Client({host,port:55272,database:"postgres"});
@@ -56,5 +57,12 @@ try{
  assert.equal(await safe(),false);
  assert.deepEqual((await pick()).map(x=>x.id).sort((a,b)=>a-b),Array.from({length:18},(_,i)=>13+i));
  assert.equal((await query(sql`SELECT id FROM free_discovery_candidates f WHERE ${stagedScope('f')}`)).length,17);
+ await client.query("ALTER TABLE contacts ADD email_mutation_generation int DEFAULT 0, ADD email_token_hash text");
+ const token=createHash("sha256").update("13@example.org").digest("hex");
+ assert.deepEqual(await query(initializeNationalAddress(13,14,token)),[]);
+ assert.deepEqual(await query(initializeNationalAddress(13,13,"changed")),[]);
+ assert.deepEqual(await query(initializeNationalAddress(13,13,token)),[{email_mutation_generation:1}]);
+ assert.deepEqual(await query(initializeNationalAddress(13,13,token)),[]);
+ assert.equal((await client.query("SELECT email FROM contacts WHERE id=13")).rows[0].email,"13@example.org");
  console.log("Passed national scope, Florida ordering, verified staging, exclusions, pause and caps");
 }finally{await client.query("ROLLBACK");await client.end();}
