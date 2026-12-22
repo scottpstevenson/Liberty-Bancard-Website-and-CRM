@@ -354,6 +354,15 @@ export function ProgramHealthPanel() {
     refetchInterval: 30_000,
   });
 
+  const nationalPath="/api/lead-ops/national";
+  const national=useQuery<Record<string,number>>({
+    queryKey:[nationalPath],enabled:isAdmin,retry:false,
+    queryFn:async ()=>(await apiRequest("GET",nationalPath)).json()
+  });
+  const proof=useMutation({
+    mutationFn:async ()=>(await apiRequest("POST",nationalPath,{})).json(),
+    retry:false,onSettled:()=>{void national.refetch();}
+  });
   const backfillMutation = useMutation<BackfillResult, Error, number>({
     mutationFn: async (limit: number) => {
       const res = await apiRequest("POST", "/api/lead-ops/candidates/routine-promotion", { limit });
@@ -538,6 +547,16 @@ export function ProgramHealthPanel() {
           </details>
         </CardContent>
       </Card>
+      {isAdmin && <Card><CardHeader><CardTitle>Nationwide SFP qualification</CardTitle>
+        <CardDescription>Florida first · CRM contacts only · No enrollment or outreach</CardDescription></CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {national.data && <><p>{national.data.matched} linked · {national.data.contacted} previously contacted · {national.data.screened} passed initial checks ({national.data.florida} Florida) · {national.data.held} held including {national.data.review} for industry review</p>
+          <p>{national.data.slots} reserved · {national.data.attempted} provider attempts · {national.data.valid} valid · {national.data.invalid} invalid · {national.data.unresolved} unresolved</p></>}
+          <Button disabled={!national.data || (national.data.slots>0 && !national.data.remaining) || proof.isPending} onClick={()=>proof.mutate()}>
+            {proof.isPending?"Checking contacts…":national.data?.remaining?"Resume remaining checks":"Validate once with up to 25 ZeroBounce credits"}
+          </Button>
+          {(proof.isError || national.isError) && <p role="alert">Check provider and pause status before continuing.</p>}
+        </CardContent></Card>}
       {/* ── Promotion gate and admin backfill ───────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">

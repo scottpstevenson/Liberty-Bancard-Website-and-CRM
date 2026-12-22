@@ -211,7 +211,7 @@ export async function enqueueValidationIntent(intentId: string): Promise<boolean
   // replay and processValidationIntent re-claims it only after the lease expires, so it must be enqueueable here
   // too; otherwise those intents stay 'processing' forever and their addresses are never validated.
   const candidate = (await db.execute(sql`SELECT contact_id,normalized_email_token_hash
-    FROM validation_intents WHERE id=${intentId}::uuid
+    FROM validation_intents WHERE id=${intentId}::uuid AND purpose<>'sfp_national_proof_v1'
       AND (state='pending' OR (state='processing' AND lease_expires_at IS NOT NULL AND lease_expires_at<NOW()))`) as any).rows?.[0];
   if (!candidate || !await currentCanonicalValidationSelection(
     Number(candidate.contact_id),String(candidate.normalized_email_token_hash),
@@ -280,7 +280,7 @@ export async function recoverValidationIntents(limit = 100): Promise<number> {
       JOIN contacts vc ON vc.id=vi.contact_id
       LEFT JOIN contact_email_prefilter pf
         ON pf.contact_id=vi.contact_id AND pf.email_token_hash=vi.normalized_email_token_hash
-     WHERE (vi.state = 'pending' AND vi.next_attempt_at <= NOW()
+     WHERE vi.purpose<>'sfp_national_proof_v1' AND (vi.state = 'pending' AND vi.next_attempt_at <= NOW()
             -- A worker that died mid-claim leaves the intent 'processing'. processValidationIntent re-checks the
             -- lease, and a dispatched operation still blocks a second purchase (operation key + address claim).
             OR vi.state = 'processing' AND vi.lease_expires_at IS NOT NULL AND vi.lease_expires_at < NOW())
@@ -307,6 +307,7 @@ export async function recoverValidationIntents(limit = 100): Promise<number> {
 }
 
 export type ValidationIntentWorkerDeps = {
+  nationalProof?: boolean;
   verifyEmail?: (email: string) => Promise<{
     status: string;
     subStatus?: string | null;
@@ -397,6 +398,7 @@ export async function processValidationIntent(
   intentId: string,
   deps: ValidationIntentWorkerDeps = {},
 ): Promise<"completed" | "deferred" | "superseded" | "failed" | "not_found"> {
+  const {proofPurpose}=await import("./sfp-national-scope");
   const claimToken = randomUUID();
   const claim = await db.execute(sql`
     UPDATE validation_intents
@@ -404,13 +406,17 @@ export async function processValidationIntent(
            lease_expires_at = NOW() + INTERVAL '5 minutes',
            attempt_count = attempt_count + 1, updated_at = NOW()
      WHERE id = ${intentId}::uuid
+       AND (purpose<>${proofPurpose} OR (${deps.nationalProof===true} AND attempt_count=0))
        AND state IN ('pending', 'processing')
        AND (state = 'pending' OR lease_expires_at IS NULL OR lease_expires_at < NOW())
      RETURNING *
   `);
   const intent = (claim as any).rows?.[0];
   if (!intent) return "not_found";
-  if (!await currentCanonicalValidationSelection(Number(intent.contact_id),String(intent.normalized_email_token_hash))) {
+  const selectCurrent = intent.purpose===proofPurpose
+    ? async (id:number,token:string,tx:any=db)=>(await import("./sfp-national")).nationalSelection(intentId,id,token,tx)
+    : currentCanonicalValidationSelection;
+  if (!await selectCurrent(Number(intent.contact_id),String(intent.normalized_email_token_hash))) {
     await db.execute(sql`
       UPDATE validation_intents SET state='blocked',terminal_code='canonical_target_selection_required',
              lease_expires_at=NULL,claim_token=NULL,completed_at=NOW(),updated_at=NOW()
@@ -477,7 +483,7 @@ export async function processValidationIntent(
     return "superseded";
   }
 
-  if (!await currentCanonicalValidationSelection(Number(contact.id),tokenHash!)) {
+  if (!await selectCurrent(Number(contact.id),tokenHash!)) {
     await db.execute(sql`
       UPDATE validation_intents SET state='blocked',terminal_code='canonical_target_selection_stale',
              lease_expires_at=NULL,claim_token=NULL,completed_at=NOW(),updated_at=NOW()
@@ -498,7 +504,7 @@ export async function processValidationIntent(
   });
   if (admission.receipt) {
     const projected = await db.transaction(async tx => {
-      if (!await currentCanonicalValidationSelection(Number(contact.id),tokenHash!,tx)) {
+      if (!await selectCurrent(Number(contact.id),tokenHash!,tx)) {
         await tx.execute(sql`UPDATE validation_intents SET state='blocked',
           terminal_code='canonical_target_selection_stale',claim_token=NULL,lease_expires_at=NULL
           WHERE id=${intentId}::uuid AND claim_token=${claimToken}::uuid`);
@@ -619,7 +625,7 @@ export async function processValidationIntent(
         runtime_owner_epoch=${runtime.ownerEpoch},runtime_owner_token=${runtime.ownerToken}::uuid
         WHERE id=${operationId}::uuid AND state='running'`);
     }
-    const selected = await currentCanonicalValidationSelection(Number(contact.id),tokenHash!,tx);
+    const selected = await selectCurrent(Number(contact.id),tokenHash!,tx);
     if (!selected) return false;
     const state = (await tx.execute(sql`SELECT enabled,circuit_state FROM provider_controls
       WHERE provider='zerobounce' FOR SHARE`) as any).rows?.[0];
