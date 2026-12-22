@@ -721,6 +721,13 @@ async function handleEsignSend(row: OutboxRow): Promise<void> {
     throw new OutboxHoldError("possible_send_unconfirmed");
   }
 
+  // Also fence legacy queued jobs: switching to reviewed Payarc signing must not release a GHL agreement.
+  // Preserve the uncertainty fence above and existing documents; neither is safe to erase or resend.
+  if (process.env.PAYARC_SIGNATURE_ENABLED === "true") {
+    await applyEsignSendState({ applicationId: appId, sendState: "idle" });
+    return;
+  }
+
   const templateId = process.env.GHL_MERCHANT_AGREEMENT_TEMPLATE_ID;
   if (!templateId) {
     // Template genuinely not configured — this is a configuration gap, not

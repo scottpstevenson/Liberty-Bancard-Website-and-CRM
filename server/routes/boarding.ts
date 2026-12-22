@@ -12,7 +12,7 @@ import { merchantApplications, dealBoardingOutbox, deals } from "@shared/schema"
 import { getProcessor, getDefaultProcessor, getEnabledAdapterNames, ingestMidDataForActiveMids } from "../services/processors/registry";
 import { serverError, safeMessage } from "../utils/server-error";
 import { startDealBoardingOutboxWorker } from "../services/deal-boarding-outbox-worker";
-import { isLocalOutboxWorkerSelected } from "../services/background-profile";
+import { isProcessorBoardingWorkerSelected } from "../services/background-profile";
 import { auditChange } from "../services/audit-change";
 import { advanceDealStage, advanceDealStageInTx, advanceDealStageAfterCommit } from "../services/deal-stage-service";
 import { evaluateBoardingReadiness } from "../services/boarding-readiness";
@@ -37,7 +37,7 @@ export function registerBoardingRoutes(app: Express) {
   // CRO-02 observation moved to the CRO02_OBSERVATION BullMQ job — not on HTTP requests.
   // Start the durable boarding outbox worker only when background workers are enabled.
   // Off mode = HTTP/API only, no background processing.
-  if (isLocalOutboxWorkerSelected()) {
+  if (isProcessorBoardingWorkerSelected()) {
     startDealBoardingOutboxWorker();
     startPayarcLifecycleWorker(performBoardingStatusRefresh);
   } else {
