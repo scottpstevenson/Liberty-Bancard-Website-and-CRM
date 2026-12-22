@@ -476,11 +476,25 @@ if (staff) {
   check(repeat.state==="sent" && done.id!==id && done.status==="completed" && done.current_step===1
     && done.next_action_at===null && done.contact_id===null && done.deal_id===null, "Approved retest stops after Email 1");
   await fresh();
-  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "A third enrollment is refused even with fresh authorization");
+  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "An unrecognized pair is refused even with fresh authorization");
   check(captured.length===start+2 && captured[start+1].rcpt.length===1 && captured[start+1].rcpt[0].includes(staff)
     && coldSmtp.dedicatedConnections()===connections+2, "Only one additional staff delivery through dedicated SMTP");
   check(JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+2}),
     "Retest preserves original enrollment, prospect counts, caps and pause controls");
+  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
+    completed_at=now()-interval '1 day' WHERE id=$1`, [done.id,"495b6f22-86bf-483a-8690-32139b92e437"]);
+  await storage.setSystemSetting("coldEmailChannelPaused",false);
+  await expectError(runOnce,"STAFF_RETEST_REQUIRES_PAUSE","Release check requires paused prospects");
+  await storage.setSystemSetting("coldEmailChannelPaused",true);
+  const release = (await runOnce()).receipt;
+  const final = await one("SELECT * FROM sequence_enrollments WHERE id=$1", [release.workerEnrollmentId]);
+  check(release.state==="sent" && final.status==="completed" && final.current_step===1
+    && final.next_action_at===null && final.contact_id===null && final.deal_id===null, "Release check ends after Email 1");
+  await fresh();
+  await expectError(runOnce,"STAFF_ALREADY_ENROLLED","Fourth enrollment refused");
+  check(captured.length===start+3 && captured[start+2].rcpt.length===1 && captured[start+2].rcpt[0].includes(staff)
+    && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+3}),
+    "Exactly one release check, with caps, pause and prospects unchanged");
   await seed.revokeSeedMailbox();
   const checkVariant = async (packageKey: string) => {
     const preview = await seed.previewSeedSend({packageKey, stepOrder:1});
