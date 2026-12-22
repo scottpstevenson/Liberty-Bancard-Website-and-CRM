@@ -679,6 +679,7 @@ interface AdapterStatus {
   enabled: boolean;
   configured: boolean;
   healthState?: ProcessorHealthState;
+  connectionEnvironment?: "sandbox" | "production" | null;
   lastSuccessAt: string | null;
   lastErrorAt: string | null;
   lastError: string | null;
@@ -687,7 +688,7 @@ interface AdapterStatus {
   errorRate: number;
 }
 
-function ProcessorHealthStateBadge({ state }: { state?: ProcessorHealthState }) {
+function ProcessorHealthStateBadge({ state, connectionEnvironment }: { state?: ProcessorHealthState; connectionEnvironment?: "sandbox" | "production" | null }) {
   if (!state) return null;
   const configs: Record<ProcessorHealthState, { label: string; className: string }> = {
     disabled:              { label: "Disabled",             className: "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400" },
@@ -699,7 +700,9 @@ function ProcessorHealthStateBadge({ state }: { state?: ProcessorHealthState }) 
     expired_or_drifted:    { label: "Expired / Drifted",   className: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300" },
     held:                  { label: "Held",                className: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300" },
   };
-  const cfg = configs[state] ?? configs.configured_unverified;
+  const cfg = connectionEnvironment === "production" && (state === "sandbox_verified" || state === "production_authorized")
+    ? { label: "Production Connected", className: configs.production_authorized.className }
+    : configs[state] ?? configs.configured_unverified;
   return <Badge className={`text-xs ${cfg.className}`}>{cfg.label}</Badge>;
 }
 
@@ -795,7 +798,7 @@ function ProcessorAdaptersTab() {
                   </TableCell>
                   <TableCell>
                     {adapter.healthState ? (
-                      <ProcessorHealthStateBadge state={adapter.healthState} />
+                      <ProcessorHealthStateBadge state={adapter.healthState} connectionEnvironment={adapter.connectionEnvironment} />
                     ) : adapter.configured ? (
                       <Badge className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 gap-1"><CheckCircle2 className="w-3 h-3" />Configured</Badge>
                     ) : (
