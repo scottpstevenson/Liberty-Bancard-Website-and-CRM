@@ -1,3 +1,4 @@
+import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import {ShareRecord} from "@/components/crm/Collaboration";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import { PageTitle } from "@/components/ui/page-header";
@@ -3295,6 +3296,7 @@ function PipelineWorkspace() {
           {selectedDeal && (
             <div className="space-y-4 pt-2">
               <ShareRecord key={selectedDeal.id} kind="deal" recordId={selectedDeal.id}/>
+              <OpportunityHandoffReview key={`handoff:${selectedDeal.id}`} dealId={selectedDeal.id}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 {(() => {
                   const detailPrimary = getDealCardIdentity(selectedDeal, selectedDeal.contactId).primary;

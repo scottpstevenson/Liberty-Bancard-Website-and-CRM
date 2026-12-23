@@ -25,7 +25,7 @@ export async function readTaskEvidence(input: { taskId: number; taskContactId: n
   const links = await db.select({ requestId: inboundRequestWorkLinks.requestId })
     .from(inboundRequestWorkLinks)
     .where(and(eq(inboundRequestWorkLinks.taskId, taskId), eq(inboundRequestWorkLinks.workType, "task")));
-  const ready = await db.execute(sql`SELECT DISTINCT request_id FROM intake_operations
+  const ready = await db.execute(sql`SELECT DISTINCT request_id,source_kind,source_id FROM intake_operations
     WHERE task_id = ${taskId} AND ready AND request_id IS NOT NULL`);
   const requestIds = [...new Set([...links.map(link => link.requestId), ...ready.rows.map(row => String(row.request_id))])];
   if (requestIds.length === 0) return base(taskId, "none_recorded", "no_work_link");
@@ -37,6 +37,11 @@ export async function readTaskEvidence(input: { taskId: number; taskContactId: n
     return base(taskId, "mismatch", "contact_differs");
   }
 
+  const sources = ready.rows.filter(row => String(row.request_id) === request.id);
+  const identities = new Map(sources.map(row => [`${row.source_kind}:${row.source_id}`, row]));
+  if (identities.size > 1) return base(taskId, "ambiguous", "multiple_sources");
+  const source = [...identities.values()][0];
+  if(source?.source_kind==='forms'&&String(source.source_id)!==request.id)return base(taskId,'mismatch','source_differs');
   const evidence: TaskEvidence = {
     taskId, state: "linked", reason: null, file: null,
     request: {
@@ -46,6 +51,7 @@ export async function readTaskEvidence(input: { taskId: number; taskContactId: n
       lifecycleState: request.lifecycleState,
       createdAt: request.createdAt.toISOString(),
       contactId: request.contactId,
+      ...(source ? {sourceKind:String(source.source_kind),sourceId:String(source.source_id)} : {}),
     },
   };
   if (request.sourceType !== "statement_upload") return evidence;
@@ -80,11 +86,11 @@ async function readFile(request: typeof inboundRequests.$inferSelect): Promise<T
       return { state: "missing", documentId, fileName: null, fileSize: null, mimeType: null,
         review: { state: "none", reviewId: null, status: null }, analysis: occurrence.analysis };
     }
-    const reviews = await db.select({ id: statementReviews.id, status: statementReviews.status })
+    const reviews = await db.select({ id: statementReviews.id, status: statementReviews.status,analystName:statementReviews.analystName })
       .from(statementReviews).where(inArray(statementReviews.documentId, [documentId]));
     const review = reviews.length === 0 ? { state: "none" as const, reviewId: null, status: null }
       : reviews.length > 1 ? { state: "ambiguous" as const, reviewId: null, status: null }
-        : { state: "present" as const, reviewId: reviews[0].id, status: reviews[0].status ?? null };
+        : { state: "present" as const, reviewId: reviews[0].id, status: reviews[0].status ?? null,analystName:reviews[0].analystName ?? null };
     return {
       state: "retained", documentId, fileName: document.fileName, fileSize: document.fileSize ?? null,
       mimeType: document.mimeType ?? null, review, analysis: occurrence.analysis,

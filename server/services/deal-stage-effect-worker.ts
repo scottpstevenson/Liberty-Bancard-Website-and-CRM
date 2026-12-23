@@ -106,6 +106,10 @@ async function execute(intent: ClaimedIntent) {
       if (!gate?.allowed) throw new Error("effect_deferred:ghl_mutation_paused");
     }
   }
+  if(intent.effect_type==='onboarding_kickoff'){
+    try{await (await import('./records-merchant-handoff')).assertReviewedMerchantHandoff(deal.id);}
+    catch(error){if(error instanceof Error && 'status' in error && error.status===409)throw new Error('effect_deferred:merchant_handoff_review');throw error;}
+  }
   const receipt = await beginReceipt(intent);
   if (!receipt) return { disposition: "idempotent_receipt_replay" };
   let result: Record<string, unknown>;

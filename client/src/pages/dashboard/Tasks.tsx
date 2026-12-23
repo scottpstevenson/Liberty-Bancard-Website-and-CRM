@@ -1,3 +1,5 @@
+import {OwnershipQueue} from "@/components/work/OwnershipQueue";
+import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
 import { useState, useEffect, useRef, Fragment, type ReactNode } from "react";
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
@@ -863,6 +865,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         }}
       /></div>
 
+      <OwnershipQueue/>
       <UnassignedQueueBanner
         kind="task" summary={unassignedSummary} active={filterOwner === "unassigned"} canClaim={canClaim}
         overdueLabel="overdue"
@@ -971,6 +974,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                       {isUnassignedWork(task) && (
                         <p className="text-xs text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${task.id}`}>
                           Unassigned. {unassignedBlocker("task", task)}
+                          <span className="block mt-1"><OwnershipReviewRequest taskId={task.id} expectedFence={task.authorityFence}/></span>
                         </p>
                       )}
                       {/* The owner, due and related columns hide at narrow widths; this line keeps each one visible exactly where its column is hidden. */}

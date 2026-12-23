@@ -1,3 +1,4 @@
+import {IntakeRecordDrawerProvider} from "@/components/intake/IntakeRecordActions";
 import {DepartmentQueues} from "@/components/intake/DepartmentQueues";
 import { CoordinationReview } from "@/components/intake/CoordinationReview";
 import { IntakeTriage } from "@/components/intake/IntakeTriage";
@@ -32,7 +33,7 @@ export default function IntakeCenter() {
   const selection = useC4RetainedSelection("/dashboard/intake", "tab", intakeViews, "forms");
   if (user?.role !== "admin" && user?.role !== "manager") return <CrmDataState state="denied" message="The Intake Center is available to administrators and managers." />;
   return (
-    <CrmPage className="space-y-5 min-w-0" data-testid="intake-center">
+    <IntakeRecordDrawerProvider><CrmPage className="space-y-5 min-w-0" data-testid="intake-center">
       <CrmPageHeader title="Submissions" icon={<Inbox className="h-6 w-6" />} description="Every application, website request and referral. One place to review what came in and take the next step." />
       <DepartmentQueues/>
       <IntakeAutomationStatus />
@@ -58,6 +59,6 @@ export default function IntakeCenter() {
           </TabsContent>)}
         </PageHeadingLevel>
       </Tabs>
-    </CrmPage>
+    </CrmPage></IntakeRecordDrawerProvider>
   );
 }

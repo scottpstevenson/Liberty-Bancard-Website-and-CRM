@@ -18,7 +18,7 @@ export function registerSearchRoutes(app: Express) {
   app.get("/api/search", isDashboardUser, async (req, res) => {
     try {
       const q = (req.query.q as string || "").toLowerCase().trim();
-      if (!q || q.length < 2) return res.json({ results: [] });
+      if (!q || (q.length < 2 && !/^[1-9]\d*$/.test(q))) return res.json({ results: [] });
 
       const user = req.user as any;
       const role = user?.role;
@@ -38,7 +38,9 @@ export function registerSearchRoutes(app: Express) {
       }
       for (const company of companies.items) {
         results.push({type:"company",id:company.id,title:company.legalName,
-          subtitle:company.dba || "Company",href:"/dashboard/companies/"+company.id});
+          subtitle:[company.dba?`DBA ${company.dba}`:'Company',company.workspaceSteward?`Workspace steward ${company.workspaceSteward}`:null,
+            company.latestOpportunityStage?`Latest opportunity ${company.latestOpportunityStage}`:null,
+            company.lastActionAt?`Opportunity updated ${company.lastActionAt}`:null].filter(Boolean).join(' · '),href:"/dashboard/companies/"+company.id});
       }
       contacts.forEach(c => {
         results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, subtitle: c.companyName || c.email || c.phone || "", href: `/dashboard/contacts/${c.id}` });

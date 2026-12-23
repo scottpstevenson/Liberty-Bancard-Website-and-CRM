@@ -300,9 +300,9 @@ import { coerceDateFields } from "../utils/date-coerce";
 
   async getSavedFilters(userId: string, entityType?: string): Promise<SavedFilter[]> {
     if (entityType) {
-      return db.select().from(savedFilters).where(and(eq(savedFilters.userId, userId), eq(savedFilters.entityType, entityType))).orderBy(desc(savedFilters.createdAt));
+      return db.select().from(savedFilters).where(and(eq(savedFilters.userId, userId), eq(savedFilters.entityType, entityType),sql`archived_at IS NULL`)).orderBy(desc(savedFilters.createdAt));
     }
-    return db.select().from(savedFilters).where(eq(savedFilters.userId, userId)).orderBy(desc(savedFilters.createdAt));
+    return db.select().from(savedFilters).where(and(eq(savedFilters.userId, userId),sql`archived_at IS NULL`)).orderBy(desc(savedFilters.createdAt));
   }
 
 
@@ -313,7 +313,8 @@ import { coerceDateFields } from "../utils/date-coerce";
 
 
   async deleteSavedFilter(id: number, userId: string): Promise<boolean> {
-    const removed = await db.delete(savedFilters).where(and(eq(savedFilters.id, id), eq(savedFilters.userId, userId))).returning({ id: savedFilters.id });
+    const removed = (await db.execute(sql`UPDATE saved_filters SET archived_at=now(),version=version+1
+      WHERE id=${id} AND user_id=${userId} AND archived_at IS NULL RETURNING id`)).rows;
     return removed.length === 1;
   }
 

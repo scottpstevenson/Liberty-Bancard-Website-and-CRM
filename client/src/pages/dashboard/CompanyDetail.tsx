@@ -1,3 +1,5 @@
+import {CompanyIdentityRelationships} from "@/components/crm/CompanyIdentityRelationships";
+import {CompanyRecordEditor} from "@/components/crm/CompanyRecordEditor";
 import {ShareRecord} from "@/components/crm/Collaboration";
 import { Link, useParams, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -23,6 +25,7 @@ import { CrmPage, CrmPageHeader, RecordHeader } from "@/components/crm/CrmPresen
 import { AuthorizedContactPicker } from "@/components/crm/AuthorizedContactPicker";
 
 interface Company {
+  editVersion:number;
   recordClass?: string;
   id: number;
   legalName: string;
@@ -175,7 +178,7 @@ function CompanyWorkspace() {
 
   const setMgmtType = useMutation({
     mutationFn: (managementType: string) =>
-      apiRequest("PATCH", `/api/companies/${companyId}/management-type`, { managementType }),
+      apiRequest("PATCH", `/api/companies/${companyId}/management-type`, { managementType,expectedVersion:company?.editVersion }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/companies/${companyId}`] });
       qc.invalidateQueries({ queryKey: ["/api/companies"] });
@@ -244,6 +247,7 @@ function CompanyWorkspace() {
   return (
     <CrmPage className="space-y-6">
       <RecordHeader>
+      <CompanyRecordEditor company={company}/>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
         <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard/contacts-leads?tab=companies")} data-testid="btn-back-company">
@@ -316,6 +320,7 @@ function CompanyWorkspace() {
         </Card>
       </div>
 
+      <CompanyIdentityRelationships companyId={companyId}/>
       {/* Linked Contacts — Delivery Health & Decision Maker Status */}
       <Card data-testid="card-company-contacts">
         <CardHeader className="pb-2">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export interface CompanySearchItem { id: number; legalName: string; dba: string | null }
+export interface CompanySearchItem { id: number; legalName: string; dba: string | null;workspaceSteward?:string|null;lastActionAt?:string|null;latestOpportunityStage?:string|null }
 interface CompanySearchPage { items: CompanySearchItem[]; total: number; limit: number; nextCursor: string | null }
 export type CompanySearchStatus = "idle" | "loading" | "ready" | "error";
 

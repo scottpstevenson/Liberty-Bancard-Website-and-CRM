@@ -1,0 +1,60 @@
+import {readOpportunityHandoff,reviewMerchantHandoff,classifyOpportunity} from "../services/records-merchant-handoff";
+/** Coordinator integration: registerRecordsWorkspaceRoutes(app). No providers or background workers. */
+import type {Express,Request,Response} from 'express';
+import {z} from 'zod';
+import {isDashboardUser} from '../replit_integrations/auth';
+import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
+import {serverError} from '../utils/server-error';
+import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
+import {readCompanyDirectory,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
+import {readWorkspaceViews,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
+import {readIntakeAccountability,saveIntakeAccountability} from '../services/records-intake-accountability';
+import {searchRecordsStaff,readOwnershipQueue,requestOwnershipReview,readOwnershipReviews,decideOwnershipReview} from '../services/records-ownership-review';
+const id=(raw:unknown)=>z.coerce.number().pipe(localId).parse(raw);
+const wrap=(fn:(req:Request)=>Promise<unknown>)=>async(req:Request,res:Response)=>{
+ try{const result=await fn(req);res.set('Cache-Control','no-store').json(result);}
+ catch(error){if(error instanceof z.ZodError)return void res.status(400).json({message:error.issues[0].message});
+  if(error instanceof WorkCommandError)return void res.status(error.status).json({message:error.message});
+  serverError(res,error);}
+};
+const actor=(r:Request)=>bindWorkActor(r.user);
+export function registerRecordsWorkspaceRoutes(app:Express){
+ app.get('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>readOpportunityHandoff(actor(r),id(r.params.id))));
+ app.post('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>reviewMerchantHandoff(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),expectedVersion:z.number().int().nonnegative(),locationBusinessId:localId,agentDisposition:z.enum(['assigned','house_account','not_applicable']),evidenceRef:z.string().regex(/^(application|account):[1-9]\d*$/),commandId:z.string().uuid()}).strict().parse(r.body))));
+ app.post('/api/records/opportunities/:id/type',isDashboardUser,wrap(r=>classifyOpportunity(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),type:z.enum(['merchant','partner_recruitment']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
+ app.get('/api/records/companies',isDashboardUser,wrap(r=>{
+  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);
+  return readCompanyDirectory(actor(r),q.q,q.after);
+ }));
+ app.get('/api/records/business-inventory',isDashboardUser,wrap(r=>searchCompanyInventory(actor(r),z.string().trim().max(100).parse(r.query.q??''))));
+ app.get('/api/records/companies/:id/identity',isDashboardUser,wrap(r=>readCompanyIdentity(actor(r),id(r.params.id))));
+ app.post('/api/records/company-identity/proposals',isDashboardUser,wrap(r=>proposeCompanyIdentity(actor(r),z.object({companyId:localId,businessId:localId,
+  sourceKind:z.string().trim().min(1).max(80),sourceId:z.string().trim().min(1).max(200),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
+ app.post('/api/records/company-identity/:id/decision',isDashboardUser,wrap(r=>decideCompanyIdentity(actor(r),id(r.params.id),z.object({expectedVersion:localId,accept:z.boolean(),
+  relationship:z.enum(['legal_entity','dba','location']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
+ app.post('/api/records/company-identity/:id/archive',isDashboardUser,wrap(r=>{
+  const b=z.object({expectedVersion:localId,archived:z.boolean(),commandId:z.string().uuid()}).strict().parse(r.body);
+  return archiveCompanyIdentity(actor(r),id(r.params.id),b.expectedVersion,b.archived,b.commandId);
+ }));
+ app.get('/api/records/views',isDashboardUser,wrap(r=>{
+  const b=z.object({entityType:z.enum(['contact','task','deal','ticket']),archived:z.enum(['true','false']).optional()}).parse(r.query);
+  return readWorkspaceViews(actor(r),b.entityType,b.archived==='true');
+ }));
+ app.post('/api/records/views/:id/duplicate',isDashboardUser,wrap(r=>{const b=z.object({name:z.string().trim().min(1).max(90),commandId:z.string().uuid()}).strict().parse(r.body);return duplicateWorkspaceView(actor(r),id(r.params.id),b.name,b.commandId);}));
+ app.get('/api/records/views/:id/grants',isDashboardUser,wrap(r=>readWorkspaceViewGrants(actor(r),id(r.params.id))));
+ app.patch('/api/records/views/:id',isDashboardUser,wrap(r=>editWorkspaceView(actor(r),id(r.params.id),savedViewEdit.parse(r.body))));
+ app.post('/api/records/views/:id/share',isDashboardUser,wrap(r=>{
+  const b=z.object({memberId:z.string().min(1).max(200),revoke:z.boolean(),commandId:z.string().uuid()}).strict().parse(r.body);
+  return shareWorkspaceView(actor(r),id(r.params.id),b.memberId,b.revoke,b.commandId);
+ }));
+ app.get('/api/records/intake/:kind/:id/accountability',isDashboardUser,wrap(r=>readIntakeAccountability(actor(r),accountabilityCommand.shape.sourceKind.parse(r.params.kind),String(r.params.id))));
+ app.post('/api/records/intake/accountability',isDashboardUser,wrap(r=>saveIntakeAccountability(actor(r),accountabilityCommand.parse(r.body))));
+ app.get('/api/records/staff',isDashboardUser,wrap(r=>{
+  const q=z.object({q:z.string().max(100).default(''),reviewers:z.enum(['true','false']).optional()}).parse(r.query);
+  return searchRecordsStaff(actor(r),q.q,q.reviewers==='true');
+ }));
+ app.get('/api/records/ownership-queue',isDashboardUser,wrap(r=>{const b=z.object({cohort:z.enum(['unassigned','claimable','awaiting_manager']).default('unassigned'),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);return readOwnershipQueue(actor(r),b.cohort,b.after);}));
+ app.get('/api/records/ownership-reviews',isDashboardUser,wrap(r=>readOwnershipReviews(actor(r))));
+ app.post('/api/records/ownership-reviews',isDashboardUser,wrap(r=>requestOwnershipReview(actor(r),ownershipReview.parse(r.body))));
+ app.post('/api/records/ownership-reviews/:id/decision',isDashboardUser,wrap(r=>decideOwnershipReview(actor(r),id(r.params.id),z.object({commandId:z.string().uuid(),expectedVersion:localId,decision:z.enum(['declined','resolved']),reason:reviewReason}).strict().parse(r.body))));
+}
