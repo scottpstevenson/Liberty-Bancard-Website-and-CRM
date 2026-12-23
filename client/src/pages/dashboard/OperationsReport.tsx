@@ -1,3 +1,4 @@
+import {formatBusinessDateTime,businessZoneNote} from '@shared/business-time';
 import {ReadStatus} from "@/components/ui/data-state";
 import {CrmDataState} from "@/components/crm/CrmPresentation";
 import { useState } from "react";
@@ -341,7 +342,7 @@ function OverdueTasksTable({ tasks, report }: { tasks: OverdueTask[]; report: Op
                   <TableRow key={t.id}>
                     <TableCell className="max-w-[200px] truncate font-medium">{t.title}</TableCell>
                     <TableCell className="text-muted-foreground text-sm">{t.assignedTo ?? "Unassigned"}</TableCell>
-                    <TableCell className="text-sm">{new Date(t.dueDate).toLocaleDateString()}</TableCell>
+                    <TableCell className="text-sm">{formatBusinessDateTime(t.dueDate)}</TableCell>
                     <TableCell className="text-right">
                       <Badge variant={t.daysOverdue > 7 ? "destructive" : "secondary"}>
                         {t.daysOverdue}d
@@ -377,7 +378,7 @@ function IncidentSummaryCard({ summary }: { summary: IncidentSummary }) {
               {summary.queueFailures7d}
             </p>
             {summary.mostRecentQueueIncident && (
-              <p className="text-xs text-muted-foreground">{summary.mostRecentQueueIncident.code} · {summary.mostRecentQueueIncident.category} · {new Date(summary.mostRecentQueueIncident.occurredAt).toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">{summary.mostRecentQueueIncident.code} · {summary.mostRecentQueueIncident.category} · {formatBusinessDateTime(summary.mostRecentQueueIncident.occurredAt)}</p>
             )}
           </div>
           <div className="space-y-1">
@@ -386,7 +387,7 @@ function IncidentSummaryCard({ summary }: { summary: IncidentSummary }) {
               {summary.ghlSyncFailures7d}
             </p>
             {summary.mostRecentGhlIncident && (
-              <p className="text-xs text-muted-foreground">{summary.mostRecentGhlIncident.code} · {summary.mostRecentGhlIncident.category} · {new Date(summary.mostRecentGhlIncident.occurredAt).toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">{summary.mostRecentGhlIncident.code} · {summary.mostRecentGhlIncident.category} · {formatBusinessDateTime(summary.mostRecentGhlIncident.occurredAt)}</p>
             )}
           </div>
         </div>
@@ -450,7 +451,7 @@ export default function OperationsReport() {
   return (
     <div className="space-y-6">
       <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/>
-      {isError&&<CrmDataState state="stale" message={`Refresh failed. Showing the last successful Operations snapshot from ${new Date(dataUpdatedAt).toLocaleString()}. Scope: ${data.meta.scope}. Sources: ${Object.keys(data.meta.sourceCapture).join(', ')}.`} onRetry={()=>void refetch()}/>}
+      {isError&&<CrmDataState state="stale" message={`Refresh failed. Showing the last successful Operations snapshot from ${formatBusinessDateTime(dataUpdatedAt)}. Scope: ${data.meta.scope}. Sources: ${Object.keys(data.meta.sourceCapture).join(', ')}.`} onRetry={()=>void refetch()}/>}
       {/* Filters */}
       <Card>
         <CardContent className="pt-4 pb-4">
@@ -489,11 +490,12 @@ export default function OperationsReport() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Captured around {new Date(data.meta.asOf).toLocaleString()} · Scope: {data.meta.scope}. Snapshot consistency is unavailable because sources are queried independently.
+        Captured around {formatBusinessDateTime(data.meta.asOf)} · Scope: {data.meta.scope}. Snapshot consistency is unavailable because sources are queried independently.
       </p>
       <p className="text-xs text-muted-foreground">Spend estimate assumption: {data.meta.spendAllocation.assumption}</p>
-      <p className="text-xs text-muted-foreground">UTC window: {data.meta.period.startInclusive} inclusive to {data.meta.period.endExclusive} exclusive. {data.meta.period.basis} Operational facts have independent denominators, not a cohort conversion funnel.</p>
+      <p className="text-xs text-muted-foreground">Window in business time: {formatBusinessDateTime(data.meta.period.startInclusive)} inclusive to {formatBusinessDateTime(data.meta.period.endExclusive)} exclusive. {data.meta.period.basis} Operational facts have independent denominators, not a cohort conversion funnel.</p>
 
+      <p className="text-xs text-muted-foreground">{businessZoneNote(data.meta.asOf)} Historical coverage starts: {data.meta.historyStart?formatBusinessDateTime(data.meta.historyStart):"Not recorded; earlier data may be incomplete."}</p>
       {/* CPL by source */}
       <CplTable report={data}/>
 
