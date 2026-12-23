@@ -75,7 +75,8 @@ export function registerSalesInboxRoutes(app: Express) {
     try {
       const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder, query.data.category,{filter:query.data,actorId:(req.user as any).id});
       res.setHeader("Cache-Control", "private, no-store");
-      return res.json(page);
+      const checkpoint=await readSalesImapStatus();
+      return res.json({...page,lastSyncAt:checkpoint.lastSuccessAt});
     } catch (error) {
       return fail(res, error, "The Sales inbox could not be loaded. Try again.");
     }

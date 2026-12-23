@@ -16,6 +16,7 @@ export type ScottGmailSummary = {
 export type ScottGmailPage = {
   items: ScottGmailSummary[];
   nextPage: string | null;
+  lastSyncAt?: string | null;
 };
 
 export type ScottGmailMessage = ScottGmailSummary & {

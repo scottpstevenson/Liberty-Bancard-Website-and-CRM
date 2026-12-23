@@ -1,3 +1,4 @@
+import {readMailboxReaderStatus} from '../services/gmail-mailbox-reader';
 import {nativeWorkFilters,matchesNativeWork} from '@shared/native-mailbox-work';
 import {readNativeMessageWork} from '../services/communications/native-message-work';
 import type { Express, Request, RequestHandler, Response } from "express";
@@ -161,7 +162,8 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
     }
     const contexts=await readNativeMessageWork('gmail',SCOTT_GMAIL_ADDRESS,items.map(item=>item.id));
     const scoped=items.map(item=>({...item,context:contexts.get(item.id)??null})).filter(item=>matchesNativeWork(item,parsed.data,(req.user as any).id));
-    return res.json({ items:scoped, nextPage: result.data.nextPageToken ?? null } satisfies ScottGmailPage);
+    const checkpoint=await readMailboxReaderStatus();
+    return res.json({ items:scoped, nextPage: result.data.nextPageToken ?? null,lastSyncAt:checkpoint.account===SCOTT_GMAIL_ADDRESS?checkpoint.lastSuccessAt:null } satisfies ScottGmailPage);
   }));
 
   app.get(SCOTT_GMAIL_PATH + "/:id", admin, ownerOnly(async (req, res, gmail) => {
