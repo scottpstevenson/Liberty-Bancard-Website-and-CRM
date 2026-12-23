@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import {stage3BHttpFixture} from "../fixtures/stage3-b-http";
+import {applyCertificationProviderDenyBoundary} from "../certification-provider-deny";
+applyCertificationProviderDenyBoundary({fatal:true});
+process.env.APP_URL="https://liberty.example.test";
+delete process.env.LIBERTY_PERMANENT_DELETE;
+const h=await stage3BHttpFixture(async app=>{
+ (await import("../../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
+},undefined,{backgroundProfile:"off"});
+const one=async (q:string,a:unknown[]=[]) =>(await h.pool.query(q,a)).rows[0];
+const post=(b:any,role="admin",action="preview")=>h.request(role,"POST","/api/operations/permanent-delete/"+action,b);
+try{
+ const {id}=await one("INSERT INTO tasks(title) VALUES('Return sample kit') RETURNING id");
+ const input={kind:"task",id};
+ assert.equal((await post(input)).status,404);
+ process.env.LIBERTY_PERMANENT_DELETE="true";
+ for(const role of ["manager","agent"])assert.equal((await post(input,role)).status,403);
+ assert.equal((await post(input)).status,404);
+ await one("INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) VALUES('task',$1,$2,'Duplicate entry')",[id,h.userId("admin")]);
+ const preview=await post(input);
+ assert.equal(preview.status,200,JSON.stringify(preview.body));
+ assert.equal(preview.body.name,"Return sample kit");
+ const commit={...input,typedName:preview.body.name,fingerprint:preview.body.fingerprint,reason:"duplicate"};
+ const confirm=(body:any)=>post(body,"admin","confirm");
+ assert.equal((await confirm({...commit,typedName:"return sample kit"})).status,409);
+ await one("INSERT INTO crm_deletion_holds(kind,record_key) VALUES('task',$1)",[String(id)]);
+ assert.match((await post(input)).body.blockers.join(),/hold/i);
+ assert.equal((await confirm(commit)).status,409);
+ await one("DELETE FROM crm_deletion_holds WHERE kind='task' AND record_key=$1",[String(id)]);
+ const attempts=await Promise.all([confirm(commit),confirm(commit)]);
+ assert.deepEqual(attempts.map(x=>x.status).sort(),[200,404],JSON.stringify(attempts.map(x=>x.body)));
+ assert.equal(await one("SELECT 1 FROM tasks WHERE id=$1",[id]),undefined);
+ const audit=await one("SELECT * FROM crm_deletion_audit WHERE kind='task' AND record_key=$1",[String(id)]);
+ assert.equal(audit.actor_id,h.userId("admin"));assert.equal(audit.reason,"duplicate");
+ assert.ok(!JSON.stringify(audit).includes("Return sample kit"));
+ const ticket=await one("INSERT INTO tickets(subject,description) VALUES('Linked case','Fixture') RETURNING id");
+ await one("INSERT INTO tasks(title,ticket_id) VALUES('Child',$1)",[ticket.id]);
+ await one("INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) VALUES('ticket',$1,$2,'Duplicate entry')",[ticket.id,h.userId('admin')]);
+ const linked=await post({kind:"ticket",id:ticket.id});
+ assert.ok(linked.body.links.some((x:any)=>x.table==="tasks"&&x.count===1),JSON.stringify(linked.body));
+ assert.ok(linked.body.blockers.length);
+ console.log("PASS off, roles, Trash, exact name, linked records, hold recheck, concurrent confirmation and minimal audit");
+}finally{await h.close()}

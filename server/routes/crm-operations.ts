@@ -1,3 +1,4 @@
+import {registerPermanentDelete} from "./permanent-delete";
 import {registerCrmOperationsExtension} from "./crm-operations-extension";
 import {registerRecordsWorkspaceRoutes} from "./records-workspace";
 import {registerCommunicationsWorkspace} from "./communications-workspace";
@@ -61,6 +62,7 @@ async function readHeaderBusinessRelationship(contactId:number):Promise<HeaderBu
 export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDeleteTransport?: NativeTaskDeleteTransport;
   relationshipExtractor?:(contactId:number)=>Promise<unknown>;
   onboardingPreparationAfterStep?:(step:string)=>Promise<void> } = {}) {
+  registerPermanentDelete(app);
   registerLocalArchive(app);
   registerCollaboration(app);
   registerDepartmentWork(app);
