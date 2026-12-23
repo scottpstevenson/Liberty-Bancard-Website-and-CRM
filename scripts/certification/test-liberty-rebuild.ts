@@ -481,7 +481,7 @@ try{
   if(process.argv.includes("--browser")){
     await one("update users set first_name='Jordan',last_name='Parker' where id=$1",[h.userId("merchant")]);
     await one("update companies set legal_name='Harbor View Studio',website='harbor.example.test' where id=$1",[company.id]);
-    await one("update contacts set first_name='Lee',last_name='Morgan',email='lee@harbor.example.test' where id=$1",[contact.id]);
+    await one("update contacts set first_name='Lee',last_name='Morgan',company_name='Harbor View Studio',email='lee@harbor.example.test' where id=$1",[contact.id]);
     const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
     for(const role of process.argv.includes("--portals-only")?["merchant","partner"]:["admin","manager","agent","merchant","partner"]){
       const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{realInput:true,startupTimeoutMs:30000});
@@ -514,6 +514,13 @@ try{
           for(let n=0;n<40 && !await b.evaluate(`!!document.querySelector('${wonSelector}')`);n++)await new Promise(resolve=>setTimeout(resolve,200));
           await b.screenshot("won");
           assert.ok(await b.evaluate(`document.querySelector('${wonSelector}')?.getBoundingClientRect().height>0`),"Recent win must appear on the board");
+          await b.navigate("/dashboard/pipeline?id="+won.id);
+          await b.waitFor(/Deal Details/);
+          await b.waitFor(/Harbor View Studio/);
+          assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-company]")?.textContent'),"Harbor View Studio");
+          assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-contact]")?.textContent?.trim()'),"Lee Morgan");
+          await b.screenshot("pipeline-identity");
+          console.log("PASS Pipeline drawer separates the named contact and business");
           for(const area of nav){
             const href=area.items[0].href;
             await b.navigate(href);
