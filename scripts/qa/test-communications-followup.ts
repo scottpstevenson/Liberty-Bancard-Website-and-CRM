@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
+process.env.APP_URL='https://liberty.example.test';
 let nativeMailbox:any;
 const h=await stage3BHttpFixture(async app=>{
  (await import('../../server/routes/scott-gmail')).registerScottGmailRoutes(app,{getReader:async()=>nativeMailbox,send:(async()=>{throw Error('LIVE_TRANSPORT_FORBIDDEN')}) as never});
@@ -73,7 +74,14 @@ try{
  const canonical=await recordCommunicationEvent(event as any);assert.equal(await recordCommunicationEvent(event as any),canonical);
  const audit=await one("INSERT INTO audit_logs(action,entity_type,entity_id,details) VALUES('inbound_email_received','contact',$1,$2) RETURNING id",[person.id,JSON.stringify({communicationEventId:canonical})]);
  const key='audit:local::email:'+audit.id;
- await upsertInboxItem({sourceItemId:key,contactId:person.id,sourceItemType:'email',sourceBody:'Retained native work',ownerId:h.userId('admin'),department:'sales'});
+ const retained=await upsertInboxItem({sourceItemId:key,contactId:person.id,sourceItemType:'email',sourceBody:'Retained native work'});
+ // Canonical ingestion may already have retained this source. Re-observation
+ // correctly preserves human work fields; assign through the fenced command.
+ const assigned=await h.request('admin','PATCH','/api/inbox/items/'+encodeURIComponent(key)+'/ownership',{
+  expectedVersion:retained.version,expectedActorId:h.userId('admin'),expectedAccountVersion:1,
+  commandId:randomUUID(),ownerId:h.userId('admin'),department:'sales',
+ });
+ assert.equal(assigned.status,200,JSON.stringify(assigned.body));
  await q('UPDATE users SET email=$1 WHERE id=$2',[scott,h.userId('admin')]);
  nativeMailbox={ok:true,account:scott,gmail:{users:{getProfile:async()=>({data:{emailAddress:scott}}),messages:{
   list:async()=>({data:{messages:[{id:'native-linked'},{id:'unlinked-same-subject'}],nextPageToken:'native-more'}}),
@@ -83,17 +91,19 @@ try{
  assert.equal(list.status,200,JSON.stringify(list.body));assert.equal(list.body.items.length,1);assert.equal(list.body.items[0].id,'native-linked');assert.equal(list.body.nextPage,'native-more');
  assert.equal(list.body.items[0].context.contactId,person.id);assert.equal(list.body.items[0].context.workSourceKey,key);
  const lastInbound=list.body.items[0].context.lastReplyAt;
- for(const status of ['failed','pending','unsent']){
-  await recordCommunicationEvent({...event,direction:'outbound',status,externalMessageId:'native-'+status,metadata:{...event.metadata,nativeMessageId:'native-'+status}} as any);
+ for(const status of ['failed','skipped']){
+  const persisted=await recordCommunicationEvent({...event,direction:'outbound',status,externalMessageId:'native-'+status,metadata:{...event.metadata,nativeMessageId:'native-'+status}} as any);
+  assert.ok(persisted,'The supported '+status+' event must actually persist before testing its reply effect');
   const retained=await h.request('admin','GET','/api/inbox/scott-gmail?owner=me&state=needs_reply');
   assert.equal(retained.status,200,JSON.stringify(retained.body));assert.equal(retained.body.items.length,1,status+' must not clear Needs reply');
   assert.equal(retained.body.items[0].context.lastReplyDirection,'inbound',status+' must not become last reply');
   assert.equal(retained.body.items[0].context.lastReplyAt,lastInbound);
  }
- console.log('PASS QA LB-UX-12 regression: same-thread failed, pending and unsent outbound events each preserve the inbound last reply and Needs reply under actual native HTTP filtering.');
+ console.log('PASS QA LB-UX-12 regression: persisted same-thread failed and skipped outbound events preserve the inbound last reply and Needs reply under actual native HTTP filtering.');
 
  assert.equal((await h.request('manager','GET','/api/inbox/scott-gmail?owner=all')).status,403);
- const tasks=await Promise.all([1,2].map(()=>h.request('admin','POST','/api/inbox/items/'+encodeURIComponent(key)+'/escalate',{expectedVersion:1,expectedActorId:h.userId('admin'),expectedAccountVersion:actor.accountVersion,commandId:'c5ef593a-092d-46c2-8b9b-85f6f7c77e32',reason:'Native exact identity review'})));
+ const reviewVersion=(await h.request('admin','GET','/api/inbox/items/'+encodeURIComponent(key)+'/ownership')).body.version;
+ const tasks=await Promise.all([1,2].map(()=>h.request('admin','POST','/api/inbox/items/'+encodeURIComponent(key)+'/escalate',{expectedVersion:reviewVersion,expectedActorId:h.userId('admin'),expectedAccountVersion:actor.accountVersion,commandId:'c5ef593a-092d-46c2-8b9b-85f6f7c77e32',reason:'Native exact identity review'})));
  assert.ok(tasks.every(r=>r.status===200),JSON.stringify(tasks));assert.equal(tasks[0].body.taskId,tasks[1].body.taskId);
  const all=await h.request('admin','GET','/api/inbox/scott-gmail');assert.equal(all.body.items.length,2);
  await recordCommunicationEvent({...event,direction:'outbound',status:'sent',externalMessageId:'native-accepted',metadata:{...event.metadata,nativeMessageId:'native-accepted'}} as any);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import path from 'node:path';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
@@ -10,6 +11,8 @@ process.env.APP_URL='https://liberty.example.test';
 process.env.LIBERTY_MCP_READ_ENABLED='true';
 process.env.LIBERTY_MCP_LOCAL_WRITE_ENABLED='true';
 const sourceSha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const evidenceRoot=process.env.PR17_QA_OUTPUT;
+if(!evidenceRoot||!path.isAbsolute(evidenceRoot)||!path.relative(process.cwd(),evidenceRoot).startsWith('..'))throw Error('Independent evidence requires an absolute directory outside the repository');
 const h=await stage3BHttpFixture(async app=>{
   (await import('../../server/routes/contacts')).registerContactsRoutes(app);
   (await import('../../server/routes/deals')).registerDealsRoutes(app);
@@ -183,7 +186,7 @@ try{
   await h.close();
   assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceSha,'Source changed during acceptance run; discard evidence and rerun');
   const artifact={sha:sourceSha,fixture:h.prefix,results};
-  writeFileSync('docs/crm-completion/qa/runtime-results.json',JSON.stringify(artifact,null,2)+'\n');
+  writeFileSync(path.join(evidenceRoot,'runtime-results.json'),JSON.stringify(artifact,null,2)+'\n');
   for(const r of results)console.log(r.verdict,r.id,r.evidence);
   if(results.some(r=>r.verdict==='FAIL'))process.exitCode=1;
 }
