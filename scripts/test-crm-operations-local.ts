@@ -38,7 +38,7 @@ if(!process.argv.includes("--child")){
    CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
    CREATE TABLE staff_test_records(source_kind text,source_id text);`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
-  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
   await pool.query(`INSERT INTO users(id,email,role,first_name,last_name,password_hash) VALUES
    ('admin','admin@example.test','admin','Admin','Fixture','not-a-login'),('backup','backup@example.test','admin','Backup','Fixture','not-a-login'),
    ('a','a@example.test','agent','A','Fixture',null),('b','b@example.test','agent','B','Fixture',null),('m1','m1@example.test','merchant','M1','Fixture',null),('m2','m2@example.test','merchant','M2','Fixture',null)`);
@@ -83,11 +83,23 @@ if(!process.argv.includes("--child")){
   await commitRecoverySelection(admin,{selectionId:restore.id,fingerprint:restore.fingerprint,commandId:randomUUID(),confirmed:true});
   assert.equal((await pool.query(`SELECT status FROM sequence_enrollments WHERE contact_id=$1`,[c1])).rows[0].status,"paused");
   await assert.rejects(()=>freezeRecoverySelection(a,{kind:"deal",operation:"trash",ids:[d2],filterSnapshot:{}}),/access changed/);
+  const duplicateArchived=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,assigned_to,record_class,archived_at) VALUES('Duplicate','Fixture','one@example.test','2025550199','a@example.test','production',now()) RETURNING id`)).rows[0].id);
+  const duplicatePreview=await freezeRecoverySelection(admin,{kind:"contact",operation:"restore",ids:[duplicateArchived],filterSnapshot:{}});assert.equal(duplicatePreview.blocked,1);assert.match(duplicatePreview.results[0].reason??"",/active contact uses this email/);
+  const dealPreview=await freezeRecoverySelection(admin,{kind:"deal",operation:"archive",ids:[d2],filterSnapshot:{}});
+  await pool.query(`INSERT INTO sequence_enrollments(deal_id,status) VALUES($1,'active')`,[d2]);
+  await assert.rejects(()=>commitRecoverySelection(admin,{selectionId:dealPreview.id,fingerprint:dealPreview.fingerprint,commandId:randomUUID(),confirmed:true}),/dependency changed/);
+  const dealFresh=await freezeRecoverySelection(admin,{kind:"deal",operation:"trash",ids:[d2],filterSnapshot:{}});
+  await commitRecoverySelection(admin,{selectionId:dealFresh.id,fingerprint:dealFresh.fingerprint,commandId:randomUUID(),confirmed:true});
+  assert.equal((await pool.query(`SELECT status FROM sequence_enrollments WHERE deal_id=$1`,[d2])).rows[0].status,"paused");
+  await pool.query(`UPDATE deals SET archived_at=null WHERE id=$1`,[d2]);
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_recovery_state WHERE kind='deal' AND record_id=$1`,[d2])).rows[0].n,0);
+  console.log("PASS recovery duplicate preview/confirmation parity, deal enrollment conflict and pause, legacy restore marker cleanup");
   const all=await freezeRecoverySelection(admin,{kind:"contact",operation:"archive",ids:[],allMatching:true,filterSnapshot:{owner:"a@example.test"}});assert.equal(all.matched,1);assert.equal(all.results[0].id,c1);
   console.log("PASS AC04/10/41 stale dependency rejection, distinct Trash, replay, restore retains history, no enrollment resume");
   const {default:express}=await import("express");
   const {registerCrmOperationsExtension}=await import("../server/routes/crm-operations-extension");
   const {registerCollaboration}=await import("../server/routes/collaboration");
+  const {registerDocumentsRoutes}=await import("../server/routes/documents");
   const {registerTicketsTasksRoutes}=await import("../server/routes/tickets-tasks");
   const app=express();app.use(express.json());
   // Only authentication identity is supplied by this fixture. All production
@@ -100,7 +112,7 @@ if(!process.argv.includes("--child")){
     partnerOrgId:req.headers["x-fixture-partner-org"]?Number(req.headers["x-fixture-partner-org"]):undefined,
     partnerOrgSessionVersion:1};next();
   });
-  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);
+  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);registerDocumentsRoutes(app);
   const listener=app.listen(0,"127.0.0.1");await new Promise<void>(resolve=>listener.once("listening",resolve));
   const base=`http://127.0.0.1:${(listener.address() as any).port}`;
   const originalFetch=globalThis.fetch;let providerCalls=0;
@@ -115,11 +127,25 @@ if(!process.argv.includes("--child")){
    const ticket=Number((await pool.query(`INSERT INTO tickets(contact_id,subject,description,producer,issue_key,authority_fence,canonical_assignee) VALUES($1,'Portal fixture','Merchant-safe request','merchant_portal',$2,0,'a@example.test') RETURNING id`,[c1,`portal:${p1}:${c1}:fixture`])).rows[0].id);
    await pool.query(`INSERT INTO ticket_comments(ticket_id,content,is_internal) VALUES($1,'PRIVATE INTERNAL NOTE',true)`,[ticket]);
    await pool.query(`INSERT INTO crm_merchant_milestones(profile_id,milestone,contact_name,updated_by) VALUES($1,'Equipment dispatch','Fixture contact','admin')`,[p1]);
-   const home=await request("m1","GET","/api/merchant-portal/service-home");assert.equal(home.status,200);assert.equal(home.body.milestone.milestone,"Equipment dispatch");
+   const milestoneRead=await request("admin","GET",`/api/operations/merchant-milestones?contactId=${c1}`);assert.equal(milestoneRead.status,200,JSON.stringify(milestoneRead.body));
+   assert.equal((await request("m1","GET",`/api/operations/merchant-milestones?contactId=${c1}`)).status,403);
+   const home=await request("m1","GET","/api/merchant-portal/service-home");assert.equal(home.status,200);assert.equal(home.body.milestone.milestone,"Equipment dispatch");assert.equal(home.body.nextAction.title,"Equipment dispatch");
    const path=`/api/merchant-portal/tickets/${ticket}/replies`;
    assert.equal((await request("m2","GET",path)).status,404);assert.equal((await request("m2","POST",path,{commandId:randomUUID(),content:"Forged"})).status,404);
-   const reply={commandId:randomUUID(),content:"Please confirm the milestone."};assert.equal((await request("m1","POST",path,reply)).status,201);assert.equal((await request("m1","POST",path,reply)).body.replayed,true);
-   const thread=await request("m1","GET",path);assert.equal(thread.status,200);assert.equal(thread.body.replies.length,1);assert.equal(JSON.stringify(thread.body).includes("PRIVATE INTERNAL NOTE"),false);
+   const allowedFile=Number((await pool.query(`INSERT INTO documents(contact_id,type,file_name,category,access_scope,status) VALUES($1,'fixture','approved.pdf','Application','merchant','approved') RETURNING id`,[c1])).rows[0].id);
+   const restrictedFile=Number((await pool.query(`INSERT INTO documents(contact_id,type,file_name,category,access_scope,status) VALUES($1,'fixture','internal.pdf','Application','internal','approved') RETURNING id`,[c1])).rows[0].id);
+   const otherFile=Number((await pool.query(`INSERT INTO documents(contact_id,type,file_name,category,access_scope,status) VALUES($1,'fixture','other.pdf','Application','merchant','approved') RETURNING id`,[c2])).rows[0].id);
+   const fileList=await request("m1","GET",path.replace('/replies','/files'));assert.equal(fileList.status,200,JSON.stringify(fileList.body));assert.deepEqual(fileList.body.files.map((f:any)=>f.id),[allowedFile]);
+   assert.equal((await request("m2","GET",path.replace('/replies','/files'))).status,404);
+   for(const denied of [restrictedFile,otherFile])assert.equal((await request("m1","POST",path,{commandId:randomUUID(),content:"Cannot attach",documentIds:[denied]})).status,404);
+   const reply={commandId:randomUUID(),content:"Please confirm the milestone.",documentIds:[allowedFile]};assert.equal((await request("m1","POST",path,reply)).status,201);assert.equal((await request("m1","POST",path,reply)).body.replayed,true);
+   const thread=await request("m1","GET",path);assert.equal(thread.status,200);assert.equal(thread.body.replies.length,1);assert.equal(thread.body.replies[0].files[0].name,"approved.pdf");
+   const fileToken=await request("m1","GET",`/api/merchant-documents/${allowedFile}/access-token`);assert.equal(fileToken.status,200,JSON.stringify(fileToken.body));
+   assert.equal((await request("m2","GET",fileToken.body.url)).status,403);
+   await pool.query(`UPDATE documents SET access_scope='internal' WHERE id=$1`,[allowedFile]);
+   assert.equal((await request("m1","GET",fileToken.body.url)).status,403);
+   assert.deepEqual((await request("m1","GET",path)).body.replies[0].files,[]);
+   console.log("PASS LB28 approved service files, other merchant/internal file denial, copied token denial and permission recheck after withdrawal");assert.equal(JSON.stringify(thread.body).includes("PRIVATE INTERNAL NOTE"),false);
    const escalation=await request("admin","POST",`/api/operations/tickets/${ticket}/escalate`,{expectedFence:0});assert.equal(escalation.status,200,JSON.stringify(escalation.body));assert.equal((await request("admin","POST",`/api/operations/tickets/${ticket}/escalate`,{expectedFence:0})).body.taskId,escalation.body.taskId);
    assert.equal((await pool.query(`SELECT count(*)::int n FROM tasks WHERE ticket_id=$1`,[ticket])).rows[0].n,1);
    assert.equal((await request("admin","PUT",`/api/operations/tickets/${ticket}/next-action`,{expectedVersion:0,nextAction:"Confirm delivery",waitingOnMerchant:true})).status,200);
@@ -133,6 +159,20 @@ if(!process.argv.includes("--child")){
    const ws=await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o1)});assert.equal(ws.status,200,JSON.stringify(ws.body));assert.deepEqual(ws.body.deals.map((d:any)=>d.id),[d1]);
    assert.equal((await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o2)})).status,404);
    assert.equal((await request("b","GET",`/api/operations/partners/${o1}/workspace`)).status,403);
+   const person=Number((await pool.query(`INSERT INTO partners(company_name,contact_name,status,agreement_date) VALUES('Explicit Partner','Partner Contact','active',now()) RETURNING id`)).rows[0].id);
+   await pool.query(`INSERT INTO partner_applications(inbound_request_id,partner_id,mailbox,path,consent_version,consent_text_sha256,consent_purpose,schema_version,decision_note) VALUES($1,$2,'partner@example.test','referral','fixture','fixture','fixture',1,'PRIVATE REVIEW NOTE')`,[randomUUID(),person]);
+   assert.equal((await request("admin","POST",`/api/operations/partners/${o1}/people`,{partnerId:person,companyId:null})).status,200);
+   const portalHeaders={"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o1)};
+   const privateWorkspace=await request("","GET","/api/partner-org/workspace",undefined,portalHeaders);assert.deepEqual(privateWorkspace.body.people,[]);assert.deepEqual(privateWorkspace.body.applications,[]);
+   assert.equal((await request("admin","PATCH",`/api/operations/partners/${o1}/people/${person}/visibility`,{expectedVersion:1,portalVisible:true})).status,200);
+   const sharedWorkspace=await request("","GET","/api/partner-org/workspace",undefined,portalHeaders);assert.equal(sharedWorkspace.body.people.length,1);assert.equal(sharedWorkspace.body.applications.length,1);assert.equal(JSON.stringify(sharedWorkspace.body).includes("PRIVATE REVIEW NOTE"),false);
+   assert.equal((await request("admin","PATCH",`/api/operations/partners/${o1}/people/${person}/visibility`,{expectedVersion:1,portalVisible:false})).status,409);
+   assert.equal((await request("admin","PATCH",`/api/operations/partners/${o1}/people/${person}/visibility`,{expectedVersion:2,portalVisible:false})).status,200);
+   assert.deepEqual((await request("","GET","/api/partner-org/workspace",undefined,portalHeaders)).body.people,[]);
+   assert.equal((await request("admin","POST",`/api/operations/partners/${o1}/people`,{partnerId:person,companyId:null,portalVisible:true})).status,409);
+   await pool.query(`UPDATE partner_org_users SET session_version=2 WHERE id=$1`,[pu]);
+   assert.equal((await request("","GET","/api/partner-org/workspace",undefined,portalHeaders)).status,404);
+   console.log("PASS LB29 private summary defaults, explicit sharing/revocation, stale version conflicts, no application notes and stale partner session denial");
    console.log("PASS AC05 two partner organizations, exact membership, cross-organization and staff-workspace denial");
    assert.equal((await request("b","GET",`/api/collaborations?kind=deal&recordId=${d1}`)).status,404);
    const share=await request("a","POST","/api/collaborations",{action:"share",actorId:"a",accountVersion:1,commandId:randomUUID(),kind:"deal",recordId:d1,ownerId:"a",memberId:"b",days:7,task:"Review the agreed summary"});assert.equal(share.status,200,JSON.stringify(share.body));
