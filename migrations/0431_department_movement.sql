@@ -8,8 +8,6 @@ CREATE TABLE crm_deal_movements (
  before_state jsonb, after_state jsonb NOT NULL
 );
 CREATE INDEX crm_deal_movement_rebuild ON crm_deal_movements(deal_id,recorded_at,id);
-INSERT INTO crm_deal_movements(deal_id,event_kind,recorded_at,after_state)
- SELECT id,'baseline',(SELECT started_at FROM crm_movement_coverage),jsonb_build_object('stage',stage,'owner',owner,'pipeline',pipeline,'recordClass',record_class,'archived',archived_at IS NOT NULL) FROM deals;
 CREATE FUNCTION crm_capture_deal_movement() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE b jsonb; a jsonb;
 BEGIN
@@ -29,3 +27,20 @@ CREATE TABLE crm_report_requests (
  definition jsonb NOT NULL, cadence text NOT NULL CHECK(cadence IN ('once','daily','weekly')),
  delivery text NOT NULL DEFAULT 'in_app' CHECK(delivery='in_app'), created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Capture changes before taking the baseline, then commit bounded ID batches.
+CREATE TABLE crm_movement_baseline_progress (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ high_water integer NOT NULL, last_id integer NOT NULL DEFAULT 0, complete boolean NOT NULL DEFAULT false
+);
+INSERT INTO crm_movement_baseline_progress(singleton,high_water) SELECT true,coalesce(max(id),0) FROM deals;
+CREATE FUNCTION crm_protect_movement_baseline_deletion() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NOT (SELECT complete FROM crm_movement_baseline_progress WHERE singleton) THEN
+  RAISE EXCEPTION 'Movement baseline is being installed. Retry deletion after it completes.' USING ERRCODE='55P03';
+ END IF;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER crm_protect_movement_baseline_deletion BEFORE DELETE ON deals FOR EACH ROW EXECUTE FUNCTION crm_protect_movement_baseline_deletion();
+UPDATE crm_movement_coverage SET started_at=clock_timestamp();
+-- migrate:deal-baseline-batches
