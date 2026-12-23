@@ -5,6 +5,7 @@ export const financialViews = ["revenue", "forecasting", "terminal-roi"] as cons
 // C4-owned nested extensions. They are separate from outer Reporting.tab and
 // Financial.financialTab; existing six legacy report values do not change.
 export const revenueViews = ["dashboard","by-partner","reconcile","history","payouts"] as const;
+export const financeContextKeys=["reviewPeriod","reviewLine","financeStep","payoutMonth","payoutStatus","reviewImport"] as const;
 export const revenueFilterKeys=["revenueQuery","revenueParentContactId","revenuePeriod"] as const;
 export function preserveRevenueFilters(search:string,params:URLSearchParams){
   for(const key of revenueFilterKeys){
@@ -29,14 +30,15 @@ export function revenueFilterState(search:string):RevenueFilterState {
     parentContactId:parent?Number(parent):null,
     period:scalar("revenuePeriod","all",v=>v==="all"||/^\d{4}-(0[1-9]|1[0-2])$/.test(v)),issues};
 }
-export function revenueFilterUrl(search:string,hash:string,filter:Omit<RevenueFilterState,"issues">){
-  const params=safeParams(search,[...safeContextKeys,"revenueView"]);
+export function revenueFilterUrl(search:string,hash:string,filter:Omit<RevenueFilterState,"issues">,path:"/dashboard/reporting"|"/dashboard/finance"="/dashboard/reporting"){
+  const params=safeParams(search,[...safeContextKeys,...financeContextKeys,"revenueView"]);
   params.set("tab","financial");params.set("financialTab","revenue");
   if(filter.query)params.set("revenueQuery",filter.query);
   if(filter.parentContactId!=null)params.set("revenueParentContactId",String(filter.parentContactId));
   if(filter.period!=="all")params.set("revenuePeriod",filter.period);
   if(revenueFilterState(params.toString()).issues.length)throw new Error("Invalid revenue filter selection");
-  return destinationUrl("/dashboard/reporting",params,hash);
+  if(path==="/dashboard/finance")params.delete("tab");
+  return destinationUrl(path,params,hash);
 }
 export const underwritingViews = ["queue","approved","config"] as const;
 export const onboardingViews = ["overview", "board"] as const;
@@ -344,7 +346,7 @@ export function financialState(search: string) {
 }
 export function financialUrl(search: string, hash = "", child?: typeof financialViews[number]) {
   const state = financialState(search);
-  const params = safeParams(search, [...safeContextKeys,...revenueFilterKeys]);
+  const params = safeParams(search, [...safeContextKeys,...revenueFilterKeys,...financeContextKeys]);
   // Keep malformed/conflicting scoped filters through alias replacement so the
   // consumer can deny that read instead of silently broadening to All.
   preserveRevenueFilters(search,params);

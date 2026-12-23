@@ -1,3 +1,4 @@
+import {financeWorkspaceUrl} from "@/lib/crm-destination-state";
 import {Link} from "wouter";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {formatBusinessDateTime} from "@shared/business-time";
@@ -13,7 +14,7 @@ export function FinanceExceptions(){
        {!review.data.periods.length?<p>No unmatched lines in reviewed imports.</p>:
          <ul className="max-h-60 overflow-y-auto divide-y">{review.data.periods.map(p=>
            <li key={p.period}><Link className="flex min-h-11 items-center justify-between gap-3 underline" data-testid={"finance-exception-"+p.period}
-             href={"/dashboard/reporting?tab=financial&financialTab=revenue&reviewPeriod="+p.period+"&reviewLine="+p.line}>
+             href={financeWorkspaceUrl("financialTab=revenue&reviewPeriod="+p.period+"&reviewLine="+p.line)}>
              <span>{p.period}</span><span>{p.count} {p.count===1?"line":"lines"} to review</span>
            </Link></li>)}</ul>}
      </>}
