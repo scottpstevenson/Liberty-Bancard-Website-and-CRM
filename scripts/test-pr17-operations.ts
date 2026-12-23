@@ -44,5 +44,21 @@ try{
   const active=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[0].id]))[0],trashed=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(active.authority_state,'cancelled');assert.equal(trashed.authority_state,'open');assert.equal(trashed.authority_fence,1);assert.ok(trashed.deleted_at);
   const {storage}=await import('../server/storage');await storage.bulkAssignTasks(rows.map(r=>r.id),h.email('agent'));const after=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(after.assigned_to,trashed.assigned_to);assert.equal(after.authority_fence,trashed.authority_fence);
  }
+ if(selected==='12'){
+  await sql(`INSERT INTO deals(name,owner,stage,pipeline,record_class,mid) SELECT 'Synthetic page '||i,$1,'New Lead','sales','production','MID'||i FROM generate_series(1,100)i`,[h.email('manager')]);
+  await sql(`INSERT INTO mid_daily_stats(deal_id,mid,date,volume,tx_count,chargeback_count) SELECT d.id,d.mid,to_char((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-n,'YYYY-MM-DD'),CASE WHEN d.id%2=0 THEN 0 ELSE 10 END,0,0 FROM deals d CROSS JOIN generate_series(1,30)n`);
+  let captured:{text:string;values:any[]}|undefined;const original=h.pool.query.bind(h.pool);(h.pool as any).query=(...args:any[])=>{if(typeof args[0]==='string'&&args[0].includes('scoped AS MATERIALIZED')&&args[0].includes('processing_days'))captured={text:args[0],values:args[1]};return (original as any)(...args)};
+  const page=await h.request('manager','GET','/api/deals?pipeline=sales&limit=10');assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,100);assert.equal(page.body.data.length,10);assert.equal(Object.values(page.body.stageDistribution).reduce((a:any,b:any)=>a+b,0),100);assert.ok(captured);
+  const plan=(await original('EXPLAIN(ANALYZE,BUFFERS,FORMAT JSON) '+captured!.text,captured!.values)).rows[0]['QUERY PLAN'][0].Plan;
+  const find=(node:any):any=>node['Subplan Name']==='CTE scoped'?node:node.Plans?.map(find).find(Boolean);assert.equal(find(plan)?.['Actual Rows'],10,'processing facts must aggregate the visible page, not every authorized deal');
+  const zero=await h.request('manager','GET','/api/deals?pipeline=sales&limit=10&processingSignal=no_activity');assert.equal(zero.status,200);assert.equal(zero.body.total,50);assert.equal(zero.body.data.length,10);assert.ok(zero.body.data.every((d:any)=>d.processingSummary.totalVolume===0));
+  console.log(JSON.stringify({case:12,total:page.body.total,page:page.body.data.length,processingScopeRows:find(plan)['Actual Rows'],noActivityTotal:zero.body.total}));
+ }
+ if(selected==='24'){
+  const request=(await sql(`INSERT INTO inbound_requests(idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash,attribution_refs,lifecycle_state) VALUES('staff-test-followup','staff-test-followup',repeat('b',64),'website_form','appointment_booked','sales_request','fixture','system','cro05a-v4',repeat('b',64),$1::jsonb,'accepted') RETURNING id`,[JSON.stringify({businessName:'LIBERTY INTERNAL QA DO NOT CONTACT'})]))[0];
+  const task=await(await import('../server/services/intake-center')).createIntakeFollowupTask('forms',request.id);assert.ok(task);assert.equal(task.source,'staff_test');
+  const operation=(await sql('SELECT * FROM intake_operations WHERE task_id=$1',[task.id]))[0];assert.equal(operation.ready,false);
+  const exact=await h.request('admin','GET','/api/tasks/'+task.id);assert.equal(exact.status,200,JSON.stringify(exact.body));assert.equal((await h.request('manager','GET','/api/tasks/'+task.id)).status,200);assert.equal((await h.request('agent','GET','/api/tasks/'+task.id)).status,404);assert.ok(!(await h.request('admin','GET','/api/tasks')).body.some((r:any)=>r.id===task.id));
+ }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}
