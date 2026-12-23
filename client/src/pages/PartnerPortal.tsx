@@ -1,3 +1,5 @@
+import {usePortalTab} from "@/hooks/use-portal-tab";
+import {SignedInPartnerHeader} from "@/components/partner/SignedInPartnerHeader";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { SEO } from "@/components/SEO";
@@ -59,9 +61,10 @@ interface QuickStartTabProps {
   kpis: { totalClicks: number; totalReferrals: number; totalMerchants: number };
   referralLink: string;
   copyLink: (link: string) => void;
+  onNavigate:(tab:"collateral")=>void;
 }
 
-function QuickStartTab({ partner, kpis, referralLink, copyLink }: QuickStartTabProps) {
+function QuickStartTab({ partner, kpis, referralLink, copyLink, onNavigate }: QuickStartTabProps) {
   const milestones = [
     {
       day: "Day 1",
@@ -80,10 +83,8 @@ function QuickStartTab({ partner, kpis, referralLink, copyLink }: QuickStartTabP
       description: "Use the templated emails in your Collateral tab to reach out to 5 business owner contacts. Personalize the subject line with their business name.",
       done: kpis.totalClicks > 0,
       action: (
-        <Button size="sm" variant="outline" className="gap-1.5 mt-2" data-testid="button-qs-collateral" asChild>
-          <a href="/partner-portal#collateral">
+        <Button size="sm" variant="outline" className="gap-1.5 mt-2" data-testid="button-qs-collateral" onClick={()=>onNavigate("collateral")}>
             <FileText className="w-3.5 h-3.5" /> View Collateral
-          </a>
         </Button>
       ),
     },
@@ -556,6 +557,7 @@ function PartnerEarningsTab() {
 }
 
 export default function PartnerPortal() {
+  const [portalTab,setPortalTab]=usePortalTab(["quickstart","pipeline","earnings","introductions","merchants","collateral","account"] as const,"quickstart");
   const { toast } = useToast();
   const [initialReset] = useState(() => {
     const legacy = ["token", "reset", "invite", "code"].some(key => new URLSearchParams(window.location.search).has(key));
@@ -699,8 +701,8 @@ export default function PartnerPortal() {
     return (
       <div className="min-h-screen flex flex-col font-body overflow-x-hidden">
         <SEO title="Partner Dashboard | Liberty Bancard" description="Your Liberty Bancard partner dashboard" path="/partner-portal" noindex={true} />
-        <Navbar />
-        <main className="flex-grow public-main-offset pb-16">
+        <SignedInPartnerHeader />
+        <main className="flex-grow pt-6 pb-16">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
 
             {/* Header */}
@@ -864,8 +866,8 @@ export default function PartnerPortal() {
             </Card>
 
             {/* Tabs */}
-            <Tabs defaultValue="quickstart" className="space-y-4">
-              <TabsList className="flex h-auto flex-wrap gap-1 w-full max-w-2xl">
+            <Tabs value={portalTab} onValueChange={v=>setPortalTab(v as typeof portalTab)} className="space-y-4 min-w-0">
+              <TabsList className="portal-tab-strip flex h-auto max-w-full flex-nowrap justify-start gap-1 overflow-x-auto">
                 <TabsTrigger value="quickstart" data-testid="tab-quickstart">Quick Start</TabsTrigger>
                 <TabsTrigger value="pipeline" data-testid="tab-pipeline">My Pipeline</TabsTrigger>
                 <TabsTrigger value="earnings" data-testid="tab-earnings">Earnings</TabsTrigger>
@@ -876,7 +878,7 @@ export default function PartnerPortal() {
               </TabsList>
 
               <TabsContent value="quickstart">
-                <QuickStartTab partner={partner} kpis={kpis} referralLink={referralLink} copyLink={copyLink} />
+                <QuickStartTab partner={partner} kpis={kpis} referralLink={referralLink} copyLink={copyLink} onNavigate={setPortalTab} />
               </TabsContent>
 
               <TabsContent value="pipeline">
@@ -1052,7 +1054,7 @@ export default function PartnerPortal() {
 
           </div>
         </main>
-        <Footer />
+        <footer className="border-t px-4 py-6 text-center text-sm text-muted-foreground">Liberty Bancard · Partner workspace</footer>
       </div>
     );
   }

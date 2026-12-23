@@ -47,10 +47,6 @@
   .crm-domain-design [data-testid="contact-primary-actions"] { width: 100%; justify-content: flex-start; }
 }
 @media (max-width: 767px) {
-  .crm-domain-design .crm-contact-record-table [data-testid^="contact-row-"] { display: grid; grid-template-columns: 44px minmax(0,1fr); gap: 4px 10px; padding: 8px; }
-  .crm-domain-design .crm-contact-record-table [data-testid^="contact-row-"] > div:nth-child(2) { display: none; }
-  .crm-domain-design .crm-contact-record-table [data-testid^="contact-row-"] > div:nth-child(3) { grid-column: 2; }
-  .crm-domain-design .crm-contact-record-table [data-testid^="contact-row-"] > span:last-child { grid-column: 2; justify-self: start; }
   .crm-domain-design .crm-contact-record-table .crm-record-name { align-items: flex-start; padding-block: 6px; }
   .crm-domain-design .crm-pipeline-mobile-record { width: 100%; }
   .crm-domain-design .crm-pipeline-mobile-record dd { overflow-wrap: anywhere; }

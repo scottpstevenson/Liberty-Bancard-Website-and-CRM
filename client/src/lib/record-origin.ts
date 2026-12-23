@@ -9,7 +9,7 @@
  * route and server authorization, and a revoked area simply stops being offered.
  */
 import { isValidReturnUrl } from "./crm-return-context";
-import { crmRoutes } from "./crm-route-registry";
+import crmRoutes from "./crm-route-access.generated.json";
 import { isRecordPath, resolveWorkspaceIdentity } from "./workspace-identity";
 
 const SAFE_URL = /^\/dashboard(?:\/[A-Za-z0-9_-]{1,64}){0,3}(?:\?[A-Za-z0-9_%=&.,:+~-]{0,1500})?$/;

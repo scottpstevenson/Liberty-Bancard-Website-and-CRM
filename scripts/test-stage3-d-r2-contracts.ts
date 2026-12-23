@@ -49,7 +49,7 @@ check(/RetainedContactCore/.test(contact) && /protectedScope\(user\)/.test(conta
 check(/today-next-actions/.test(read("client/src/pages/dashboard/Overview.tsx")), "Today has a Next actions worklist");
 const people = read("client/src/pages/dashboard/Contacts.tsx");
 check(/people-selected-filters/.test(people) && /people-quick-filters/.test(people), "People has selected chips and a filter drawer");
-check(/is-current-group/.test(read("client/src/components/crm/MerchantOperationsNav.tsx")), "Merchant Operations emphasizes the current group");
+check(/aria-current/.test(read("client/src/components/crm/LibertyNavigation.tsx")), "Current workspace navigation is announced; mounted grouping is covered by test-pr17-workspace-tabs");
 check(isValidReturnUrl("people", "/dashboard/contacts?emailHealth=valid&page=2"), "Return context accepts a filtered People URL");
 check(!isValidReturnUrl("people", "https://evil.example/dashboard/contacts") && !isValidReturnUrl("people", "//evil.example") && !isValidReturnUrl("people", "/dashboard/admin-hub"),
   "Return context rejects other origins and destinations");

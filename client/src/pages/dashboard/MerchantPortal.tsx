@@ -1,3 +1,4 @@
+import {usePortalTab} from "@/hooks/use-portal-tab";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
 import { PageTitle } from "@/components/ui/page-header";
@@ -2269,7 +2270,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 }
 
 export default function MerchantPortal() {
-  const [activeTab, setActiveTab] = useState<TabKey>("guide");
+  const [activeTab, setActiveTab] = usePortalTab<TabKey>(TABS.map(t=>t.key),"guide");
   const { user } = useAuth();
 
   const { data: profile, isLoading: profileLoading, isError:profileError, refetch:retryProfile } = useCrmQuery<MerchantProfile | null>({
@@ -2295,7 +2296,7 @@ export default function MerchantPortal() {
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
       {user?.role==="merchant"&&activeTab==="guide"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
-      <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
+      <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation" role="tablist" aria-label="Merchant account sections">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -2305,7 +2306,7 @@ export default function MerchantPortal() {
               variant="ghost"
               size="sm"
               aria-label={tab.label}
-              aria-pressed={isActive}
+              role="tab" aria-selected={isActive} aria-controls={`merchant-panel-${tab.key}`}
               className={`rounded-b-none gap-1.5 shrink-0 min-h-11 ${isActive ? "border-b-2 border-primary font-semibold" : ""}`}
               onClick={event => {setActiveTab(tab.key);event.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
               data-testid={`tab-${tab.key}`}
@@ -2317,7 +2318,7 @@ export default function MerchantPortal() {
         })}
       </div>
 
-      <div data-testid={`tab-content-${activeTab}`}>
+      <div role="tabpanel" id={`merchant-panel-${activeTab}`} data-testid={`tab-content-${activeTab}`}>
         {activeTab === "guide" && (
           <GettingStartedTab dealId={profile?.dealId} profile={profile} onTabChange={(tab) => setActiveTab(tab as TabKey)} />
         )}
