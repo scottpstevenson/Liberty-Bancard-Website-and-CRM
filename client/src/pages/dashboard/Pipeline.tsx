@@ -2616,11 +2616,11 @@ function PipelineWorkspace() {
             <Switch
               checked={showArchived}
               onCheckedChange={setShowArchived}
-              aria-label="Show archived deals"
+              aria-label="Include archived opportunities and Trash"
               data-testid="switch-show-archived-deals"
             />
             <Label className="text-sm cursor-pointer" onClick={() => setShowArchived(!showArchived)}>
-              Show Archived
+              Include Archive / Trash
             </Label>
           </div>
           {/* #480 — Hide empty stages */}
@@ -3177,15 +3177,14 @@ function PipelineWorkspace() {
             <SavedDealsTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
               className="crm-pipeline-record-table" testId="pipeline-deals" onRowClick={openDealDetail}
               columns={[
-                {id:"name",label:"Deal",render:deal=><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"
+                {id:"name",label:"Deal",render:deal=><div><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"
                   title={getDealCardIdentity(deal,deal.contactId).primary} data-testid={`list-row-deal-${deal.id}`}
-                  onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button>},
+                  onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div></div>},
                 {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
                 {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).owner || "—"}</span>},
                 {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
                 {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"},
                 {id:"updated",label:"Updated",render:deal=>deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"},
-                {id:"retention",label:"Local actions",render:deal=><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>},
               ]}
               mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
                 <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
