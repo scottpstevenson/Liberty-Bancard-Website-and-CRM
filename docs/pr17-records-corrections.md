@@ -81,3 +81,11 @@ Confirmed the narrow known-QA signature did not flag names such as Liberty QA Ge
 Before: the real admin review API had no likely-test cohort. After: seven HTTP/PostgreSQL checks passed for a flagged Liberty QA Geo fixture, a nonmatching Attest Commerce fixture, exact unchanged source rows, and private-rep denial.
 
 Status: implemented; focused checks passed. Human classification decisions remain with the existing reviewed authority.
+
+## Records — LB-UX-03 typed task origin
+
+Confirmed manual tasks had only an absent website-request link. Every authorized evidence response now includes a typed origin based on recorded task source/producer: manual, staff test, native, intake/request, automated follow-up or explicitly unrecorded. The Work panel renders it. Human producer identifies manual creation; no description/name/time guessing is used. Request/file permissions remain separate.
+
+Before: real manually created task evidence had no manual type. After: nine HTTP checks passed for manual creation, assigned-rep origin without request access, native/automated/legacy origins, authorized ready staff-test evidence and staff-test rep denial. Six mounted UI/contract checks passed. A fixture UUID/text cast was corrected during setup; no product failure is attributed to it.
+
+Status: implemented for recorded producers; legacy tasks with no recorded origin remain explicitly unrecorded and require human review. The separate not-ready staff-test access issue is assigned under item 24.
