@@ -10,6 +10,9 @@ const views = {
   shared:"Shared email groups", people:"Active contacts", businesses:"Businesses", excluded:"Archived and other classes",
 };
 type Row = {
+  affiliation_scope?: "branch" | "parent" | "held" | null;
+  parent_name?: string | null; affiliation_evidence?: string | null;
+  branch_business_id?: number | null; branch_location_id?: number | null;
   kind:string; source_id:number; label:string; score:number; decision:string; reason:string;
   representative_id:number; company_id:number|null; suggested_id:number|null; primary_contact:number|null;
   shared_email_group:number|null; record_class:string; leadership:boolean; name_match:boolean; domain_match:boolean;
@@ -59,7 +62,17 @@ function DirectoryPanel(){
       </tr></thead><tbody>{d.items.slice(0,25).map(x=><tr className="border-t" key={x.kind+x.source_id}>
         <td className="p-2">{x.label}<div className="text-xs">{x.kind} #{x.source_id} · {x.record_class}</div></td>
         <td className="p-2">{x.score}<div className="text-xs">{[x.leadership&&"Title",x.name_match&&"Name",x.domain_match&&"Domain"].filter(Boolean).join(" · ")}</div></td>
-        <td className="p-2">{x.decision} {x.company_id?"#"+x.company_id:x.suggested_id?"Possible #"+x.suggested_id:""}</td>
+        <td className="p-2">{x.decision} {x.company_id?"#"+x.company_id:x.suggested_id?"Possible #"+x.suggested_id:""}
+          {x.affiliation_scope && <div className="mt-1 text-xs">
+            {x.affiliation_scope === "branch" ? (
+              <>Branch · {x.parent_name} · Business #{x.branch_business_id}
+                {x.branch_location_id != null && <> · Location #{x.branch_location_id}</>}</>
+            ) : x.affiliation_scope === "parent" ? (
+              <>Parent company · {x.parent_name} · Branch unconfirmed</>
+            ) : "Affiliation unconfirmed"}
+            <div className="text-muted-foreground">{x.affiliation_evidence}</div>
+          </div>}
+        </td>
         <td className="p-2">{x.reason}{x.primary_contact?" · Primary #"+x.primary_contact:""}</td>
         <td className="p-2">#{x.representative_id}{x.shared_email_group && <div>Email group #{x.shared_email_group}</div>}</td></tr>)}</tbody></table>
         {!d.items.length&&<p>No records in this view.</p>}</div>

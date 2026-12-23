@@ -117,6 +117,23 @@ try {
   await pool.query("insert into contacts(id,company_name,website,email,first_name,last_name,address,city,state) values(59,'Orbit Parts','orbitparts.com','randy@orbitparts.com','Randy','Smith','1 Main St','Miami','FL')");
   await saveDirectory(pool);
   assert.equal((await pool.query("select branch_business_id from crm_affiliations_v1 where contact_id=59")).rows[0].branch_business_id,60);
+  const people = async (withAffiliations = true) => {
+    const rows = [];
+    for (let offset = 0; ; offset += 25) {
+      const page = (await pool.query(directoryPage("people", withAffiliations), [offset])).rows[0].items;
+      rows.push(...page.slice(0, 25));
+      if (page.length <= 25) return rows;
+    }
+  };
+  const displayed = await people();
+  const legacy = await people(false);
+  assert.deepEqual(displayed.map(x=>[x.source_id,x.company_id,x.score]), legacy.map(x=>[x.source_id,x.company_id,x.score]));
+  const parent = displayed.find(x=>x.source_id===60);
+  assert.equal(parent.affiliation_scope, "parent");
+  assert.ok(parent.parent_name && parent.affiliation_evidence);
+  assert.equal(parent.branch_business_id, null);
+  assert.equal(displayed.find(x=>x.source_id===61).branch_location_id, 67);
+  assert.equal(displayed.find(x=>x.source_id===63).affiliation_scope, "held");
   const sample=await affiliations();
   assert.equal(sample.length,6);
   assert.deepEqual(sample.map(x=>Boolean(x.parent_key)),[true,true,true,false,false,false]);
