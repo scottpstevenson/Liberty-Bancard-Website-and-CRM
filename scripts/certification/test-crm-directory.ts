@@ -99,5 +99,34 @@ try {
   for(const id of [23,24,25])assert.equal(row('contact',id).company_id,null);
   assert.equal(row('contact',24).decision,'review');
   assert.equal(row('contact',25).pick,false);
+  await pool.query(`
+    insert into businesses(id,canonical_name,website_domain,city,state,street_address) values
+      (60,'Orbit Parts','orbitparts.com','Miami','FL','1 Main St'),
+      (61,'Rival','rival.com','Miami','FL',null);
+    insert into business_locations values(67,60,'53 Pine St','Orlando','FL','4075551100','place-67');
+    insert into contacts(id,company_name,website,email,first_name,last_name,address,city,state,phone)
+    select i,'Orbit Parts','orbitparts.com',lower(n)||'@orbitparts.com',n,'Smith',a,t,'FL',p from
+      (values (60,'Alison','1 Main St','Tampa',null),(61,'Robert','53 Pine St','Orlando',null),
+       (62,'Robin',null,'Orlando','4075551100'),(63,'Doris',null,'Naples',null),
+       (64,'Chris',null,'Tampa',null),(65,'Mike',null,'Tampa',null)) x(i,n,a,t,p);
+    insert into contact_business_link_candidates values(63,61);
+    insert into contact_business_link_decisions values(64,null,'rejected',null);
+    insert into contact_business_link_dispositions values(65,'awaiting_review')`);
+  await saveDirectory(pool);
+  const affiliations=async()=> (await pool.query("select contact_id,parent_key,branch_location_id from crm_affiliations_v1 where contact_id>=60 order by 1")).rows;
+  await pool.query("insert into contacts(id,company_name,website,email,first_name,last_name,address,city,state) values(59,'Orbit Parts','orbitparts.com','randy@orbitparts.com','Randy','Smith','1 Main St','Miami','FL')");
+  await saveDirectory(pool);
+  assert.equal((await pool.query("select branch_business_id from crm_affiliations_v1 where contact_id=59")).rows[0].branch_business_id,60);
+  const sample=await affiliations();
+  assert.equal(sample.length,6);
+  assert.deepEqual(sample.map(x=>Boolean(x.parent_key)),[true,true,true,false,false,false]);
+  assert.deepEqual(sample.map(x=>x.branch_location_id),[null,67,67,null,null,null]);
+  assert.equal((await pool.query("select count(*) from contacts where id>=60 and business_id is not null")).rows[0].count,'0');
+  await pool.query("insert into business_locations values(68,60,'53 Pine St','Orlando','FL','4075551100','different-place')");
+  await saveDirectory(pool);
+  assert((await affiliations()).every(x=>x.branch_location_id===null));
+  await pool.query("update contacts set email='alison@rival.com' where id=60");
+  await saveDirectory(pool);
+  assert.equal((await affiliations())[0].parent_key,null);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

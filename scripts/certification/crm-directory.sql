@@ -27,3 +27,6 @@ alter table contacts add effective_vertical_status text,add effective_vertical_i
 create table sunbiz_entities(id integer primary key,entity_name text,principal_city text,principal_state text,principal_address text,vertical text);
 create table sunbiz_bootstrap_claims(business_id int,sunbiz_entity_id int,status text);
 create table contact_business_link_dispositions(contact_id int,outcome text);
+create table business_locations(id int primary key,business_id int,street_address text,city text,state text,phone text,google_place_id text);
+create table contact_business_link_candidates(contact_id int,business_id int);
+create table contact_business_link_decisions(contact_id int,business_id int,decision text,superseded_at timestamp);

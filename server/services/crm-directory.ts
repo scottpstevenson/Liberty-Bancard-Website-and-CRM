@@ -1,3 +1,4 @@
+import { createAffiliations } from "./crm-affiliations";
 import { createMerchants } from "./merchant-opportunities";
 // Versioned, additive migration. Only an explicit admin action builds this snapshot.
 export const createDirectory = String.raw`
@@ -177,6 +178,12 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
       await client.query(createDirectory);
       await client.query("CREATE UNIQUE INDEX crm_directory_v2_source ON public.crm_directory_v2(kind,source_id)");
     }
+    if ((await client.query("select to_regclass('public.crm_affiliations_v1') saved")).rows[0].saved) {
+      await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.crm_affiliations_v1");
+    } else {
+      await client.query(createAffiliations);
+      await client.query("CREATE UNIQUE INDEX crm_affiliations_v1_contact ON public.crm_affiliations_v1(contact_id)");
+    }
     if (state.merchants) {
       await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.merchant_opportunities_v2");
     } else {
@@ -187,6 +194,7 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
     }
     const { rows: [check] } = await client.query(`
       SELECT count(*) filter(where kind='contact')=(select count(*) from public.contacts)
+        and count(*) filter(where kind='contact')=(select count(*) from public.crm_affiliations_v1)
         and count(*) filter(where kind='business')=(select count(*) from public.businesses)
         and count(*)=(select count(*) from public.merchant_opportunities_v2 where score between 0 and 100
           and (not pick or (queue='reviewable' and included and host is not null)))
