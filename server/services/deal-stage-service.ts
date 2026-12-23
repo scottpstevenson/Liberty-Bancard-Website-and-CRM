@@ -25,6 +25,7 @@ const SALES_STAGE_ORDER = [
   "Negotiation", "Negotiation / Follow-Up", "Verbal Commit", "Promise to Submit",
   "Closed Won", "Closed Lost", "Nurture / Not Now",
 ] as const;
+const PARTNER_STAGE_ORDER=["New","Qualified","Application Received","Review","Approved","Declined"] as const;
 const ONBOARDING_STAGE_ORDER = [
   // Application Submitted is the creation-time onboarding checkpoint used by
   // Closed Won conversion; it must be a legal source for every later
@@ -49,6 +50,7 @@ export class DealStageIllegalTransitionError extends Error {
 
 function isLegalTransition(pipeline: string, from: string, to: string): boolean {
   if (from === to) return true;
+  if(pipeline==="partner_recruitment"){const a=PARTNER_STAGE_ORDER.indexOf(from as never),b=PARTNER_STAGE_ORDER.indexOf(to as never);return a>=0&&b>=0&&(to==="Declined"||b>a);}
   if (to === "Closed Lost" || to === "Nurture / Not Now") return true;
   // Manual underwriting correction is a deliberate, audited backwards edge.
   if (from === "Proposal Sent" && to === "Review In Progress") return true;
@@ -64,12 +66,13 @@ function isLegalTransition(pipeline: string, from: string, to: string): boolean 
 /** Read-only structural projection of the command owner's exact policy.
  * It does not authorize execution or bypass readiness/pause/object checks. */
 export function readDealStageTransitionOptions(pipeline:string,from:string) {
-  const order=pipeline==="onboarding" ? ONBOARDING_STAGE_ORDER : SALES_STAGE_ORDER;
+  const order=pipeline==="partner_recruitment"?PARTNER_STAGE_ORDER:pipeline==="onboarding" ? ONBOARDING_STAGE_ORDER : SALES_STAGE_ORDER;
   return [...new Set<string>([...order,"Closed Lost","Nurture / Not Now"])]
     .filter(to=>to!==from && isLegalTransition(pipeline,from,to));
 }
 
-function materialEffectTypes(stage: string, contactId: number | null): string[] {
+function materialEffectTypes(stage: string, contactId: number | null,pipeline:string): string[] {
+  if(pipeline==="partner_recruitment")return [];
   const effects: string[] = [];
   if (contactId) effects.push("lifecycle_projection");
   effects.push("ghl_projection");
@@ -200,12 +203,12 @@ export async function advanceDealStageInTx(
   let blockedMissing: string[] = [];
   await (async () => {
     const dealResult = await tx.execute(sql`
-      SELECT id, pipeline, stage, contact_id, mid, terminal_status
+      SELECT id, pipeline, stage, contact_id, mid, terminal_status,opportunity_type
       FROM deals WHERE id = ${dealId} FOR UPDATE
     `);
     const dealRow = (dealResult.rows ?? dealResult)[0] as {
       id: number; pipeline: string; stage: string; contact_id: number | null;
-      mid: string | null; terminal_status: string | null;
+      mid: string | null; terminal_status: string | null;opportunity_type:string|null;
     } | undefined;
     if (!dealRow) return;
     const expected = displayedStage ?? overrideContext?.expectedStage;
@@ -216,7 +219,7 @@ export async function advanceDealStageInTx(
       stagedDeal = (await tx.select().from(deals).where(eq(deals.id, dealId)).limit(1))[0] ?? null;
       return;
     }
-    if (!isLegalTransition(dealRow.pipeline, dealRow.stage, newStage)) {
+    if ((dealRow.opportunity_type==="partner_recruitment")!==(dealRow.pipeline==="partner_recruitment") || !isLegalTransition(dealRow.pipeline, dealRow.stage, newStage)) {
       throw new DealStageIllegalTransitionError(dealId, dealRow.stage, newStage);
     }
     if (payarcApproval && (dealRow.pipeline !== "sales" || newStage !== "Closed Won" || !dealRow.contact_id)) {
@@ -259,7 +262,7 @@ export async function advanceDealStageInTx(
       `);
     }
     const transitionKey = `${dealId}:${dealRow.stage}:${newStage}`;
-    for (const effectType of materialEffectTypes(newStage, dealRow.contact_id)) {
+    for (const effectType of materialEffectTypes(newStage, dealRow.contact_id,dealRow.pipeline)) {
       await tx.insert(dealStageEffectIntents).values({
         dealId, transitionKey, effectType,
         idempotencyKey: `deal-stage:${transitionKey}:${effectType}`,
@@ -513,6 +516,7 @@ async function claimWelcomeDispatch(salesDealId: number, contactId: number): Pro
 export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void> {
   try {
     if(salesDeal.pipeline!=="sales" || salesDeal.stage!=="Closed Won")throw new Error("The sales deal is no longer won.");
+    await (await import('./records-merchant-handoff')).assertReviewedMerchantHandoff(salesDeal.id);
     const closedWonAt = salesDeal.updatedAt ? new Date(salesDeal.updatedAt) : new Date();
     const linkedContact=salesDeal.contactId?await storage.getContact(salesDeal.contactId):null;
     const business=salesDeal.companyId?(await db.select({id:companies.id}).from(companies).where(and(eq(companies.id,salesDeal.companyId),eq(companies.recordClass,"production"))))[0]:null;

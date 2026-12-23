@@ -7,23 +7,7 @@ import { useCompanySearch } from "@/hooks/use-company-search";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-function Companies(){
-  const [query,setQuery]=useState("");
-  const result=useCompanySearch({enabled:true,query});
-  return <section className="space-y-4">
-    <div className="flex flex-wrap justify-between gap-3"><h1>Companies</h1>
-    <Input type="search" aria-label="Search companies" className="max-w-sm" placeholder="Legal name or DBA" maxLength={100}
-      value={query} onChange={event=>setQuery(event.target.value)}/></div>
-    {result.status==="error"?<div role="alert">Company search unavailable. <Button onClick={result.retry}>Retry</Button></div>:
-    result.status!=="ready"?<p role="status">Finding companies…</p>:<>
-      <p role="status">{result.total===0?"No matching companies":result.total+" companies"}</p>
-      <div className="divide-y rounded-lg border bg-card">{result.items.map(item=>
-        <Link className="flex min-h-12 items-center justify-between gap-4 px-4 hover:bg-muted" key={item.id} href={"/dashboard/companies/"+item.id}>
-          <strong>{item.legalName}</strong><span className="text-sm text-muted-foreground">{item.dba} · #{item.id}</span></Link>)}</div>
-      {result.hasMore&&<Button variant="outline" disabled={result.loadingMore} onClick={result.loadMore}>{result.moreError?"Retry loading":"Load more"}</Button>}
-    </>}
-  </section>;
-}
+import CompanyDirectory from "./CompanyDirectory";
 
 import ContactsPage from "./Contacts";
 import LeadsPage from "./Leads";
@@ -67,7 +51,7 @@ export default function ContactsAndLeads() {
   }
 
   if(tab==="directory") return user?.role==="admin" ? <DirectoryPanel/> : <p role="alert">Administrator access required.</p>;
-  if(tab==="companies") return <Companies/>;
+  if(tab==="companies") return <CompanyDirectory/>;
   if(tab==="leads") return <LeadsPage/>;
   return <>{state.issues[0] && <p role="status">{state.issues[0].reason}</p>}<ContactsPage/></>;
 }

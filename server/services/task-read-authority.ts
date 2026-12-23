@@ -40,8 +40,8 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
     : sql`false`;
   const contactFilter = (alias: string) => sql`
     ${sql.raw(`${alias}.archived_at`)} IS NULL
-    ${recordClass !== "all" ? sql`AND ${sql.raw(`${alias}.record_class`)}=${recordClass}` : sql``}
-    ${recordClass === "production" ? sql`AND NOT ${sql.raw(syntheticQaIdentitySql(alias))}` : sql``}
+    ${recordClass !== "all" ? sql`AND (${sql.raw(`${alias}.record_class`)}=${recordClass} OR ${review})` : sql``}
+    ${recordClass === "production" ? sql`AND (NOT ${sql.raw(syntheticQaIdentitySql(alias))} OR ${review})` : sql``}
     ${agent ? sql`AND ${sql.raw(`${alias}.assigned_to`)}=${owner}` : sql``}`;
   return and(
     scope.includeDeletedForCommand ? undefined : sql`${tasks.deletedAt} IS NULL`,
@@ -51,7 +51,7 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
       WHERE tc.id=${tasks.contactId} AND ${contactFilter("tc")}))`,
     sql`(${tasks.dealId} IS NULL OR EXISTS(SELECT 1 FROM deals td WHERE td.id=${tasks.dealId}
       AND td.archived_at IS NULL
-      ${recordClass !== "all" ? sql`AND td.record_class=${recordClass}` : sql``}
+      ${recordClass !== "all" ? sql`AND (td.record_class=${recordClass} OR ${review})` : sql``}
       ${agent ? sql`AND td.owner=${owner}` : sql``}))`,
     sql`(${tasks.ticketId} IS NULL OR EXISTS(SELECT 1 FROM tickets tt JOIN contacts ttc ON ttc.id=tt.contact_id
       WHERE tt.id=${tasks.ticketId} AND ${contactFilter("ttc")}))`,

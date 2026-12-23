@@ -60,8 +60,8 @@ eq(parseTaskEvidence({ taskId: 7072, state: "none_recorded", request: linked.req
 eq(parseTaskEvidence(null, 7072), null, "null is refused");
 const actions = taskEvidenceActions(linked, WORK);
 eq(actions.map(a => a.kind), ["request", "review"], "a linked request with a retained file and one review offers both actions");
-eq(actions[0].label, "Open request 269B66AF", "the request action names the reference");
-ok(actions[0].href.startsWith("/dashboard/lead-ops?tab=pipeline&ref=269B66AF&from="), "the request action opens the exact reference with a safe return");
+eq(actions[0].label, "Open statement request 269B66AF", "the request action names the reference");
+ok(actions[0].href.startsWith(`/dashboard/intake?tab=forms&ref=269B66AF&reviewKind=forms&reviewId=${receipt}&from=`), "the request action opens the exact reference with a safe return");
 ok(actions[1].href.startsWith("/dashboard/statement-review?documentId=1077&from="), "the review action opens the exact retained document");
 eq(taskEvidenceActions({ ...linked, file: { ...linked.file!, review: { state: "none", reviewId: null, status: null } } }, null).map(a => a.kind), ["request"], "no review means no review link");
 eq(taskEvidenceNotice({ ...linked, file: { ...linked.file!, review: { state: "none", reviewId: null, status: null } } }), "The file is retained and no analyst review exists for it yet.", "no-review state is explained");

@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Targeted worker checks on a new socket-only disposable database. Never uses DATABASE_URL from the shell."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+base = Path(tempfile.mkdtemp(prefix="lb-records-", dir="/tmp"))
+(base / "socket").mkdir()
+env = {key: value for key, value in os.environ.items() if key in {"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}}
+env.update({"NODE_ENV": "test", "BACKGROUND_PROFILE": "off"})
+started = False
+
+def run(args, **kwargs):
+    return subprocess.run(args, cwd=root, env=env, check=True, **kwargs)
+
+try:
+    run(["initdb", "-D", str(base / "data"), "-A", "trust", "--no-locale", "-E", "UTF8"], stdout=subprocess.DEVNULL)
+    run(["pg_ctl", "-D", str(base / "data"), "-l", str(base / "postgres.log"), "-o", f"-k {base / 'socket'} -p 55439 -c listen_addresses=''", "start"], stdout=subprocess.DEVNULL)
+    started = True
+    run(["createdb", "-h", str(base / "socket"), "-p", "55439", "test_crm_records"])
+    env["DATABASE_URL"] = f"postgresql://{os.environ.get('USER', 'matt')}@localhost:55439/test_crm_records?host={base / 'socket'}"
+    schema = run([str(root / "node_modules/.bin/drizzle-kit"), "export", "--dialect=postgresql", "--schema=./shared/schema.ts"], capture_output=True, text=True).stdout
+    # The export orders some referenced unique indexes after FKs. Reorder for this fresh test schema.
+    # Secondary indexes referencing migration-owned functions are outside this focused fixture.
+    statements = [part.strip() for part in re.split(r"(?m)(?=^(?:CREATE |ALTER TABLE ))", schema) if part.strip() and not part.strip().startswith("CREATE INDEX")]
+    statements.sort(key=lambda part: 2 if part.startswith("ALTER TABLE") else 1 if part.startswith("CREATE UNIQUE INDEX") else 0)
+    fixture = base / "schema.sql"
+    fixture.write_text("\n".join(statements))
+    patches = sorted(path for path in (root / "migrations").glob("04[12][0-9]_*.sql") if 412 <= int(path.name[:4]) <= 419)
+    # Only the dispatcher column from 0163 is needed; its chargeback/residual changes are outside this fixture.
+    retry_column=base / "dispatcher-column.sql"
+    retry_column.write_text((root / "migrations/0163_revenue_command_dispatch_recovery.sql").read_text().split("ALTER TABLE chargeback_submission_commands")[0])
+    for path in [fixture, retry_column] + patches + patches:
+        result=subprocess.run(["psql",env["DATABASE_URL"],"-v","ON_ERROR_STOP=1","-f",str(path)],cwd=root,env=env,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        if result.returncode:
+            print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")
+    print("PASS isolated schema and 0412–0419 applied twice", flush=True)
+    run([str(root / "node_modules/.bin/tsx"), "scripts/test-crm-records-workspace.ts"])
+finally:
+    if started:
+        run(["pg_ctl", "-D", str(base / "data"), "stop", "-m", "fast"], stdout=subprocess.DEVNULL)
+    print(f"Synthetic fixture and logs retained at {base}")

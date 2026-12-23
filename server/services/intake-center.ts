@@ -1,3 +1,4 @@
+import {submittedIntakeAnswers} from "../../shared/intake-safe-summary";
 /** Intake follow-up projection. No campaign enrollment, marketing consent, or historical automatic mail. */
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -23,7 +24,7 @@ function usesInboundSalesTask(kind: IntakeKind, source: IntakeSource) {
  return kind === "forms" && canonicalSalesFormTypes.some(type => type === source.source_type);
 }
 const definitions: Record<IntakeKind,string> = {
- forms: `SELECT id::text,replace(source_type,'_',' ') AS name,(SELECT first_name FROM contacts WHERE contacts.id=inbound_requests.contact_id) AS recipient_name,submitted_email AS email,source_received_at AS received_at,lifecycle_state AS status,id::text AS request_id,contact_id,source_class,source_type FROM inbound_requests WHERE source_class <> 'intake_submission_request'`,
+ forms: `SELECT id::text,coalesce(nullif(attribution_refs->>'businessName',''),(SELECT nullif(company_name,'') FROM contacts WHERE contacts.id=inbound_requests.contact_id),replace(source_type,'_',' ')) AS name,coalesce(nullif(attribution_refs->>'submittedName',''),(SELECT concat_ws(' ',first_name,last_name) FROM contacts WHERE contacts.id=inbound_requests.contact_id)) AS recipient_name,submitted_email AS email,source_received_at AS received_at,lifecycle_state AS status,id::text AS request_id,contact_id,source_class,source_type FROM inbound_requests WHERE source_class <> 'intake_submission_request'`,
  merchants: `SELECT id::text,coalesce(legal_business_name,'Merchant application') AS name,owner_first_name AS recipient_name,coalesce(nullif(owner_email,''),business_email) AS email,coalesce(submitted_at,created_at) AS received_at,status,submitted_at IS NOT NULL AS submitted,NULL::text AS request_id,contact_id FROM merchant_applications`,
  applications: `SELECT a.id::text,p.contact_name AS name,p.email,a.created_at AS received_at,a.review_status AS status,a.inbound_request_id::text AS request_id,NULL::integer AS contact_id FROM partner_applications a JOIN partners p ON p.id=a.partner_id`,
  introductions: `SELECT i.id::text,p.contact_name AS name,p.email,i.created_at AS received_at,i.review_state AS status,NULL::text AS request_id,NULL::integer AS contact_id FROM partner_introductions i JOIN partners p ON p.id=i.partner_id`,
@@ -227,13 +228,17 @@ export async function readIntakeRecord(kind:IntakeKind,id:string) {
  const operation=(await pool.query(`SELECT source_kind,source_id,request_id,task_id,notification_id,ready,created_at,updated_at FROM intake_operations WHERE source_kind=$1 AND source_id=$2`,[kind,id])).rows[0]??null;
  const requestId=source.request_id??operation?.request_id;
  const taskId = (requestId ? await inboundReviewTaskId(requestId) : null) ?? operation?.task_id;
- const tasks = taskId ? (await pool.query(`SELECT id,title,status,due_date,assigned_to FROM tasks
+ const tasks = taskId ? (await pool.query(`SELECT id,title,status,due_date,assigned_to,contact_id FROM tasks
    WHERE id=$1 AND deleted_at IS NULL`, [taskId])).rows : [];
  const receipts=requestId?(await pool.query(`SELECT state,blocked_reason,attempt_count,updated_at,subject,html_body,text_body FROM inbound_acknowledgements WHERE request_id=$1`,[requestId])).rows:[];
  const notifications=requestId?(await pool.query(`SELECT id,title,created_at FROM notifications WHERE inbound_request_id=$1 ORDER BY id DESC LIMIT 20`,[requestId])).rows:operation?.notification_id?(await pool.query(`SELECT id,title,created_at FROM notifications WHERE id=$1`,[operation.notification_id])).rows:[];
  const alerts=(await pool.query(`SELECT state,attempt_count,last_error,created_at,updated_at FROM team_intake_alerts WHERE source_kind=$1 AND source_id=$2`,[staffAlertKind(kind,source),id])).rows;
  const correspondence=(await pool.query(`SELECT r.id,a.state,a.blocked_reason,a.subject,a.html_body,a.text_body,a.updated_at FROM inbound_requests r JOIN inbound_acknowledgements a ON a.request_id=r.id WHERE r.caller_scope=$1 AND r.source_type='intake_followup' ORDER BY r.created_at DESC LIMIT 20`,[`intake:${kind}:${id}`])).rows;
- return {source,operation,tasks,notifications,receipts,alerts,correspondence,href:intakeRecordHref(kind,id),recipientMeaning:['introductions','referrals','merchant_referrals'].includes(kind)?'Referrer who submitted the business':'Applicant / requester',nextSteps:kind==='merchants'?['Review the application and supporting documents.','Use the merchant review controls to request information or record an underwriting decision.']:kind==='applications'?['Review the application, assignment and consent evidence.','Request information or record an application decision using the existing review controls.']:kind==='introductions'?['Check duplicate or competing-referrer evidence.','Record a review decision before contacting the referred business.']:['Assign or complete the follow-up task.','Review the record and send a relevant response when needed.']};
+ const frozen=requestId?(await pool.query(`SELECT attribution_refs FROM inbound_requests WHERE id=$1`,[requestId])).rows[0]?.attribution_refs:null;
+ const submittedAnswers=submittedIntakeAnswers(frozen);
+ let taskEvidence=tasks[0]?await (await import('./task-evidence')).readTaskEvidence({taskId:tasks[0].id,taskContactId:tasks[0].contact_id,role:'manager'}):null;
+ if(taskEvidence?.request&&taskEvidence.request.requestReceipt!==requestId)taskEvidence={taskId:tasks[0].id,state:'mismatch',request:null,file:null,reason:'source_differs'};
+ return {source,submittedAnswers,taskEvidence,operation,tasks,notifications,receipts,alerts,correspondence,href:intakeRecordHref(kind,id),recipientMeaning:['introductions','referrals','merchant_referrals'].includes(kind)?'Referrer who submitted the business':'Applicant / requester',nextSteps:kind==='merchants'?['Review the application and supporting documents.','Use the merchant review controls to request information or record an underwriting decision.']:kind==='applications'?['Review the application, assignment and consent evidence.','Request information or record an application decision using the existing review controls.']:kind==='introductions'?['Check duplicate or competing-referrer evidence.','Record a review decision before contacting the referred business.']:['Assign or complete the follow-up task.','Review the record and send a relevant response when needed.']};
 }
 export async function previewIntakeCorrespondence(kind:IntakeKind,id:string,subject:string,body:string) {
  const source=await readIntakeSource(kind,id);if(!source||!source.email)return null;

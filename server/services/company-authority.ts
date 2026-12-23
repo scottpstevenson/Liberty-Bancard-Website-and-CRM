@@ -1,6 +1,6 @@
 import {revenuePredicateSql} from "./revenue-read-authority";
 import {taskReadPredicate} from "./task-read-authority";
-import {and,asc,desc,eq,sql,type SQL} from "drizzle-orm";
+import {and,asc,desc,eq,sql,getTableColumns,type SQL} from "drizzle-orm";
 import {db} from "../db";
 import {users,contacts,deals,tasks,tickets,companies,contactCompanies} from "@shared/schema";
 import type {InsertCompany} from "@shared/schema";
@@ -9,7 +9,7 @@ import {workPrincipalFields,WorkCommandError,type WorkActor} from "./work-item-c
 import {auditChange} from "./audit-change";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const unavailable=()=>new WorkCommandError("Company context unavailable",404);
-async function pinActor(tx:Tx,actor:WorkActor) {
+export async function pinActor(tx:Tx,actor:WorkActor) {
   const [user]=await tx.select(workPrincipalFields).from(users).where(eq(users.id,actor.id)).for("share");
   if(!user || user.accountState!=="active" || user.authEpoch!==actor.authEpoch ||
     user.accountVersion!==actor.accountVersion || !["admin","manager","agent"].includes(user.role ?? "")) throw unavailable();
@@ -22,7 +22,7 @@ type Principal=Awaited<ReturnType<typeof pinActor>>;
  * policy. Legacy unlinked companies remain management review, not guessed owners.
  * A visible shared company never grants access to its other memberships.
  */
-function companyPredicate(actor:Principal):SQL {
+export function companyPredicate(actor:Principal):SQL {
   if(actor.role!=="agent") return sql`TRUE`;
   if(!actor.email) return sql`FALSE`;
   return sql`((${companies.recordClass}='unknown' AND ${companies.createdByUserId}=${actor.id}) OR
@@ -37,7 +37,7 @@ async function pinContact(tx:Tx,actor:Principal,id:number) {
   if(!contact || contact.archivedAt || !canAccessOwner(actor,contact.owner,true)) throw unavailable();
   return contact;
 }
-async function pinCompany(tx:Tx,actor:Principal,id:number) {
+export async function pinCompany(tx:Tx,actor:Principal,id:number) {
   const [company]=await tx.select().from(companies).where(and(eq(companies.id,id),companyPredicate(actor))).for("update");
   if(!company) throw unavailable();
   return company;
@@ -45,7 +45,7 @@ async function pinCompany(tx:Tx,actor:Principal,id:number) {
 export async function readCompanies(actor:WorkActor,id?:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);
-    const rows=await tx.select().from(companies).where(and(companyPredicate(principal),id===undefined?undefined:eq(companies.id,id)))
+    const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`}).from(companies).where(and(companyPredicate(principal),id===undefined?undefined:eq(companies.id,id)))
       .orderBy(asc(companies.id));
     if(id!==undefined && !rows.length) throw unavailable();
     return id===undefined?rows:rows[0];
@@ -98,10 +98,14 @@ export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:nu
     if(input.excludeContactId!==undefined) await pinContact(tx,principal,input.excludeContactId);
     const pattern=q?`%${likeEscape(q.toLowerCase())}%`:null;
     const filter=sql`${companyPredicate(principal)}
-      ${pattern?sql`AND (lower(${companies.legalName}) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(${companies.dba},'')) LIKE ${pattern} ESCAPE '\\')`:sql``}
+      ${pattern?sql`AND (lower(${companies.legalName}) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(${companies.dba},'')) LIKE ${pattern} ESCAPE '\\' OR ${companies.id}::text=${q})`:sql``}
       ${input.excludeContactId!==undefined?sql`AND NOT EXISTS (SELECT 1 FROM contact_companies x WHERE x.company_id=${companies.id} AND x.contact_id=${input.excludeContactId})`:sql``}`;
     const totalRow=await tx.select({n:sql<number>`count(*)::int`}).from(companies).where(filter);
-    const page=await tx.select({id:companies.id,legalName:companies.legalName,dba:companies.dba}).from(companies)
+    const scopedDeal=sql`deals.company_id=${companies.id} AND ${revenuePredicateSql(principal,"deal")}`;
+    const page=await tx.select({id:companies.id,legalName:companies.legalName,dba:companies.dba,
+      workspaceSteward:sql<string|null>`(SELECT nullif(concat_ws(' ',first_name,last_name),'') FROM users WHERE users.id=${companies.createdByUserId})`,
+      lastActionAt:sql<string|null>`(SELECT max(updated_at)::text FROM deals WHERE ${scopedDeal})`,
+      latestOpportunityStage:sql<string|null>`(SELECT stage FROM deals WHERE ${scopedDeal} ORDER BY updated_at DESC NULLS LAST,id DESC LIMIT 1)`}).from(companies)
       .where(cursor?sql`${filter} AND (lower(${companies.legalName}),${companies.id}) > (${cursor.n.toLowerCase()},${cursor.i})`:filter)
       .orderBy(sql`lower(${companies.legalName}) ASC`,asc(companies.id)).limit(limit+1);
     const items=page.slice(0,limit);
@@ -117,12 +121,15 @@ export async function createOwnedCompany(actor:WorkActor,input:InsertCompany) {
     return company;
   });
 }
-export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial<InsertCompany>) {
+export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial<InsertCompany>,expectedVersion?:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor),before=await pinCompany(tx,principal,id);
+    const versionRow=(await tx.execute(sql`SELECT edit_version FROM companies WHERE id=${id}`)).rows[0];
+    if(!Number.isSafeInteger(expectedVersion) || Number(versionRow.edit_version)!==expectedVersion)
+      throw new WorkCommandError("Company changed. Reload and review your edits before saving.",409);
     const [company]=await tx.update(companies).set(input).where(eq(companies.id,id)).returning();
     await auditChange({userId:actor.id,actorType:"user",action:"company_updated",entityType:"company",entityId:id,before,after:company},tx);
-    return company;
+    return {...company,editVersion:expectedVersion!+1};
   });
 }
 export async function readContactCompanies(actor:WorkActor,contactId:number) {

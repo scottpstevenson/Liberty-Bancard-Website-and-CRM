@@ -1,3 +1,6 @@
+import {isStaffTestSubmission} from "../../shared/staff-test-label";
+import {submittedIntakeAnswers,safeIntakeText} from "../../shared/intake-safe-summary";
+import {departmentForSource,departments} from "../../shared/intake-departments";
 import {brandedIntakeEmail} from "./intake-email-layout";
 import {sanitizeAuditPayload} from "./audit-sanitizer";
 /** Staff-only intake alerts. No customer send, approval, enrollment or historical backfill. */
@@ -20,17 +23,22 @@ const uuid=(v:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 async function source(tx:Executor,kind:TeamIntakeSource,id:string){
  if(['application','introduction','inbound','ghl_booking'].includes(kind)?!uuid(id):!(/^[1-9]\d{0,9}$/.test(id)&&Number(id)<=2147483647))return null;
- if(kind==='ghl_booking')return one(tx,sql`SELECT source_type FROM inbound_requests
-   WHERE id=${id}::uuid AND source_category='ghl_webhook' AND source_type='appointment_booked'`);
+ if(kind==='ghl_booking')return one(tx,sql`SELECT r.source_type,r.source_received_at,r.attribution_refs,r.submitted_email AS email,
+   coalesce(nullif(r.attribution_refs->>'businessName',''),c.company_name) AS company,
+   coalesce(nullif(r.attribution_refs->>'submittedName',''),concat_ws(' ',c.first_name,c.last_name)) AS name
+   FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id
+   WHERE r.id=${id}::uuid AND r.source_category='ghl_webhook' AND r.source_type='appointment_booked'`);
  if(kind==='inbound')return one(tx,sql`SELECT coalesce(CASE WHEN r.source_type IN ('general_inquiry','equipment_inquiry') AND r.attribution_refs->>'schema'='wc-inquiry-v1'
    AND jsonb_typeof(r.attribution_refs->'businessName')='string' THEN nullif(trim(r.attribution_refs->>'businessName'),'') END,
    nullif(trim(c.company_name),'')) AS company,coalesce(CASE WHEN r.source_type IN ('general_inquiry','equipment_inquiry')
    AND r.attribution_refs->>'schema'='wc-inquiry-v1' AND jsonb_typeof(r.attribution_refs->'submittedName')='string'
-   THEN nullif(trim(r.attribution_refs->>'submittedName'),'') END,concat_ws(' ',c.first_name,c.last_name)) AS name,r.submitted_email AS email FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id WHERE r.id=${id}::uuid`);
- if(kind==='merchant_application')return one(tx,sql`SELECT owner_first_name AS name,legal_business_name AS company,owner_email AS email FROM merchant_applications WHERE id=${Number(id)}`);
- if(kind==='application')return one(tx,sql`SELECT a.path,p.contact_name AS name,p.company_name AS company,p.email
+   THEN nullif(trim(r.attribution_refs->>'submittedName'),'') END,concat_ws(' ',c.first_name,c.last_name)) AS name,r.submitted_email AS email,r.source_type,r.source_received_at,r.attribution_refs FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id WHERE r.id=${id}::uuid`);
+ if(kind==='merchant_application')return one(tx,sql`SELECT concat_ws(' ',owner_first_name,owner_last_name) AS name,legal_business_name AS company,coalesce(nullif(owner_email,''),business_email) AS email,submitted_at AS source_received_at,
+   jsonb_build_object('dba',dba,'location',concat_ws(', ',business_city,business_state),'businessType',vertical,'phone',owner_phone,
+    'statedMonthlyVolume',estimated_monthly_volume,'averageTicket',estimated_avg_ticket,'currentProvider',current_processor,'equipment',terminal_type,'referralSource',referral_source) AS attribution_refs FROM merchant_applications WHERE id=${Number(id)}`);
+ if(kind==='application')return one(tx,sql`SELECT a.path,p.contact_name AS name,p.company_name AS company,p.email,a.created_at AS source_received_at,a.answers AS attribution_refs
    FROM partner_applications a JOIN partners p ON p.id=a.partner_id WHERE a.id=${id}::uuid`);
- if(kind==='introduction')return one(tx,sql`SELECT i.contact_name AS name,i.business_name AS company,i.contact_email AS email,p.company_name AS referrer
+ if(kind==='introduction')return one(tx,sql`SELECT i.contact_name AS name,i.business_name AS company,i.contact_email AS email,p.company_name AS referrer,i.created_at AS source_received_at,jsonb_build_object('phone',i.contact_phone,'note',i.context) AS attribution_refs
    FROM partner_introductions i JOIN partners p ON p.id=i.partner_id WHERE i.id=${id}::uuid`);
  if(kind==='referral')return one(tx,sql`SELECT r.referred_name AS name,r.referred_company AS company,r.referred_email AS email,p.company_name AS referrer,
    EXISTS(SELECT 1 FROM partner_introductions i WHERE r.notes='Partner introduction '||i.id::text AND i.partner_id=r.partner_id AND i.contact_id=r.contact_id) AS introduction_owned
@@ -46,7 +54,9 @@ export async function enqueueTeamIntakeAlert(tx:Executor,kind:TeamIntakeSource,i
  if(record.introduction_owned)return; // The introduction already owns the alert, including held/duplicate referrals.
  const eventKind=kind==='ghl_booking'?'ghl_appointment_booked':kind==='inbound'?'website_submission':kind==='merchant_application'?'merchant_application':kind==='application'?(record.path==='sales_agent'?'sales_agent_application':'referral_partner_application'):'merchant_referral';
  if(kind==='application'&&!['sales_agent','referral'].includes(record.path))throw Error('TEAM_INTAKE_APPLICATION_PATH_INVALID');
- const payload={name:clean(record.name),company:clean(record.company),email:clean(record.email,254),referrer:clean(record.referrer)};
+ const payload={name:safeIntakeText(record.name,200),company:safeIntakeText(record.company,200),email:clean(record.email,254),referrer:safeIntakeText(record.referrer,200),
+   staffTest:isStaffTestSubmission({texts:[record.company,record.name]}),department:departmentForSource(kind,record.source_type),sourceType:clean(record.source_type),receivedAt:record.source_received_at?new Date(record.source_received_at).toISOString():null,
+   answers:submittedIntakeAnswers(record.attribution_refs)};
  await tx.execute(sql`INSERT INTO team_intake_alerts(event_key,event_kind,source_kind,source_id,recipient,payload)
    VALUES(${kind+':'+id},${eventKind},${kind},${id},${TEAM_INTAKE_RECIPIENT},${JSON.stringify(payload)}::jsonb)
    ON CONFLICT(event_key) DO NOTHING`);
@@ -68,7 +78,7 @@ const GHL_ALERT_CONTENT = {
 } as const;
 
 export function renderTeamIntakeAlert(row:{event_kind:string;source_kind:string;source_id:string;payload:any}){
- const communication = GHL_ALERT_CONTENT[row.event_kind as keyof typeof GHL_ALERT_CONTENT];
+ const communication = row.source_kind==='ghl_booking'?undefined:GHL_ALERT_CONTENT[row.event_kind as keyof typeof GHL_ALERT_CONTENT];
  if (communication) {
    const { title, path, label } = communication;
    const link = `https://libertybancard.com${path}`;
@@ -77,16 +87,21 @@ export function renderTeamIntakeAlert(row:{event_kind:string;source_kind:string;
      html: brandedIntakeEmail(title, body, `<p><a href="${escape(link)}">${label}</a></p>`, false),
      text: `${title}\n${body}\n${label}: ${link}`, category: "internal_ops" as const };
  }
- const title=row.source_kind==='inbound'?'New website submission':row.source_kind==='merchant_application'?'New merchant application':row.event_kind==='sales_agent_application'?'New sales-agent application':row.event_kind==='referral_partner_application'?'New referral-partner application':'New merchant referral';
+ const title=row.source_kind==='ghl_booking'?'New sales meeting booking':row.source_kind==='inbound'?'New website submission':row.source_kind==='merchant_application'?'New merchant application':row.event_kind==='sales_agent_application'?'New sales-agent application':row.event_kind==='referral_partner_application'?'New referral-partner application':'New merchant referral';
  const tab=row.source_kind==='application'?'applications':row.source_kind==='introduction'?'introductions':'referrals';
- const path=row.source_kind==='inbound'?`/dashboard/intake?tab=forms&ref=${row.source_id.replaceAll('-','').slice(0,8)}`:row.source_kind==='merchant_application'?'/dashboard/intake?tab=merchants':row.source_kind==='merchant_referral'?'/dashboard/intake?tab=referrals':`/dashboard/intake?tab=${tab}${row.source_kind==='application'?'&application='+row.source_id:row.source_kind==='introduction'?'&introduction='+row.source_id:''}`;
+ const path=['inbound','ghl_booking'].includes(row.source_kind)?`/dashboard/intake?tab=forms&ref=${row.source_id.replaceAll('-','').slice(0,8)}`:row.source_kind==='merchant_application'?'/dashboard/intake?tab=merchants':row.source_kind==='merchant_referral'?'/dashboard/intake?tab=referrals':`/dashboard/intake?tab=${tab}${row.source_kind==='application'?'&application='+row.source_id:row.source_kind==='introduction'?'&introduction='+row.source_id:''}`;
  const link=`https://libertybancard.com${path}`;
  const label='Open Intake Center';
  const p=row.payload??{};
- const fields=[['Name',clean(p.name)],['Company',clean(p.company)],['Email',clean(p.email,254)],['Referred by',clean(p.referrer)],['Reference',clean(row.source_id)]];
+ const department=departments[departmentForSource(row.source_kind,p.sourceType)].title;
+ const fields=[['Department queue',department],['Name',safeIntakeText(p.name)||'Not supplied'],['Business',safeIntakeText(p.company)||'Not supplied'],['Email',clean(p.email,254)||'Not supplied'],['Referred by',safeIntakeText(p.referrer)],
+   ['Received (UTC)',clean(p.receivedAt)],['Form source',clean(p.sourceType)||clean(row.source_kind)],
+   ...(Array.isArray(p.answers)?p.answers.filter((a:any)=>a&&typeof a.label==='string'&&typeof a.value==='string').slice(0,20).map((a:any)=>[clean(a.label,80),safeIntakeText(a.value,2000)]):[]),
+   ['Owner / fallback','Scott Stevenson — review the CRM assignment'],['Next action','Review the saved request and record the next step in CRM'],
+   ['Attachments','Availability and protected details require authenticated CRM access'],['Reference',clean(row.source_id)]];
  const text=[title,'Received for review.',...fields.filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`),`${label}: ${link}`].join('\n');
  const html=brandedIntakeEmail(title,`Received for review.\n\n${fields.filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`).join('\n')}`,`<p><a href="${escape(link)}">${label}</a></p>`,false);
- return {to:TEAM_INTAKE_RECIPIENT,subject:`Liberty Bancard: ${title}`,html,text,category:'internal_ops' as const};
+ return {to:TEAM_INTAKE_RECIPIENT,subject:`${p.staffTest?"[STAFF TEST] ":""}[${department}] ${title} — ${clean(p.company)||'Business not supplied'} — ${clean(row.source_id,8)}`,html,text,category:'internal_ops' as const};
 }
 
 type Message={to:string;subject:string;html:string;text?:string;category?:string;commercialPurpose?:string;contactId?:number;inboundRequestId?:string;seedTest?:unknown;inboundAck?:unknown;phase7Attempt?:unknown};

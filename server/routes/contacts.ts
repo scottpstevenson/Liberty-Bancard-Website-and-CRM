@@ -1686,7 +1686,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const {strictRecordId}=await import("@shared/work-item-commands");
       const companyId = strictRecordId.parse(req.params.id);
       const input = insertCompanySchema.partial().parse(req.body);
-      const company = await updateOwnedCompany(bindWorkActor(req.user),companyId,input);
+      const company = await updateOwnedCompany(bindWorkActor(req.user),companyId,input,z.number().int().positive().parse(req.body.expectedVersion));
       // Re-extract relationships for all contacts linked to this company.
       // Uses the batched extractor: 6 total queries regardless of N linked contacts,
       // instead of N*5 queries from calling extractRelationshipsForContact per contact.
@@ -1816,7 +1816,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const {strictRecordId}=await import("@shared/work-item-commands");
       const companyId = strictRecordId.parse(req.params.id);
       const { managementType } = z.object({ managementType: z.enum(["unified", "per_location", "unknown"]) }).parse(req.body);
-      const updated = await updateOwnedCompany(bindWorkActor(req.user),companyId,{managementType});
+      const updated = await updateOwnedCompany(bindWorkActor(req.user),companyId,{managementType},z.number().int().positive().parse(req.body.expectedVersion));
       res.json(updated);
     } catch (err: any) {
       const {WorkCommandError}=await import("../services/work-item-command");

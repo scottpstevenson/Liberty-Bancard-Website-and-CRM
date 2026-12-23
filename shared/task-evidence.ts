@@ -21,6 +21,8 @@ export interface TaskEvidenceRequest {
   lifecycleState: string;
   createdAt: string;
   contactId: number | null;
+  sourceKind?: string;
+  sourceId?: string;
 }
 
 export interface TaskEvidenceFile {
@@ -29,7 +31,7 @@ export interface TaskEvidenceFile {
   fileName: string | null;
   fileSize: number | null;
   mimeType: string | null;
-  review: { state: TaskEvidenceReviewState; reviewId: number | null; status: string | null };
+  review: { state: TaskEvidenceReviewState; reviewId: number | null; status: string | null; analystName?: string | null };
   /** The held/queued/failed truth of the automatic analysis; never "completed" unless durable evidence names this document. */
   analysis: AnalysisState | null;
 }
@@ -59,6 +61,9 @@ export function parseTaskEvidence(raw: unknown, expectedTaskId: number): TaskEvi
     if (!request || typeof request !== "object") return null;
     if (typeof request.requestReceipt !== "string" || !UUID.test(request.requestReceipt)) return null;
     if (typeof request.shortRef !== "string" || !/^[0-9A-F]{4,8}$/.test(request.shortRef)) return null;
+    if(request.shortRef!==request.requestReceipt.replaceAll('-','').slice(0,request.shortRef.length).toUpperCase())return null;
+    if(typeof request.sourceType!=='string'||typeof request.lifecycleState!=='string'||typeof request.createdAt!=='string'||!Number.isFinite(Date.parse(request.createdAt)))return null;
+    if(request.contactId!==null&&!isId(request.contactId))return null;
   } else if (request !== null) {
     return null;
   }
@@ -96,6 +101,23 @@ export function withWorkReturn(href: string, workReturn: string | null): string 
   return `${path}?${params.toString()}`;
 }
 
+export function taskSourceLabel(sourceType: string): string {
+  return ({appointment_booked:"booking",general_inquiry:"inquiry",equipment_inquiry:"equipment inquiry",statement_upload:"statement request",
+    merchant_application:"merchant application",referral_submission:"referral"} as Record<string,string>)[sourceType] ?? "request";
+}
+/** Typed source IDs are independent of request receipt IDs. Never infer a merchant/application ID from a request UUID. */
+export function taskRequestHref(request: TaskEvidenceRequest): string {
+  const kind=request.sourceKind, id=request.sourceId;
+  if (kind && id && ["merchants","applications","introductions","referrals","merchant_referrals"].includes(kind) &&
+      (/^[1-9]\d{0,9}$/.test(id) || UUID.test(id))) {
+    const p=new URLSearchParams({tab:kind==="merchant_referrals"?"referrals":kind,sourceKind:kind,sourceId:id,reviewKind:kind,reviewId:id});
+    if(kind==="applications") p.set("application",id);
+    if(kind==="introductions") p.set("introduction",id);
+    return `/dashboard/intake?${p}`;
+  }
+  return `/dashboard/intake?tab=forms&ref=${request.shortRef}&reviewKind=forms&reviewId=${request.requestReceipt}`;
+}
+
 /**
  * Actions the evidence authorizes the operator to attempt. Only recorded identities become links; a held, missing
  * or ambiguous state produces no link, and the panel says why instead.
@@ -103,8 +125,8 @@ export function withWorkReturn(href: string, workReturn: string | null): string 
 export function taskEvidenceActions(evidence: TaskEvidence, workReturn: string | null): TaskEvidenceAction[] {
   if (evidence.state !== "linked" || !evidence.request) return [];
   const actions: TaskEvidenceAction[] = [{
-    kind: "request", label: `Open request ${evidence.request.shortRef}`,
-    href: withWorkReturn(`/dashboard/lead-ops?tab=pipeline&ref=${evidence.request.shortRef}`, workReturn),
+    kind: "request", label: `Open ${taskSourceLabel(evidence.request.sourceType)} ${evidence.request.shortRef}`,
+    href: withWorkReturn(taskRequestHref(evidence.request), workReturn),
   }];
   const review = evidence.file?.review;
   if (evidence.file?.state === "retained" && evidence.file.documentId && review?.state === "present") {
