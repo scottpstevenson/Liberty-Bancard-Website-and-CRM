@@ -1,0 +1,5 @@
+# CRM industry and matching correction
+Keep canonical records, direct contact links and overrides intact. Refresh versioned CRM-wide snapshots atomically and show evidence in People and Merchant Opportunities. Never enroll, send, change caps, buy data or call enrichment services.
+Prefer consistent recorded industry fields and mapped verticals. Use specific name clues for missing or broad labels, label inference and hold conflicting evidence. Keep unknown when evidence is insufficient.
+Preserve existing links. Resolve additional unique matches only with corroborating evidence such as a matching business domain with name and compatible location, or exact location and name. Hold contradictory data, ambiguous branches and uncorroborated unique local names for review. Distinguish linked contacts from contacts that pass sales review. Keep suppressions and duplicate controls.
+Verify with targeted PostgreSQL fixtures, compare production coverage, industry counts, holds, unique websites, caps and dispatches. Publish through main and Replit with safe schema review. Keep prior snapshots recoverable.
