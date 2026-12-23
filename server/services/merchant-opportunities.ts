@@ -5,13 +5,13 @@ const regions = "AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Co
 const states = regions.toUpperCase().split("|").flatMap(x=>[x.slice(0,2),x.slice(3)].map(k=>"('"+k+"','"+x.slice(0,2)+"')")).join(",");
 
 export const createMerchants = String.raw`
-create materialized view public.merchant_opportunities_v1 as
+create materialized view public.merchant_opportunities_v2 as
 with states(input,abbr) as (values ${states}),
 raw as (
  select d.kind,d.source_id,d.company_id,d.decision,d.reason,d.score identity_score,d.leadership,d.name_match,
    d.live and not coalesce(b.do_not_visit,false) and not (d.kind='contact' and ${syntheticQaIdentitySql("c")}) as included,
    coalesce(nullif(trim(c.company_name),''),b.canonical_name) company,
-   lower(coalesce(nullif(trim(c.vertical),''),nullif(trim(b.vertical),''),b.industry_primary,'')) vertical,
+   v.label vertical,v.source industry_source,
    upper(coalesce(nullif(trim(b.state),''),trim(c.state))) state_key,
    nullif(regexp_replace(regexp_replace(lower(trim(coalesce(c.website,b.website_domain))),'^(https?://)?(www[.])?',''),'[/:?#].*$',''),'') host,
    case when c.is_decision_maker or d.leadership then 20 else 0 end role_points,
@@ -27,16 +27,39 @@ raw as (
    case when nullif(trim(c.monthly_volume),'') is not null then 'Recorded'
         when nullif(trim(c.estimated_processing_volume),'') is not null then 'Estimate · '||coalesce(c.volume_confidence,'unknown') else 'Unknown' end basis,
    greatest(c.updated_at,b.updated_at) evidence_at
- from public.crm_directory_v1 d
+ from public.crm_directory_v2 d
  left join contacts c on d.kind='contact' and c.id=d.source_id
  left join businesses b on b.id=case when d.kind='business' then d.source_id else d.company_id end
+ left join public.crm_directory_v2 bd on bd.kind='business' and bd.source_id=d.company_id
+ cross join lateral (
+   select lower(trim(label)) label,source
+   from (values
+     (1,c.vertical,'Contact industry'),(2,b.vertical,'Business industry'),(3,b.industry_primary,'Primary industry'),
+     (4,case when c.effective_vertical_status='mapped' then c.effective_vertical_id end,'Mapped contact'),
+     (5,case when b.effective_vertical_status='mapped' then b.effective_vertical_id end,'Mapped business'),
+     (6,bd.registry_vertical,'Saved Sunbiz classification'),(7,b.sub_vertical,'Business specialty'),
+     (8,b.industry_secondary,'Secondary industry'),
+     (9,case when 'other' in (lower(trim(c.vertical)),lower(trim(b.vertical)),lower(trim(b.industry_primary)),bd.registry_vertical) then 'other' else '' end,'Unclassified')
+   ) options(priority,label,source)
+   where priority=9 or lower(trim(label)) not in ('','unknown','unclassified','other','n/a','none','null')
+   order by priority limit 1
+ ) v
 ),
 classified as (
  select raw.*,coalesce(abbr,'Unknown') region,
  case
+ when vertical in ('','auto','automotive') and lower(company) ~ '\m(auto repair|auto body|automotive repair|collision repair|tire shop|transmission repair)\M' then 'Auto repair'
+ when vertical='' and lower(company) ~ '\m(dentistry|dental|pediatrics|chiropractic|orthodontics)\M' then 'Healthcare and dental'
+ when vertical='' and lower(company) ~ '\m(restaurant|pizzeria|steakhouse|taqueria)\M' then 'Restaurants'
+ when vertical='' and lower(company) ~ '\m(plumbing|roofing|construction|hvac|electricians|landscaping)\M' then 'Construction and trades'
+ when vertical='' and lower(company) ~ '\m(med spa|medspa|medical spa)\M' then 'Medical spas'
+ when vertical='' and lower(company) ~ '\m(barbershop|nail salon|hair salon)\M' then 'Salons and spas'
+ when vertical='' and lower(company) ~ '\m(pilates|yoga studio|fitness center)\M' then 'Fitness and recreation'
+ when vertical ~ 'real estate|realty' then 'Real estate'
+ when vertical ~ 'transportation|logistics|trucking' then 'Transportation'
  when vertical ~ 'med[ -]?spa|medical spa|aesthetic' then 'Medical spas'
  when vertical ~ 'auto repair|mechanic|collision|tire shop|body shop' then 'Auto repair'
- when vertical ~ '^auto|automotive' then 'Automotive'
+ when vertical ~ '^auto( |$|/)|automotive' then 'Automotive'
  when vertical ~ 'dental|dentist|medical|health|clinic|chiro' then 'Healthcare and dental'
  when vertical ~ 'restaurant|cafe|food.service|pizzeria' then 'Restaurants'
  when vertical ~ 'construction|trade|plumb|hvac|roofer|roofing|electric|home service|cleaning' then 'Construction and trades'
@@ -67,7 +90,9 @@ points as (
  from amounts
 ),
 scored as materialized (
- select kind,source_id,company_id,decision,reason,identity_score,included,company,host,region,industry,volume,basis,evidence_at,
+ select kind,source_id,company_id,decision,reason,identity_score,included,company,host,region,industry,
+ case when (vertical='' and industry<>'Unknown') or (vertical in ('auto','automotive') and industry='Auto repair')
+ then 'Inferred from name' else industry_source end industry_source,volume,basis,evidence_at,
  leadership and name_match as named_leader,role_points,ownership_points,site_points,email_points,address_points,phone_points,industry_points,volume_points,
  role_points+ownership_points+site_points+email_points+address_points+phone_points+industry_points+volume_points score,
  case when not included then 'excluded' when kind='business' then 'business'
@@ -97,7 +122,8 @@ select a.kind,a.source_id,a.company_id,a.decision,a.reason,a.identity_score,a.in
  (case when a.industry in ('Other','Unknown') then greatest(a.industry_points,t.industry_points) else a.industry_points end)
  +greatest(a.address_points,t.address_points) end score,
  case when a.queue='business' and t.source_id is null then 'needs contact' else a.queue end queue,
- p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,1 rule_version
+ p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,2 rule_version,
+ case when a.industry in ('Other','Unknown') and t.industry_points>0 then 'Linked contact · '||t.industry_source else a.industry_source end industry_source
 from scored a left join picks p on a.kind='contact' and p.source_id=a.source_id
 left join best h on a.kind='business' and a.source_id=h.company_id
 left join scored t on t.kind='contact' and t.source_id=h.source_id
@@ -113,7 +139,7 @@ export const merchantSummary = `
  count(*) filter(where pick and email_points>0) validated,
  count(*) filter(where pick and score>=40) strong,
  max(saved_at) saved
- from public.merchant_opportunities_v1 where included group by industry,region order by industry,region`;
+ from public.merchant_opportunities_v2 where included group by industry,region order by industry,region`;
 
 export const merchantQueues = {
   ranked:"m.pick",
@@ -129,10 +155,10 @@ export function merchantPage(queue:keyof typeof merchantQueues) {
   return `select m.*,concat_ws(' ',c.first_name,c.last_name) person,c.title,c.phone,c.email_status,
   c.last_contacted_at,c.last_contact_channel,c.email_validation_updated_at,c.call_attempts,
   d.suggested_id,b.main_phone
-  from public.merchant_opportunities_v1 m
+  from public.merchant_opportunities_v2 m
   left join public.contacts c on c.id=case when m.kind='contact' then m.source_id else m.best_contact end
   left join public.businesses b on b.id=m.company_id
-  join public.crm_directory_v1 d using(kind,source_id)
+  join public.crm_directory_v2 d using(kind,source_id)
   where m.included and (${merchantQueues[queue]})
     and ($1::text='' or m.industry=$1) and ($2::text='' or m.region=$2)
     and ($3::text='' or strpos(lower(concat_ws(' ',m.company,m.host,c.first_name,c.last_name)),lower($3))>0)

@@ -20,7 +20,7 @@ export function registerDirectory(app: Express) {
       const {rows:[data]}=await pool.query(sql,[industry,region,search,Number(page)*50]);
       res.json({ready:true,groups:data.groups??[],items:data.items??[]});
     } catch(error:any) {
-      if(error.code==="42P01" && error.message.includes("merchant_opportunities_v1"))
+      if(error.code==="42P01" && error.message.includes("merchant_opportunities_v2"))
         return res.json({ready:false,groups:[],items:[]});
       console.error("Merchant inventory error",error.code);
       res.status(500).json({message:"Could not load merchant inventory"});
@@ -37,7 +37,7 @@ export function registerDirectory(app: Express) {
       const {rows:[data]} = await pool.query(directoryPage(view as keyof typeof directoryFilters), [Number(page)*25]);
       res.json(data);
     } catch (error: any) {
-      if (error.code === "42P01" && error.message.includes("crm_directory_v1")) return res.json({saved:null,items:[]});
+      if (error.code === "42P01" && error.message.includes("crm_directory_v2")) return res.json({saved:null,items:[]});
       res.status(500).json({message:"Directory unavailable"});
     }
   });
