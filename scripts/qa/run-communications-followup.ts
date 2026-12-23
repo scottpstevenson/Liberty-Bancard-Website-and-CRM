@@ -7,18 +7,19 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
+const trashBrowser=process.argv.includes('--draft-trash-browser'),trash=trashBrowser||process.argv.includes('--draft-trash');
 const browser=process.argv.includes('--marketing-browser');
 const critical=false,canonical=process.argv.includes('--canonical'),cold=process.argv.includes('--adopted-cold');
 const coldCase=process.argv.find(arg=>arg.startsWith('--case='))?.slice(7)??'positive';
 if(!['positive','uncertain','expiry','suppression'].includes(coldCase))throw Error('UNKNOWN_LOCAL_COLD_CASE');
-const output='artifacts/communications/followup'+(browser?'/marketing-browser':canonical?'/canonical':cold?'/adopted-cold/'+coldCase:'');
+const output=trash?'artifacts/communications/draft-trash':'artifacts/communications/followup'+(browser?'/marketing-browser':canonical?'/canonical':cold?'/adopted-cold/'+coldCase:'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
   const code=await new Promise<number>((resolve,reject)=>{
     const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',script],{env,stdio:['ignore','pipe','pipe']});
     for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>log.push(String(chunk)));
-    const timer=setTimeout(()=>child.kill('SIGTERM'),browser?45*60*1000:180000);
+    const timer=setTimeout(()=>child.kill('SIGTERM'),browser||trashBrowser?45*60*1000:180000);
     child.on('error',reject);child.on('exit',c=>{clearTimeout(timer);resolve(c??1)});
   });
   writeFileSync(`${output}/${script.split('/').pop()}.log`,log.join(''));
@@ -48,13 +49,14 @@ try{
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
   if(browser)env.CRM_MARKETING_RESULT_DIR=output;
+  if(trashBrowser)env.CRM_DRAFT_TRASH_BROWSER='1';
   if(cold){env.CRM_COLD_CASE=coldCase;env.CRM_COLD_RESULT_DIR=output;}
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  if(canonical||cold||browser){
+  if(canonical||cold||browser||trash){
     const target=new pg.Client({connectionString:url});await target.connect();
-    try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));}finally{await target.end();}
+    try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));if(trash)await target.query(readFileSync(new URL('../../migrations/0445_local_draft_trash.sql',import.meta.url),'utf8'));}finally{await target.end();}
   }
-  const code=await run(browser?'scripts/qa/serve-marketing-browser-fixture.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':'scripts/qa/test-communications-followup.ts',env);
+  const code=await run(trash?'scripts/qa/test-draft-trash.ts':browser?'scripts/qa/serve-marketing-browser-fixture.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':'scripts/qa/test-communications-followup.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

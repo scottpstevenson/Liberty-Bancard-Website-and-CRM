@@ -61,3 +61,6 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS crm_rfi_review_trash_guard ON review_queue;
 CREATE TRIGGER crm_rfi_review_trash_guard BEFORE INSERT OR UPDATE ON review_queue FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_rfi_review();
+
+DROP TRIGGER IF EXISTS crm_task_case_trash_guard ON tasks;
+CREATE TRIGGER crm_task_case_trash_guard BEFORE INSERT OR UPDATE OF ticket_id ON tasks FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_case_child();

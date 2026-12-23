@@ -153,7 +153,7 @@ import { coerceDateFields } from "../utils/date-coerce";
     return await db.select({
       ...getTableColumns(followUpSequences),
       totalSteps: sql<number>`COALESCE((SELECT COUNT(*) FROM sequence_steps ss WHERE ss.sequence_id = "follow_up_sequences"."id"), 0)::int`,
-    }).from(followUpSequences).orderBy(desc(followUpSequences.createdAt));
+    }).from(followUpSequences).where(sql`coalesce(${followUpSequences.status},'')<>'trashed'`).orderBy(desc(followUpSequences.createdAt));
   }
 
 
