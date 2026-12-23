@@ -18,6 +18,12 @@ const h=await stage3BHttpFixture(async app=>{
  app.use('/api',(_req,res)=>res.status(501).json({message:'Not registered in this bounded Operations fixture'}));
  app.get(/.*/,(_req,res)=>res.type('html').send('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private Operations journey</title><link rel="stylesheet" href="/operations-journey.css"><style>body{font:16px system-ui;background:#f6f8fa;color:#172b4d;margin:0}main{max-width:1280px;margin:auto;padding:24px}section,header,nav{margin:16px 0}button,a{padding:10px;margin:4px;display:inline-block}button{cursor:pointer;border:1px solid #bdc7d6;border-radius:5px}input,textarea,select{padding:10px}td,th{padding:8px;border-bottom:1px solid #ccc}table{width:100%}label{display:block}[role=dialog]{position:fixed;z-index:50;inset:8% 15%;padding:24px;overflow:auto;background:white;border:2px solid #8b9eb4}iframe{min-height:300px}</style><div id="root"></div><script type="module" src="/operations-journey.js"></script>'));
 },undefined,{backgroundProfile:'off'});
+function fixturePdf(){
+ const content='BT /F1 16 Tf 60 720 Td (Synthetic local statement fixture - no customer data) Tj ET\n';
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+ let pdf='%PDF-1.4\n';const offsets=[0];for(const [i,obj] of objects.entries()){offsets.push(Buffer.byteLength(pdf));pdf+=`${i+1} 0 obj\n${obj}\nendobj\n`}
+ const xref=Buffer.byteLength(pdf);pdf+=`xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n ').join('\n')}\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;return Buffer.from(pdf);
+}
 let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
 const sql=async(query:string,values:unknown[]=[]) =>(await h.pool.query(query,values)).rows;
 const proof:any={sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),base:'b01b2a0',scope:'Actual source components, migrated private database, persisted Passport/CSRF sessions. Minimal fixture CSS; no Vite/full shell build.',steps:[],http:[]};
@@ -27,7 +33,7 @@ try{
  const contact=(await sql(`INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Operations','Statement','2025550158',$1,'production') RETURNING id`,[h.email('manager')]))[0];
  await sql(`INSERT INTO contact_companies(company_id,contact_id,role,is_primary) VALUES($1,$2,'Owner',true)`,[company.id,contact.id]);
  const deal=(await sql(`INSERT INTO deals(name,contact_id,company_id,owner,pipeline,stage,record_class) VALUES('Operations Account',$1,$2,$3,'sales','Review In Progress','production') RETURNING id`,[contact.id,company.id,h.email('manager')]))[0];
- const bytes=Buffer.from('%PDF-1.4\nSynthetic Operations statement bytes, no customer data.\n%%EOF');
+ const bytes=fixturePdf();
  const object=await(await import('../server/services/protected-object')).putProtectedObject({bytes,mimeType:'application/pdf',fileName:'operations-original.pdf',tenantScope:'contact:'+contact.id,validationState:'validated'});
  const document=(await sql(`INSERT INTO documents(contact_id,deal_id,type,category,file_name,file_size,mime_type,storage_key,status) VALUES($1,$2,'statement','Processing Statement','operations-original.pdf',$3,'application/pdf',$4,'approved') RETURNING id`,[contact.id,deal.id,bytes.length,object.objectRef]))[0];
  const receipt=(await sql(`INSERT INTO inbound_requests(idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash,contact_id,deal_id,lifecycle_state) VALUES($1,$1,repeat('a',64),'website_form','statement_upload','sales_request','fixture','system','cro05a-v4',repeat('a',64),$2,$3,'accepted') RETURNING id,idempotency_key`,[randomUUID(),contact.id,deal.id]))[0];

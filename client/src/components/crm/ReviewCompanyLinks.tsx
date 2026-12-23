@@ -1,4 +1,4 @@
-import {safeWorkReturn} from "@shared/task-evidence";
+import {workReturnFromSearch} from "@/lib/crm-destination-state";
 import { Link,useSearch } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 /** A statement belongs to its recorded opportunity. Never infer a company
  * from display names, email matches or the first account on a contact. */
 export function ReviewCompanyLinks({dealId,contactId}:{dealId:number;contactId:number}) {
-  const search=useSearch(),workReturn=safeWorkReturn(new URLSearchParams(search).get("workReturn"));
+  const search=useSearch(),workReturn=workReturnFromSearch(search);
   const taskId=workReturn?new URL(workReturn,"https://local.invalid").searchParams.get("taskId"):null;
   const taskContext=taskId&&/^[1-9]\d{0,9}$/.test(taskId)?"&operationsTask="+taskId:"";
   const company = useCrmQuery<{id:number;name:string}|null>({
