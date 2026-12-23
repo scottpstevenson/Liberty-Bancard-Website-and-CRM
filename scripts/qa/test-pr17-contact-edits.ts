@@ -10,6 +10,9 @@ try{
  const before=(await h.request('agent','GET','/api/contacts/'+own.id)).body;
  assert.ok(Number.isInteger(before.editVersion));
  eq((await h.request('agent','PUT','/api/contacts/'+free.id,{firstName:'Forbidden',expectedVersion:1})).status,404,'Agent cannot edit an unassigned contact');
+ const agent=(await h.request('agent','GET','/api/auth/user')).body;
+ eq((await h.request('agent','PUT','/api/contacts/'+own.id,{firstName:'Wrong actor',expectedVersion:before.editVersion,expectedActorId:h.userId('other'),expectedAccountVersion:agent.accountVersion})).status,409,'Captured editor cannot submit as another actor');
+ eq((await h.request('agent','PUT','/api/contacts/'+own.id,{firstName:'Wrong authority',expectedVersion:before.editVersion,expectedActorId:agent.id,expectedAccountVersion:agent.accountVersion+1})).status,409,'Changed account version refuses captured editor');
  const intent={firstName:'Reviewed edit',expectedVersion:before.editVersion};
  const results=await Promise.all([h.request('agent','PUT','/api/contacts/'+own.id,intent),h.request('agent','PUT','/api/contacts/'+own.id,{...intent,firstName:'Concurrent edit'})]);
  eq(results.map(r=>r.status).sort(),[200,409],'Concurrent same-version requests commit exactly one edit');

@@ -6,6 +6,7 @@ import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
 import {SavedContactsTable} from "@/components/crm/SavedViewPresentation";
+import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
@@ -604,6 +605,7 @@ export default function Contacts() {
   }, [search]);
   const createContact = useCreateContact();
   const updateContact = useUpdateContact();
+  const [editingProfile,setEditingProfile]=useState<any|null>(null);
 
   // Batch confirmation-failed check — one request for the whole page (≤100 IDs)
   const pageContactIds = useMemo(
@@ -896,6 +898,7 @@ export default function Contacts() {
 
   return (
     <CrmPage className={"space-y-3 liberty-people crm-domain-design"+(showTools?" show-tools":"")}>
+      {editingProfile&&<ContactProfileEditor contact={editingProfile} open onOpenChange={v=>{if(!v)setEditingProfile(null)}}/>}
       {archiveReview.dialog}{trashReview.dialog}
       <CrmPageHeader title="Contacts" secondaryActions={<><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="contact" ids={[]} allowFilterSelection/>}</>}
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
@@ -2090,6 +2093,7 @@ export default function Contacts() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem disabled={!!contact.archivedAt} onClick={e=>{e.stopPropagation();setEditingProfile(contact)}}>Edit contact profile</DropdownMenuItem>
                             <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Contacted" }); }}>
                               Mark Contacted
                             </DropdownMenuItem>
