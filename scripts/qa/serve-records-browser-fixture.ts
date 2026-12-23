@@ -88,11 +88,18 @@ try{
  assert.equal((await h.request('other','GET','/api/tasks/'+requests[0].taskId)).status,404);
  assert.equal((await h.request('admin','POST','/api/intake-center/records/forms/'+requests[0].requestId+'/send',{})).status,403);
  const adminUser=(await h.request('admin','GET','/api/auth/user')).body;
- for(const retention of ['archived','active']){
+ for(const retention of ['archived','trashed','restore','active']){
   const intent={kind:'company',ids:[archiveCompany.id],patch:{retention},reason:'Synthetic browser fixture smoke preserves all master relationships',expectedActorId:adminUser.id,expectedAccountVersion:adminUser.accountVersion};
   const preview=await h.request('admin','POST','/api/records/local-changes/preview',intent);assert.equal(preview.status,200,JSON.stringify(preview.body));assert.equal(preview.body.blocked,0);
   const result=await h.request('admin','POST','/api/records/local-changes/confirm',{...intent,fingerprint:preview.body.fingerprint,commandId:randomUUID(),confirmed:true});assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.changed,1);
+  if(retention==='trashed'){
+   const trash=await h.request('admin','GET','/api/records/master-retention?kind=company&state=trashed');assert.equal(trash.status,200);assert.equal(trash.body.items.find((r:any)=>r.id===archiveCompany.id)?.restoreState,'archived');
+   assert.equal((await h.request('other','GET','/api/records/master-retention?kind=company&state=trashed')).status,404);
+  }
+  if(retention==='restore')assert.equal((await one("SELECT state FROM crm_master_record_retention WHERE kind='company' AND record_id=$1",[archiveCompany.id])).state,'archived');
  }
+ const agentUser=(await h.request('agent','GET','/api/auth/user')).body;
+ const deniedTrash=await h.request('agent','POST','/api/records/local-changes/preview',{kind:'company',ids:[archiveCompany.id],patch:{retention:'trashed'},reason:'Private rep must not manage master Trash',expectedActorId:agentUser.id,expectedAccountVersion:agentUser.accountVersion});assert.equal(deniedTrash.status,404);
  const bulkIntent={kind:'contact',action:'edit',ids:[],allMatching:true,filterSnapshot:{q:'Morgan',owner:h.email('agent')},patch:{notes:'Synthetic local frozen-metadata HTTP smoke'},reason:'Human reviewed exact synthetic metadata population',commandId:randomUUID(),expectedActorId:adminUser.id,expectedAccountVersion:adminUser.accountVersion};
  const bulk=await h.request('admin','POST','/api/records/bulk-review/preview',bulkIntent);assert.equal(bulk.status,200,JSON.stringify(bulk.body));assert.equal(bulk.body.matched,1);
  const bulkConfirm={runId:bulk.body.runId,fingerprint:bulk.body.fingerprint,commandId:randomUUID(),confirmed:true,expectedActorId:adminUser.id,expectedAccountVersion:adminUser.accountVersion};
