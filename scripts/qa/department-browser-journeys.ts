@@ -1,3 +1,4 @@
+import {fixtureOutput} from './fixture-output';
 /** Actual source-served application, temporary private Chromium profiles and real staff sessions. */
 import assert from 'node:assert/strict';
 import {privateStage3Browser} from '../fixtures/private-stage3-browser';
@@ -15,7 +16,7 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
   const row:Row={department:plan.name+' browser',assertions:[],gaps:[],verdict:'PARTIAL'};
   let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
   try{
-   browser=await privateStage3Browser(h.base,h.sessions.get('journey-'+plan.name.toLowerCase())!.cookie,h.originalFetch,'/tmp/liberty-qa27-owned-source-cache/qa-continued27-browser',{realInput:true,startupTimeoutMs:30000});
+   browser=await privateStage3Browser(h.base,h.sessions.get('journey-'+plan.name.toLowerCase())!.cookie,h.originalFetch,fixtureOutput('qa-continued27-browser'),{realInput:true,startupTimeoutMs:30000});
    for(const [url,ready] of plan.pages){
     await browser.navigate(String(url));await browser.waitFor(ready as RegExp);
     assert.ok(!/Page Not Found|Unexpected Application Error/.test(await browser.text()));

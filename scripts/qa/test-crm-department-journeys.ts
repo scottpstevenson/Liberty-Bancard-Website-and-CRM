@@ -1,3 +1,4 @@
+import {fixtureOutput} from './fixture-output';
 /** AC17 contract journeys: real sessions/CSRF/owners on a fresh private full-chain DB.
  * Fixture setup is synthetic; all journey reads/writes use the registered HTTP handlers.
  * A passing bounded assertion never upgrades an explicitly unfinished journey. */
@@ -31,7 +32,7 @@ const h=await stage3BHttpFixture(async app=>{
   const {createServer}=await import('vite');
   const react=(await import('@vitejs/plugin-react')).default;
   const tailwind=(await import('@tailwindcss/vite')).default;
-  const cache='/tmp/liberty-qa27-owned-source-cache/qa-continued27-vite';mkdirSync(cache,{recursive:true});
+  const cache=fixtureOutput('qa-continued27-vite');mkdirSync(cache,{recursive:true});
   const server=await createServer({configFile:false,root:path.resolve('client'),envDir:cache,cacheDir:path.join(cache,'cache'),
    plugins:[tailwind(),react()],resolve:{dedupe:['@radix-ui/react-focus-scope'],alias:{'@':path.resolve('client/src'),'@shared':path.resolve('shared'),'@assets':path.resolve('attached_assets')}},
    server:{middlewareMode:true,hmr:false},appType:'spa',define:{__RELEASE_SHA__:JSON.stringify(sha)}});

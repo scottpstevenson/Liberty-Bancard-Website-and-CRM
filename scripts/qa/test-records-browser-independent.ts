@@ -1,3 +1,4 @@
+import {fixtureOutput} from './fixture-output';
 /** Operate only the manifest of this task's private synthetic Records fixture. */
 import assert from 'node:assert/strict';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
@@ -20,7 +21,7 @@ async function request(method:string,path:string,body?:unknown){
 await request('POST','/api/auth/login',{email:fixture.email,password:fixture.password});
 csrf=(await request('GET','/api/csrf-token')).token;
 await request('PATCH','/api/auth/tour-complete',{});
-const browser=await privateStage3Browser(base.origin,[...jar.values()].join('; '),fetch,'/tmp/liberty-qa27-owned-source-cache/records-browser',{realInput:true});
+const browser=await privateStage3Browser(base.origin,[...jar.values()].join('; '),fetch,fixtureOutput('records-browser'),{realInput:true});
 const evidence:unknown[]=[];
 const wait=async(expression:string)=>{for(let i=0;i<160;i++){if(await browser.evaluate(expression))return;await new Promise(r=>setTimeout(r,50));}assert.fail('Unsettled condition: '+expression)};
 const pathOnly=(url:string)=>{const u=new URL(url);assert.equal(u.origin,base.origin);return u.pathname+u.search};

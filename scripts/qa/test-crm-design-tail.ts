@@ -1,3 +1,4 @@
+import {fixtureOutput} from './fixture-output';
 /** Independent staff/read follow-up: actual source, real sessions, private services. */
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -16,7 +17,7 @@ const h=await stage3BHttpFixture(async app=>{
   (await import('../../server/routes/'+file))[name](app);
  }
  const {createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
- const cache='/tmp/liberty-qa27-owned-source-cache/design-tail';mkdirSync(cache,{recursive:true});
+ const cache=fixtureOutput('design-tail');mkdirSync(cache,{recursive:true});
  vite=await createServer({configFile:false,root:path.resolve('client'),envDir:cache,cacheDir:path.join(cache,'cache'),
   plugins:[tailwind(),react()],resolve:{dedupe:['@radix-ui/react-focus-scope'],alias:{'@':path.resolve('client/src'),'@shared':path.resolve('shared'),'@assets':path.resolve('attached_assets')}},
   server:{middlewareMode:true,hmr:false},appType:'spa',define:{__RELEASE_SHA__:JSON.stringify(sha)}});
@@ -26,7 +27,7 @@ try{
  await h.pool.query('UPDATE users SET tour_completed_at=now()');
  await h.pool.query("UPDATE users SET account_state='deactivated' WHERE id=$1",[h.userId('other')]);
  await h.pool.query("INSERT INTO agents(first_name,last_name,email,status) VALUES('Independent','Active','independent-active@example.test','active'),('Independent','Inactive','independent-inactive@example.test','inactive')");
- browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,'/tmp/liberty-qa27-owned-source-cache/design-tail/captures',{realInput:true});
+ browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,fixtureOutput('design-tail/captures'),{realInput:true});
  const wait=async(expression:string)=>{
   for(let i=0;i<100;i++){if(await browser!.evaluate(expression))return;await new Promise(r=>setTimeout(r,50));}
   assert.fail('Condition did not become true: '+expression);

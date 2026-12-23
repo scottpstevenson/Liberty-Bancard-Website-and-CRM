@@ -55,3 +55,6 @@ backups/
 /artifacts/records/
 /docs/crm-completion/qa/
 /docs/crm-completion/evidence/
+
+# Local CRM walkthroughs and private QA evidence
+/.local/

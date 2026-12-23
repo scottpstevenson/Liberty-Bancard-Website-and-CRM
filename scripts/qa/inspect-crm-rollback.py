@@ -6,16 +6,18 @@ import argparse
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[2]
-evidence=Path('/tmp/liberty-rebuild-test.HtVeAL')
-pre=(evidence/'pre').read_bytes()
-post=(evidence/'post').read_bytes()
-log=(evidence/'revert-log').read_text()
-sql=(evidence/'revert.sql').read_text()
 # Keep historical evidence reproducible and review later supplied artifacts separately.
 parser=argparse.ArgumentParser()
 parser.add_argument('--revision',default='f075f01')
 parser.add_argument('--output',default='docs/crm-completion/qa/critical/rollback-review.json')
+parser.add_argument('--evidence',type=Path,required=True,help='Directory containing the supplied before/after and rollback artifacts')
 args=parser.parse_args()
+evidence=args.evidence.resolve()
+pre=(evidence/'pre').read_bytes()
+post=(evidence/'post').read_bytes()
+log=(evidence/'revert-log').read_text()
+sql=(evidence/'revert.sql').read_text()
+
 source_revision=args.revision
 read_source=lambda path:subprocess.check_output(['git','show',f'{source_revision}:{path}'],cwd=root,text=True)
 entries=json.loads(read_source('migrations/meta/_journal.json'))['entries']
