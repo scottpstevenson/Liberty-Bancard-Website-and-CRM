@@ -3,7 +3,7 @@ export type SavedLayout=ReturnType<typeof normalizeViewLayout>['layout'];
 export const defaultSavedLayout:SavedLayout={version:1,columns:[],sorts:[],viewType:'table'};
 /** Null slots are fixed selection, identity IDs or action cells. They cannot be hidden by preferences. */
 export const workspaceColumnSlots:Record<string,Array<string|null>>={
- contact:[null,'name','company','email','phone','vertical','tags','status','lastActivity','lastContacted','owner',null],
+ contact:[null,'name','company','email','phone','vertical','tags','status','lifecycle','lastActivity','lastContacted','lastTouch','owner',null],
  task:[null,'title','owner','dueDate','priority','status','related',null],
  deal:['name','stage','owner','volume','nextFollowUp','updatedAt'],
  ticket:[null,null,'subject','category','priority','status','dueDate','comments','owner','createdAt'],

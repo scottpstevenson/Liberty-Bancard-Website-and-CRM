@@ -469,7 +469,8 @@ export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
 
   // Fast index scan — connection auto-released after this single query.
   const dataResult = await pool.query(
-    `SELECT c.*,c.vertical AS raw_vertical,${effectiveContactVerticalSql("c")} AS vertical,
+    `SELECT c.*,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),'')) END FROM users u WHERE lower(trim(u.email))=lower(trim(c.assigned_to))) AS assigned_to_name,
+      (SELECT max(e.created_at) AT TIME ZONE 'UTC' FROM communication_events e WHERE e.contact_id=c.id AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))) AS last_communication_at,c.vertical AS raw_vertical,${effectiveContactVerticalSql("c")} AS vertical,
       ${effectiveContactVerticalSql("c")} AS effective_vertical_id,
       ${effectiveContactVerticalStatusSql("c")} AS effective_vertical_status FROM contacts c WHERE ${predicate}
      ORDER BY ${order}

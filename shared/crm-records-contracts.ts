@@ -33,7 +33,7 @@ export function responseClock(input:{receivedAt:string;responseDueAt:string|null
   responseDueAt:input.responseDueAt,taskDueAt:input.taskDueAt,state:input.closed?'closed':input.respondedAt?'responded':input.paused?'waiting':'awaiting_response'};
 }
 export const savedViewColumns:Record<string,Record<string,string>>={
- contact:{name:'Contact',company:'Company',email:'Email',phone:'Phone',vertical:'Industry',tags:'Tags',status:'Status',lastActivity:'Last updated',lastContacted:'Last contacted',owner:'Assigned rep'},
+ contact:{name:'Contact',company:'Company',email:'Email',phone:'Phone',vertical:'Industry',tags:'Tags',status:'Status',lifecycle:'Lifecycle',lastTouch:'Last touch · communications',lastActivity:'Last updated',lastContacted:'Last contacted',owner:'Assigned rep'},
  task:{title:'Task',owner:'Assigned to',dueDate:'Due date',priority:'Priority',status:'Status',related:'Related records'},
  deal:{name:'Opportunity',stage:'Stage',owner:'Owner',volume:'Volume',nextFollowUp:'Follow-up',updatedAt:'Updated'},
  ticket:{subject:'Subject',category:'Category',priority:'Priority',status:'Status',dueDate:'SLA deadline',comments:'Comments',owner:'Assigned to',createdAt:'Created'},

@@ -63,7 +63,7 @@ await act(async()=>{publishSavedViewLayout('task',actor,{...defaultSavedLayout,c
 eq([...document.querySelectorAll('thead th')].map(n=>n.textContent),['fixed-0','status','title','fixed-7'],'Shadcn table components and fragment rows consume saved column order');
 eq(document.querySelector('thead [aria-sort=ascending]')?.textContent,'title','Shadcn header exposes active sort');eq(document.querySelector('tbody tr:last-child td')?.getAttribute('colspan'),'4','Shadcn expanded row uses projected width');
 await act(async()=>{publishSavedViewLayout('contact',actor,{...defaultSavedLayout,columns:['email','name']});root.render(wrap(<SavedContactsTable rows={[{id:1}]} columns={workspaceColumnSlots.contact.map((key,i)=>({id:String(i),label:key??`fixed-${i}`,render:()=>key??<button>Actions</button>}))}/>));});
-eq([...document.querySelectorAll('thead th')].map(n=>n.textContent),['fixed-0','email','name','owner','fixed-11'],'Contacts real data table reorders while retaining selection, owner control and actions');
+eq([...document.querySelectorAll('thead th')].map(n=>n.textContent),['fixed-0','email','name','owner','fixed-13'],'Contacts real data table reorders while retaining selection, owner control and actions');
 // Real editor mutation -> publication -> mounted table, with synthetic HTTP responses.
 let view:any={id:41,userId:user.id,entityType:'task',name:'Follow-up',filters:{filterStatus:'open'},layout:{...defaultSavedLayout,columns:['title','owner','priority']},version:1,pinned:false,editable:true,archivedAt:null};let patch:any;let savedCopy:any=null;const creations:any[]=[];
 (globalThis as any).fetch=async(raw:string,options:any={})=>{

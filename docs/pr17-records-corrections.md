@@ -99,3 +99,11 @@ Proposed for Matt's approval: support 2 business hours; general/equipment inquir
 Before: actual accountability API had no pending target proposal. After: nine HTTP/PostgreSQL checks passed for no automatic deadline, response-only overdue without a task, response/pause removal and rep denial; four mounted UI checks passed.
 
 Status: Partly — response queue and draft request-type proposals implemented; Matt's target approval remains outstanding.
+
+## Records — LB-UX-07 People accountability
+
+Confirmed the table had status but no lifecycle column, a manually maintained last-contacted date, and owner labels derived from email prefixes. Added selectable Lifecycle and Last touch · communications columns, with actual recorded staff names. Last touch uses inbound communication events or confirmed outbound event states; failed outbound events and manually entered contact timestamps do not manufacture a touch. The prior Last Contacted field remains distinct. Missing communication evidence stays explicitly unknown.
+
+Before: real People HTTP rows had no resolved owner name. After: seven HTTP/PostgreSQL checks passed for owner, recorded lifecycle, actual communication time despite later manual/failed timestamps, unknown evidence and assigned-only agent scope; sixty-five saved-view/navigation checks passed. The table's fixed action index changed from 11 to 13 because two real columns were added; its explicit action-preservation assertion was updated accordingly. Initial fixture setup used an unsupported queued communication status and was corrected to the actual failed-status contract.
+
+Status: implemented; focused checks passed. Historical contact status and manually entered Last Contacted are not represented as communication evidence.
