@@ -96,7 +96,7 @@ async function execute(){
   if(group===2||browser)cases.push(["test-liberty-sharing",browser?["--browser"]:[]]);
   if(browser)cases.push(["test-liberty-menus",[]]);
   for(const [file,flags] of cases){
-    const name="liberty_"+randomUUID().replaceAll("-","")+"_test";
+    const name="test_crm_"+randomUUID().replaceAll("-","")+"_test";
     await admin.query('CREATE DATABASE "'+name+'"');
     const url="postgresql://"+encodeURIComponent(user)+"@localhost/"+name+"?host="+encodeURIComponent(cluster.socket.realpath)+"&port="+cluster.port;
     Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url,REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:"test_"+randomUUID().replaceAll("-","")+"_"});
