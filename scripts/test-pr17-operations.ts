@@ -10,6 +10,7 @@ const h=await stage3BHttpFixture(async app=>{
  (await import('../server/routes/lead-ops')).registerLeadOpsRoutes(app);
  (await import('../server/routes/tickets-tasks')).registerTicketsTasksRoutes(app);
  (await import('../server/routes/deals')).registerDealsRoutes(app);
+ (await import('../server/routes/analytics')).registerAnalyticsRoutes(app);
  (await import('../server/routes/records-workspace')).registerRecordsWorkspaceRoutes(app);
  (await import('../server/routes/crm-operations')).registerCrmOperationsRoutes(app);
 },undefined,{backgroundProfile:'off'});
@@ -125,6 +126,9 @@ try{
  if(selected==='E21'){
   for(const stage of ['Closed Won','Closed Lost'])await sql(`INSERT INTO deals(name,owner,stage,pipeline,record_class) VALUES('Owned closed outcome',$1,$2,'sales','production')`,[h.email('agent'),stage]);
   await sql(`INSERT INTO deals(name,stage,pipeline,record_class) VALUES('Unassigned outcome','Closed Won','sales','production'),('Excluded test outcome','Closed Won','sales','test')`);
+  const qa=(await sql(`INSERT INTO contacts(first_name,last_name,email,phone,record_class) VALUES('Liberty','QaTest','no-email-1234@no-email.libertybancard.internal','2025550111','production') RETURNING id`))[0];
+  await sql(`INSERT INTO deals(name,owner,contact_id,stage,pipeline,record_class) VALUES('Excluded legacy QA outcome',$1,$2,'Closed Won','sales','production')`,[h.email('agent'),qa.id]);
+  const native=await h.request('manager','GET','/api/analytics/pipeline');assert.equal(native.status,200);assert.equal(native.body.sales.closedWon+native.body.sales.closedLost,3);
   for(const role of ['admin','manager','agent','other']){
    const raw=await h.originalFetch(h.base+'/api/department-reports/outcomes?limit=1',{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(raw.status,200);const data=await raw.json();const total=['admin','manager'].includes(role)?3:role==='agent'?2:0;assert.equal(data.total,total);assert.equal(data.won+data.lost,total);assert.equal(data.contract.filters.pipeline,'sales');assert.equal(data.contract.filters.outcomes,'Closed Won,Closed Lost');assert.ok(data.items.length<=1);if(total>1)assert.ok(data.next);else assert.equal(data.next,null);
   }

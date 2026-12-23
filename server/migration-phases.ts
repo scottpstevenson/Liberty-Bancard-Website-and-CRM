@@ -15,6 +15,7 @@ export async function applyJournalPhases(client:pg.Client,folder:string,options:
  }
  let locked=false;
  try{
+  await client.query(`SET lock_timeout='${lockMs}ms'`);
   for(let n=0;n<attempts;n++){locked=(await client.query("SELECT pg_try_advisory_lock(hashtextextended('liberty:journal-migrations',0)) locked")).rows[0].locked;if(locked)break;await sleep(options.retryDelayMs??100);}
   if(!locked)throw new Error('Migration runner busy. Retry after the other runner completes.');
   await client.query(`CREATE SCHEMA IF NOT EXISTS drizzle;CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations(id serial PRIMARY KEY,hash text NOT NULL,created_at bigint);CREATE TABLE IF NOT EXISTS drizzle.__migration_phases(migration_when bigint NOT NULL,migration_hash text NOT NULL,phase integer NOT NULL,committed_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(migration_when,phase))`);
