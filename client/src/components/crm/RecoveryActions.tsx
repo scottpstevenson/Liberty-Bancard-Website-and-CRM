@@ -13,7 +13,7 @@ export function RecoveryActions({kind,ids,allMatching=false,filters={},operation
  const [preview,setPreview]=useState<Preview|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[receipt,setReceipt]=useState(""),[operation,setOperation]=useState<RecoveryOperation>(initialOperation??"trash");
  const command=useRef(crypto.randomUUID()),generation=useRef(0);
  const inputKey=JSON.stringify([kind,[...ids].sort((a,b)=>a-b),allMatching,filters]);
- useEffect(()=>{generation.current++;setPreview(null);setOpen(false);setError("");setReceipt("");return()=>{generation.current++}},[inputKey]);
+ useEffect(()=>{generation.current++;setPreview(null);setOpen(false);setBusy(false);setError("");setReceipt("");return()=>{generation.current++}},[inputKey]);
  useOperationsScopeReset(()=>{generation.current++;setPreview(null);setOpen(false);setBusy(false);setError("");setReceipt("");command.current=crypto.randomUUID();});
  function dismiss(){if(busy)return;setOpen(false);setPreview(null);onDismiss?.()}
  async function review(op:RecoveryOperation){const version=++generation.current;setOperation(op);setOpen(true);setPreview(null);setBusy(true);setError("");setReceipt("");try{const result=await(await apiRequest("POST","/api/operations/recovery/preview",{kind,operation:op,ids:allMatching?[]:ids,allMatching,filterSnapshot:filters})).json();if(version!==generation.current)return;setPreview(result);command.current=crypto.randomUUID()}catch(e){if(version===generation.current)setError(e instanceof Error?e.message:"Impact unavailable")}finally{if(version===generation.current)setBusy(false)}}

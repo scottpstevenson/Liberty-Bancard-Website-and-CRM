@@ -2058,7 +2058,7 @@ export default function Contacts() {
                     const isArchived = !!contact.archivedAt;
                     return (
                       <div className="flex items-center justify-end gap-1" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-                        {isArchived && (
+                        {isManagerOrAdmin && isArchived && (
                           <Button variant="ghost" size="icon" aria-label="Restore contact"
                             onClick={(e: React.MouseEvent) => { e.stopPropagation(); trashReview.review("restore",[contact.id]); }}
                             data-testid={`button-restore-contact-${contact.id}`}
@@ -2162,6 +2162,7 @@ export default function Contacts() {
                       </div>
                       <div className="text-xs text-muted-foreground break-words">{contact.companyName}</div>
                       <div className="text-xs text-muted-foreground break-all">{contact.email}</div>
+                      {isManagerOrAdmin&&<div className="mt-3 flex flex-wrap gap-2" onClick={e=>e.stopPropagation()}>{isArchived?<><span>{retentionLabel(retentionStates[contact.id])}</span><Button variant="outline" data-testid={`mobile-restore-contact-${contact.id}`} onClick={()=>trashReview.review("restore",[contact.id])}>Restore</Button></>:<><Button variant="outline" onClick={()=>archiveContactMutation.mutate(contact.id)}>Archive</Button><Button variant="outline" data-testid={`mobile-trash-contact-${contact.id}`} onClick={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</Button></>}</div>}
                     </div>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium shrink-0
                       ${contact.status === 'New' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
