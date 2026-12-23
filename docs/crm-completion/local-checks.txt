@@ -1,0 +1,310 @@
+Liberty Bancard CRM | Local application revision 23b4114fe8d44c2124ec53f281f2d3365c7a2b84
+TypeScript compilation passed. The manager and agent menus and sharing flows were checked locally. Other logs retain their own scope.
+Disposable PostgreSQL and Redis, synthetic sessions, no production acceptance.
+
+
+verified133-integrity
+  WARN: Duplicate when=1780400000000: [0020_document_status, 0020_multi_location_fk] — historical; new entries must use a strictly higher value
+  WARN: Duplicate when=1781100000000: [0024_deal_analysis_status, 0025_statement_proposals] — historical; new entries must use a strictly higher value
+✓ Migration integrity check PASSED (1192 checks, 2 warning(s))
+
+verified133-rollback
+ROLLBACK
+identical schema
+
+verified133-walk
+PASS merchant scope, idempotency, conflict and field projection
+PASS atomic deal reassignment, stale selection rollback and idempotent receipt
+PASS current owner options include legacy addresses, deduplicate case and whitespace, isolate reps and include blank owners in unassigned
+PASS named rep lookup, access control and stale binding rejection
+PASS saved filter ownership and audited agent changes
+PASS concurrent company edits from version 7 produce version 8, one conflict and one audit entry
+PASS ownership review, role denial, fenced assignment, duplicate approval and replay
+PASS admin-only reporting and privacy links, staff test linked through intake operations excluded
+PASS all five department work queries and rep denial
+PASS staff-only department queues, source filters before pagination and unchanged Scott recipient
+PASS scoped staff review and operation evidence
+PASS atomic local archive, stale rollback, scope, replay, conflict, restore and purge denial
+PASS provider event replay, direction separation and orphan statement denial
+PASS pending company limited to creator and staff, test company excluded
+PASS MCP session, tool allowlist, same-origin guard, scoped reads and revocation
+PASS scoped direct deal and company revocation
+PASS assignment grant, revocation and unassigned suppression
+PASS numeric Pipeline saved order across admin and rep pages, invalid keys rejected
+PASS scoped quick and advanced search beyond 500 records
+PASS ticket cursor under concurrent insert, empty page total and recent win
+PASS private saved filters and ticket KPI ownership
+PASS partner recruitment scope, stage change, stale rejection and no merchant effects
+PASS scoped movement reconciliation, finance permissions and zero-effect health
+PASS in-app weekly generation, DST boundaries, replay, scoped access and pause
+PASS inbox visibility for staff, rep owner, second rep and revocation
+PASS Pipeline drawer separates the named contact and business
+PASS Finance Home to exact quarantine line and correction history
+PASS Executive Home to exact movement period, authorized company and back
+PASS company editor cancel, single save and record continuity
+PASS filtered company list return and reopen
+PASS browser cancellation and local restore
+PASS phone dock, contact tools and assigned open work
+DEVICE 375 Home 646 0 /dashboard
+DEVICE 375 Work 601 0 /dashboard/tasks-appointments
+DEVICE 375 Inbox 646 0 /dashboard/comms-hub
+DEVICE 375 Records 601 0 /dashboard/contacts-leads
+DEVICE 375 Sales 601 0 /dashboard/pipeline
+DEVICE 375 Marketing 646 0 /dashboard/outbound-center
+DEVICE 375 Partners 646 0 /dashboard/referral-program
+DEVICE 375 Merchants 601 0 /dashboard/portfolio
+DEVICE 375 Service 646 0 /dashboard/support-hub
+DEVICE 375 Finance 646 0 /dashboard/reporting
+DEVICE 375 Reports 646 0 /dashboard/reporting
+DEVICE 375 Resources 601 0 /dashboard/knowledge-base
+DEVICE 375 Settings 646 0 /dashboard/admin-hub
+DEVICE 812 Home 318 0 /dashboard
+DEVICE 812 Work 270 0 /dashboard/tasks-appointments
+DEVICE 812 Inbox 318 0 /dashboard/comms-hub
+DEVICE 812 Records 270 0 /dashboard/contacts-leads
+DEVICE 812 Sales 270 0 /dashboard/pipeline
+DEVICE 812 Marketing 318 0 /dashboard/outbound-center
+DEVICE 812 Partners 318 0 /dashboard/referral-program
+DEVICE 812 Merchants 270 0 /dashboard/portfolio
+DEVICE 812 Service 318 0 /dashboard/support-hub
+DEVICE 812 Finance 318 0 /dashboard/reporting
+DEVICE 812 Reports 318 0 /dashboard/reporting
+DEVICE 812 Resources 270 0 /dashboard/knowledge-base
+DEVICE 812 Settings 318 0 /dashboard/admin-hub
+DEVICE 768 Home 960 0 /dashboard
+DEVICE 768 Work 912 0 /dashboard/tasks-appointments
+DEVICE 768 Inbox 960 0 /dashboard/comms-hub
+DEVICE 768 Records 912 0 /dashboard/contacts-leads
+DEVICE 768 Sales 912 0 /dashboard/pipeline
+DEVICE 768 Marketing 960 0 /dashboard/outbound-center
+DEVICE 768 Partners 960 0 /dashboard/referral-program
+DEVICE 768 Merchants 912 0 /dashboard/portfolio
+DEVICE 768 Service 960 0 /dashboard/support-hub
+DEVICE 768 Finance 960 0 /dashboard/reporting
+DEVICE 768 Reports 960 0 /dashboard/reporting
+DEVICE 768 Resources 912 0 /dashboard/knowledge-base
+DEVICE 768 Settings 960 0 /dashboard/admin-hub
+DEVICE 430 Home 766 0 /dashboard
+DEVICE 430 Work 721 0 /dashboard/tasks-appointments
+DEVICE 430 Inbox 766 0 /dashboard/comms-hub
+DEVICE 430 Records 721 0 /dashboard/contacts-leads
+DEVICE 430 Sales 721 0 /dashboard/pipeline
+DEVICE 430 Marketing 766 0 /dashboard/outbound-center
+DEVICE 430 Partners 766 0 /dashboard/referral-program
+DEVICE 430 Merchants 721 0 /dashboard/portfolio
+DEVICE 430 Service 766 0 /dashboard/support-hub
+DEVICE 430 Finance 766 0 /dashboard/reporting
+DEVICE 430 Reports 766 0 /dashboard/reporting
+DEVICE 430 Resources 721 0 /dashboard/knowledge-base
+DEVICE 430 Settings 766 0 /dashboard/admin-hub
+DEVICE 390 Home 678 0 /dashboard
+DEVICE 390 Work 633 0 /dashboard/tasks-appointments
+DEVICE 390 Inbox 678 0 /dashboard/comms-hub
+PASS phone Inbox message visibility, apply and clear company filters
+DEVICE 390 Records 633 0 /dashboard/contacts-leads
+DEVICE 390 Sales 633 0 /dashboard/pipeline
+DEVICE 390 Marketing 678 0 /dashboard/outbound-center
+DEVICE 390 Partners 678 0 /dashboard/referral-program
+DEVICE 390 Merchants 633 0 /dashboard/portfolio
+DEVICE 390 Service 678 0 /dashboard/support-hub
+DEVICE 390 Finance 678 0 /dashboard/reporting
+DEVICE 390 Reports 678 0 /dashboard/reporting
+DEVICE 390 Resources 633 0 /dashboard/knowledge-base
+DEVICE 390 Settings 678 0 /dashboard/admin-hub
+DEVICE 1366 Home 704 0 /dashboard
+DEVICE 1366 Work 656 0 /dashboard/tasks-appointments
+DEVICE 1366 Inbox 704 0 /dashboard/comms-hub
+DEVICE 1366 Records 656 0 /dashboard/contacts-leads
+DEVICE 1366 Sales 656 0 /dashboard/pipeline
+DEVICE 1366 Marketing 704 0 /dashboard/outbound-center
+DEVICE 1366 Partners 704 0 /dashboard/referral-program
+DEVICE 1366 Merchants 656 0 /dashboard/portfolio
+DEVICE 1366 Service 704 0 /dashboard/support-hub
+DEVICE 1366 Finance 704 0 /dashboard/reporting
+DEVICE 1366 Reports 704 0 /dashboard/reporting
+DEVICE 1366 Resources 656 0 /dashboard/knowledge-base
+DEVICE 1366 Settings 704 0 /dashboard/admin-hub
+DEVICE 1440 Home 836 0 /dashboard
+DEVICE 1440 Work 788 0 /dashboard/tasks-appointments
+DEVICE 1440 Inbox 836 0 /dashboard/comms-hub
+DEVICE 1440 Records 788 0 /dashboard/contacts-leads
+DEVICE 1440 Sales 788 0 /dashboard/pipeline
+DEVICE 1440 Marketing 836 0 /dashboard/outbound-center
+DEVICE 1440 Partners 836 0 /dashboard/referral-program
+DEVICE 1440 Merchants 788 0 /dashboard/portfolio
+DEVICE 1440 Service 836 0 /dashboard/support-hub
+DEVICE 1440 Finance 836 0 /dashboard/reporting
+DEVICE 1440 Reports 836 0 /dashboard/reporting
+DEVICE 1440 Resources 788 0 /dashboard/knowledge-base
+DEVICE 1440 Settings 836 0 /dashboard/admin-hub
+DEVICE 1920 Home 1016 0 /dashboard
+DEVICE 1920 Work 968 0 /dashboard/tasks-appointments
+DEVICE 1920 Inbox 1016 0 /dashboard/comms-hub
+DEVICE 1920 Records 968 0 /dashboard/contacts-leads
+DEVICE 1920 Sales 968 0 /dashboard/pipeline
+DEVICE 1920 Marketing 1016 0 /dashboard/outbound-center
+DEVICE 1920 Partners 1016 0 /dashboard/referral-program
+DEVICE 1920 Merchants 968 0 /dashboard/portfolio
+DEVICE 1920 Service 1016 0 /dashboard/support-hub
+DEVICE 1920 Finance 1016 0 /dashboard/reporting
+DEVICE 1920 Reports 1016 0 /dashboard/reporting
+DEVICE 1920 Resources 968 0 /dashboard/knowledge-base
+DEVICE 1920 Settings 1016 0 /dashboard/admin-hub
+PASS browser admin
+PASS browser manager
+PASS browser agent
+PASS browser merchant
+PASS browser partner
+PASS onboarding identity, local checklist, replay and changed business rejection
+PASS reopened sales deal retires pending onboarding without delivery
+PASS Liberty CRM focused acceptance
+
+alert133-log
+PASS All SMTP was intercepted; zero provider/network attempts
+PASS 43 team intake checks
+
+share133-check
+PASS create through deal endpoint, prevent spoofed assignment and reopen
+PASS explicit single-record grant, role fences, strict projection, replay, search and manager visibility
+PASS accept before completion, audit, no reassignment, manager revoke, stale link and command denial
+PASS company-only access and automatic revocation on deactivation, archive and reassignment
+PASS follow-up delegation, command binding and permanent revocation on contact archive
+PASS restored QA identities cannot revive old grants
+PASS decline and expiry exclude later acceptance
+PASS owner share, phone accept and complete, open-session and saved-link removal
+
+menus133-results
+ROLE RESULT manager [] []
+ROLE RESULT agent [] []
+
+ops127-review
+PASS exact company and account in a real staff session
+PASS exact company and ticket in a real staff session
+
+timeline120
+PASS same-subject messages and source evidence open the single review task in Chromium
+PASS duplicate Gmail + CRM receipts, two same-subject timeline events, one review task, retry, role denial
+
+com116
+PASS Native keys preserve provider, mailbox and thread identity
+PASS Visibility requires record AND mailbox AND current grant on every surface
+PASS Workflow enabled is independent from credential and heartbeat evidence
+PASS Two attempts, one recipient, late bounce/reply keep a single exact population
+PASS Upkeep refuses stale versions, protected fields, foreign owners and loops
+PASS Failed/denied/partial reads never render successful-empty, including stale cache
+PASS LB-UX-12 source/work filter contract preserves source IDs and exact assigned/unassigned/team/company scope
+PASS verified receipt commits once and divergent replay conflicts
+PASS effect rollback, restart, exact local replay and checkpoint CAS
+PASS local command receipts, payload conflict and revocation before replay
+PASS identity ambiguity and uncertain-send review; bounded failures retain dead letter and local-only replay
+PASS upkeep dry-run/apply/replay/pause/undo; newer local touch and opt-out preserved
+PASS future v2 creates draft/paused paired content; v1 steps and active enrollment unchanged; retries fenced
+PASS future content approval binds stored setup/version/real audience preview; drift blocks approval; launch remains unapproved
+PASS sequence accepted-attempt census covers real email transports without inferring eligibility
+PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct
+PASS native Gmail/canonical writer transaction links durable recovery; GHL rollback and real local projector retain repair work
+PASS real site-chat storage and public form writes retain native links without copying bodies or treating internal intake as customer messages
+PASS native checkpoint mirror rolls back with source transaction and preserves local pause
+PASS real task authority creates one review task; current field conflict resolves once; older source and foreign mailbox remain denied
+PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership
+PASS AC09 actual HTTP source/card/receipt-work/full CSV export: two attempts, one recipient, late bounce/reply, same exact scoped IDs and staff denial
+PASS LB-UX-16 live membership census: per-sequence holds, ready/delayed/unknown/paused, stale-marker exclusion and bounded read coverage; local rows rolled back
+PASS LB-UX-26/51 exact-recipient future approval, late suppression, immutable members and complete local rollback; release remains off
+PASS zero outbound provider calls
+26 focused communication checks passed
+
+record89
+PASS isolated schema and 0412–0419 applied twice
+PASS LB-UX-50 routine caller, idempotence, pause, review, rollback and suppression checks
+PASS DOC-08 public route and producer field coverage; no mail sent
+PASS 102 focused CRM QA checks; no provider calls
+
+search87
+PASS LB-UX-33 mounted UI: grouped keyboard destination, expiry/focus/actor fencing, off-page selection, denied refresh and conflicting selection
+
+sdk131
+{"result":"PASS","sdk":"@modelcontextprotocol/sdk@1.32.3","protocol":"2025-11-25","checks":["real SDK initialize/list/call","individual sessions","scoped counts and fields","read-only and unauthorized principals","UI/MCP version race","lost-response idempotent replay","atomic receipt rollback","CSRF/origin/session/protocol guards","live grant/object/account revocation"],"externalCalls":0}
+
+Navigation (route and highlighted workspace only)
+TOOL Home Next best action /dashboard/nba Home
+TOOL Home AI Advisor /dashboard/chat Home
+TOOL Home Notifications /dashboard/notifications Home
+TOOL Work Shared with me /dashboard/shared Work
+TOOL Work Submissions /dashboard/intake Work
+TOOL Work Appointments /dashboard/tasks-appointments?tab=calendar Work
+TOOL Inbox Unread SMS /dashboard/comms-hub?channel=sms&filter=unread Inbox
+TOOL Inbox Email /dashboard/comms-hub?channel=email Inbox
+TOOL Inbox Sales inbox /dashboard/comms-hub?view=sales Inbox
+TOOL Inbox Sent emails /dashboard/comms-hub?view=sent Inbox
+TOOL Records Companies /dashboard/contacts-leads?tab=companies&companyState=active Records
+TOOL Records Directory /dashboard/contacts-leads?tab=directory Records
+TOOL Records Merchant opportunities /dashboard/merchant-opportunities Records
+TOOL Sales Leads /dashboard/contacts-leads?tab=leads Sales
+TOOL Sales Log a call /dashboard/call-outcome Sales
+TOOL Sales Prospecting /dashboard/lead-ops?tab=businesses Sales
+TOOL Sales Source prospects /dashboard/lead-ops?tab=prospects Sales
+TOOL Sales Imports /dashboard/lead-ops?tab=imports Sales
+TOOL Sales Ready for outreach /dashboard/outreach-queue Sales
+TOOL Sales SDR Hub /dashboard/sdr-hub Sales
+TOOL Sales Lead intelligence /dashboard/lead-ops?tab=intelligence Sales
+TOOL Sales Lead command center /dashboard/lead-ops Sales
+TOOL Sales Data quality /dashboard/lead-ops?tab=quality Sales
+TOOL Sales Enrichment /dashboard/canonical-enrichment Sales
+TOOL Sales Lead database /dashboard/lead-ops?tab=staging&stagingTab=master-leads Sales
+TOOL Marketing Sequences /dashboard/outbound-center?tab=sequences Marketing
+TOOL Marketing Delivery /dashboard/outbound-center?tab=command Marketing
+TOOL Marketing Content /dashboard/content-hub Marketing
+TOOL Marketing Case study intake /dashboard/case-study-intake Marketing
+TOOL Marketing Deliverability /dashboard/deliverability-hub Marketing
+TOOL Marketing Blocked contacts /dashboard/blocked-contacts Marketing
+TOOL Marketing Readiness /dashboard/outbound-readiness Marketing
+TOOL Marketing Preflight /dashboard/outbound-preflight Marketing
+TOOL Partners Organizations /dashboard/partner-orgs Partners
+TOOL Partners Partner applications /dashboard/referral-program?tab=applications Partners
+TOOL Partners Introductions /dashboard/referral-program?tab=introductions Partners
+TOOL Partners Referrals /dashboard/referral-program?tab=referrals Partners
+TOOL Partners Commission tiers /dashboard/referral-program?tab=tiers Partners
+TOOL Partners Recruitment /dashboard/partner-recruitment Partners
+TOOL Partners Referral pipeline /dashboard/partner-referral-pipeline Partners
+TOOL Partners Portal administration /dashboard/partner-portal Partners
+TOOL Partners Co-branded proposals /dashboard/co-branded-proposals Partners
+TOOL Partners Widgets /dashboard/widget-generator Partners
+TOOL Merchants Applications /dashboard/merchant-applications Merchants
+TOOL Merchants Statements /dashboard/statement-review Merchants
+TOOL Merchants Record reviewed offer /dashboard/review-complete Merchants
+TOOL Merchants Document vault /dashboard/document-vault Merchants
+TOOL Merchants Underwriting /dashboard/underwriting Merchants
+TOOL Merchants Boarding /dashboard/boarding Merchants
+TOOL Merchants Onboarding /dashboard/onboarding Merchants
+TOOL Merchants Kickoff /dashboard/onboarding-kickoff Merchants
+TOOL Service Merchant risk /dashboard/merchant-risk Service
+TOOL Service Merchant success /dashboard/merchant-success Service
+TOOL Finance Forecasting /dashboard/reporting?tab=financial&financialTab=forecasting Finance
+TOOL Finance Terminal ROI /dashboard/reporting?tab=financial&financialTab=terminal-roi Finance
+TOOL Reports Growth /dashboard/reporting?tab=growth Reports
+TOOL Reports Win and loss /dashboard/reporting?tab=win-loss Reports
+TOOL Reports Operations /dashboard/reporting?tab=operations Reports
+TOOL Reports Outreach /dashboard/reporting?tab=outreach-analytics Reports
+TOOL Reports Executive /dashboard/executive Reports
+TOOL Reports Sequence report /dashboard/sequence-report Reports
+TOOL Reports Leaderboard /dashboard/leaderboard Reports
+TOOL Resources Training /dashboard/training Resources
+TOOL Resources Playbooks /dashboard/playbooks Resources
+TOOL Resources Collateral /assets/ undefined
+TOOL Resources Knowledge administration /dashboard/knowledge-admin Resources
+TOOL Resources Card BIN lookup /dashboard/bin-lookup Resources
+TOOL Settings Agents /dashboard/admin-hub?tab=agents Settings
+TOOL Settings Trash /dashboard/trash Settings
+TOOL Settings Security /dashboard/security Settings
+TOOL Settings Integrations /dashboard/admin-hub?tab=integrations Settings
+TOOL Settings Workflow automation /dashboard/workflows Settings
+TOOL Settings Automation registry /dashboard/automation-registry Settings
+TOOL Settings Stage rules /dashboard/stage-rules Settings
+TOOL Settings Consent audit /dashboard/admin-hub?tab=consent Settings
+TOOL Settings System health /dashboard/system-health Settings
+TOOL Settings Data health /dashboard/data-health Settings
+TOOL Settings GHL conflicts /dashboard/ghl-conflicts Settings
+TOOL Settings Privacy requests /dashboard/data-requests Settings
+TOOL Settings Audit log /dashboard/admin-hub?tab=audit-log Settings
+TOOL Settings Queue holds /dashboard/queue-holds Settings
+TOOL Settings Identity crosswalk /dashboard/identity-crosswalk Settings
