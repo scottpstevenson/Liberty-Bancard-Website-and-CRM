@@ -96,7 +96,8 @@ try {
   // ── 1d. Contact PUT (real route, no outer transaction) ──
   const d = await seed("d", { email: `d-old.${tag}@example.test` });
   const dDest = `d-new.${tag}@example.test`;
-  const dRun = await withMailboxHolder(dDest, () => h.request("admin", "PUT", `/api/contacts/${d}`, { email: dDest }));
+  const [{edit_version:expectedVersion}]=await q("SELECT edit_version FROM contacts WHERE id=$1",[d]);
+  const dRun = await withMailboxHolder(dDest, () => h.request("admin", "PUT", `/api/contacts/${d}`, { email: dDest, expectedVersion:Number(expectedVersion) }));
   check(dRun.waitedWhileHeld, "Contact PUT waits for the destination mailbox lock");
   check(dRun.result.status === 200 && (await q(`SELECT email FROM contacts WHERE id=$1`, [d]))[0].email === dDest && await audits(d) === 1,
     `Contact PUT completes after release with one audit row (${dRun.result.status})`);
