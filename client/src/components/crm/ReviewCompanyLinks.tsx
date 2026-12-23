@@ -21,7 +21,7 @@ export function ReviewCompanyLinks({dealId,contactId}:{dealId:number;contactId:n
       return {id:row.id,name:row.legalName||row.dba||"Company #"+row.id};
     },
   });
-  if(company.isError)return <div role="alert" className="text-sm">Company link unavailable. <Button variant="link" onClick={()=>void company.refetch()}>Retry</Button></div>;
+  if(company.isError)return <div role="alert" className="text-sm">Company link unavailable. <Button variant="outline" onClick={()=>void company.refetch()}>Retry</Button></div>;
   if(company.isFetching)return <p role="status" className="text-sm">Checking company link…</p>;
   if(!company.data)return <p className="text-sm">No verified active company on this opportunity.</p>;
   const base="/dashboard/companies/"+company.data.id;
