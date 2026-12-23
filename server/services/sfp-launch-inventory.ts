@@ -408,8 +408,10 @@ export async function readRecipientBinding(intentId:string,expectedBindingHash:s
  if(row.failure)return {ok:false,reason:row.failure.code};
  if(row.bindingHash!==expectedBindingHash)return {ok:false,reason:'binding_changed'};
  const snapshot=await loadContactPolicySnapshot([{contactId:row.contactId,businessId:row.businessId}]);
- await withContactPolicySnapshot(snapshot,()=>applyContactPolicy(row));
- return {ok:!row.failure,reason:row.failure?.code??null};
+ return withContactPolicySnapshot(snapshot,async()=>{
+   await applyContactPolicy(row);
+   return {ok:!row.failure,reason:row.failure?.code??null};
+ });
 }
 
 /** Review one existing held membership without selecting a substitute for its business or address. */
