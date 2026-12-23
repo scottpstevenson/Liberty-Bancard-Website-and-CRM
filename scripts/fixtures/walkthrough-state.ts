@@ -1,0 +1,9 @@
+/** Serializable DOM audit used before a normal-work screenshot; excludes hidden diagnostics. */
+export function walkthroughState(root:ParentNode=document){
+ const visible=(e:Element)=>{for(let p:Element|null=e;p;p=p.parentElement){if(p.hasAttribute('hidden')||p.getAttribute('aria-hidden')==='true')return false;const s=p.ownerDocument.defaultView?.getComputedStyle(p);if(s?.display==='none'||s?.visibility==='hidden')return false;if(p.tagName==='DETAILS'&&!p.hasAttribute('open')&&!e.closest('summary'))return false}return true};
+ const nodes=Array.from(root.querySelectorAll('main [data-crm-state],main [role],main [data-testid],main p')).filter(visible);
+ const failed=/(?:could not|cannot|failed to) (?:be )?(?:load|read|refresh)|(?:page|information|data|reader|snapshot|population|articles) (?:is |are )?unavailable|Something went wrong|Unexpected Application Error|Page Not Found/i;
+ const errors=nodes.filter(e=>['unavailable','stale','degraded'].includes(e.getAttribute('data-crm-state')??'')||e.getAttribute('data-testid')==='datastate-error'||failed.test(e.textContent??'')).map(e=>(e.textContent??'').trim()).filter(Boolean);
+ const loading=nodes.some(e=>e.getAttribute('aria-busy')==='true'||e.getAttribute('data-crm-state')==='loading'||/^Loading(?:\s|…|\.)/i.test(e.getAttribute('aria-label')??'')||e.getAttribute('role')==='status'&&/^Loading(?:\s|…|\.)/i.test((e.textContent??'').trim()));
+ return {errors:[...new Set(errors)],loading};
+}
