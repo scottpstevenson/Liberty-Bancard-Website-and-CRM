@@ -133,7 +133,7 @@ export function contactScope(user: RevenueUser, alias = "c", values: unknown[] =
   if (privileged(user)) return "TRUE";
   if (user.role !== "agent" || !user.email?.trim()) return "FALSE";
   values.push(user.email);
-  return `${alias}.assigned_to = $${values.length}`;
+  return `LOWER(BTRIM(${alias}.assigned_to)) = LOWER(BTRIM($${values.length}::text))`;
 }
 
 function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "c"): string[] {
@@ -154,7 +154,7 @@ function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "
   }
   if (filters.status) { values.push(filters.status); where.push(`${alias}.status = $${values.length}`); }
   if (filters.emailHealth) { values.push(filters.emailHealth); where.push(`${alias}.email_status = $${values.length}`); }
-  if (filters.assignedTo) { values.push(filters.assignedTo); where.push(`${alias}.assigned_to = $${values.length}`); }
+  if (filters.assignedTo) { values.push(filters.assignedTo); where.push(`LOWER(BTRIM(${alias}.assigned_to)) = LOWER(BTRIM($${values.length}::text))`); }
   if (filters.recordClass) { values.push(filters.recordClass); where.push(`${alias}.record_class = $${values.length}`); }
   if (filters.recordClass === "production") where.push(`NOT ${syntheticQaIdentitySql(alias)}`);
   if (filters.churnRisk === "high") where.push(`${alias}.churn_risk_tier IN ('High', 'Critical')`);
@@ -202,7 +202,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   }
   if (!privileged(user)) {
     values.push(user.email ?? "");
-    where.push(user.role==="agent" && user.email?.trim() ? `${alias}.owner=$${values.length}` : `FALSE AND $${values.length}::text IS NULL`);
+    where.push(user.role==="agent" && user.email?.trim() ? `LOWER(BTRIM(${alias}.owner))=LOWER(BTRIM($${values.length}::text))` : `FALSE AND $${values.length}::text IS NULL`);
   }
   if(filters.assignedTo) {
     values.push(filters.assignedTo);
@@ -748,7 +748,7 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
     ? "TRUE"
     : (() => {
       values.push(user.email ?? "");
-      return user.role==="agent" && user.email?.trim() ? `d.owner=$${values.length}` : `FALSE AND $${values.length}::text IS NULL`;
+      return user.role==="agent" && user.email?.trim() ? `LOWER(BTRIM(d.owner))=LOWER(BTRIM($${values.length}::text))` : `FALSE AND $${values.length}::text IS NULL`;
     })();
   values.push(OPEN_SALES_LEAD_STAGES as unknown as string[]);
   const openParam = `$${values.length}`;

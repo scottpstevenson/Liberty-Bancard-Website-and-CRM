@@ -1,3 +1,4 @@
+import {readSnapshot} from '../services/read-snapshot';
 import { serverError } from "../utils/server-error";
 import type { Express } from "express";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
@@ -374,6 +375,7 @@ export function registerLeadOpsRoutes(app: Express) {
   // ── GET /api/lead-ops/stats ────────────────────────────────────────────────
   // Aggregate stats for the entire sunbiz entity lead pool.
   app.get("/api/lead-ops/stats", requireRole("admin", "manager"), async (req, res) => {
+    const snapshot=await readSnapshot('lead-ops:stats:v2',10000,async()=>{
     const sampledAt = new Date().toISOString();
     let stats: Record<string, unknown> | null = null;
     let verticals: any[] | null = null;
@@ -442,7 +444,7 @@ export function registerLeadOpsRoutes(app: Express) {
       verticalsError = String(err?.code ?? "aggregate_unavailable");
       console.error("[LeadOps] vertical stats unavailable:", err?.message);
     }
-    res.json({
+    return {
       ...(stats ?? {
         total: null, processing_completed: null, pending_processing: null, processing: null,
         failed: null, hot: null, warm: null, cold: null, current_email_inventory: null,
@@ -455,7 +457,9 @@ export function registerLeadOpsRoutes(app: Express) {
       verticalsUnavailableReason: verticalsError,
       sampledAt,
       scope: "exact_full_corpus_if_available",
-    });
+    };
+    },value=>value.statsAvailable&&value.verticalsAvailable);
+    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
   });
 
   // ── GET /api/lead-ops/entities ─────────────────────────────────────────────
@@ -3519,19 +3523,22 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
 
   app.post("/api/lead-ops/clear-sla-tasks", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const result = await db.execute(sql`
-        UPDATE tasks t
-        SET status = 'resolved', updated_at = NOW()
-        FROM deals d
-        JOIN contacts c ON d.contact_id = c.id
-        WHERE t.deal_id = d.id
-          AND t.status = 'pending'
-          AND t.title ILIKE 'SLA%'
-          AND (c.email IS NULL OR c.email = '')
-          AND (c.phone IS NULL OR c.phone = '')
-        RETURNING t.id
-      `);
-      const cleared = ((result as any).rows ?? result).length;
+      const {commandWorkItems,bindWorkActor}=await import('../services/work-item-command');
+      const {randomUUID}=await import('node:crypto');
+      const cleared=await db.transaction(async tx=>{
+        const selected=await tx.execute(sql`SELECT t.id,t.authority_fence FROM tasks t
+          JOIN deals d ON d.id=t.deal_id JOIN contacts c ON c.id=d.contact_id
+          WHERE t.deleted_at IS NULL AND t.authority_state IN ('open','in_progress')
+            AND t.title ILIKE 'SLA%' AND d.archived_at IS NULL AND d.record_class='production'
+            AND c.archived_at IS NULL AND c.record_class='production'
+            AND nullif(btrim(c.email),'') IS NULL AND nullif(btrim(c.phone),'') IS NULL
+          ORDER BY t.id LIMIT 250 FOR UPDATE OF t`);
+        if(!selected.rows.length)return 0;
+        const result=await commandWorkItems({kind:'task',actor:bindWorkActor(req.user),producer:'lead_ops_maintenance',
+          items:selected.rows.map(r=>({id:Number(r.id),expectedFence:Number(r.authority_fence)})),
+          commandId:randomUUID(),updates:{status:'cancelled'},terminalReason:'no_contact_method'},tx);
+        return result.changed;
+      });
 
       await storage.createAuditLog({
         action: "lead_ops_clear_sla_tasks",
@@ -3540,7 +3547,7 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
         details: { cleared, reason: "no_contact_method" },
       });
 
-      res.json({ cleared, message: `Cleared ${cleared} stuck SLA tasks for contactless leads.` });
+      res.json({ cleared, message: `Cleared ${cleared} active SLA tasks. Trashed work was retained. Repeat to process another batch of up to 250.` });
     } catch (err: any) {
       console.error("[LeadOps] clear-sla-tasks error:", err?.message);
       res.status(500).json({ error: err?.message || "Failed to clear tasks" });

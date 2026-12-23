@@ -1140,7 +1140,7 @@ export async function orchestrateInboundRequest(input: {
           // With no elected owner the task keeps whoever already holds it (for example the default review owner).
           ...(owner ? { assignedTo: owner, canonicalAssignee: owner } : {}),
           authorityFence: sql`${tasks.authorityFence} + 1`,
-        }).where(and(eq(tasks.id,task.id),sql`${tasks.contactId} IS NULL`,
+        }).where(and(eq(tasks.id,task.id),sql`${tasks.deletedAt} IS NULL`,sql`${tasks.contactId} IS NULL`,
           // Completed or cancelled human work is never reopened or relinked by a continuation.
           sql`${tasks.completedAt} IS NULL AND coalesce(${tasks.status},'pending') NOT IN ('completed','cancelled','canceled')`)).returning({id:tasks.id,fence:tasks.authorityFence});
         if (resumed[0]) {
@@ -1197,7 +1197,7 @@ export async function orchestrateInboundRequest(input: {
       if (!link?.ticketId || link.ticketId !== input.ticketId) throw new Error("INBOUND_SUPPORT_WORK_LINK_FAILED");
       const [ticketWithDueDate] = await db.update(tickets).set({
         slaDeadline: slaDueAt ?? null,
-      }).where(eq(tickets.id, input.ticketId)).returning({
+      }).where(and(eq(tickets.id, input.ticketId),sql`crm_work_is_active('ticket',${tickets.id})`)).returning({
         id: tickets.id,
         slaDeadline: tickets.slaDeadline,
       });

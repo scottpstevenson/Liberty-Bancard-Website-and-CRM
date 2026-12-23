@@ -1,3 +1,4 @@
+import {readSnapshot} from '../services/read-snapshot';
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -160,14 +161,14 @@ export function registerImportsRoutes(app: Express) {
 
   // Aggregate counts are not actor-scoped. Dashboard roles only; merchants and partners are denied before any query.
   app.get("/api/outreach/status", isAuthenticated, requireRole("admin", "manager", "agent"), async (req, res) => {
+    const snapshot=await readSnapshot('outreach-status:v2',10000,async()=>{
     let commEventsUnavailable = false;
-    const [entityStats, verticalBreakdown, prospectStats, contactStats, dealStats, ghlStatus, importProgress, cordataProgress, enrichmentProgress, lastOutreachRun, workerStatus, sourceBreakdown, commEventRows] = await Promise.all([
+    const [entityStats, verticalBreakdown, prospectStats, contactStats, dealStats, importProgress, cordataProgress, enrichmentProgress, lastOutreachRun, workerStatus, sourceBreakdown, commEventRows] = await Promise.all([
       storage.getSunbizAggregateStats(),
       storage.getSunbizVerticalBreakdown(),
       storage.getProspectAggregateStats(),
       storage.getContactAggregateStats(),
       storage.getDealAggregateStats(),
-      getGhlSyncStatus(),
       storage.getSystemSetting("corevt_import_progress"),
       storage.getSystemSetting("cordata_import_progress"),
       storage.getSystemSetting("enrichment_progress"),
@@ -193,8 +194,8 @@ export function registerImportsRoutes(app: Express) {
       }),
     ]);
 
-    const campaigns = await storage.getCampaigns();
-    const activeCampaigns = campaigns.filter(c => c.status === "active").length;
+    const [campaignCount,ghlStatus]=await Promise.all([pool.query("SELECT count(*)::int total FROM campaigns WHERE status='active'"),getGhlSyncStatus(contactStats)]);
+    const activeCampaigns=campaignCount.rows[0].total;
 
     const serperUsage = await getSerperUsage();
 
@@ -213,7 +214,7 @@ export function registerImportsRoutes(app: Express) {
       .map(([source, counts]) => ({ source, ...counts }))
       .sort((a, b) => b.total - a.total);
 
-    res.json({
+    return {
       entities: entityStats,
       prospects: prospectStats,
       contacts: contactStats,
@@ -238,7 +239,9 @@ export function registerImportsRoutes(app: Express) {
         configured: isSerperConfigured(),
         usage: serperUsage,
       },
-    });
+    };
+    },value=>!value.commEventsUnavailable);
+    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
   });
 
   app.get("/api/blog/generated", isAuthenticated, async (req, res) => {
