@@ -10,7 +10,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {RecordsStaffPicker} from '@/components/crm/RecordsStaffPicker';
 import type {IntakeKind} from './IntakeRecordActions';
 type Row={version:number;next_action:string;owner_id:string;escalation_owner_id:string;response_due_at:string;waiting_reason:string|null;paused_at:string|null;responded_at:string|null;closed_at:string|null};
-type Model={accountability:Row|null;clock:{receivedAgeMinutes:number|null;responseOverdue:boolean;responseDueAt:string|null;taskDueAt:string|null;state:string};policy:string};
+type Model={proposedTarget?:{label:string;approval:string;policy:string};accountability:Row|null;clock:{receivedAgeMinutes:number|null;responseOverdue:boolean;responseDueAt:string|null;taskDueAt:string|null;state:string};policy:string};
 const localDate=(iso:string)=>{const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 export function IntakeAccountability({kind,id,label,sourceClass,onDeleted}:{kind:IntakeKind;id:string;label:string;sourceClass?:string;onDeleted:()=>void}){
  const path=`/api/records/intake/${kind}/${encodeURIComponent(id)}/accountability`,read=useCrmQuery<Model>({queryKey:[path]});
@@ -25,6 +25,7 @@ export function IntakeAccountability({kind,id,label,sourceClass,onDeleted}:{kind
  <p className="text-sm text-muted-foreground">This submission is retained for review. Close the follow-up here to keep its history.</p>)}{read.isLoading?<p role="status" className="text-sm">Loading service target…</p>:read.isError?<p role="alert" className="text-sm">Service target unavailable. <Button variant="ghost" onClick={()=>void read.refetch()}>Retry</Button></p>:<>
  <p className="text-sm">Received {read.data?.clock.receivedAgeMinutes??'unknown'} minutes ago · {read.data?.clock.state.replaceAll('_',' ')}{read.data?.clock.responseOverdue?' · Response overdue':''}</p>
  <p className="text-sm">Response target: {read.data?.clock.responseDueAt?new Date(read.data.clock.responseDueAt).toLocaleString():'Not agreed / recorded'}</p>
+ {read.data?.proposedTarget&&<p className="text-sm">Proposed service target: {read.data.proposedTarget.label} · Pending Matt approval. No deadline is applied automatically.</p>}
  <p className="text-sm">Task due {read.data?.clock.taskDueAt?new Date(read.data.clock.taskDueAt).toLocaleString():'not set'}</p>
  <p className="text-sm">Next action: {read.data?.accountability?.next_action||'Needs an accountable reviewer'}</p><p className="text-xs text-muted-foreground">{read.data?.policy}</p>
  {!editing?<Button size="sm" variant="outline" onClick={begin}>Record next action</Button>:<form onSubmit={e=>{e.preventDefault();save.mutate();}} className="space-y-3">

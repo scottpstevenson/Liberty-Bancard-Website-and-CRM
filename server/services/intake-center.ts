@@ -17,7 +17,7 @@ import { getEmailSignatureHtml, getEmailSignaturePlainText, getStoredSignature }
 export const INTAKE_ACTIVATION_KEY = "intake_center_automation_enabled_at";
 export const intakeKinds = ["forms", "merchants", "applications", "introductions", "referrals", "merchant_referrals"] as const;
 export type IntakeKind = typeof intakeKinds[number];
-export const intakeTriageViews = ["recent", "attention", "unassigned", "due_today", "overdue", "delivery", "tests"] as const;
+export const intakeTriageViews = ["recent", "attention", "unassigned", "due_today", "overdue", "response_overdue", "delivery", "tests"] as const;
 export type IntakeTriageView = typeof intakeTriageViews[number];
 const canonicalSalesFormTypes = ["general_inquiry", "equipment_inquiry", "statement_upload"] as const;
 function usesInboundSalesTask(kind: IntakeKind, source: IntakeSource) {
@@ -72,6 +72,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
     (coalesce(lower(t.priority) IN ('high','urgent','critical'),false) OR coalesce(lower(request.attribution_refs->>'urgency')='urgent',false)) AS urgent,
     ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
+    acc.response_due_at,acc.responded_at,acc.paused_at,acc.closed_at,acc.trashed_at,
     (COALESCE(contact.record_class IN ('test','demo','synthetic'),false)
       OR EXISTS(SELECT 1 FROM staff_test_records cm WHERE cm.source_kind='contacts' AND cm.source_id=contact.id::text)
       OR COALESCE(${staffTestSql("request.attribution_refs->>'businessName'")},false)
@@ -81,6 +82,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
       OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
   FROM source_rows r
   LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
+  LEFT JOIN crm_intake_accountability acc ON acc.source_kind=$1 AND acc.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
   LEFT JOIN contacts contact ON contact.id=COALESCE(request.contact_id,r.contact_id)
   LEFT JOIN inbound_request_work_links w ON w.request_id=request.id AND w.work_type='task'
@@ -100,6 +102,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
     THEN 'ghl_booking' ELSE $2 END) || ':' || r.id
   ), queue AS (
     SELECT *,
+      (response_due_at < now() AND responded_at IS NULL AND paused_at IS NULL AND closed_at IS NULL AND trashed_at IS NULL) AS response_overdue,
       (owner IS NULL AND (deadline_open OR status IN ('review_required','pending_review','needs_info','submitted','pending'))) AS unassigned,
       (deadline_open AND due_at::timestamptz < now()) AS overdue,
       (deadline_open AND (due_at::timestamptz AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date AND due_at::timestamptz>=now()) AS due_today,
@@ -107,10 +110,10 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
     FROM triage
   )
   SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
-      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery OR (deadline_open AND urgent)
-      WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'due_today' THEN due_today
+      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent)
+      WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'response_overdue' THEN response_overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
-  ORDER BY CASE WHEN ${viewParam}<>'recent' AND overdue THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
+  ORDER BY CASE WHEN ${viewParam}<>'recent' AND (overdue OR response_overdue) THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
     received_at DESC NULLS LAST,id DESC LIMIT 24 OFFSET ${offsetParam}
  `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view,...(departmentFilter?[department]:[]),offset]);
  return rows;
