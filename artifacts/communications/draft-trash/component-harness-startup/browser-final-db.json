@@ -1,0 +1,85 @@
+{
+  "campaigns": [
+    {
+      "id": 1,
+      "name": "Trash local draft",
+      "status": "draft",
+      "approved_revision": null,
+      "content_revision": 3
+    },
+    {
+      "id": 2,
+      "name": "Editable step undo",
+      "status": "draft",
+      "approved_revision": null,
+      "content_revision": 3
+    },
+    {
+      "id": 3,
+      "name": "Browser removable campaign",
+      "status": "draft",
+      "approved_revision": 1,
+      "content_revision": 1
+    },
+    {
+      "id": 4,
+      "name": "Browser step undo campaign",
+      "status": "draft",
+      "approved_revision": null,
+      "content_revision": 2
+    }
+  ],
+  "sequences": [
+    {
+      "id": 1,
+      "name": "Trash local sequence",
+      "status": "paused",
+      "version": 3
+    },
+    {
+      "id": 2,
+      "name": "Browser removable sequence",
+      "status": "paused",
+      "version": 1
+    }
+  ],
+  "trash": [
+    {
+      "kind": "campaign",
+      "object_id": 1,
+      "state": "restored",
+      "version": 2
+    },
+    {
+      "kind": "sequence",
+      "object_id": 1,
+      "state": "restored",
+      "version": 2
+    }
+  ],
+  "steps": [
+    {
+      "id": 1,
+      "subject": "Retained subject",
+      "body_template": "Retained body"
+    },
+    {
+      "id": 2,
+      "subject": "Undo original subject",
+      "body_template": "Undo original body"
+    }
+  ],
+  "removedSteps": [
+    {
+      "step_id": 2,
+      "state": "restored",
+      "version": 2
+    },
+    {
+      "step_id": 3,
+      "state": "trashed",
+      "version": 1
+    }
+  ],
+  "providerCalls": 0
+}
