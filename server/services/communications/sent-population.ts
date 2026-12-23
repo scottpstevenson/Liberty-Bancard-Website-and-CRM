@@ -8,7 +8,7 @@ export function sentEmailPopulation(actor:{role:'admin'|'manager'}){
           to_char(receipt."sentAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sentAt", receipt."deliveredAt",
           least(receipt."openedAt", open_signal.observed_at) AS "openedAt",
           least(receipt."clickedAt", click_signal.observed_at) AS "clickedAt",
-          to_char(receipt."bouncedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "bouncedAt", receipt."repliedAt",
+          to_char(receipt."bouncedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "bouncedAt", to_char(receipt."repliedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "repliedAt",
           CASE WHEN ${actor.role === "admin"} THEN receipt."salesMessageId" ELSE NULL END AS "salesMessageId",
           receipt."groupName", receipt.step, receipt.sort_time, receipt.owner, receipt.queue_id,
           CASE WHEN receipt.source='sequence' THEN (

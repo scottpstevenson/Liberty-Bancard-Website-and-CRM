@@ -44,7 +44,7 @@ type SentEmailRow = {
   openedAt: Date | null;
   clickedAt: Date | null;
   bouncedAt: string | null;
-  repliedAt: Date | null;
+  repliedAt: string | null;
   salesMessageId: string | null;
   groupName: string | null;
   step: number | null;
