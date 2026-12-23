@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import {CrmDataState} from "@/components/crm/CrmPresentation";
 import { useState } from "react";
@@ -414,7 +415,7 @@ export default function OperationsReport() {
     queryKey: ["/api/reporting/operations", days, adSpendApplied],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({ days, adSpend: String(adSpendApplied) });
-      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal:AbortSignal.any([signal,AbortSignal.timeout(20_000)]) });
+      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal:readDeadline(signal, 20_000) });
       if (!res.ok) throw new Error("Failed to load operations report");
       const parsed = operationsReportSchema.safeParse(await res.json());
       if (!parsed.success || parsed.data.days !== Number(days) || parsed.data.adSpend !== adSpendApplied) {

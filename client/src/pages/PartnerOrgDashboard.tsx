@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {PartnerOrganizationWorkspace} from "@/components/crm/PartnerOrganizationWorkspace";
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "wouter";
@@ -121,7 +122,7 @@ export default function PartnerOrgDashboard() {
   useEffect(() => {
     const controller=new AbortController();let current=true;
     clearPartnerSession();setWrongOrg(false);setLoading(true);
-    fetch("/api/partner-org/session", { credentials: "include",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]) })
+    fetch("/api/partner-org/session", { credentials: "include",signal:readDeadline(controller.signal, 20000) })
       .then(r => { if (!r.ok) throw new Error("no session"); return r.json(); })
       .then((data: OrgSession) => {
         if(!current)return;

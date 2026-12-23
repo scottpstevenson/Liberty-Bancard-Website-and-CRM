@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import { PageTitle } from "@/components/ui/page-header";
 import { SfpStaffEmailTest } from "@/components/dashboard/SfpStaffEmailTest";
@@ -243,7 +244,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
   const { data, isLoading, isError, error, refetch, isFetching,dataUpdatedAt } =
     useQuery<CanonicalEnrichmentStatus>({
       queryKey: ["/api/canonical-enrichment/status"],
-      queryFn:async({signal})=>{const response=await fetch("/api/canonical-enrichment/status",{credentials:"include",signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});if(!response.ok)throw new Error("Enrichment status unavailable");return response.json()},
+      queryFn:async({signal})=>{const response=await fetch("/api/canonical-enrichment/status",{credentials:"include",signal:readDeadline(signal, 10000)});if(!response.ok)throw new Error("Enrichment status unavailable");return response.json()},
       retry:false,
       // The global status read belongs to the status views; Backlog has its own reader.
       enabled: activeView !== "backlog",

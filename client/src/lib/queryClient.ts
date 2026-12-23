@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { prepareWorkCreation, acknowledgeWorkCreation } from "./work-create-intent";
 import { clearProtectedToasts } from "@/hooks/use-toast";
@@ -43,8 +44,7 @@ export function parseApiRequestError(message: string): { code?: string; reason?:
 function readSignal(url:string, signal?:AbortSignal){
   const budget=url.startsWith("/api/inbox/items")?12000:
     /^\/api\/(outreach\/status|lead-ops\/|sunbiz\/|consent-audit)/.test(url)?8000:20000;
-  const timeout=AbortSignal.timeout(budget);
-  return signal ? AbortSignal.any([timeout,signal]) : timeout;
+  return readDeadline(signal,budget);
 }
 
 export async function apiRequest(

@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import ScheduledDiscoveryPanel from "@/components/discovery/ScheduledDiscoveryPanel";
 import { PageHeadingLevel } from "@/components/ui/page-header";
@@ -1714,7 +1715,7 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
   const { data, isLoading, isError, error,refetch,dataUpdatedAt,isFetching } = useQuery<{ businesses: BusinessListItem[]; total: number }>({
     queryKey: ["/api/lead-ops/businesses", search, verticalFilter, emailStatusFilter, offset],
     queryFn: async ({signal}) => {
-      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include",signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]) });
+      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include",signal:readDeadline(signal, 10000) });
       if (!r.ok) throw new Error(await r.text());
       return r.json();
     },

@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import type {MetricContract} from '@shared/metric-contract';
 import {useState} from 'react';
@@ -19,7 +20,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    const p=new URLSearchParams({from:from+'T00:00:00Z',until:until+'T00:00:00Z',status,totals:'true',mode});
    if(campaignId)p.set('campaignId',String(campaignId));if(sequenceId)p.set('sequenceId',String(sequenceId));
    if(pageParam)p.set('before',String(pageParam));
-   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,AbortSignal.any([signal,AbortSignal.timeout(10000)]))).json();
+   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,readDeadline(signal, 10000))).json();
   },getNextPageParam:page=>page.nextPage??undefined});
  const pages=query.data?.pages??[],current=pages.at(-1),rows=pages.flatMap(page=>page.items);
  const downloadPage=async()=>{

@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {useEffect,useRef} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
@@ -10,7 +11,7 @@ class WorkspaceAccessChanged extends Error {}
 export function PartnerOrganizationWorkspace({orgId,userId,onAccessLost}:{orgId:number;userId:number;onAccessLost:()=>void}){
  const callback=useRef(onAccessLost);callback.current=onAccessLost;
  const q=useQuery<PartnerPortalWorkspace>({queryKey:["/api/partner-org/workspace",orgId,userId],queryFn:async({signal})=>{
-  const response=await fetch("/api/partner-org/workspace",{credentials:"include",cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+  const response=await fetch("/api/partner-org/workspace",{credentials:"include",cache:"no-store",signal:readDeadline(signal, 20000)});
   if([401,403,404].includes(response.status))throw new WorkspaceAccessChanged("Your partner access changed. Sign in again to continue.");
   if(!response.ok)throw new Error("Organization workspace could not be loaded.");
   const data:PartnerPortalWorkspace=await response.json();if(data.org.id!==orgId)throw new WorkspaceAccessChanged("This session belongs to a different organization.");return data;

@@ -1,3 +1,4 @@
+import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
@@ -57,7 +58,7 @@ export default function ColdLeads() {
   const { data, isLoading, isError, refetch,dataUpdatedAt,isFetching } = useQuery<ColdLeadsResult>({
     queryKey: ["/api/contacts/cold-leads", page],
     queryFn: async ({signal}) => {
-      const res = await fetch(`/api/contacts/cold-leads?page=${page}`, { credentials: "include",signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]) });
+      const res = await fetch(`/api/contacts/cold-leads?page=${page}`, { credentials: "include",signal:readDeadline(signal, 10000) });
       if (!res.ok) throw new Error("Failed to load cold leads");
       return res.json();
     },
