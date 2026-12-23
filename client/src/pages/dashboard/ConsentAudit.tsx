@@ -28,7 +28,7 @@ export default function ConsentAudit() {
   if (isLoading && !contactSearch && page===0 && actionFilter==="all" && channelFilter==="all") {
     return (
       <div className="p-6 space-y-6" data-testid="consent-audit-loading">
-        <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2>
+        <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2><p className="text-sm text-muted-foreground">Totals cover all history. Filters apply to the event list.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}>
@@ -51,6 +51,7 @@ export default function ConsentAudit() {
   }
 
   if (isError) return <div role="alert" className="p-6 space-y-3">
+    <Button variant="outline" onClick={()=>{setContactSearch("");setChannelFilter("all");setActionFilter("all");setPage(0)}}>Reset filters</Button>
     <p>Consent history unavailable. No consent conclusion can be drawn.</p>
     <Button variant="outline" onClick={() => void refetch()}>Retry consent history</Button>
   </div>;
@@ -126,7 +127,7 @@ export default function ConsentAudit() {
         <Input
           placeholder="Search by Contact ID"
           value={contactSearch}
-          inputMode="numeric" onChange={(e) => {setPage(0);setContactSearch(e.target.value.replace(/\D/g,"").slice(0,10))}}
+          inputMode="numeric" onChange={(e) => {setPage(0);const value=e.target.value.replace(/\D/g,"").replace(/^0+/,"");if(Number(value)<=2147483647)setContactSearch(value)}}
           className="w-48"
           data-testid="input-contact-search"
         />

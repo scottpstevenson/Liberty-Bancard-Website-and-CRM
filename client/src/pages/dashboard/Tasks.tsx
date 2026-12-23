@@ -4,6 +4,7 @@ import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdue
 import { taskActionVerb, taskEmptyState, taskRelatedLinks } from "@/lib/task-presentation";
 import { isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
 import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
+import { TaskPicker } from "@/components/work/TaskPicker";
 import { SelectedTaskPanel } from "@/components/work/SelectedTaskPanel";
 import { useAuthorizedSelectedRecord } from "@/hooks/use-authorized-selected-record";
 import { formatBusinessDateTime, businessZoneNote, businessZoneAbbreviation, businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
@@ -588,14 +589,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Assigned To</Label>
-                    <Input
-                      value={newTask.assignedTo}
-                      onChange={(e) => setNewTask({ ...newTask, assignedTo: e.target.value })}
-                      placeholder="Existing owner email or user ID"
-                      data-testid="input-task-assigned"
-                      aria-label="Task owner email or user ID"
-                    />
+                    <TaskPicker kind="owner" label="Assigned to" value={newTask.assignedTo} choose={assignedTo=>setNewTask(current=>({...current,assignedTo}))}/>
                   </div>
                   <div className="space-y-2">
                     <Label>Due Date ({businessZoneAbbreviation()} business time)</Label>
@@ -623,36 +617,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   </Select>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <Label>Deal ID</Label>
-                    <Input
-                      value={newTask.dealId}
-                      onChange={(e) => setNewTask({ ...newTask, dealId: e.target.value })}
-                      placeholder="Optional"
-                      data-testid="input-task-deal-id"
-                      aria-label="Linked deal ID"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Contact ID</Label>
-                    <Input
-                      value={newTask.contactId}
-                      onChange={(e) => setNewTask({ ...newTask, contactId: e.target.value })}
-                      placeholder="Optional"
-                      data-testid="input-task-contact-id"
-                      aria-label="Linked contact ID"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Ticket ID</Label>
-                    <Input
-                      value={newTask.ticketId}
-                      onChange={(e) => setNewTask({ ...newTask, ticketId: e.target.value })}
-                      placeholder="Optional"
-                      data-testid="input-task-ticket-id"
-                      aria-label="Linked ticket ID"
-                    />
-                  </div>
+                  {(["deal","contact","ticket"] as const).map(kind=>{
+                    const key = `${kind}Id` as const;
+                    return <TaskPicker key={kind} kind={kind} label={kind[0].toUpperCase()+kind.slice(1)}
+                      value={newTask[key]} choose={id=>setNewTask(current=>({...current,[key]:id}))}/>;
+                  })}
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <Button variant="outline" onClick={() => setCreateOpen(false)} data-testid="button-cancel-task">

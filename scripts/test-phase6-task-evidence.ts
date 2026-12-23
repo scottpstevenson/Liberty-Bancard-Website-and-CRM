@@ -11,7 +11,7 @@ import fs from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { eq as sqlEq, inArray } from "drizzle-orm";
 import {
-  contacts, documents, inboundRequests, inboundRequestWorkLinks, statementReviews, statementUploadCommands, tasks,
+  protectedObjects, contacts, documents, inboundRequests, inboundRequestWorkLinks, statementReviews, statementUploadCommands, tasks,
 } from "../shared/schema";
 import {
   parseTaskEvidence, safeWorkReturn, taskEvidenceActions, taskEvidenceNotice, withWorkReturn, type TaskEvidence,
@@ -117,8 +117,12 @@ async function makeRequest(sourceType: string, contactId: number | null) {
   return row;
 }
 const linkTask = (requestId: string, taskId: number) => db.insert(inboundRequestWorkLinks).values({ requestId, workType: "task", taskId, commandKey: `${tag}-${randomUUID()}` } as never);
+const retainedKeys:string[]=[];
 async function makeDocument(contactId: number | null) {
-  const [row] = await db.insert(documents).values({ type: "statement", fileName: `${tag}.pdf`, fileSize: 2048, mimeType: "application/pdf", contactId } as never).returning({ id: documents.id });
+  const {objectRef}=await (await import("../server/services/protected-object")).putProtectedObject({
+    bytes:Buffer.alloc(2048,7),fileName:tag+".pdf",tenantScope:"contact:"+contactId,mimeType:"application/pdf"});
+  retainedKeys.push(objectRef);
+  const [row] = await db.insert(documents).values({ storageKey:objectRef,type: "statement", fileName: `${tag}.pdf`, fileSize: 2048, mimeType: "application/pdf", contactId } as never).returning({ id: documents.id });
   created.docs.push(row.id);
   return row.id;
 }
@@ -215,6 +219,7 @@ try {
   }
   if (created.docs.length) {
     await db.delete(statementReviews).where(inArray(statementReviews.documentId, created.docs));
+    if(retainedKeys.length) await db.delete(protectedObjects).where(inArray(protectedObjects.objectRef,retainedKeys));
     await db.delete(documents).where(inArray(documents.id, created.docs));
   }
   if (created.tasks.length) await db.delete(tasks).where(inArray(tasks.id, created.tasks));

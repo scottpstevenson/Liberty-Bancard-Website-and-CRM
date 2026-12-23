@@ -29,7 +29,7 @@ export function registerDocumentsRoutes(app: Express) {
   // === MERCHANT DOCUMENT VAULT ===
 
   // Permission helper: controls who can view/download documents for a contact.
-  // admin/manager: all. agent: only their assigned contacts. merchant: own contact by email.
+  // admin/manager: all. agent: only their assigned contacts. merchant: own linked profile.
   // partner: only docs explicitly shared (accessScope = 'partner') on their org's contacts.
   async function canAccessContactDocs(user: any, contactId: number | null): Promise<boolean> {
     const role = user?.role;
@@ -38,15 +38,13 @@ export function registerDocumentsRoutes(app: Express) {
     if (!contactId) return false;
     const contact = await storage.getContact(contactId);
     if (!contact) return false;
-    if (user.email && contact.email && user.email === contact.email) return true;
-    if (role === 'partner') {
-      return !!(user.partnerOrgId && contact.partnerOrgId && user.partnerOrgId === contact.partnerOrgId);
+    if (contact.archivedAt) return false;
+    if (role === "merchant") {
+      const profile=await storage.getMerchantProfileByUser(user.id);
+      return profile?.contactId===contactId;
     }
-    const userDisplay = `${user.firstName || ''} ${user.lastName || ''}`.trim();
-    return (
-      (contact as any).assignedTo === user.email ||
-      (!!userDisplay && (contact as any).assignedTo === userDisplay)
-    );
+    if (role === "partner") return !!user.partnerOrgId && user.partnerOrgId===contact.partnerOrgId;
+    return role==="agent" && !!user.email?.trim() && contact.assignedTo===user.email;
   }
 
   // Document-level permission check — called AFTER canAccessContactDocs passes.

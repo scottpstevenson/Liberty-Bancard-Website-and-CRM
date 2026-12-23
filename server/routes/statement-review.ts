@@ -396,8 +396,10 @@ export function registerStatementReviewRoutes(app: Express) {
       if (!parsed.data.documentId && !parsed.data.contactId) return res.status(400).json({ message: "documentId or contactId is required" });
       const doc = parsed.data.documentId ? await storage.getDocumentById(parsed.data.documentId) : undefined;
       if (parsed.data.documentId && !doc) return res.status(404).json({ message: "Statement document not found" });
-      const contactId = doc?.contactId ?? parsed.data.contactId;
-      if (!contactId || !await authorizeContactAccess(req, res, contactId, { exactAssignment: true })) return;
+      const contactId = doc ? doc.contactId : parsed.data.contactId;
+      if (doc?.dealId && parsed.data.dealId && doc.dealId!==parsed.data.dealId) return res.status(409).json({message:"Statement deal mismatch"});
+      if (!contactId) return res.status(409).json({message:"Link the statement to a contact before review"});
+      if (!await authorizeContactAccess(req, res, contactId, { exactAssignment: true })) return;
       const dealId = doc?.dealId ?? parsed.data.dealId;
       if (parsed.data.contactId && parsed.data.contactId !== contactId) return res.status(409).json({ message: "Document does not belong to contact" });
       if (dealId) {
@@ -405,6 +407,8 @@ export function registerStatementReviewRoutes(app: Express) {
         if (!deal) return;
         if (deal.contactId !== contactId || (doc?.dealId && doc.dealId !== dealId)) return res.status(409).json({ message: "Deal does not belong to contact/document" });
       }
+      if (doc && !await (await import("../services/task-evidence")).retainedStatement(doc,true))
+        return res.status(409).json({message:"The original file is unavailable. Verify the upload before review."});
       const review = await createStatementReview({
         documentId: parsed.data.documentId,
         contactId,
@@ -415,6 +419,7 @@ export function registerStatementReviewRoutes(app: Express) {
 
       res.status(201).json(review);
     } catch (err: any) {
+      if (err.code==="STATEMENT_COMMAND_CONFLICT") return res.status(409).json({message:"Command or document already belongs to another review."});
       serverError(res, err);
     }
   });

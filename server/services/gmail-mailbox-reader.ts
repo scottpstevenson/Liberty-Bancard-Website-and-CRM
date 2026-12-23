@@ -220,7 +220,7 @@ export async function applyMailboxMessage(account: string, meta: MessageMeta, no
         automationStopped: true,
         automationStopReason: "website_warm_reply",
         externalMessageId: meta.providerMessageId,
-        metadata: { websiteLifecycle: { evidenceId: Number(row.id), receiptId: receipt ? Number(receipt.id) : null } },
+        metadata: { providerAccountId:fingerprint(account),websiteLifecycle: { evidenceId: Number(row.id), receiptId: receipt ? Number(receipt.id) : null } },
         occurredAt: meta.receivedAt ?? now,
       } as never);
       const admissions = rowsOf<{ id: number }>(await tx.execute(sql`SELECT id FROM website_lifecycle_admissions WHERE contact_id = ${contactId} AND state = 'active'`));

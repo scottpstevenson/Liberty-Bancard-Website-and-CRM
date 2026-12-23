@@ -3823,8 +3823,9 @@ export type InsertSequenceEnrollment = z.infer<typeof insertSequenceEnrollmentSc
 // all channels. Additive: existing channel-specific tables are not removed.
 export const communicationEvents = pgTable("communication_events", {
   id: serial("id").primaryKey(),
-  contactId: integer("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+  contactId: integer("contact_id").references(() => contacts.id, { onDelete: "restrict" }),
   dealId: integer("deal_id").references(() => deals.id, { onDelete: "set null" }),
+  receiptKey:text("receipt_key"),
   direction: text("direction").notNull(), // 'inbound' | 'outbound'
   channel: text("channel").notNull(),     // 'email'|'sms'|'call'|'voicemail'|'chat'|'form'|'portal'|'rvm'
   provider: text("provider"),             // 'ghl'|'smtp'|'gmail'|'twilio'|'internal'|'manual' (CHECK widened in 0382)
@@ -3844,6 +3845,7 @@ export const communicationEvents = pgTable("communication_events", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
+  uniqueIndex("comm_receipt_key_uidx").on(table.receiptKey),
   index("comm_events_contact_id_created_at_idx").on(table.contactId, table.createdAt),
   index("comm_events_deal_id_created_at_idx").on(table.dealId, table.createdAt),
   index("comm_events_direction_channel_idx").on(table.direction, table.channel),
@@ -3852,6 +3854,7 @@ export const communicationEvents = pgTable("communication_events", {
 ]);
 
 export const insertCommunicationEventSchema = createInsertSchema(communicationEvents).omit({
+  receiptKey:true,
   id: true,
   createdAt: true,
   updatedAt: true,

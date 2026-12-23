@@ -5,7 +5,7 @@ import { syncDealToGhl } from "./ghl-sync";
 import { recordAnalyticsEvent } from "./analytics-events";
 import { CALL_BOOKED, PROPOSAL_SENT, CLOSED_WON, DEAL_STAGE_CHANGED, PROPOSAL_CONVERTED } from "@shared/analytics-events";
 import { db } from "../db";
-import { deals, tasks, dealStageEffectIntents } from "@shared/schema";
+import { businesses, companies, deals, tasks, dealStageEffectIntents } from "@shared/schema";
 import { eq, and, isNull, sql } from "drizzle-orm";
 import { GO_LIVE_GATE_STAGES, evaluateReadinessFromRawRows, GoLiveGateError } from "./go-live-gate";
 import { LifecycleService, dealStageToLifecycleState } from "./lifecycle-service";
@@ -512,7 +512,25 @@ async function claimWelcomeDispatch(salesDealId: number, contactId: number): Pro
  */
 export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void> {
   try {
+    if(salesDeal.pipeline!=="sales" || salesDeal.stage!=="Closed Won")throw new Error("The sales deal is no longer won.");
     const closedWonAt = salesDeal.updatedAt ? new Date(salesDeal.updatedAt) : new Date();
+    const linkedContact=salesDeal.contactId?await storage.getContact(salesDeal.contactId):null;
+    const business=salesDeal.companyId?(await db.select({id:companies.id}).from(companies).where(and(eq(companies.id,salesDeal.companyId),eq(companies.recordClass,"production"))))[0]:null;
+    const fallback=!salesDeal.companyId&&linkedContact?.businessId?(await db.select({id:businesses.id}).from(businesses)
+      .where(and(eq(businesses.id,linkedContact.businessId),eq(businesses.recordClass,"production"))))[0]:null;
+    const reason=salesDeal.companyId&&!business?"unavailable_company":salesDeal.recordClass!=="production"||salesDeal.archivedAt?"unavailable_source":!salesDeal.owner?.trim()?"missing_owner":!linkedContact||linkedContact.archivedAt||linkedContact.recordClass!=="production"?"unavailable_contact":
+      !salesDeal.companyId&&!fallback?"missing_business":null;
+    if(reason){
+      await storage.createAuditLog({action:"onboarding_link_review_required",entityType:"deal",entityId:salesDeal.id,details:{sourceDealId:salesDeal.id,reason}});
+      throw new Error("Confirm the winning deal owner, contact and business before onboarding.");
+    }
+    const {resolveWorkAssignee}=await import("./work-item-command");
+    try {
+      await db.transaction(tx=>resolveWorkAssignee(salesDeal.owner!,tx));
+    } catch(error) {
+      await storage.createAuditLog({action:"onboarding_link_review_required",entityType:"deal",entityId:salesDeal.id,details:{reason:"owner_validation_failed"}});
+      throw error;
+    }
     const payarcApproved = await hasClosedWonPayarcApproval(salesDeal);
 
     // ── 1. Find or create the onboarding deal ─────────────────────────────
@@ -530,30 +548,31 @@ export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void>
 
     let onboardingDealId: number;
 
+    const checkHandoff=async(existingOnboardingDeal:Deal)=>{
+      if(existingOnboardingDeal.recordClass!=="production" || existingOnboardingDeal.contactId!==salesDeal.contactId || existingOnboardingDeal.owner!==salesDeal.owner ||
+          (salesDeal.companyId!==existingOnboardingDeal.companyId)){
+        await storage.createAuditLog({action:"onboarding_link_review_required",entityType:"deal",entityId:salesDeal.id,details:{reason:"inconsistent_handoff"}});
+        throw new Error("Review the existing onboarding link and owner before continuing.");
+      }
+    };
     if (existingOnboardingDeal) {
+      await checkHandoff(existingOnboardingDeal);
       console.log(
         `[Onboarding] Reusing existing onboarding deal #${existingOnboardingDeal.id} for sales deal #${salesDeal.id}`,
       );
       onboardingDealId = existingOnboardingDeal.id;
     } else {
-      // Also check legacy linkage by contactId to avoid duplicates on pre-migration deals
-      let legacyDealId: number | null = null;
+      // A contact may represent several merchant applications. Only an exact
+      // sales-deal link is authoritative. Ambiguous legacy records need review.
       if (salesDeal.contactId) {
-        const contactDeals = await storage.getDealsByContact(salesDeal.contactId);
-        const legacy = contactDeals.find(
-          (d) => d.pipeline === "onboarding" && !d.archivedAt && !d.salesDealId,
-        );
-        if (legacy) {
-          legacyDealId = legacy.id;
-          console.log(
-            `[Onboarding] Reusing legacy onboarding deal #${legacy.id} (no salesDealId) for sales deal #${salesDeal.id}`,
-          );
+        const related=await storage.getDealsByContact(salesDeal.contactId);
+        if (related.some(d=>d.pipeline==="onboarding" && !d.archivedAt && !d.salesDealId)) {
+          await storage.createAuditLog({action:"onboarding_link_review_required",entityType:"deal",entityId:salesDeal.id,
+            details:{sourceDealId:salesDeal.id,reason:"unlinked_onboarding"}});
+          throw new Error("Review unlinked onboarding before starting a new handoff.");
         }
       }
-
-      if (legacyDealId !== null) {
-        onboardingDealId = legacyDealId;
-      } else {
+      {
         const closedContact = salesDeal.contactId
           ? await storage.getContact(salesDeal.contactId)
           : null;
@@ -562,7 +581,8 @@ export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void>
           const onboardingDeal = await storage.createDeal({
             contactId: salesDeal.contactId ?? undefined,
             pipeline: "onboarding",
-            stage: payarcApproved ? "Approved" : "Application Submitted",
+            companyId:salesDeal.companyId,
+            stage: payarcApproved ? "Approved" : "Application Started",
             offerPath: salesDeal.offerPath ?? undefined,
             owner: salesDeal.owner ?? undefined,
             leadSource: "closed_won",
@@ -618,6 +638,7 @@ export async function triggerClosedWonOnboarding(salesDeal: Deal): Promise<void>
               )
               .limit(1);
             if (raceWinner) {
+              await checkHandoff(raceWinner);
               onboardingDealId = raceWinner.id;
               console.log(
                 `[Onboarding] Race condition resolved — reusing deal #${raceWinner.id} for sales deal #${salesDeal.id}`,

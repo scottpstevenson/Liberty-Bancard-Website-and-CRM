@@ -71,8 +71,11 @@ async function readFile(request: typeof inboundRequests.$inferSelect): Promise<T
       return { state: "none_recorded", documentId: null, fileName: null, fileSize: null, mimeType: null,
         review: { state: "none", reviewId: null, status: null }, analysis: occurrence.analysis };
     }
-    const [document] = await db.select({ id: documents.id, fileName: documents.fileName, fileSize: documents.fileSize, mimeType: documents.mimeType })
+    const [document] = await db.select({ type:documents.type,category:documents.category,status:documents.status,storageKey:documents.storageKey,contactId:documents.contactId,dealId:documents.dealId,id: documents.id, fileName: documents.fileName, fileSize: documents.fileSize, mimeType: documents.mimeType })
       .from(documents).where(eq(documents.id, documentId)).limit(1);
+    if (document && (!request.contactId || document.contactId!==request.contactId ||
+      (document.dealId && request.dealId && document.dealId!==request.dealId))) return unavailable();
+    if (document && !await retainedStatement(document)) return unavailable();
     if (!document) {
       return { state: "missing", documentId, fileName: null, fileSize: null, mimeType: null,
         review: { state: "none", reviewId: null, status: null }, analysis: occurrence.analysis };
@@ -90,4 +93,21 @@ async function readFile(request: typeof inboundRequests.$inferSelect): Promise<T
     console.error("[TaskEvidence] retained file read failed:", error instanceof Error ? error.name : "unknown");
     return unavailable();
   }
+}
+
+export async function retainedStatement(doc:{type:string;category:string|null;status:string|null;contactId:number|null;storageKey:string|null;fileSize:number|null},verifyBytes=false){
+  const statement=["merchant_statement","processing_statement","statement"].includes(doc.type) ||
+    (doc.type==="other" && ["Processing Statement","Rate Review Statement"].includes(doc.category??""));
+  if (!statement || ["archived","rejected","deleted"].includes(doc.status?.toLowerCase()??"")) return false;
+  if (!doc.contactId || !doc.storageKey || !/^[a-f0-9-]{36}$/i.test(doc.storageKey)) return false;
+  const {getProtectedObjectMetadata,getProtectedObject}=await import("./protected-object");
+  const scope={tenantScope:"contact:"+doc.contactId,environmentScope:process.env.NODE_ENV||"development"};
+  const info=await getProtectedObjectMetadata(doc.storageKey,scope);
+  if (!info || info.validationState!=="validated" || info.retentionState!=="active" ||
+      info.sizeBytes<1 || (doc.fileSize!==null && doc.fileSize!==info.sizeBytes)) return false;
+  if (verifyBytes) {
+    try { return (await getProtectedObject(doc.storageKey,scope,info.checksumSha256)).length===info.sizeBytes; }
+    catch { return false; }
+  }
+  return true;
 }

@@ -130,7 +130,9 @@ try {
   const {CLOSED_WON_SLA_TASKS}=await import("../server/services/deal-stage-service");
   const {eq,and,sql}=await import("drizzle-orm");
   const [principal]=await h.db.select().from(users).where(eq(users.id,h.userId("agent")));
-  const won=async()=> (await h.db.insert(deals).values({contactId:contact.id,pipeline:"sales",stage:"Closed Won",
+  const business=(await h.pool.query("insert into companies(legal_name,record_class) values($1,'production') returning id",[h.prefix+" C4"])).rows[0];
+  await h.pool.query("insert into contact_companies(contact_id,company_id) values($1,$2)",[contact.id,business.id]);
+  const won=async()=> (await h.db.insert(deals).values({contactId:contact.id,companyId:business.id,pipeline:"sales",stage:"Closed Won",
     owner:h.email("agent"),recordClass:"production",updatedAt:new Date("2026-10-01T13:14:15.000Z")}).returning())[0];
   const fields=async(id:number)=>{
     const descriptor=await check("agent","GET",`/api/deals/${id}/onboarding-preparation`,undefined,200,"exact lossless linked preparation descriptor");

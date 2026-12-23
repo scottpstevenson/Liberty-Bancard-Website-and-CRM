@@ -1,5 +1,6 @@
 import { Link, useLocation, useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Pencil, X } from "lucide-react";
 import type { Task } from "@shared/schema";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +38,15 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
       return parsed;
     },
   });
+  const review=useMutation({
+    mutationFn:async(documentId:number)=>{
+      const response=await apiRequest("POST","/api/statement-reviews",{
+        documentId,createCommandKey:`intake-statement-document:${documentId}`,
+      });
+      return response.json();
+    },
+    onSuccess:async()=>{await query.refetch()},
+  });
   if (query.isLoading) {
     return <p role="status" className="text-sm text-muted-foreground" data-testid="task-evidence-loading">Looking up the website request for this task…</p>;
   }
@@ -68,6 +78,12 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
           {file.analysis && <span className="block text-muted-foreground" data-testid="task-evidence-analysis">{ANALYSIS_LABEL[file.analysis]}</span>}
         </p>
       )}
+      {file?.state==="retained" && file.documentId && file.review.state==="none" &&
+        (user?.role==="admin"||user?.role==="manager") && <div>
+          <Button variant="outline" disabled={review.isPending||query.isFetching}
+            onClick={()=>review.mutate(file.documentId!)}>Send to analyst queue</Button>
+          {review.isError&&<p role="alert">Review could not be confirmed. Refresh the file status before retrying.</p>}
+        </div>}
       {actions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3" data-testid="task-evidence-actions">
           {actions.map(action => (

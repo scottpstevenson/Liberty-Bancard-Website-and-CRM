@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { strictRecordId, taskEditCommand, ticketEditCommand, taskCreateCommand,ticketCreateCommand } from "@shared/work-item-commands";
 import { commandWorkItems, WorkCommandError, bindWorkActor, createHumanTask,createHumanTicket } from "../services/work-item-command";
-import { db } from "../db";
+import { db,pool } from "../db";
 import { and, desc, eq, like } from "drizzle-orm";
 import { merchantProfiles, tickets } from "@shared/schema";
 import { isAuthenticated, requireRole, isDashboardUser } from "../replit_integrations/auth";
@@ -21,6 +21,32 @@ export async function authorizeTicketScope(req: any, res: any, ticket: { contact
 }
 
 export function registerTicketsTasksRoutes(app: Express) {
+  app.get("/api/task-options", isDashboardUser, async (req,res)=>{
+    try {
+      const actor=req.user as {role:string;email?:string;id:string};
+      const {kind,q}=req.query;
+      if(typeof q!=="string" || q.length>100 || !["contact","deal","ticket","owner"].includes(String(kind)))
+        return res.status(400).json({message:"Choose a search type and a shorter name."});
+      const management=["admin","manager"].includes(actor.role);
+      if(!management && (actor.role!=="agent" || !actor.email?.trim())) return res.json([]);
+      const term="%"+q.trim().replace(/[\\%_]/g,"\\$&")+"%";
+      const statements:Record<string,string>={
+        owner:`select email as id,concat_ws(' ',first_name,last_name) as title,email as detail from users
+          where account_state='active' and role in ('admin','manager','agent') and email is not null
+          and email not ilike '%libertybancard.internal' and ($2::text is null or email=$2)`,
+        contact:`select id,concat_ws(' ',first_name,last_name) as title,concat_ws(' · ',company_name,email) as detail
+          from contacts where archived_at is null and record_class='production' and ($2::text is null or assigned_to=$2)`,
+        deal:`select d.id,concat_ws(' · ',d.offer_path,d.stage) as title,concat_ws(' ',c.company_name,c.first_name,c.last_name) as detail
+          from deals d left join contacts c on c.id=d.contact_id and c.archived_at is null and ($2::text is null or c.assigned_to=$2)
+          where d.archived_at is null and d.record_class='production' and ($2::text is null or d.owner=$2)`,
+        ticket:`select t.id,t.subject as title,t.status as detail from tickets t left join contacts c on c.id=t.contact_id
+          where ($2::text is null or (c.assigned_to=$2 and c.archived_at is null))`
+      };
+      const rows=await pool.query(`select * from (${statements[String(kind)]}) visible
+        where concat_ws(' ',title,detail,id::text) ilike $1 order by title,id limit 15`,[term,management?null:actor.email]);
+      res.set("Cache-Control","no-store").json(rows.rows);
+    } catch(error){serverError(res,error)}
+  });
   // Only portal-originated cases belong in this projection. Internal staff tickets can contain private notes.
   const portalFields = { id: tickets.id, subject: tickets.subject, status: tickets.status,
     priority: tickets.priority, createdAt: tickets.createdAt };
