@@ -1,3 +1,4 @@
+import {WorkflowOwner,WorkflowReplay} from "@/components/crm/WorkflowEvidence";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -93,7 +94,7 @@ export default function Workflows() {
   const [editClassification, setEditClassification] = useState("");
   const [editActions, setEditActions] = useState<ActionDef[]>([]);
 
-  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string}}>>({ queryKey: ["/api/workflows"] });
+  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;credentials:string;credentialSource:string;configured:string}}>>({ queryKey: ["/api/workflows"] });
   // Run history is server-paged and searchable: one bounded page is read at a time, never the whole table.
   // Tab, search, status, page and the opened run are validated URL parameters (reload and Back/Forward keep them).
   const [activeTab, setActiveTab] = useUrlParam<string>("wf_tab", "workflows", raw => (["workflows", "runs"].includes(raw) ? raw : undefined));
@@ -453,9 +454,12 @@ export default function Workflows() {
                                 </Badge>
                               )}
                               <span className="text-xs text-muted-foreground">{wfActions.length} action{wfActions.length !== 1 ? "s" : ""}</span>
-                              <Badge variant="outline">Runtime: {wf.observation?.runtime ?? "Unknown"}</Badge>
+                              <Badge variant="outline">{wf.observation?.configured ?? "Unknown"} · Runtime: {wf.observation?.runtime ?? "Unknown"}</Badge>
                               <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? new Date(wf.observation.lastSuccessAt).toLocaleString() : "Not observed"}</span>
                             </div>
+                            <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Worker heartbeat: {wf.observation?.heartbeatAt?new Date(wf.observation.heartbeatAt).toLocaleString():"Not observed"}</p>
+                            <p className="text-xs text-muted-foreground">Credentials: {wf.observation?.credentials??"unobserved"} · {wf.observation?.credentialSource}</p>
+                            <WorkflowOwner id={wf.id} version={wf.version}/>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -645,7 +649,7 @@ export default function Workflows() {
               trigger.focus({ preventScroll: true });
             }
           }}>
-          {openRun ? <RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} />
+          {openRun ? <><WorkflowReplay runId={openRun.id}/><RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} /></>
             : (
               <>
                 <SheetHeader>

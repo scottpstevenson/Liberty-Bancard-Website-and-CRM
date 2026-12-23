@@ -21,7 +21,7 @@ if(!process.argv.includes("--child")){
  const {SQL}=await import("drizzle-orm");
  const schema=await import("../shared/schema");
  const {db,pool}=await import("../server/db");
- const tables=["sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const tables=["workflows","workflowRuns","followupEffectReceipts","sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
  const dialect=new PgDialect();
  try{
   // Real production column types/defaults, without unrelated baseline indexes/FKs.
@@ -36,7 +36,7 @@ if(!process.argv.includes("--child")){
    for(const pk of c.primaryKeys)fields.push(`PRIMARY KEY (${pk.columns.map(col=>'"'+col.name+'"').join(',')})`);
    await pool.query(`CREATE TABLE "${c.name}" (${fields.join(',')})`);
   }
-  await pool.query(`CREATE UNIQUE INDEX task_command_fixture ON task_authority_events(task_id,event_key); CREATE UNIQUE INDEX ticket_command_fixture ON ticket_authority_events(ticket_id,event_key);
+  await pool.query(`CREATE UNIQUE INDEX settings_key_fixture ON system_settings(key); CREATE TABLE commercial_purpose_policies(purpose text,policy_version integer,required_edges jsonb,mode text); CREATE UNIQUE INDEX task_command_fixture ON task_authority_events(task_id,event_key); CREATE UNIQUE INDEX ticket_command_fixture ON ticket_authority_events(ticket_id,event_key);
    CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
    CREATE TABLE staff_test_records(source_kind text,source_id text);`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
@@ -268,6 +268,26 @@ if(!process.argv.includes("--child")){
    const allDown=await request("admin","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2");assert.equal(allDown.body.total,4);
    assert.equal((await request("b","GET","/api/deals?processingSignal=unrecognized")).status,400);
    console.log("PASS LB34 actual Pipeline HTTP 507-row boundary, complete declining/idle populations, same-statement totals/stages, two pages, private owners and missing-day exclusion");
+   const {workflowDefinitionPin}=await import('../server/services/workflow-run-lease');
+   const actions=[{type:'create_audit_log',logAction:'fixture_workflow_replay'}];
+   const wid=(await pool.query(`INSERT INTO workflows(name,trigger_type,actions,enabled) VALUES('Replay fixture','manual',$1,true) RETURNING id`,[JSON.stringify(actions)])).rows[0].id;
+   const rid=(await pool.query(`INSERT INTO workflow_runs(workflow_id,status,input_pin,input_context,log) VALUES($1,'failed',$2,'{}','[]') RETURNING id`,[wid,workflowDefinitionPin(actions)])).rows[0].id;
+   assert.equal((await request('a','GET',`/api/operations/workflow-runs/${rid}/replay`)).status,403);
+   assert.equal((await request('admin','PATCH',`/api/operations/workflows/${wid}/owner`,{expectedVersion:1,ownerUserId:'admin'})).status,200);
+   assert.equal((await request('admin','PATCH',`/api/operations/workflows/${wid}/owner`,{expectedVersion:1,ownerUserId:'admin'})).status,409);
+   const wfobs=await import('../server/services/communications/workflow-observation');
+   let observation=(await wfobs.readWorkflowObservations()).get(wid)!;assert.equal(observation.credentials,'not_required');assert.equal(observation.owner,'admin@example.test');assert.equal(observation.heartbeatAt,null);
+   await wfobs.recordWorkflowHeartbeat();observation=(await wfobs.readWorkflowObservations()).get(wid)!;assert.ok(observation.heartbeatAt);
+   const review=await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`);assert.equal(review.body.eligible,true);
+   await pool.query(`UPDATE workflow_runs SET log='[{"step":1,"action":"create_audit_log","status":"failed"}]' WHERE id=$1`,[rid]);
+   assert.equal((await request('admin','POST',`/api/operations/workflow-runs/${rid}/replay`,{fingerprint:review.body.fingerprint,commandId:randomUUID(),confirmed:true})).status,409);
+   const reviewed=await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`),replayCommand={fingerprint:reviewed.body.fingerprint,commandId:randomUUID(),confirmed:true};
+   const replay=await request('admin','POST',`/api/operations/workflow-runs/${rid}/replay`,replayCommand);assert.equal(replay.status,200);assert.equal(replay.body.status,'completed');
+   assert.equal((await request('admin','POST',`/api/operations/workflow-runs/${rid}/replay`,replayCommand)).body.replayed,true);
+   assert.equal(Number((await pool.query(`SELECT count(*) FROM audit_logs WHERE action='fixture_workflow_replay'`)).rows[0].count),1);
+   await pool.query(`UPDATE workflows SET actions='[{"type":"send_ghl_email"}]' WHERE id=$1`,[wid]);
+   assert.equal((await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`)).body.eligible,false);
+   console.log('PASS workflow evidence, staff ownership CAS, agent denial, stale preview, local replay receipt and provider-action exclusion');
    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}
   const {previewAccountImpact,transferAndDeactivate}=await import("../server/services/account-impact");
