@@ -1,6 +1,6 @@
 {
-  "application": "046cfe39330489e2d7af159b4b7c1d380343ce88",
-  "boundary": "Current Q01\u2013Q11,105 records completion and48 master-retention checks independently pass. A fresh default source-browser run uses private manifest TGpn0A, real login/CSRF, one truncated committed response, one analyst review, exact Work/review/request identity, synthetic analysis, saved annual savings, complete/proposal-ready and company archive/restore. Zero exceptions/provider effects. Earlier read/recovery/report/campaign/editor evidence retains its snapshots. Failed/continued harness attempts remain separate. SIGINT teardown of the serve fixture logged a Redis connection-close error after browser success; no fixture processes survive. No production or live provider claim.",
+  "application": "b704800268eee910b7ae3c9240034c2a44dae59c",
+  "boundary": "Independent81-pass adjudication: Finance journey at892251d, four native adopted-cold cases9ab3d70, paired same-release suppression and32 frozen bulk at a39305f/b01b2a0, full source statement\u2192exact Company/account/ticket atb704800. Marketing Air Chrome evidence is worker-executed and independently source/hash/state/visually reviewed; no claim it was personally re-executed. Other prior proofs retain snapshots. Final Operations joined path pending; master Archive/Restore-only requested exception and human guide signoff separately recorded.",
   "files": [
     {
       "path": "communications-current.log",
@@ -101,9 +101,37 @@
     {
       "path": "records-browser/result.json",
       "sha256": "768c60b8601269290bcaadeb9ac6cce2a0100f56c1139dfa9d98d96919d6ad16"
+    },
+    {
+      "path": "finance-journey-current.log",
+      "sha256": "8e5b6e88356c8d2d349f6d7d410844b78bcb0653775d4f20e0157c917462075e"
+    },
+    {
+      "path": "bulk-review-current.log",
+      "sha256": "65c8e27379eadca09ae3e601e58dc73abc77961819a258572cc6665035021fd2"
+    },
+    {
+      "path": "adopted-cold/paired-suppression/runtime.json",
+      "sha256": "6c5784fb947daae5db519b698be2648a69de300415f1268b1bbb4d482a1d80d1"
+    },
+    {
+      "path": "adopted-cold/paired-suppression/test-adopted-cold-provider.ts.log",
+      "sha256": "f0d50c2bd89c2b6b0e95cd21f03dc1084bcc3769795602427c3ed0b18a8fddc8"
+    },
+    {
+      "path": "review-company-current.log",
+      "sha256": "630e87b8c6ecfe0ebf4babe3659a42f8ec0bed78a8583f04edfb21d5b0e8e303"
+    },
+    {
+      "path": "review-company/evidence.json",
+      "sha256": "23cdc048bf1cdeeaa25422b5331837401be38dd18ea61ab40c3787de879332b9"
+    },
+    {
+      "path": "acceptance-exceptions.json",
+      "sha256": "147618a564dd635ef39d15136f01c62ad86725bf11e37ee795d6a18aa34f8b21"
     }
   ],
-  "underlying_combined_application": "897e827",
+  "underlying_combined_application": "5030ecd",
   "captures": [
     {
       "path": "records-browser/captures/committed-response-loss-review.jpg",
@@ -124,6 +152,24 @@
     {
       "path": "records-browser/captures/reviewed-savings-complete.jpg",
       "sha256": "8f8c80396df58e892c087d9b0a806cd6f7daacac52e6d95fd7864d8b06eba318"
+    }
+  ],
+  "reviewedWorkerEvidence": [
+    {
+      "path": "artifacts/communications/followup/marketing-browser/evidence.json",
+      "sha256": "982423df5f3cfd5b7f056e3b232dd0cd61591de0f3a69ae4a4481f1db8ae418d"
+    },
+    {
+      "path": "docs/crm-completion/design-thirteen-area-review-2026-12-23.md",
+      "sha256": "603804885c1ff79d957eba88cbe86b5aae5c49ab6ba483d6e4ddc5e98cf7acf1"
+    },
+    {
+      "path": "docs/crm-completion/evidence/thirteen-area-review-2026-12-23/area-entry-checks.json",
+      "sha256": "c132141928d5263072ecf2a4fa95c7d7f717ed72d4f4535ce0befb7182b460da"
+    },
+    {
+      "path": "docs/crm-completion/evidence/thirteen-area-review-2026-12-23/focused-interactions.json",
+      "sha256": "3e9298b0274e8cde2a2a406c9b1cdab4d66d8128ae61131a59d9cb67ded48561"
     }
   ]
 }
