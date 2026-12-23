@@ -145,6 +145,10 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
     const screenshot=async(name:string)=>{
       assert.match(name,/^[a-z0-9-]+$/i);
       if(options.reviewCapture){
+        // CDP can omit loadingFailed for a request discarded by a full
+        // document replacement. Only the current document can affect this shot.
+        const loader=(await call("Page.getFrameTree")).frameTree.frame.loaderId;
+        const outstanding=()=>[...inFlight].filter(id=>requestRows.get(id)?.documentId===loader);
         const deadline=Date.now()+15000;
         let stableSince=0;
         for(;;){
@@ -152,13 +156,13 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
             const moving=document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime));
             return {...audit,moving,ready:document.readyState==='complete'&&document.fonts.status==='loaded'&&document.styleSheets.length>0};
           })()`);
-          if(!state.ready||state.moving||state.loading||inFlight.size)stableSince=0;
+          if(!state.ready||state.moving||state.loading||outstanding().length)stableSince=0;
           else if(!stableSince)stableSince=Date.now();
           else if(Date.now()-stableSince>=350){
             assert.deepEqual(state.errors,[],name+": visible read failure");
             break;
           }
-          assert.ok(Date.now()<deadline,name+": unsettled capture "+JSON.stringify({...state,pending:inFlight.size}));
+          assert.ok(Date.now()<deadline,name+": unsettled capture "+JSON.stringify({...state,pending:outstanding().map(id=>requestRows.get(id)?.url.split("?")[0])}));
           await new Promise(resolve=>setTimeout(resolve,100));
         }
       }
