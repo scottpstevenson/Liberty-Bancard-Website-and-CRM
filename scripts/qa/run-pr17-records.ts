@@ -7,6 +7,9 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 const serve=false;
+const testCase=process.argv.find(a=>a.startsWith('--case='))?.slice(7)??'contacts';
+const testScript=({contacts:'scripts/qa/test-pr17-contact-edits.ts',wizard:'scripts/qa/test-pr17-wizard-archive.ts'} as Record<string,string>)[testCase];
+if(!testScript)throw Error('Unknown records test case');
 const directory=await mkdtemp('/tmp/crm-records-browser-');
 const cluster=await launchLocalPostgres16();let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;
 const admin=new pg.Client({host:cluster.socket.realpath,port:cluster.port,user:os.userInfo().username,database:'postgres'});
@@ -28,7 +31,7 @@ try{
  try{for(const migration of ['migrations/0442_master_record_retention.sql','migrations/0443_master_record_trash.sql','migrations/0447_contact_edit_version.sql'])await local.query(await readFile(migration,'utf8'))}finally{await local.end()}
  Object.assign(env,{RECORDS_BROWSER_FIXTURE_DIRECTORY:directory,RECORDS_BROWSER_FIXTURE_MODE:serve?'serve':'smoke'});
  console.log('Private records browser fixture output: '+directory);
- child=spawn(process.execPath,['--import','tsx','scripts/qa/test-pr17-contact-edits.ts'],{env,stdio:['ignore','pipe','pipe']});
+ child=spawn(process.execPath,['--import','tsx',testScript],{env,stdio:['ignore','pipe','pipe']});
  let log='';child.stdout?.on('data',b=>{const s=String(b);log+=s;process.stdout.write(s)});child.stderr?.on('data',b=>{const s=String(b);log+=s;process.stderr.write(s)});
  const terminate=()=>child?.kill('SIGTERM');process.once('SIGINT',terminate);process.once('SIGTERM',terminate);
  const code=await new Promise<number>((resolve,reject)=>{child!.on('exit',c=>resolve(c??1));child!.on('error',reject)});

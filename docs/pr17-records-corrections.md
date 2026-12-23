@@ -11,3 +11,9 @@ Updated the shared API type, update hook, ContactDetail and Contacts quick/bulk 
 Behavioral regression: `tsx scripts/qa/run-pr17-records.ts` creates its own disposable database/Redis namespace with providers blocked. Before: missing-version assertion failed (200 instead of 400). After: eight actual HTTP/PostgreSQL assertions passed, including concurrent same-version writes (one 200, one 409), winner preservation and former-owner refusal. Twelve changed modules transpiled without syntax diagnostics; this is not centralized semantic TypeScript or full CI. Logs remain disposable and untracked.
 
 Status: implemented and focused checks passed. Full shared-editor consolidation and field history are tracked under the later assigned Records findings; centralized checks remain pending.
+
+## 11 — Wizard test-contact cleanup
+
+Confirmed a hard delete that removed provenance before deleting the contact. Replaced it with a locked, labelled-contact check and the existing audited local archive command; retries retain the contact, messages and source history. The wizard button/toasts now say Archive. Before: the behavioral assertion found no archived receipt. After: eight real HTTP/PostgreSQL assertions passed, including retained restricted message history, repeated cleanup and role/untagged-contact denial. An initial fixture setup used an unsupported classification; that setup was corrected before the failing product regression was established.
+
+Status: implemented; focused checks passed.
