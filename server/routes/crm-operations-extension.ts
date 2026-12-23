@@ -1,3 +1,5 @@
+import {registerOperationsServiceQueue} from "./operations-service-queue";
+import {registerOperationsServiceBulk} from "./operations-service-bulk";
 import {registerOperationsDirectories} from "./operations-directories";
 import {registerAttributionOccurrences} from "./attribution-occurrences";
 import {registerOperationsWorkflows} from "./operations-workflows";
@@ -23,6 +25,6 @@ export function registerCrmOperationsExtension(app:Express){
    bindWorkActor(req.user,actor,version);next();
   }catch(e){operationsFailure(res,e)}
  });
- registerOperationsDirectories(app);registerDepartmentReports(app);registerFinanceReview(app);registerOperationsService(app);
+ registerOperationsServiceQueue(app);registerOperationsServiceBulk(app);registerOperationsDirectories(app);registerDepartmentReports(app);registerFinanceReview(app);registerOperationsService(app);
  registerAttributionOccurrences(app);registerOperationsWorkflows(app);registerOperationsPartners(app);registerOperationsAdmin(app);registerOperationsRecovery(app);
 }
