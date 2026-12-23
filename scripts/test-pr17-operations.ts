@@ -45,7 +45,7 @@ try{
   const p=await h.request('manager','POST','/api/work-trash/preview',b,true);assert.equal(p.status,200);const gone=await h.request('manager','POST','/api/work-trash/confirm',{...b,fingerprint:p.body.fingerprint,commandId:(await import('node:crypto')).randomUUID(),confirmed:true},true);assert.equal(gone.status,200);
   const clear=await h.request('manager','POST','/api/lead-ops/clear-sla-tasks',{},true);assert.equal(clear.status,200,JSON.stringify(clear.body));assert.equal(clear.body.cleared,1);
   const active=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[0].id]))[0],trashed=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(active.authority_state,'cancelled');assert.equal(trashed.authority_state,'open');assert.equal(trashed.authority_fence,1);assert.ok(trashed.deleted_at);
-  const {storage}=await import('../server/storage');await storage.bulkAssignTasks(rows.map(r=>r.id),h.email('agent'));const after=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(after.assigned_to,trashed.assigned_to);assert.equal(after.authority_fence,trashed.authority_fence);
+  const {storage}=await import('../server/storage');await assert.rejects(()=>storage.bulkAssignTasks(rows.map(r=>r.id),h.email('agent')),/Assignee does not own/);await storage.bulkAssignTasks(rows.map(r=>r.id),h.email('manager'));const after=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(after.assigned_to,trashed.assigned_to);assert.equal(after.authority_fence,trashed.authority_fence);
  }
  if(selected==='12'){
   await sql(`INSERT INTO deals(name,owner,stage,pipeline,record_class,mid) SELECT 'Synthetic page '||i,$1,'New Lead','sales','production','MID'||i FROM generate_series(1,100)i`,[h.email('manager')]);
