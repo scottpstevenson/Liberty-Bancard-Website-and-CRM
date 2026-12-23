@@ -33,6 +33,7 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/notifications")).registerNotificationsRoutes(app);
   (await import("../../server/routes/training")).registerTrainingRoutes(app);
   (await import("../../server/routes/inbox")).registerInboxRoutes(app);
+  await (await import("../qa/communications-mailbox-fixture")).registerCommunicationsMailboxFixture(app);
   (await import("../../server/routes/residuals")).registerResidualsRoutes(app);
   (await import("../../server/routes/statement-review")).registerStatementReviewRoutes(app);
   (await import("../../server/routes/toolkit")).registerToolkitRoutes(app);
