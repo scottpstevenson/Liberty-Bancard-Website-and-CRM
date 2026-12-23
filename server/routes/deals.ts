@@ -59,7 +59,7 @@ export function registerDealsRoutes(app: Express) {
       const values:unknown[]=[];
       const predicate=dealReadPredicate(req.user as any,{pipeline:"sales",includeArchived:req.query.archived==="true"},values);
       const {pool}=await import("../db");
-      const result=await pool.query(`SELECT DISTINCT lower(d.owner) AS owner FROM deals d
+      const result=await pool.query(`SELECT DISTINCT lower(trim(d.owner)) AS owner FROM deals d
         LEFT JOIN contacts c ON c.id=d.contact_id WHERE ${predicate} AND nullif(trim(d.owner),'') IS NOT NULL ORDER BY owner`,values);
       res.set("Cache-Control","no-store").json(result.rows.map(row=>row.owner));
     }catch(error){serverError(res,error)}

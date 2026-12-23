@@ -105,6 +105,17 @@ try{
   assert.deepEqual((await assign(assignPayload)).body,moved.body);
   assert.equal((await one("select count(*)::int as n from audit_logs where action='deal_updated' and entity_id=any($1)",[chosenDeals.map(d=>d.id)])).n,2);
   console.log("PASS atomic deal reassignment, stale selection rollback and idempotent receipt");
+  const legacyOwner="former.rep@example.test";
+  const legacyDeals=(await h.pool.query("insert into deals(name,owner,pipeline,record_class) values ('Northport', $1,'sales','production'),('Southport',$2,'sales','production'),('Waiting for assignment','  ','sales','production'),('Private QA','hidden@example.test','sales','test') returning id",[legacyOwner," "+legacyOwner.toUpperCase()+" "])).rows;
+  const choices=(await read("manager","/api/pipeline-owner-options")).body;
+  assert.equal(choices.filter((o:string)=>o===legacyOwner).length,1);
+  assert.ok(!choices.includes("hidden@example.test")&&!choices.includes(""));
+  const listPath="/api/deals?pipeline=sales&assignedTo="+encodeURIComponent(legacyOwner);
+  const filteredDeals=(await read("manager",listPath)).body.data;
+  assert.deepEqual(filteredDeals.map((r:any)=>r.id).sort(),legacyDeals.slice(0,2).map(r=>r.id).sort());
+  assert.equal((await read("agent",listPath)).body.data.length,0);
+  assert.ok((await read("admin","/api/deals?pipeline=sales&unassigned=true")).body.data.some((d:any)=>d.id===legacyDeals[2].id));
+  console.log("PASS current owner options include legacy addresses, deduplicate case and whitespace, isolate reps and include blank owners in unassigned");
   assert.equal((await h.request("manager","PATCH","/api/agents/"+agent.id,{expectedUpdatedAt:new Date(linkedAgent.updated_at).toISOString(),email:h.email("other")})).status,409);
   await one("update users set agent_id='conflict' where id=$1",[h.userId("agent")]);
   assert.ok((await read("manager","/api/agents/readiness")).body.find((r:any)=>r.agentId===agent.id).reasons.includes("login_conflict"));

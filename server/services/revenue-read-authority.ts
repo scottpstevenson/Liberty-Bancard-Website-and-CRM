@@ -204,7 +204,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   }
   if(filters.assignedTo) {
     values.push(filters.assignedTo);
-    where.push(`LOWER(${alias}.owner)=LOWER($${values.length})`);
+    where.push(`LOWER(trim(${alias}.owner))=LOWER(trim($${values.length}))`);
   }
   if(filters.offerPath) {
     values.push(filters.offerPath);
@@ -213,7 +213,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   if(filters.noFollowUp)where.push(`${alias}.next_follow_up IS NULL`);
   if(filters.followUpFrom) { values.push(filters.followUpFrom); where.push(`${alias}.next_follow_up >= $${values.length}::timestamptz`); }
   if(filters.followUpTo) { values.push(filters.followUpTo); where.push(`${alias}.next_follow_up < $${values.length}::timestamptz`); }
-  if(filters.unassigned)where.push(`${alias}.owner IS NULL`);
+  if(filters.unassigned)where.push(`nullif(trim(${alias}.owner),'') IS NULL`);
   // Same population as the Today "New leads in the last 7 days" figure (/api/kpi/summary newLeads7d).
   if(filters.wonLast30Days)where.push(`${alias}.stage='Closed Won' AND ${alias}.closed_at >= NOW() - INTERVAL '30 days'`);
   if(filters.createdLast7Days)where.push(`${alias}.created_at >= NOW() - INTERVAL '7 days'`);
