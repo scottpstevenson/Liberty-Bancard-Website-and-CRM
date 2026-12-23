@@ -6,6 +6,6 @@ export function confirmedCount(value:unknown, failed=false):number|null {
 export function attentionTitle(notifications:number|null, sms:number|null) {
   const labels:string[]=[];
   if (notifications) labels.push(notifications+" unread notification"+(notifications===1?"":"s"));
-  if (sms) labels.push(sms+" unread SMS thread"+(sms===1?"":"s"));
+  if (sms) labels.push(sms+" unread message"+(sms===1?"":"s"));
   return [...labels,"Liberty Bancard"].join(" · ");
 }

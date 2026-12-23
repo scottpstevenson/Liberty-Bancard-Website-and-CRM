@@ -444,24 +444,16 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     };
   }, []);
 
-  // Observe the same actor-scoped pages as the SMS drill-through. Never present a provider-wide message sum as a thread count.
-  const sms=useCrmInfiniteQuery<ReturnType<typeof decodeInboxSourcePage>>({
-    queryKey:["/api/inbox/items",{channel:"sms",filter:"unread",limit:60}],
-    initialPageParam:null,staleTime:30000,
-    enabled:isPrivileged && location==="/dashboard/comms-hub",
-    queryFn:async({pageParam,signal})=>{
-      const params=new URLSearchParams({channel:"sms",filter:"unread",limit:"60"});
-      if(typeof pageParam==="string" && pageParam)params.set("cursor",pageParam);
-      const body=await (await readInbox("GET","/api/inbox/items?"+params,undefined,undefined,signal)).json();
-      decodeInboxSourcePage(body);
+  // One exact stored population, shared with the Inbox drill-through on every employee workspace.
+  const inboxAttention=useQuery<{count:number;href:string}>({
+    queryKey:['/api/inbox/count?channel=all&filter=unread'],
+    queryFn:async({signal})=>{
+      const body=await(await readInbox('GET','/api/inbox/count?channel=all&filter=unread',undefined,undefined,signal)).json();
+      if(!Number.isSafeInteger(body.count)||body.count<0||typeof body.href!=='string'||!body.href.startsWith('/dashboard/comms-hub?'))throw Error('Unread message count unavailable');
       return body;
-    },
-    getNextPageParam:page=>page.nextCursor||undefined,
+    },enabled:['admin','manager','agent'].includes(role),staleTime:30000,refetchInterval:60000,
   });
-  const smsPages=sms.data?.pages;
-  const smsUnreadCount=isPrivileged && location==="/dashboard/comms-hub" && !sms.isError &&
-    smsPages?.at(-1)?.complete && smsPages.every(page=>page.sourceStatus.every(source=>source.status==="ok"))
-    ? smsPages.reduce((count,page)=>count+page.items.length,0) : null;
+  const smsUnreadCount=inboxAttention.isError?null:inboxAttention.data?.count??null;
 
   const { data: pendingAppsData, isError: pendingAppsDataFailed } = useQuery<{ count: number }>({
     queryKey: ["/api/merchant-applications/pending-count"],
@@ -762,7 +754,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </SidebarHeader>
 
           <SidebarContent>
-            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount}/> : (
+            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount} inboxLoading={inboxAttention.isLoading} inboxHref={inboxAttention.data?.href??"/dashboard/comms-hub?channel=all&filter=unread"}/> : (
               <>
                 {renderGroup("MERCHANT OPS", merchantOpsItems)}
                 {renderResourcesGroup()}
