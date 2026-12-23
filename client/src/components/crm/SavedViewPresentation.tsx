@@ -1,3 +1,4 @@
+import {StaffTable} from "./StaffTable";
 import {Children,cloneElement,isValidElement,type ReactNode,type ComponentProps} from 'react';
 import {Table,TableRow,TableHead} from '@/components/ui/table';
 import {CrmDataTable} from './CrmPresentation';
@@ -26,7 +27,7 @@ export function projectSavedTable(node:ReactNode,entity:string,columns:string[],
 }
 export function SavedViewTable({entity,native=false,children,...props}:ComponentProps<typeof Table>&{entity:string;native?:boolean}){
  const layout=useSavedViewLayout(entity),content=Children.map(children,child=>projectSavedTable(child,entity,layout.columns,layout.sorts));
- return native?<table {...props}>{content}</table>:<Table {...props}>{content}</Table>;
+ return native?<table {...props}>{content}</table>:<StaffTable {...props}>{content}</StaffTable>;
 }
 export function SavedContactsTable(props:ComponentProps<typeof CrmDataTable<any>>){
  const layout=useSavedViewLayout('contact'),indices=savedColumnIndices('contact',layout.columns);
