@@ -2261,7 +2261,6 @@ export default function LeadOpsCenter() {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry:false,
-    refetchInterval:query=>query.state.status!=='error'&&isPreparingLeadHealth(query.state.data)?1500:false,
   });
 
   const freeLaneHealthQuery = useCrmQuery<any>({
@@ -2760,12 +2759,12 @@ export default function LeadOpsCenter() {
               }
             </div>
             <span className="text-[10px] text-muted-foreground">
-              Refreshes on entry; status checks while preparing
+              Refreshes on entry or explicit request
             </span>
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          {healthPending&&!healthQuery.isError&&<p role="status" data-testid="health-snapshot-preparing" className="mb-3 text-sm text-muted-foreground">Preparing the health snapshot. No counters are assumed while the read completes.</p>}
+          {healthPending&&!healthQuery.isError&&<p role="status" data-testid="health-snapshot-preparing" className="mb-3 text-sm text-muted-foreground">Preparing the health snapshot. No counters are assumed while the read completes. <Button variant="outline" disabled={healthQuery.isFetching} onClick={()=>void healthQuery.refetch()}>Check snapshot</Button></p>}
           {healthQuery.isError&&<p role="alert" className="mb-3 text-sm">Health snapshot unavailable. <Button variant="outline" onClick={()=>void healthQuery.refetch()}>Retry health</Button></p>}
           {healthQuery.isLoading||(healthPending&&!healthQuery.isError) ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
