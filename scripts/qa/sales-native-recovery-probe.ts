@@ -6,11 +6,11 @@ export async function probeNativeRecovery(h:any,contactId:number){
  const {listSalesInbox}=await import('../../server/services/sales-inbox-mailbox');
  const {nativeWorkFilters}=await import('../../shared/native-mailbox-work');
  const account='sales@meetlibertybancard.com',key='sfpSalesImap:local-'+randomUUID();
- let fail=false,validity=111,highWater=1;
+ let fail=false,validity=111,highWater=1;const historyQueries:any[]=[];
  const reads:string[]=[];
  const fake:any={connect:async()=>{if(fail)throw Error('Local IMAP outage');},close:()=>{},list:async()=>[],
   getMailboxLock:async(path:string,options:any)=>{assert.equal(options.readOnly,true);fake.mailbox={uidValidity:BigInt(validity),uidNext:highWater+1};return {release:()=>{}};},
-  search:async(query:any)=>{if(query.body)return [];reads.push(query.uid);const [from,to]=query.uid.split(':').map(Number);return Array.from({length:highWater},(_,i)=>i+1).filter(id=>id>=from&&id<=to);},
+  search:async(query:any)=>{if(query.body)return [];reads.push(query.uid);historyQueries.push(query);const [from,to]=query.uid.split(':').map(Number);return Array.from({length:highWater},(_,i)=>i+1).filter(id=>id>=from&&id<=to);},
   fetchAll:async(uids:number[])=>uids.map(uid=>({uid,seq:uid,flags:new Set(),internalDate:new Date('2026-12-23T10:00:00Z'),envelope:{from:[{address:'unmatched@example.test'}],subject:'Retained metadata',messageId:'<sales-'+uid+'@example.test>'},headers:Buffer.from('From: unmatched@example.test\r\nMessage-ID: <sales-'+uid+'@example.test>\r\nSubject: Retained metadata\r\n'),bodyStructure:{type:'text/plain'}})),
  };
  const deps={config:()=>({host:'local.fixture.test',account,pass:'unused-local-fixture',key}),client:()=>fake};
@@ -27,7 +27,26 @@ export async function probeNativeRecovery(h:any,contactId:number){
  const scoped=await listSalesInbox('',undefined,'inbox','all',{filter:nativeWorkFilters.parse({owner:'me',company:'unmatched'}),actorId:h.userId('admin')},deps);assert.equal(scoped.items.length,0);
  validity=222;await pollSalesImapOnce(deps);
  assert.equal(Number((await one("SELECT count(*) n FROM crm_communication_receipts WHERE source='sales' AND account_id=$1 AND provider_event_id LIKE 'imap:%'",[account])).n),4);
- console.log('PASS AC03 / LB-UX-48,52 Sales: actual poll owner retains unmatched metadata before cursor, outage preserves UID, restart reads only next UID, replay is stable, UIDVALIDITY reset retains separate native IDs; actual list applies unread/work/company filters without sender inference. Recovery remains the native 14-day window.');
+ const {requestSalesMetadataRecovery}=await import('../../server/services/communications/sales-recovery-command');
+ const user=await one('SELECT id,auth_epoch,account_version FROM users WHERE id=$1',[h.userId('admin')]);
+ const actor={id:user.id,authEpoch:user.auth_epoch,accountVersion:user.account_version};
+ const accountState=await one("SELECT version FROM crm_communication_accounts WHERE source='sales' AND account_id=$1",[account]);
+ const command={accountId:account,expectedVersion:accountState.version,commandId:randomUUID(),confirm:'RECOVER ALL SALES METADATA'};
+ let entered!:()=>void,release!:()=>void;
+ const started=new Promise<void>(r=>entered=r),blocked=new Promise<void>(r=>release=r);
+ fake.connect=async()=>{entered();await blocked;};
+ const reading=pollSalesImapOnce(deps);await started;
+ await assert.rejects(()=>requestSalesMetadataRecovery(actor,command,deps.config),/NATIVE_READER_LEASED_ELSEWHERE/);
+ release();assert.equal((await reading).status,'polled');fake.connect=async()=>{};
+ const requested=await requestSalesMetadataRecovery(actor,command,deps.config);assert.equal(requested.sendingAuthorized,false);
+ assert.equal((await requestSalesMetadataRecovery(actor,command,deps.config)).replayed,true);
+ await assert.rejects(()=>requestSalesMetadataRecovery({...actor,id:h.userId('agent')},{...command,commandId:randomUUID()},deps.config));
+ await pollSalesImapOnce(deps);
+ assert.equal(historyQueries.at(-1).since,undefined,'explicit full metadata recovery has no 14-day cutoff');
+ state=(await one('SELECT value FROM system_settings WHERE key=$1',[key])).value;assert.equal(state.historyScope,'all_metadata');assert.equal(state.caughtUp,true);assert.equal(state.fullRecovery,false);
+ assert.equal(Number((await one("SELECT count(*) n FROM crm_communication_receipts WHERE source='sales' AND account_id=$1 AND provider_event_id LIKE 'imap:%'",[account])).n),4,'full scan replays native identities without copies');
+ console.log('PASS Sales full historical recovery: current admin request and identical replay are durable; foreign actor refused; actual bounded reader removes date cutoff only after explicit source-scoped request and replays retained IDs once, with no sending authority.');
+ console.log('PASS AC03 / LB-UX-48,52 Sales: actual poll owner retains unmatched metadata before cursor, outage preserves UID, restart reads only next UID, replay is stable, UIDVALIDITY reset retains separate native IDs; actual list applies unread/work/company filters without sender inference. Default recovery stays 14 days until the explicit full-history request.');
  const receipt=await import('../../server/services/ghl-webhook-receipts');
  const effects=await import('../../server/services/ghl-webhook-effects');
  const {recordInboundEventInTx}=await import('../../server/services/communication-events');
