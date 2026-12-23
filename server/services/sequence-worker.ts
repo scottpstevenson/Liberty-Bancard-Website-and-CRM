@@ -1881,12 +1881,13 @@ export async function processSequenceEnrollments(
                   }
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                   const sendSequenceEmail = sequenceTransport(needsSfpColdSmtp);
+                  const dispatchContactId = enrollment.contactId;
                   const deliver=()=>sendSequenceEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,
                     html: trackedEmailBody(),
                     category: "cold_outreach",
-                    contactId: enrollment.contactId,
+                    contactId: dispatchContactId,
                     unsubscribeUrl,
                     unsubscribeMailto: needsSfpColdSmtp ? sfpContext.agentEmail : resolvePolicy("cold_outreach").replyTo,
                     ...(phase7Experiment ? { phase7Attempt: { idempotencyKey: emailIdemKey } } : {}),
