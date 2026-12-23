@@ -81,10 +81,9 @@ export async function runNationalProof(){
  const {processValidationIntent,EMAIL_VALIDATION_POLICY_VERSION}=await import("./provider-readiness-control");
  if(!(await getSfpProviderReadiness("zerobounce")).ready) throw Error("PROVIDER_HELD");
  if(!await (await import("./cro03/south-florida-prospecting")).isSfpValidationPromotionEnabled()) throw Error("PROMOTION_HELD");
- const response=await fetch("https://api.zerobounce.net/v2/getcredits",{method:"POST",
-   body:new URLSearchParams({api_key:process.env.ZEROBOUNCE_API_KEY!}),signal:AbortSignal.timeout(8000)});
- const balance=await response.json();
- if(!response.ok || !(Number(balance.Credits??balance.credits)>=25)) throw Error("CREDITS_HELD");
+ const {readZeroBounceCredits}=await import('./sdr/zerobounce');
+ const credits=await readZeroBounceCredits(process.env.ZEROBOUNCE_API_KEY??'');
+ if(credits===null || credits<25) throw Error("CREDITS_HELD");
  const ids=await db.transaction(async tx=>{
    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${proofPurpose}))`);
    await lockCurrentSfpRuntimeOwner(tx);
