@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {sortSavedRows} from "@shared/saved-view-presentation";
@@ -661,6 +662,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
 
       {selectedTaskIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="tasks-bulk-bar">
+          <RecordChangeActions kind="task" ids={Array.from(selectedTaskIds)} onChanged={()=>setSelectedTaskIds(new Set())}/>
           <span className="text-sm text-muted-foreground" data-testid="text-tasks-selected-count">
             {selectedTaskIds.size} of {filteredTasks.length} shown selected
           </span>

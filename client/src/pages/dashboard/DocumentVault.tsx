@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState,useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {useCrmQuery as useQuery,useCrmActorIdentity} from "@/hooks/use-crm-query";
@@ -76,19 +77,10 @@ export default function DocumentVault() {
   const [recordScope,setRecordScope]=useState<"production"|"all">("production");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [deleteTarget, setDeleteTarget] = useState<Document | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isBulkDownloading, setIsBulkDownloading] = useState(false);
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
-  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
-  const [bulkDeleteResult, setBulkDeleteResult] = useState<{
-    attempted: number;
-    succeeded: { id: number; filename?: string }[];
-    failed: { id: number; filename?: string; reason: string }[];
-  } | null>(null);
-
   const actorIdentity=useCrmActorIdentity();
-  useEffect(()=>{setSelectedIds(new Set());setDeleteTarget(null);setShowBulkDeleteConfirm(false);setBulkDeleteResult(null);},[actorIdentity]);
+  useEffect(()=>{setSelectedIds(new Set());},[actorIdentity]);
   const { data: docs = [], isLoading: docsLoading,isError:docsError,error:docsReadError,refetch:retryDocuments } = useQuery<Document[]>({
     queryKey: ["/api/merchant-documents", categoryFilter, statusFilter,recordScope],
     queryFn: async ({signal}) => {
@@ -131,21 +123,6 @@ export default function DocumentVault() {
     );
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async (id: number) => {
-      if(docsLoading||docsError||!docs.some(doc=>doc.id===id))throw new Error("Current document read required");
-      await apiRequest("DELETE", `/api/merchant-documents/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
-      setDeleteTarget(null);
-      toast({ title: "Document deleted" });
-    },
-    onError: () => {
-      toast({ title: "Failed to delete document", variant: "destructive" });
-    },
-  });
-
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: number; status: string }) => {
       if(docsLoading||docsError||!docs.some(doc=>doc.id===id))throw new Error("Current document read required");
@@ -183,50 +160,6 @@ export default function DocumentVault() {
       else next.add(id);
       return next;
     });
-  }
-
-  async function handleBulkDelete() {
-    if(docsLoading||docsError||Array.from(selectedIds).some(id=>!docs.some(doc=>doc.id===id))){
-      toast({title:"Current document read required",variant:"destructive"});return;
-    }
-    const ids = Array.from(selectedIds);
-    if (!ids.length) return;
-    setIsBulkDeleting(true);
-    setShowBulkDeleteConfirm(false);
-    try {
-      const csrfToken = getCsrfToken();
-      const res = await fetch("/api/documents/bulk-delete", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
-        },
-        credentials: "include",
-        body: JSON.stringify({ ids }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!data || typeof data.attempted !== "number") {
-        throw new Error(data?.message || "Bulk delete failed");
-      }
-      setBulkDeleteResult(data);
-      queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
-      setSelectedIds(new Set());
-      if (data.failed.length === 0) {
-        toast({ title: `Deleted ${data.succeeded.length} document${data.succeeded.length !== 1 ? "s" : ""}` });
-      } else if (data.succeeded.length === 0) {
-        toast({ title: "Bulk delete failed", description: `All ${data.failed.length} document(s) failed to delete`, variant: "destructive" });
-      } else {
-        toast({
-          title: "Bulk delete partially completed",
-          description: `${data.succeeded.length} succeeded, ${data.failed.length} failed`,
-          variant: "destructive",
-        });
-      }
-    } catch (err: any) {
-      toast({ title: "Bulk delete failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsBulkDeleting(false);
-    }
   }
 
   async function handleBulkDownload() {
@@ -286,19 +219,7 @@ export default function DocumentVault() {
                 {isBulkDownloading ? "Downloading..." : `Download ${selectedIds.size} as ZIP`}
               </Button>
             )}
-            {selectedIds.size > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                onClick={() => setShowBulkDeleteConfirm(true)}
-                disabled={isBulkDeleting}
-                data-testid="button-bulk-delete"
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                {isBulkDeleting ? "Deleting..." : `Delete ${selectedIds.size} selected`}
-              </Button>
-            )}
+            {selectedIds.size>0&&<RecordChangeActions kind="document" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>}
             <div className="text-sm text-muted-foreground" data-testid="text-doc-count">
               {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} returned document${docs.length!==1?"s":""} in category/status scope`}
             </div>
@@ -566,16 +487,8 @@ export default function DocumentVault() {
                       >
                         <Download className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 hover:text-destructive"
-                        onClick={() => setDeleteTarget(doc)}
-                        aria-label={`Delete ${doc.fileName}`}
-                        data-testid={`button-delete-doc-${doc.id}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      <RecordChangeActions kind="document" ids={[doc.id]}/>
+
                     </div>
                   </div>
                 );
@@ -585,90 +498,7 @@ export default function DocumentVault() {
         </Card>
       )}
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
-        <DialogContent data-testid="dialog-confirm-delete">
-          <DialogHeader>
-            <DialogTitle>Delete Document</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Are you sure you want to permanently delete{" "}
-            <span className="font-medium text-foreground">{deleteTarget?.fileName}</span>?
-            This action cannot be undone.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)} data-testid="button-cancel-delete">
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
-              disabled={deleteMutation.isPending}
-              data-testid="button-confirm-delete"
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Bulk Delete Confirmation Dialog */}
-      <Dialog open={showBulkDeleteConfirm} onOpenChange={setShowBulkDeleteConfirm}>
-        <DialogContent data-testid="dialog-confirm-bulk-delete">
-          <DialogHeader>
-            <DialogTitle>Delete {selectedIds.size} Document{selectedIds.size !== 1 ? "s" : ""}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Are you sure you want to permanently delete {selectedIds.size} selected document{selectedIds.size !== 1 ? "s" : ""}?
-            Each document will be deleted independently — if some fail, the rest will still be removed. This action cannot be undone.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowBulkDeleteConfirm(false)} data-testid="button-cancel-bulk-delete">
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleBulkDelete}
-              disabled={isBulkDeleting}
-              data-testid="button-confirm-bulk-delete"
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Bulk Delete Results Dialog */}
-      <Dialog open={!!bulkDeleteResult} onOpenChange={open => !open && setBulkDeleteResult(null)}>
-        <DialogContent data-testid="dialog-bulk-delete-result">
-          <DialogHeader>
-            <DialogTitle>Bulk Delete Results</DialogTitle>
-          </DialogHeader>
-          {bulkDeleteResult && (
-            <div className="space-y-3 text-sm" data-testid="text-bulk-delete-summary">
-              <p>
-                Attempted: <span className="font-medium">{bulkDeleteResult.attempted}</span>{" "}
-                &middot; Succeeded: <span className="font-medium text-green-700 dark:text-green-400">{bulkDeleteResult.succeeded.length}</span>{" "}
-                &middot; Failed: <span className="font-medium text-red-700 dark:text-red-400">{bulkDeleteResult.failed.length}</span>
-              </p>
-              {bulkDeleteResult.failed.length > 0 && (
-                <div className="space-y-1 max-h-48 overflow-y-auto">
-                  {bulkDeleteResult.failed.map(f => (
-                    <div key={f.id} className="text-xs text-muted-foreground" data-testid={`text-bulk-delete-failure-${f.id}`}>
-                      {f.filename || `Document #${f.id}`}: {f.reason}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <DialogFooter>
-            <Button onClick={() => setBulkDeleteResult(null)} data-testid="button-close-bulk-delete-result">
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <p className="text-xs text-muted-foreground">Documents are retained evidence. Archive through Edit record → Retention status. Restore returns the file to pending review and preserves its original bytes and links.</p>
     </CrmPage>
   );
 }

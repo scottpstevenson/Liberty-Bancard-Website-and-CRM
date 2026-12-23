@@ -1,3 +1,4 @@
+import {statementReviewProgress} from '@shared/statement-review-progress';
 import {useMutation} from '@tanstack/react-query';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
@@ -6,7 +7,7 @@ export function IntakeStatementReview({evidence,onCreated}:{evidence:TaskEvidenc
  const file=evidence.file;
  const create=useMutation({mutationFn:()=>apiRequest('POST','/api/statement-reviews',{documentId:file!.documentId,createCommandKey:`intake:${evidence.request!.requestReceipt}:review:${file!.documentId}`}),onSuccess:onCreated});
  if(evidence.request?.sourceType!=='statement_upload')return null;
- const status=file?.state!=='retained'?'Needs usable file':file.review.state==='none'?'Ready for analyst assignment':file.review.status==='in_review'?'In review':['reviewed','follow_up_sent','complete'].includes(file.review.status??'')?'Reviewed':'Received';
+ const status=statementReviewProgress(file).label;
  return <section className="rounded-lg border p-4 space-y-3"><h3 className="font-semibold">Statement review · {status}</h3>
  <p className="text-sm">{file?.fileName||'Retained file not available'}{file?.fileSize?` · ${file.fileSize.toLocaleString()} bytes`:''}</p>
  <p className="text-sm">Analyst: {file?.review.analystName||'Needs authorized assignment'}</p>

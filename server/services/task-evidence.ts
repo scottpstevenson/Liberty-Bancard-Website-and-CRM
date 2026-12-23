@@ -1,3 +1,4 @@
+import {proposalReady} from '../../shared/statement-review-progress';
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { documents, inboundRequests, inboundRequestWorkLinks, statementReviews } from "@shared/schema";
 import type { TaskEvidence, TaskEvidenceFile } from "@shared/task-evidence";
@@ -86,11 +87,11 @@ async function readFile(request: typeof inboundRequests.$inferSelect): Promise<T
       return { state: "missing", documentId, fileName: null, fileSize: null, mimeType: null,
         review: { state: "none", reviewId: null, status: null }, analysis: occurrence.analysis };
     }
-    const reviews = await db.select({ id: statementReviews.id, status: statementReviews.status,analystName:statementReviews.analystName })
+    const reviews = await db.select({ id: statementReviews.id, status: statementReviews.status,analystName:statementReviews.analystName,analystId:statementReviews.analystId,documentId:statementReviews.documentId,reviewedAt:statementReviews.reviewedAt,savingsEvidence:statementReviews.savingsEvidence })
       .from(statementReviews).where(inArray(statementReviews.documentId, [documentId]));
     const review = reviews.length === 0 ? { state: "none" as const, reviewId: null, status: null }
       : reviews.length > 1 ? { state: "ambiguous" as const, reviewId: null, status: null }
-        : { state: "present" as const, reviewId: reviews[0].id, status: reviews[0].status ?? null,analystName:reviews[0].analystName ?? null };
+        : { state: "present" as const, reviewId: reviews[0].id, status: reviews[0].status ?? null,analystName:reviews[0].analystName ?? null,proposalReady:proposalReady(reviews[0]) };
     return {
       state: "retained", documentId, fileName: document.fileName, fileSize: document.fileSize ?? null,
       mimeType: document.mimeType ?? null, review, analysis: occurrence.analysis,

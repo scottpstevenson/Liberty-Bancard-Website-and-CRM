@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
@@ -1395,6 +1396,7 @@ export default function Contacts() {
           <Button size="sm" onClick={() => openBulkDialog("sms")} data-testid="button-bulk-sms">
             <MessageSquare className="w-4 h-4 mr-1" /> Bulk SMS
           </Button>
+          <RecordChangeActions kind="contact" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>
           {isManagerOrAdmin && <RecoveryActions kind="contact" ids={Array.from(selectedIds)}
             onChanged={n=>{setSelectedIds(new Set());refreshContactWork();toast({title:"Updated "+n+" contacts locally"});}}/>}
           <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">

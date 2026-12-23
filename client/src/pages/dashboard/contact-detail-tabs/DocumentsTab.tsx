@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useRef, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -34,7 +35,6 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
   const [placeholderCategory, setPlaceholderCategory] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [deleteDocTarget, setDeleteDocTarget] = useState<Document | null>(null);
   // Idempotency key: generated once per logical upload, reused on retry, rotated on success.
   const [docUploadIdempotencyKey, setDocUploadIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
@@ -52,21 +52,6 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
       return rows;
     },
     enabled: !!contactId,
-  });
-
-  const deleteDocMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/merchant-documents/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents/contact", contactId] });
-      queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
-      setDeleteDocTarget(null);
-      toast({ title: "Document deleted" });
-    },
-    onError: () => {
-      toast({ title: "Failed to delete document", variant: "destructive" });
-    },
   });
 
   const statusMutation = useMutation({
@@ -379,16 +364,7 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
                       >
                         <Download className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 hover:text-destructive"
-                        onClick={() => setDeleteDocTarget(doc)}
-                        aria-label={`Delete ${doc.fileName}`}
-                        data-testid={`button-delete-${doc.id}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      <RecordChangeActions kind="document" ids={[doc.id]}/>
                     </div>
                   </div>
                 );
@@ -398,32 +374,7 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
         </Card>
       )}
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteDocTarget} onOpenChange={open => !open && setDeleteDocTarget(null)}>
-        <DialogContent data-testid="dialog-confirm-doc-delete">
-          <DialogHeader>
-            <DialogTitle>Delete Document</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Are you sure you want to permanently delete{" "}
-            <span className="font-medium text-foreground">{deleteDocTarget?.fileName}</span>?
-            This action cannot be undone.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDocTarget(null)} data-testid="button-cancel-doc-delete">
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deleteDocTarget && deleteDocMutation.mutate(deleteDocTarget.id)}
-              disabled={deleteDocMutation.isPending}
-              data-testid="button-confirm-doc-delete"
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <p className="text-xs text-muted-foreground">Retained documents use Archive. Original bytes and linked reviews remain available.</p>
     </div>
   );
 }
