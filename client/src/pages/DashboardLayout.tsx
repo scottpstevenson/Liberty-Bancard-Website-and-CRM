@@ -2,8 +2,6 @@ import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { Ellipsis } from "lucide-react";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
-import { decodeInboxSourcePage } from "@/lib/inbox-source";
 import { apiRequest as readInbox } from "@/lib/queryClient";
 import { ReactNode, useState, useMemo, useEffect, useCallback } from "react";
 import { Link, useLocation, useSearch } from "wouter";
@@ -14,6 +12,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import Forbidden from "@/pages/Forbidden";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { readLiveChatSessions, type LiveChatAttentionSession } from "@/lib/read-live-chat-sessions";
 import { countUnreadSessions } from "@/lib/chatNotifications";
 import logoBlue from "@/assets/logo-blue.png";
 import logoWhite from "@/assets/logo-white.png";
@@ -469,21 +468,14 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   });
   const notificationsUnreadCount = confirmedCount(notifCountData?.unread, notifCountDataFailed);
 
-  const { data: liveChatSessions = [] } = useQuery<Array<{ id: number; lastMessageAt: string; status: string }>>({
+  const liveChatAttention = useQuery<LiveChatAttentionSession[]>({
     queryKey: ["/api/live-chat/sessions", "active"],
-    queryFn: async () => {
-      const res = await fetch("/api/live-chat/sessions?status=active", { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    queryFn: ({signal}) => readLiveChatSessions(signal),
     refetchInterval: 8000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-
-  const [liveChatUnreadCount, setLiveChatUnreadCount] = useState(0);
-  useEffect(() => {
-    setLiveChatUnreadCount(countUnreadSessions(liveChatSessions));
-  }, [liveChatSessions]);
+  const liveChatUnreadCount = liveChatAttention.isError || !liveChatAttention.data
+    ? null : countUnreadSessions(liveChatAttention.data);
 
   // #385 — Overdue task badge in sidebar
   const { data: overdueTasksData, isError: overdueError } = useQuery<{ count: number }>({
