@@ -31,7 +31,7 @@ async function inspect(tx:RecordsTx,actor:WorkActor,id:number){
  const r=recordRows(await tx.execute(sql`SELECT * FROM crm_campaign_step_trash WHERE step_id=${id} FOR UPDATE`))[0];
  const collision=recordRows(await tx.execute(sql`SELECT id FROM campaign_steps WHERE id=${id} OR (campaign_id=${c.id} AND step_order=${Number(r.snapshot.step_order)})`));
  const reasons=r.state!=='trashed'?['This step has already been restored.']:collision.length?['The original step position is occupied. Review the draft order before restoring.']:[];
- return {c,r,reasons,fingerprint:recordsHash([c,r,collision])};
+ return {c,r,reasons,fingerprint:recordsHash([actor,c,r,collision])};
 }
 export async function previewDraftStepRestore(actor:WorkActor,raw:unknown){const i=intent.parse(raw);return db.transaction(async tx=>{const v=await inspect(tx,actor,i.id);return {kind:i.kind,id:i.id,name:v.r.snapshot.subject??`Step ${i.id}`,operation:'restore',eligible:!v.reasons.length,reasons:v.reasons,dependencies:{retainedStep:1},fingerprint:recordsHash([i,v.fingerprint]),providerEffects:0,resumesWork:false};});}
 export async function restoreDraftStep(actor:WorkActor,raw:unknown){

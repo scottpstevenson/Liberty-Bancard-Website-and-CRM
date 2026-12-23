@@ -30,7 +30,7 @@ BEGIN
  row_data:=CASE WHEN TG_OP='DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
  k:=TG_ARGV[0];parent_id:=(row_data->>TG_ARGV[1])::integer;
  IF TG_OP<>'INSERT' THEN old_data:=to_jsonb(OLD);old_parent:=(old_data->>TG_ARGV[1])::integer; END IF;
- IF TG_TABLE_NAME='campaign_queue_items' THEN SELECT campaign_id INTO parent_id FROM campaign_queue_runs WHERE id=(row_data->>'queue_run_id')::uuid; END IF;
+ IF TG_TABLE_NAME='campaign_queue_items' THEN SELECT campaign_id INTO parent_id FROM campaign_queue_runs WHERE id=(row_data->>'queue_run_id')::uuid; SELECT campaign_id INTO old_parent FROM campaign_queue_runs WHERE id=(old_data->>'queue_run_id')::uuid; END IF;
  IF TG_TABLE_NAME='outbound_send_log' THEN SELECT sequence_id INTO related_parent FROM sequence_enrollments WHERE id=(row_data->>'sequence_enrollment_id')::integer; END IF;
  IF k='campaign' THEN PERFORM id FROM campaigns WHERE id IN(parent_id,old_parent,related_parent) ORDER BY id FOR UPDATE;
  ELSE PERFORM id FROM follow_up_sequences WHERE id IN(parent_id,old_parent,related_parent) ORDER BY id FOR UPDATE; END IF;
@@ -45,7 +45,7 @@ BEGIN
   END IF;
  END IF;
  IF TG_TABLE_NAME='campaign_queue_runs' AND old_data->>'failure_code'='DRAFT_IN_TRASH' AND
-  (TG_OP='DELETE' OR row_data->>'state' IS DISTINCT FROM 'failed' OR row_data->>'failure_code' IS DISTINCT FROM 'DRAFT_IN_TRASH' OR row_data->>'claim_token' IS NOT NULL) THEN
+  (TG_OP='DELETE' OR row_data->>'state' IS DISTINCT FROM 'cancelled' OR row_data->>'failure_code' IS DISTINCT FROM 'DRAFT_IN_TRASH' OR row_data->>'claim_token' IS NOT NULL) THEN
   RAISE EXCEPTION 'TRASHED_QUEUE_CANNOT_RESUME' USING ERRCODE='23514';
  END IF;
  IF TG_TABLE_NAME='campaign_queue_items' AND EXISTS(SELECT 1 FROM campaign_queue_runs WHERE id=(row_data->>'queue_run_id')::uuid AND failure_code='DRAFT_IN_TRASH') THEN
