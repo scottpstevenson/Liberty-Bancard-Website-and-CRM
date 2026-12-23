@@ -19,7 +19,8 @@ export function CommunicationReviewActions({source,accountId,version}:{source:st
   <Button variant="outline" className="min-h-11" disabled={run.isPending} onClick={()=>run.mutate({})}>Process up to 25 local projections</Button>
   <p className="text-xs text-muted-foreground">Uses retained native receipts. No provider retry, external synchronization or outreach is performed.</p>
   <label className="block text-sm">Review reason<Input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>
-  {query.data?.items.filter(r=>r.state==='open'&&r.details?.receiptId).map(review=><div key={review.id} className="space-y-2 rounded-md border p-2 text-sm"><p>{review.reason}</p>
+  {query.isError&&<p role="alert" className="text-sm text-destructive">Review access is unavailable. Reload this account before continuing.</p>}
+  {!query.isError&&query.data?.items.filter(r=>r.state==='open'&&r.details?.receiptId).map(review=><div key={review.id} className="space-y-2 rounded-md border p-2 text-sm"><p>{review.reason}</p>
    {review.details?.current&&<p>Local: {review.details.current} · source: {review.details.incoming}</p>}
    {review.details?.taskId&&<p>Linked internal task #{review.details.taskId}</p>}
    <Button variant="outline" className="min-h-11" disabled={run.isPending||reason.trim().length<3} onClick={()=>run.mutate({operation:'prepare_task',reviewId:review.id,expectedReviewVersion:review.version})}>Prepare linked review task</Button>
