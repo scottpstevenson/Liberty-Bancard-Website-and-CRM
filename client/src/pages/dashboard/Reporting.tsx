@@ -166,14 +166,7 @@ export default function Reporting() {
               <span className="text-2xl font-bold" data-testid="text-win-rate">
                  {sales.winRate == null ? "Not enough outcomes" : `${sales.winRate}%`}
               </span>
-              {sales.winRate != null && (
-                <span
-                   className={`text-xs font-medium ${sales.winRate >= 50 ? "text-green-600" : "text-destructive"}`}
-                  data-testid="text-win-rate-indicator"
-                >
-                   {sales.winRate >= 50 ? "On track" : "Below target"}
-                </span>
-              )}
+
             </div>
             <p className="text-xs text-muted-foreground mt-1" data-testid="text-win-rate-basis">
                {sales.closedWon} won of {sales.closedWon + sales.closedLost} decided deals
@@ -194,7 +187,7 @@ export default function Reporting() {
                {sales.active}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-               open pipeline stages · {sales.total} total sales deals
+               open sales opportunities · {sales.total} total sales deals
                {(sales.nurture ?? 0) > 0 ? ` · ${sales.nurture} nurture` : ""}
                {(sales.unclassifiedStage ?? 0) > 0 ? ` · ${sales.unclassifiedStage} in an unrecognized stage` : ""}
             </p>
