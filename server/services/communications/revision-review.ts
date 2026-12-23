@@ -1,3 +1,4 @@
+import {readReleaseObservations} from './campaign-guidance';
 import {readExactAudienceReview} from './exact-audience-review';
 import {createHash} from 'node:crypto';
 import {eq,sql} from 'drizzle-orm';
@@ -77,7 +78,9 @@ export async function readFutureRevisions(actor:WorkActor,packageKey:string,exis
     FROM crm_campaign_future_revisions r JOIN sfp_campaign_package_versions p ON p.id=r.package_version_id
     JOIN campaigns c ON c.id=r.campaign_id JOIN follow_up_sequences s ON s.id=r.sequence_id LEFT JOIN crm_campaign_revision_reviews a ON a.revision_id=r.id LEFT JOIN crm_campaign_future_adoptions d ON d.revision_id=r.id
     WHERE p.package_key=${packageKey} ORDER BY r.created_at DESC,r.id DESC LIMIT 25`));
+  const releases=await readReleaseObservations(tx,revisions.map(revision=>revision.sequenceId));
   for(const revision of revisions){
+   revision.releaseStatus=releases.get(revision.sequenceId);
    const actual=await computeLivePackageContentHash(tx,revision.campaignId,revision.sequenceId);
    revision.contentCurrent=actual===revision.contentHash;
    const setup=campaignSetup.safeParse(revision.setup);

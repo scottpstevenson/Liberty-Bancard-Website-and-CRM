@@ -1,3 +1,5 @@
+import {CampaignGuidance} from './CampaignGuidance';
+import {Link} from 'wouter';
 import {ReadStatus} from "@/components/ui/data-state";
 import {SentPopulationReport} from "./SentPopulationReport";
 import {FutureRevisionApproval} from "./FutureRevisionApproval";
@@ -31,6 +33,7 @@ export function GuidedPackageWorkspace(props:ComponentProps<typeof PackageConten
  const s=state.data,index=sections.indexOf(section);
  return <section className="space-y-3 rounded-lg border p-3" aria-label={`${s.vertical} campaign workspace`}>
   <header className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-lg font-semibold">{s.vertical} campaign workspace</h2><Badge variant="outline">Revision {s.versionId.slice(0,8)}</Badge><Button variant="ghost" className="min-h-11" onClick={props.onClose}>Close workspace</Button></header>
+  <CampaignGuidance campaignId={s.campaignId} sequenceId={s.sequenceId}/>
   <Tabs value={section} onValueChange={v=>setSection(v as typeof section)}>
    <TabsList className="flex h-auto flex-wrap justify-start gap-1">{sections.map(name=><TabsTrigger className="min-h-11" key={name} value={name}>{name}</TabsTrigger>)}</TabsList>
    <h3 ref={heading} tabIndex={-1} className="my-3 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">{section}</h3>
@@ -58,7 +61,7 @@ export function GuidedPackageWorkspace(props:ComponentProps<typeof PackageConten
     <p className="text-sm">Sender/channel, timezone and stop rules retain their existing dispatch policy. Unknown readiness does not enable release.</p>
     <Button variant="outline" className="min-h-11" onClick={()=>setSection('Content')}>Edit paired content & cadence</Button>
    </TabsContent>
-   <TabsContent value="Messages" className="space-y-3"><SentPopulationReport campaignId={s.campaignId} sequenceId={s.sequenceId}/><p className="text-sm">Message facts retain their native source and provider acceptance evidence. Acceptance and verified delivery are separate.</p><a className="inline-flex min-h-11 items-center underline" href="/dashboard/comms-hub?view=sent">Open authorized sent-message receipts</a></TabsContent>
+   <TabsContent value="Messages" className="space-y-3"><SentPopulationReport campaignId={s.campaignId} sequenceId={s.sequenceId}/><p className="text-sm">Message facts retain their native source and provider acceptance evidence. Acceptance and verified delivery are separate.</p><Link className="inline-flex min-h-11 items-center underline" href="/dashboard/comms-hub?view=sent">Open authorized sent-message receipts</Link></TabsContent>
    <TabsContent value="Results" className="space-y-3"><FutureRevisionApproval packageKey={props.packageKey}/><p className="text-sm">Configured state: campaign {s.campaignStatus}, sequence {s.sequenceStatus}. Historical membership does not imply current eligibility.</p><p className="text-sm">Publication sends zero messages. Review and release each future revision through its exact-recipient controls above. Open that revision’s messages & results to inspect its own receipts.</p></TabsContent>
   </Tabs>
   <div className="flex justify-between border-t pt-3"><Button variant="outline" className="min-h-11" disabled={index===0} onClick={()=>setSection(sections[index-1])}>Previous</Button><Button className="min-h-11" disabled={index===sections.length-1} onClick={()=>setSection(sections[index+1])}>Next: {sections[index+1]??'Complete'}</Button></div>

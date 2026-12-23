@@ -1,3 +1,4 @@
+import {readCampaignGuidance} from '../services/communications/campaign-guidance';
 import {registerDraftTrashRoutes} from './draft-trash';
 import {requestSalesMetadataRecovery} from '../services/communications/sales-recovery-command';
 import {commandFutureAdoption,prepareFutureAudience,futureAudienceRelease} from '../services/communications/future-adoption';
@@ -27,6 +28,10 @@ export function registerCommunicationsWorkspace(app:Express){
   registerDraftTrashRoutes(app);
   const store=new CommunicationRecoveryStore(pool);
   const admin=[isDashboardUser,requireRole('admin')];
+  app.get('/api/communications/campaigns/:campaignId/guidance',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{const id=z.coerce.number().int().positive().max(2147483647);return res.json(await readCampaignGuidance(pool,bindWorkActor(req.user),id.parse(req.params.campaignId),id.parse(req.query.sequenceId)));}catch(error){return fail(res,error);}
+  });
   app.get('/api/communications/health',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{return res.json({accounts:await store.health(bindWorkActor(req.user)),asOf:new Date().toISOString(),scope:'local_recovery',providerEffects:0});}catch(error){return fail(res,error);}
