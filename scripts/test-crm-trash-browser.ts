@@ -13,6 +13,12 @@ const h=await stage3BHttpFixture(async app=>{
  for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['operations-admin','registerOperationsAdmin']]){const mod=await import('../server/routes/'+file);mod[name](app)}
  app.use('/api',(_req,res)=>res.status(501).json({message:'Unregistered isolated fixture service'}));
  if(httpOnly)return;
+ if(process.argv.includes('--built')){
+  const root=path.resolve('dist/public');
+  app.use((await import('express')).default.static(root));
+  app.get(/.*/,(_req,res)=>res.sendFile('index.html',{root}));
+  return;
+ }
  // Vite's default 24678 socket is shared across worktrees even with hmr:false.
  // Own a loopback ephemeral socket rather than attaching to another worker's port.
  devSocketServer=(await import('node:http')).createServer((_req,res)=>res.writeHead(404).end());
