@@ -1,3 +1,4 @@
+import {CrmDetailDrawer} from "@/components/crm/CrmPresentation";
 import {UserOperationsActions} from "@/components/crm/UserOperationsActions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -207,6 +208,7 @@ function SessionsPanel({ userId, currentUserId }: { userId: string; currentUserI
 }
 
 export default function UserManagement() {
+  const [inviteOpen,setInviteOpen]=useState(false);
   const [directorySearch,setDirectorySearch]=useState("");
   const [directoryView,setDirectoryView]=useState("active");
   const { toast } = useToast();
@@ -322,7 +324,7 @@ export default function UserManagement() {
 
   return (
     <div className="space-y-6" data-testid="page-user-management">
-      <Card data-testid="card-mfa-enforcement">
+      <details><summary className="min-h-11 cursor-pointer py-2 font-medium">Account security controls</summary><Card data-testid="card-mfa-enforcement">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5" />
@@ -350,15 +352,14 @@ export default function UserManagement() {
             {toggleMfaRequiredMutation.isPending && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
           </div>
         </CardContent>
-      </Card>
+      </Card></details>
 
       <Card data-testid="card-user-management">
         <CardHeader>
-          <CardTitle data-testid="text-user-management-title">User Management</CardTitle>
+          <CardTitle data-testid="text-user-management-title">User Management</CardTitle><Button className="w-fit" data-testid="button-add-user" onClick={()=>setInviteOpen(true)}>Add user / invite rep</Button>
         </CardHeader>
         <CardContent>
-          <details open className="mb-4 space-y-3 rounded-lg border p-4">
-            <summary className="cursor-pointer text-base font-semibold text-accent">Invite a sales rep</summary>
+          <CrmDetailDrawer open={inviteOpen} onOpenChange={open=>{setInviteOpen(open);if(!open)setRep({firstName:"",lastName:"",email:""})}} dirty={!!(rep.firstName||rep.lastName||rep.email)} saving={inviteMutation.isPending} title="Invite a sales rep" description="Create a dashboard login using the existing account invitation service.">
             <p className="text-sm">This creates a staff login. Manage the rep’s commercial profile and commission split under Agents.</p>
             <p className="text-sm text-muted-foreground">Provisioning or resending may send an account invitation when SMTP is configured. This does not activate outreach.</p>
             <form className="grid gap-3 sm:grid-cols-3" onSubmit={event => { event.preventDefault(); inviteMutation.mutate(undefined); }}>
@@ -367,7 +368,7 @@ export default function UserManagement() {
               <Input aria-label="Rep email" required type="email" maxLength={190} value={rep.email} onChange={e => setRep({ ...rep, email: e.target.value })} placeholder="Email" />
               <Button type="submit" disabled={inviteMutation.isPending}>Send invitation</Button>
             </form>
-          </details>
+          </CrmDetailDrawer>
           {usersError ? <div role="alert"><p>Account list unavailable. No account state can be inferred.</p><Button onClick={() => void retryUsers()}>Retry accounts</Button></div> : isLoading ? (
             <div className="space-y-3" data-testid="skeleton-loading">
               {Array.from({ length: 5 }).map((_, i) => (

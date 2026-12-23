@@ -124,7 +124,7 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
 
 
   async deleteDocument(id: number) {
-    await db.delete(documents).where(eq(documents.id, id));
+    throw Object.assign(new Error("Documents are retained evidence. Archive or restore through the reviewed local change authority."),{code:'RETAINED_DOCUMENT_ARCHIVE_REQUIRED'});
   }
 
   async createDocumentAccessLog(entry: InsertDocumentAccessLog) {

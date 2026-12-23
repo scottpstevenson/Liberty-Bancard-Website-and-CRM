@@ -1,3 +1,4 @@
+import {useAuth} from '@/hooks/use-auth';
 import {useRef,useState} from 'react';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
@@ -6,6 +7,7 @@ import {Label} from '@/components/ui/label';
 type Review={id:number;businessId:number;status:string;reason:string;version:number};
 type Preview={fingerprint:string;matched:number;eligible:number;blocked:number;policy:string;results:Array<{reviewId:number;businessId:number;companyId:number;sourceKind:string;sourceId:string;reason:string|null}>};
 export function CompanyMigrationReview({companyId,reviews,onChanged}:{companyId:number;reviews:Review[];onChanged:()=>void}){
+ const {user}=useAuth();
  const [selected,setSelected]=useState<number[]>([]),[relationship,setRelationship]=useState('location'),[reason,setReason]=useState(''),[preview,setPreview]=useState<Preview|null>(null),[receipt,setReceipt]=useState(''),[rollbackId,setRollbackId]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const command=useRef(crypto.randomUUID()),rollback=useRef(crypto.randomUUID());
  const items=reviews.filter(r=>selected.includes(r.id)&&r.status==='pending').map(r=>({reviewId:r.id,expectedVersion:r.version,relationship}));
@@ -13,7 +15,7 @@ export function CompanyMigrationReview({companyId,reviews,onChanged}:{companyId:
  async function run(action:'preview'|'apply'|'rollback'){
   setBusy(true);setError('');try{
    const body=action==='preview'?{items}:action==='apply'?{items,fingerprint:preview!.fingerprint,reason,confirmed:true,commandId:command.current}:{migrationCommandId:rollbackId,reason,confirmed:true,commandId:rollback.current};
-   const r=await(await apiRequest('POST',`/api/records/company-migration/${action}`,body)).json();
+   const r=await(await apiRequest('POST',`/api/records/company-migration/${action}`,{...body,expectedActorId:user?.id,expectedAccountVersion:user?.accountVersion})).json();
    if(action==='preview'){setPreview(r);command.current=crypto.randomUUID()}
    else{setReceipt(`${r.changed} relationship links ${action==='apply'?'created':'archived'}. ${action==='apply'?'Receipt: '+r.commandId:''}`);if(action==='apply')setRollbackId(r.commandId);setPreview(null);setSelected([]);onChanged()}
   }catch(e){setError(e instanceof Error?e.message:'Migration unavailable. Retry keeps the command identity.')}finally{setBusy(false)}

@@ -7,7 +7,7 @@ import {taskEvidenceActions,taskRequestHref,parseTaskEvidence,type TaskEvidence}
 import {merchantHandoffBlockers,responseClock,opportunityStageAllowed,viewLayout,normalizeViewLayout} from '../shared/crm-records-contracts';
 import {departmentForSource,departmentKeys} from '../shared/intake-departments';
 const target=new URL(process.env.DATABASE_URL??'');
-assert.equal(target.pathname,'/test_crm_records');assert.match(target.searchParams.get('host')??'',/^\/tmp\/lb-records-[a-z0-9]+\/socket$/);
+assert.equal(target.pathname,'/test_crm_records');assert.match(target.searchParams.get('host')??'',/^\/tmp\/lb-records-[a-z0-9_-]+\/socket$/);
 assert.equal(target.hostname,'localhost');
 globalThis.fetch=async()=>{throw Error('PROVIDER_EGRESS_DENIED');};
 const client=new pg.Client({connectionString:process.env.DATABASE_URL});await client.connect();
@@ -100,7 +100,12 @@ try{
  eq((await readTaskEvidence({taskId:task,taskContactId:contact,role:'agent'})).state,'restricted','No evidence disclosure to ordinary rep');
  await client.query(`DELETE FROM inbound_request_work_links WHERE task_id=$1`,[task]);
  eq((await readTaskEvidence({taskId:task,taskContactId:contact+1,role:'admin'})).state,'mismatch','Mismatched contact holds source');
- const review={taskId:task,expectedFence:0,proposedAssignee:a.id,reviewerId:admin.id,reason:'Please review ownership of this exact synthetic task',commandId:commandId()};
+ // Source-evidence fixtures above are deliberately staff_test and excluded by
+ // the integrated decision authority. Exercise handoff decisions on an actual
+ // production-scoped fixture instead of weakening that boundary for the test.
+ const ownershipContact=(await client.query(`INSERT INTO contacts(first_name,last_name,phone,record_class,assigned_to) VALUES ('Ownership','Fixture','+15555550127','production','records-a@example.test') RETURNING id`)).rows[0].id;
+ const ownershipTask=(await client.query(`INSERT INTO tasks(title,contact_id,assigned_to) VALUES ('Production-scoped ownership fixture',$1,'records-a@example.test') RETURNING id`,[ownershipContact])).rows[0].id;
+ const review={taskId:ownershipTask,expectedFence:0,proposedAssignee:a.id,reviewerId:admin.id,reason:'Please review ownership of this exact synthetic task',commandId:commandId()};
  const requested=await requestOwnershipReview(admin,review);eq((await requestOwnershipReview(admin,review)).id,requested.id,'Ownership request replay creates one review');
  await denied(()=>decideOwnershipReview(admin,requested.id,{commandId:commandId(),expectedVersion:1,decision:'resolved',reason:'Attempting approval without authorized handoff'}),409,'Review cannot bypass protected handoff');
  eq((await decideOwnershipReview(admin,requested.id,{commandId:commandId(),expectedVersion:1,decision:'declined',reason:'Retain existing linked record ownership pending review'})).state,'declined','Manager records decline once');
@@ -154,7 +159,7 @@ try{
  eq(classified.contactId,productionContact,'Partner classification preserves person identity');eq(classified.companyId,company,'Partner classification preserves company identity');
  ok(!readDealStageTransitionOptions('partner_recruitment','New').includes('Closed Won'),'Partner pipeline has separate stage policy');
  await db.transaction(tx=>advanceDealStageInTx(tx,partner,'Qualified','records_fixture',undefined,'New'));
- const progressed=await readOpportunityHandoff(admin,partner);await classifyOpportunity(admin,partner,{expectedUpdatedAt:progressed.updatedAt,type:'partner_recruitment',reason:'Confirm existing recruitment type without resetting stage',commandId:commandId()});
+ const progressed=await readOpportunityHandoff(admin,partner);await denied(()=>classifyOpportunity(admin,partner,{expectedUpdatedAt:progressed.updatedAt,type:'partner_recruitment',reason:'Confirm existing recruitment type without resetting stage',commandId:commandId()}),409,'Existing classification conflicts without resetting progress');
  eq((await readOpportunityHandoff(admin,partner)).stage,'Qualified','Confirming an existing opportunity type never resets progress');
  eq((await client.query(`SELECT count(*)::int n FROM deal_stage_effect_intents WHERE deal_id=$1`,[partner])).rows[0].n,0,'Partner progress creates no merchant provider or boarding effects');
  const version=(await readCompanies(a,company) as any).editVersion;

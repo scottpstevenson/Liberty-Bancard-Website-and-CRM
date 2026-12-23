@@ -385,7 +385,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   };
   return (
     <Sheet open={open} onOpenChange={requestOpenChange}>
-      <SheetContent style={presentation==="workspace" || (fullWidthMobile && mobile) ? { width: "100vw", maxWidth: "none" } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
+      <SheetContent aria-modal="true" style={presentation==="workspace" || (fullWidthMobile && mobile) ? { width: "100vw", maxWidth: "none" } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
         <SheetHeader className="border-b p-4 pr-16 text-left">
           <SheetTitle>{title}</SheetTitle>
           {description && <SheetDescription>{description}</SheetDescription>}

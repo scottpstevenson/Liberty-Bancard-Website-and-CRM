@@ -1067,7 +1067,7 @@ export async function processSendQueue(maxToSend?: number): Promise<{ sent: numb
           campaignStatus = c?.status ?? "unknown";
           campaignStatusCache.set(msg.campaignId, campaignStatus);
         }
-        if (campaignStatus === "paused" || campaignStatus === "draft") {
+        if (campaignStatus !== "active") {
           continue; // Leave in queued state — do not send, do not fail.
         }
       }

@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {sortSavedRows} from "@shared/saved-view-presentation";
@@ -773,6 +774,7 @@ export default function Tickets() {
       {/* #425 — Bulk resolve action bar */}
       {selectedTicketIds.size > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm flex-wrap" data-testid="bulk-ticket-bar">
+          <RecordChangeActions kind="ticket" ids={Array.from(selectedTicketIds)} onChanged={()=>setSelectedTicketIds(new Set())}/>
           <span className="text-muted-foreground">{selectedTicketIds.size} selected</span>
           <Button
             size="sm"
