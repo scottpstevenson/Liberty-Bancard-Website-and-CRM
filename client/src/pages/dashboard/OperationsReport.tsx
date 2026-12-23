@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import {CrmDataState} from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -434,20 +435,21 @@ export default function OperationsReport() {
 
   if (isLoading) {
     return (
-      <div className="py-12 flex items-center justify-center gap-2 text-muted-foreground">
+      <div><ReadStatus query={{isLoading,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/><div className="py-12 flex items-center justify-center gap-2 text-muted-foreground">
         <RefreshCw className="w-4 h-4 animate-spin" /> Loading operations report…
-      </div>
+      </div></div>
     );
   }
 
   if (!data || !data.meta?.exact) {
-    return <div role="alert" className="py-8 text-center text-destructive">Operations report unavailable: {error instanceof Error ? error.message : "failed to load data."}
+    return <div role="alert" className="py-8 text-center text-destructive">Operations report unavailable. No empty or zero outcome is assumed. <ReadStatus query={{data,isError:true,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days`}/>
       <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="ml-3">Retry</Button>
     </div>;
   }
 
   return (
     <div className="space-y-6">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/>
       {isError&&<CrmDataState state="stale" message={`Refresh failed. Showing the last successful Operations snapshot from ${new Date(dataUpdatedAt).toLocaleString()}. Scope: ${data.meta.scope}. Sources: ${Object.keys(data.meta.sourceCapture).join(', ')}.`} onRetry={()=>void refetch()}/>}
       {/* Filters */}
       <Card>

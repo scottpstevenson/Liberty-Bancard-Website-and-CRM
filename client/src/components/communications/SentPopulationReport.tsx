@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import {useState} from 'react';
 import {useCrmInfiniteQuery} from '@/hooks/use-crm-infinite-query';
 import {apiRequest} from '@/lib/queryClient';
@@ -16,7 +17,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    const p=new URLSearchParams({from:from+'T00:00:00Z',until:until+'T00:00:00Z',status,totals:'true',mode:'list'});
    if(campaignId)p.set('campaignId',String(campaignId));if(sequenceId)p.set('sequenceId',String(sequenceId));
    if(pageParam)p.set('before',String(pageParam));
-   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,signal)).json();
+   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,AbortSignal.any([signal,AbortSignal.timeout(10000)]))).json();
   },getNextPageParam:page=>page.nextPage??undefined});
  const pages=query.data?.pages??[],current=pages.at(-1),rows=pages.flatMap(page=>page.items);
  const downloadPage=()=>{
@@ -25,7 +26,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
   const text=[['source','id','recipient','subject','status','accepted_at','lineage'],...current.items.map(r=>[r.source,r.id,r.recipient,r.subject,r.status,r.sentAt,JSON.stringify(r.lineage??{})])].map(row=>row.map(cell).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`sent-receipts-${from}-${until}-page.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- return <section className="space-y-3" aria-label="Exact sent receipt population"><h3 className="font-semibold">Dated messages & results</h3><p className="text-xs text-muted-foreground">{campaignId||sequenceId?`Campaign #${campaignId??"—"} and sequence #${sequenceId??"—"}`:"All permitted sent receipts"}</p>
+ return <section className="space-y-3" aria-label="Exact sent receipt population"><ReadStatus query={query} source="Delivery receipts" scope={`${from} to ${until} · ${status}`}/><h3 className="font-semibold">Dated messages & results</h3><p className="text-xs text-muted-foreground">{campaignId||sequenceId?`Campaign #${campaignId??"—"} and sequence #${sequenceId??"—"}`:"All permitted sent receipts"}</p>
   <div className="flex flex-wrap gap-3"><label className="text-sm">From (UTC)<Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="text-sm">Until (UTC, excluded)<Input type="date" value={until} onChange={e=>setUntil(e.target.value)}/></label>
    <label className="text-sm">Observation<select className="ml-2 min-h-11 rounded-md border bg-background px-2" value={status} onChange={e=>setStatus(e.target.value)}>{['all','accepted','delivered','failed','bounced','replied','uncertain'].map(s=><option key={s}>{s}</option>)}</select></label>
   </div>

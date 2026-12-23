@@ -743,7 +743,7 @@ export default function ResidualRevenue() {
       {!residualsError && membership.data && <details className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
         <summary className="cursor-pointer">Stored residuals · Processing totals unverified · USD assumed</summary>
         <p className="mt-2">Figures cover matched merchant IDs for the selected group, search and recorded period ({membership.data.observationSummary.period}). The period may differ from the transaction date. Imports and historical reports have separate totals.</p>
-        <p>Source {membership.data.observationSummary.source} · {membership.data.completeness} · {membership.data.asOf}. Source currency and ingestion completeness are unverified.</p>
+        <p>Financial observations as of {membership.data.asOf}. Source currency and ingestion completeness are unverified.</p><details><summary className="min-h-11 cursor-pointer">Data provenance and limits</summary><p>Source {membership.data.observationSummary.source} · {membership.data.completeness}</p></details>
       </details>}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
