@@ -1989,6 +1989,7 @@ export type ContactLifecycleHistoryRow = typeof contactLifecycleHistory.$inferSe
 export type InsertContactLifecycleHistory = typeof contactLifecycleHistory.$inferInsert;
 
 export const companies = pgTable("companies", {
+  stewardUserId:varchar("steward_user_id").references(()=>users.id),
   id: serial("id").primaryKey(),
   createdByUserId:varchar("created_by_user_id").references(()=>users.id),
   legalName: text("legal_name").notNull(),
@@ -2006,6 +2007,7 @@ export const companies = pgTable("companies", {
 });
 
 export const insertCompanySchema = createInsertSchema(companies).omit({
+  stewardUserId:true,
   id: true,
   createdByUserId:true,
   recordClass: true,

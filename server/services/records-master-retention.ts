@@ -56,7 +56,7 @@ export async function inspectMasterRetention(tx:RecordsTx,actor:WorkActor,plan:P
   const target=plan.patch.retention==='restore'?retention.restore_state:plan.patch.retention;
   const blocking=details.filter(d=>d.blocking);
   if(root&&['archived','trashed'].includes(plan.patch.retention)&&blocking.length)reason=`Resolve ${blocking.length} named open or scheduled targets through their current authorities before Archive or Delete to Trash.`;
-  results.push({id,label:root?(root.legal_name??root.canonical_name):'Unavailable record',eligible:!reason,reason,before:{retention:retention.state},after:{retention:target},owner:root?.created_by_user_id??null,dependencies,dependencyDetails:details,recordVersion:retention.version,fence:null,privateFingerprint:recordsHash([root??null,retention,snapshots])});
+  results.push({id,label:root?(root.legal_name??root.canonical_name):'Unavailable record',eligible:!reason,reason,before:{retention:retention.state},after:{retention:target},owner:root?.steward_user_id??null,dependencies,dependencyDetails:details,recordVersion:retention.version,fence:null,privateFingerprint:recordsHash([root??null,retention,snapshots])});
  }
  return {results,fingerprint:recordsHash([plan.kind,plan.patch,plan.reason??'',results]),matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length};
 }
