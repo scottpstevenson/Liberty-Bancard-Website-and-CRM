@@ -1,3 +1,5 @@
+import {intakeIdentityMatches} from '../services/intake-identity-matches';
+import {bindWorkActor} from '../services/work-item-command';
 import { intakeProxyPath, requestEvidence } from "../services/intake-evidence";
 import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
@@ -21,7 +23,7 @@ export function registerIntakeCenterRoutes(app:Express){
   try{
    const data=await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,(page-1)*24);
    const total=data[0]?.queue_total ?? (page>1 ? (await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,0))[0]?.queue_total : 0);
-   res.json({team,kind,recipient:TEAM_INTAKE_RECIPIENT,rows:data,total:total??0,page});
+   res.json({team,kind,...((req.user as any).role==='admin'?{recipient:TEAM_INTAKE_RECIPIENT}:{}),rows:data,total:total??0,page});
   }catch(e){serverError(res,e)}
  });
  app.get('/api/intake-center/coordination/check' ,requireRole('admin','manager'),(req,res)=>{
@@ -60,7 +62,7 @@ export function registerIntakeCenterRoutes(app:Express){
  });
  app.get('/api/intake-center/status',requireRole('admin','manager'),async(_req,res)=>{try{res.json(await intakeAutomationStatus());}catch(e){serverError(res,e);}});
  app.post('/api/intake-center/enable',requireRole('admin'),async(req,res)=>{try{z.object({enable:z.literal(true)}).strict().parse(req.body);res.json(await enableIntakeAutomation((req.user as any).id));}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Confirm enabling new intake receipts and follow-up.'});serverError(res,e);}});
- app.get('/api/intake-center/records/:kind/:id',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const record=await readIntakeRecord(p.kind,p.id);if(!record)return res.status(404).json({message:'Intake record unavailable.'});res.json(record);}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Invalid intake record.'});serverError(res,e);}});
+ app.get('/api/intake-center/records/:kind/:id',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const record=await readIntakeRecord(p.kind,p.id);if(!record)return res.status(404).json({message:'Intake record unavailable.'});res.json({...record,identityMatches:await intakeIdentityMatches(bindWorkActor(req.user),record.source)});}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Invalid intake record.'});serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/task',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const task=await createIntakeFollowupTask(p.kind,p.id);if(!task)return res.status(404).json({message:'Intake record unavailable.'});res.json(task);}catch(e){serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/preview',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const c=content.parse(req.body);const preview=await previewIntakeCorrespondence(p.kind,p.id,c.subject,c.body);if(!preview)return res.status(409).json({message:'No submitted contact email is available for this record.'});res.json(preview);}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Enter a subject and message within the permitted length.'});serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/send',requireRole('admin'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const c=content.extend({previewHash:z.string().regex(/^[0-9a-f]{64}$/),commandKey:z.string().uuid()}).parse(req.body);res.json(await queueIntakeCorrespondence({...p,...c,actor:(req.user as any).id}));}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Preview the email and provide a valid send command.'});if(e instanceof Error&&/Enable intake|changed|command already/.test(e.message))return res.status(409).json({message:e.message});serverError(res,e);}});
