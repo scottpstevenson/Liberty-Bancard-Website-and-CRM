@@ -1,0 +1,35 @@
+{
+  "sha": "18bbfbdbe6095672afe6a64c88405e1b2ecdc95e",
+  "privateExtraMigrations": [
+    "0443",
+    "0446"
+  ],
+  "results": [
+    {
+      "id": "RM01",
+      "verdict": "PASS",
+      "evidence": "Manager trash, admin restore, real role/CSRF denial, actor-private receipt, stale refusal, exact submission/task/link unchanged."
+    },
+    {
+      "id": "RM02",
+      "verdict": "PASS",
+      "evidence": "Open queue and closed privacy receipt protected; eligible closed support and fulfillment round-trip through both management roles."
+    },
+    {
+      "id": "RM-company",
+      "verdict": "PASS",
+      "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+    },
+    {
+      "id": "RM-location",
+      "verdict": "PASS",
+      "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+    },
+    {
+      "id": "RM-EGRESS",
+      "verdict": "PASS",
+      "evidence": "Zero live or blocked provider calls; no provider original mutated."
+    }
+  ],
+  "externalCalls": 0
+}

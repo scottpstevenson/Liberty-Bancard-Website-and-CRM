@@ -1,0 +1,61 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_8feeaac999324bce089fa387899d0892_http_fixture_f22c849111ad4292940cba206db06649_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_6d529758127a428f9a8f362f26f207cf
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:3615) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: 'bbe78706-b784-47b3-9ebb-9d29cc522de1',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:transaction_query","connectionId":"d5c8af71-905d-4511-8953-38f472e13b11","backendId":3619,"backendIdSource":"protocol","protocolBackendId":3619,"checkoutId":"5654154a-f5d6-4522-a482-06891a0ed986","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"7ece382d92a79f43","queryKind":"query","executionMs":0.18658299999992778,"sqlState":"42P08","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P08","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:47:58.534Z"}
+{"event":"db:connection_release","connectionId":"d5c8af71-905d-4511-8953-38f472e13b11","backendId":3619,"backendIdSource":"protocol","protocolBackendId":3619,"checkoutId":"5654154a-f5d6-4522-a482-06891a0ed986","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.004124999999930878,"executionMs":0.18658299999992778,"checkoutDurationMs":0.3857499999999163,"transactionOpen":false,"sqlState":"42P08","lastQuery":{"queryHash":"7ece382d92a79f43","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:47:58.534Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":2,"idle":2,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:47:58.617Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":2,"idle":2,"waiting":7},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:47:58.617Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":2,"idle":2,"waiting":5},"poolAtRelease":{"total":8,"idle":7,"waiting":0},"ts":"2026-12-23T19:47:58.617Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:47:58.671Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:47:58.671Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:47:58.672Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:47:58.757Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:47:58.757Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:47:58.758Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:47:58.842Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:47:58.842Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:47:58.843Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:47:58.889Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:47:58.889Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:47:58.889Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:47:58.962Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:47:58.962Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":8,"waiting":0},"ts":"2026-12-23T19:47:58.962Z"}
+[
+  {
+    "id": "RM01",
+    "verdict": "FAIL",
+    "evidence": "error: inconsistent types deduced for parameter $1\n    at /private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45:11\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async one (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-request-master-trash.ts:13:46)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-request-master-trash.ts:24:3)\n    at async check (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-request-master-trash.ts:15:101)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-request-master-trash.ts:22:2)"
+  },
+  {
+    "id": "RM02",
+    "verdict": "PASS",
+    "evidence": "Open queue and closed privacy receipt protected; eligible closed support and fulfillment round-trip through both management roles."
+  },
+  {
+    "id": "RM-company",
+    "verdict": "PASS",
+    "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+  },
+  {
+    "id": "RM-location",
+    "verdict": "PASS",
+    "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+  },
+  {
+    "id": "RM-EGRESS",
+    "verdict": "PASS",
+    "evidence": "Zero live or blocked provider calls; no provider original mutated."
+  }
+]
