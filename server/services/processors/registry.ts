@@ -1,3 +1,4 @@
+import {processorCardMetadata,safeProcessorError} from "@shared/processor-card-metadata";
 /**
  * Processor Registry (REV-05A)
  *
@@ -446,14 +447,15 @@ export function getAllAdapterStatuses(): AdapterHealthStatus[] {
       record.callCount > 0 ? Math.round((record.errorCount / record.callCount) * 100) : 0;
 
     statuses.push({
+      id:name,metadata:processorCardMetadata(name),
       name: record.adapter.displayName,
       enabled: record.enabled,
       configured,
-      healthState: record.cachedHealthState ?? (record.enabled ? "configured_unverified" : "disabled"),
+      healthState: record.cachedHealthState ?? (!record.enabled ? "disabled" : !configured ? "missing_credentials" : "configured_unverified"),
       connectionEnvironment: record.connectionEnvironment,
       lastSuccessAt: record.lastSuccessAt,
       lastErrorAt: record.lastErrorAt,
-      lastError: record.lastError,
+      lastError: safeProcessorError(record.lastError),
       callCount: record.callCount,
       errorCount: record.errorCount,
       errorRate,

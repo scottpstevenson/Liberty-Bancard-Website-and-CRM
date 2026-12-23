@@ -1,0 +1,4 @@
+import type {ProcessorCardMetadata as Metadata} from "@shared/processor-card-metadata";
+export function ProcessorCardMetadata({metadata,lastSuccess,lastError}:{metadata:Metadata;lastSuccess:string|null;lastError:string|null}){
+ return <div className="mt-2 text-xs space-y-1"><p>Owner: {metadata.owner}</p><p>Purpose: {metadata.purpose}</p><details><summary className="cursor-pointer">Direction, freshness and recovery</summary><dl className="space-y-2 mt-2"><div><dt className="font-semibold">Direction</dt><dd>{metadata.direction}</dd></div><div><dt className="font-semibold">Freshness</dt><dd>{metadata.freshnessBasis}</dd><dd>Last success: {lastSuccess||"Not observed"} · Last error: {lastError||"Not observed"}</dd></div><div><dt className="font-semibold">Resolution</dt><dd>{metadata.resolution}</dd></div><div><dt className="font-semibold">Optional IDs</dt><dd>Not used: {metadata.unusedIds}</dd></div></dl></details></div>;
+}

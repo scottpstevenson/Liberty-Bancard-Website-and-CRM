@@ -12,7 +12,7 @@ import {registerOperationsRecovery} from "./operations-recovery";
  * No provider workers, timers or migrations start during registration. */
 export function registerCrmOperationsExtension(app:Express){
  app.use((req,res,next)=>{
-  const governed=/^\/api\/(operations\/|finance-review\/import$|attribution\/touches$|department-reports\/requests$|merchant-portal\/tickets\/\d+\/replies$)/.test(req.path);
+  const governed=/^\/api\/(operations\/|finance-review\/import$|attribution\/touches$|department-reports\/requests(?:\/[^/]+\/run)?$|merchant-portal\/tickets\/\d+\/replies$)/.test(req.path);
   if(!governed||["GET","HEAD","OPTIONS"].includes(req.method))return next();
   try{
    const actor=z.string().min(1).max(190).parse(req.get("X-Operations-Actor"));

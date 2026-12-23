@@ -1334,7 +1334,7 @@ export function registerAdminRoutes(app: Express) {
     try {
       const { getAllAdapterStatuses } = await import("../services/processors/registry");
       const statuses = getAllAdapterStatuses();
-      res.json({ adapters: statuses });
+      res.set("Cache-Control","private, no-store").json({ adapters: statuses });
     } catch (err: any) {
       serverError(res, err);
     }

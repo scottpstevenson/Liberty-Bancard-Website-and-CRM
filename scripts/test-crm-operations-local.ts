@@ -1,3 +1,4 @@
+import {launchSfp2060DisposableRedis} from "./sfp2060-disposable-redis";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {spawn} from "node:child_process";
@@ -5,21 +6,22 @@ import {readFile} from "node:fs/promises";
 import pg from "pg";
 import {launchLocalPostgres16,buildLocalRehearsalEnvironment} from "./local-rehearsal-core";
 if(!process.argv.includes("--child")){
- const cluster=await launchLocalPostgres16();
+ const cluster=await launchLocalPostgres16();let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;
  try{
   const client=new pg.Client({host:cluster.socket.realpath,port:cluster.port,database:"postgres"});await client.connect();
   const name="test_operations_"+randomUUID().replaceAll("-","");await client.query(`CREATE DATABASE "${name}"`);await client.end();
   const url=`postgresql:///${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   const env={...buildLocalRehearsalEnvironment(),DATABASE_URL:url,TEST_DATABASE_URL:url,EMAIL_TRANSPORT_FAILFAST:"true",SMS_TRANSPORT_FAILFAST:"true",BACKGROUND_JOB_PROFILE:"off",SESSION_SECRET:randomUUID(),APP_URL:"http://127.0.0.1:1"};
-  const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",import.meta.filename,"--child"],{env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
+  if(process.argv.includes("--invitations")){redis=await launchSfp2060DisposableRedis(env);Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix})}
+  const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",import.meta.filename,"--child",...(process.argv.includes("--invitations")?["--invitations"]:[])],{env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
   if(code)process.exitCode=code;
- }finally{await cluster.stop()}
+ }finally{await redis?.stop();await cluster.stop()}
 }else{
  const {getTableConfig,PgDialect}=await import("drizzle-orm/pg-core");
  const {SQL}=await import("drizzle-orm");
  const schema=await import("../shared/schema");
  const {db,pool}=await import("../server/db");
- const tables=["users","userSessions","authActions","contacts","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const tables=["sessions","systemSettings","notifications","users","userSessions","authActions","contacts","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
  const dialect=new PgDialect();
  try{
   // Real production column types/defaults, without unrelated baseline indexes/FKs.
@@ -38,10 +40,14 @@ if(!process.argv.includes("--child")){
    CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
    CREATE TABLE staff_test_records(source_kind text,source_id text);`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
-  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql","0439_report_summary_runs.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  if(process.argv.includes("--invitations")){
+   const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs","scripts/test-crm-invitation-acceptance.ts"],{env:process.env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
+   assert.equal(code,0,"DOC-12 actual auth fixture");
+  }else{
   await pool.query(`INSERT INTO users(id,email,role,first_name,last_name,password_hash) VALUES
    ('admin','admin@example.test','admin','Admin','Fixture','not-a-login'),('backup','backup@example.test','admin','Backup','Fixture','not-a-login'),
-   ('a','a@example.test','agent','A','Fixture',null),('b','b@example.test','agent','B','Fixture',null),('m1','m1@example.test','merchant','M1','Fixture',null),('m2','m2@example.test','merchant','M2','Fixture',null)`);
+   ('manager','manager@example.test','manager','Manager','Fixture',null),('a','a@example.test','agent','A','Fixture',null),('b','b@example.test','agent','B','Fixture',null),('m1','m1@example.test','merchant','M1','Fixture',null),('m2','m2@example.test','merchant','M2','Fixture',null)`);
   const admin={id:"admin",authEpoch:0,accountVersion:1},a={id:"a",authEpoch:0,accountVersion:1},b={id:"b",authEpoch:0,accountVersion:1};
   const c1=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,assigned_to,record_class) VALUES('One','Fixture','one@example.test','2025550101','a@example.test','production') RETURNING id`)).rows[0].id);
   const c2=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,assigned_to,record_class) VALUES('Two','Fixture','two@example.test','2025550102','b@example.test','production') RETURNING id`)).rows[0].id);
@@ -123,6 +129,41 @@ if(!process.argv.includes("--child")){
    for(const [sourceKey,source,touchedAt]of [["touch-1","search","2026-12-01T00:00:00Z"],["touch-2","referral","2026-12-02T00:00:00Z"]])assert.equal((await request("admin","POST","/api/attribution/touches",{dealId:d1,sourceKey,source,campaign:"fixture",touchedAt})).status,200);
    const attribution=await request("admin","GET","/api/attribution/revenue?period=2026-12");assert.equal(attribution.status,200,JSON.stringify(attribution.body));assert.deepEqual(attribution.body.attributedAmounts,[{currency:"USD",amountCents:"-23"}]);assert.deepEqual(attribution.body.unattributedAmounts,[{currency:"USD",amountCents:"99"}]);assert.equal(attribution.body.lines.find((l:any)=>l.attributed).influencedTouches.length,1);
    console.log("PASS AC09/15 two touches, independent influenced attribution, unmatched amount, no duplicated opportunity revenue");
+   const {getAllAdapterStatuses}=await import("../server/services/processors/registry");
+   const adapters=getAllAdapterStatuses(),payarc=adapters.find(a=>a.id==="payarc")!;
+   assert.equal(payarc.configured,false);assert.equal(payarc.healthState,"missing_credentials");assert.equal(payarc.lastSuccessAt,null);assert.equal(payarc.metadata.owner,"Merchant Operations");assert.equal(payarc.callCount,0);
+   console.log("PASS LB30 actual registry metadata and independent enabled/configured/unobserved connectivity states without provider calls");
+   const roleQuery={...query,to:new Date(Date.now()+1000).toISOString()};
+   const roleRequests=new Map<string,{id:string;runId:string;slot:string}>();
+   for(const role of ["admin","manager","a","m1"]){
+    const current=await request(role,"GET","/api/department-reports/movement?"+new URLSearchParams(roleQuery));
+    const saved=await request(role,"POST","/api/department-reports/requests",{definition:roleQuery,cadence:"weekly"});
+    if(role==="m1"){assert.equal(current.status,403);assert.equal(saved.status,403);continue;}
+    assert.equal(current.status,200,JSON.stringify(current.body));assert.equal(saved.status,201,JSON.stringify(saved.body));
+    const slot=new Date().toISOString(),run=await request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:slot});assert.equal(run.status,201,JSON.stringify(run.body));
+    const summary=await request(role,"GET",run.body.summaryUrl);assert.equal(summary.status,200,JSON.stringify(summary.body));
+    const exported=await fetch(base+run.body.downloadUrl,{headers:{"X-Fixture-User":role}});assert.equal(exported.status,200);const csv=await exported.text();const ids=csv.trim().split('\n').slice(2).filter(Boolean).map(Number);
+    assert.deepEqual(summary.body.summary.recordIds,current.body.closingIds);assert.deepEqual(ids,current.body.closingIds);assert.equal(summary.body.report.asOf,summary.body.summary.asOf);
+    const replay=await request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:slot});assert.equal(replay.body.id,run.body.id);assert.equal(replay.body.replayed,true);
+    assert.equal((await request("m1","GET",run.body.summaryUrl)).status,403);
+    assert.equal((await request(role==="a"?"manager":"a","GET",run.body.summaryUrl)).status,404);
+    const concurrentSlot=new Date().toISOString();
+    const concurrent=await Promise.all([request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:concurrentSlot}),request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:concurrentSlot})]);
+    assert.equal(concurrent[0].status,201,JSON.stringify(concurrent[0].body));assert.equal(concurrent[1].status,201,JSON.stringify(concurrent[1].body));assert.equal(concurrent[0].body.id,concurrent[1].body.id);
+    roleRequests.set(role,{id:saved.body.id,runId:run.body.id,slot});
+   }
+   const privateRun=roleRequests.get("a")!;
+   await pool.query(`UPDATE deals SET owner='b@example.test' WHERE id=$1`,[d1]);
+   for(const suffix of ["","/export"])assert.equal((await request("a","GET",`/api/department-reports/runs/${privateRun.runId}${suffix}`)).status,404);
+   assert.equal((await request("a","POST",`/api/department-reports/requests/${privateRun.id}/run`,{scheduledFor:privateRun.slot})).status,404);
+   await pool.query(`UPDATE deals SET owner='a@example.test' WHERE id=$1`,[d1]);
+   const managerRun=roleRequests.get("manager")!;
+   const {commandAccount:commandManager}=await import("../server/services/account-lifecycle");
+   await commandManager({actorId:"admin",userId:"manager",expectedVersion:1,action:"deactivate"});
+   const {executeScheduledReportRequest}=await import("../server/services/report-summary-runs");
+   await assert.rejects(()=>executeScheduledReportRequest(managerRun.id,new Date().toISOString()),/unavailable|access changed/);
+   for(const suffix of ["","/export"])assert.equal((await request("manager","GET",`/api/department-reports/runs/${managerRun.runId}${suffix}`)).status,404);
+   console.log("PASS QA55 admin/manager/agent/merchant scheduled in-app execution, exact view/summary/export populations, slot replay, cross-account denial, ownership revocation and disabled-owner execution/download denial");
    const p1=Number((await pool.query(`INSERT INTO merchant_profiles(user_id,contact_id) VALUES('m1',$1) RETURNING id`,[c1])).rows[0].id);
    await pool.query(`INSERT INTO merchant_profiles(user_id,contact_id) VALUES('m2',$1)`,[c2]);
    const ticket=Number((await pool.query(`INSERT INTO tickets(contact_id,subject,description,producer,issue_key,authority_fence,canonical_assignee) VALUES($1,'Portal fixture','Merchant-safe request','merchant_portal',$2,0,'a@example.test') RETURNING id`,[c1,`portal:${p1}:${c1}:fixture`])).rows[0].id);
@@ -235,5 +276,6 @@ if(!process.argv.includes("--child")){
   await assert.rejects(()=>readDepartmentReport(a,query),/access changed/);
   console.log("PASS AC10 atomic user handoff/deactivation through work authority, replay, stale principal rejection");
   console.log("CRM operations focused database checks passed; zero provider fetch calls; application auth login and browser review remain integration checks.");
+  }
  }finally{await pool.end()}
 }

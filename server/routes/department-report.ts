@@ -1,4 +1,5 @@
 import {reportTimer,listLocalPeriods,changeLocalSchedule} from "../services/department-periods";
+import {executeScheduledReportRequest,readReportRun} from "../services/report-summary-runs";
 import type {Express,Response} from "express";
 import {randomUUID} from "node:crypto";
 import {sql} from "drizzle-orm";
@@ -46,6 +47,17 @@ export function registerDepartmentReports(app:Express){
    await auditChange({userId:u.id,action:"report_request_saved",entityType:"report",entityKey:id,details:{cadence:b.cadence,delivery:"in_app",providerEffects:false}},tx);return id;
   });
   res.status(201).json({id,delivery:"in_app",schedulerEnabled:b.cadence!=="once"&&reportTimer.isRunning(),downloadUrl:`/api/department-reports/requests/${id}/export`});
+ }catch(e){operationsFailure(res,e)}});
+ app.post("/api/department-reports/requests/:id/run",isDashboardUser,async(req,res)=>{try{
+  const requestId=z.string().uuid().parse(req.params.id),b=z.object({scheduledFor:z.iso.datetime().optional()}).strict().parse(req.body);
+  const result=await executeScheduledReportRequest(requestId,b.scheduledFor??new Date().toISOString(),bindWorkActor(req.user));
+  res.status(201).json({...result,summaryUrl:`/api/department-reports/runs/${result.id}`,downloadUrl:`/api/department-reports/runs/${result.id}/export`});
+ }catch(e){operationsFailure(res,e)}});
+ for(const suffix of ["","/export"])app.get(`/api/department-reports/runs/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
+  const result=await readReportRun(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));
+  res.set("Cache-Control","private, no-store");
+  if(suffix)return res.type("text/csv").attachment("scheduled-report-population.csv").send(reportPopulationCsv(result.report));
+  res.json(result);
  }catch(e){operationsFailure(res,e)}});
  for(const suffix of ["","/export"])app.get(`/api/department-reports/requests/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
   const report=await readRequestedReport(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));
