@@ -94,6 +94,7 @@ if(!process.argv.includes("--child")){
   await pool.query(`UPDATE deals SET archived_at=null WHERE id=$1`,[d2]);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_recovery_state WHERE kind='deal' AND record_id=$1`,[d2])).rows[0].n,0);
   console.log("PASS recovery duplicate preview/confirmation parity, deal enrollment conflict and pause, legacy restore marker cleanup");
+  await assert.rejects(()=>freezeRecoverySelection(admin,{kind:"contact",operation:"archive",ids:[],allMatching:true,filterSnapshot:{pipeline:"sales"}}),/All matching supports/);
   const all=await freezeRecoverySelection(admin,{kind:"contact",operation:"archive",ids:[],allMatching:true,filterSnapshot:{owner:"a@example.test"}});assert.equal(all.matched,1);assert.equal(all.results[0].id,c1);
   console.log("PASS AC04/10/41 stale dependency rejection, distinct Trash, replay, restore retains history, no enrollment resume");
   const {default:express}=await import("express");
@@ -155,6 +156,14 @@ if(!process.argv.includes("--child")){
    const o2=Number((await pool.query(`INSERT INTO partner_organizations(name,slug,status) VALUES('Two','org-two','active') RETURNING id`)).rows[0].id);
    const pu=Number((await pool.query(`INSERT INTO partner_org_users(partner_org_id,email,first_name,password_hash,status,session_version) VALUES($1,'partner@example.test','Partner','unused','active',1) RETURNING id`,[o1])).rows[0].id);
    await pool.query(`UPDATE deals SET partner_org_id=$1 WHERE id=$2`,[o1,d1]);await pool.query(`UPDATE deals SET partner_org_id=$1 WHERE id=$2`,[o2,d2]);
+   await pool.query(`UPDATE contacts SET partner_org_id=$1 WHERE id=$2`,[o1,c1]);await pool.query(`UPDATE contacts SET partner_org_id=$1 WHERE id=$2`,[o2,c2]);
+   const qaContact=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,partner_org_id,record_class) VALUES('Marked','Fixture','marked@example.test','2025550188',$1,'production') RETURNING id`,[o1])).rows[0].id);
+   await pool.query(`INSERT INTO staff_test_records(source_kind,source_id) VALUES('contacts',$1)`,[String(qaContact)]);
+   await pool.query(`INSERT INTO deals(contact_id,partner_org_id,record_class) VALUES($1,$2,'production')`,[qaContact,o1]);
+   const {storage}=await import("../server/storage");
+   assert.deepEqual((await storage.getContactsByPartnerOrg(o1)).map(c=>c.id),[c1]);assert.deepEqual((await storage.getDealsByPartnerOrg(o1)).map(d=>d.id),[d1]);
+   assert.equal((await request("admin","POST","/api/operations/recovery/preview",{kind:"contact",operation:"archive",allMatching:true,filterSnapshot:{pipeline:"sales"}})).status,400);
+   const coverageResponse=await request("b","GET","/api/department-reports/coverage");assert.equal(coverageResponse.status,200);assert.ok(coverageResponse.body.coverageStart);
    const staffWs=await request("admin","GET",`/api/operations/partners/${o1}/workspace`);assert.equal(staffWs.status,200,JSON.stringify(staffWs.body));
    const ws=await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o1)});assert.equal(ws.status,200,JSON.stringify(ws.body));assert.deepEqual(ws.body.deals.map((d:any)=>d.id),[d1]);
    assert.equal((await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o2)})).status,404);
