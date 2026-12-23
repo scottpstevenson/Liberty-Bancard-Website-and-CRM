@@ -1,3 +1,6 @@
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
 import { PageTitle } from "@/components/ui/page-header";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -1321,6 +1324,7 @@ function ContactDetailRecord() {
   const queryClient = useQueryClient();
   const updateContact = useUpdateContact();
   const { user } = useAuth();
+  const { openTour } = useTour();
   // Validated MID Registry return (path + list state) and requested deal, both carried in the record URL so they survive reload.
   const registryReturn = registryReturnFromSearch(search);
   const requestedDealId = requestedDealIdFromSearch(search);
@@ -1701,7 +1705,7 @@ function ContactDetailRecord() {
     const retainedCurrentHref = retainedWorkspace.area && retainedAreaFirst
       ? buildContactWorkspaceHref(window.location.href, { area: retainedWorkspace.area, section: retainedAreaFirst, drawer: null }) : "";
     return (
-      <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6`} data-testid="contact-detail-page" aria-busy="true">
+      <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page" aria-busy="true">
         <RecordHeader className="flex flex-col gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Button variant="ghost" className="self-start" onClick={() => setLocation(backTarget)} data-testid="button-back">
@@ -2074,7 +2078,7 @@ function ContactDetailRecord() {
     : "";
 
   return (
-    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6`} data-testid="contact-detail-page">
+    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page">
       {/* Header */}
       <RecordHeader className="flex flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -2085,15 +2089,14 @@ function ContactDetailRecord() {
           <Link href={backTarget} className="underline-offset-2 hover:underline">{recordsLabel}</Link>
           <span aria-hidden="true"> / </span><span aria-current="page">Contact</span>
           </nav>
+          <WorkflowHelp role={user?.role??""} openTour={openTour}/>
         </div>
 
         {!isEditing && (
           <div className="min-w-0 space-y-3" data-testid="contact-compact-header">
             <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0 space-y-2">
-                <PageTitle className="break-words text-2xl font-semibold tracking-tight" data-testid="text-contact-name">
-                  {contactDisplayName(contact)}
-                </PageTitle>
+                <CrmPageHeader title={contactDisplayName(contact)} titleTestId="text-contact-name" />
                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground" data-testid="contact-identities">
                   {/* The heading is the person's name whenever one exists; the labelled line stays for assistive technology and shows only when it adds a fact. */}
                   <span className={`inline-flex min-w-0 items-center gap-1.5${personName(contact) ? " sr-only" : ""}`} data-testid="contact-identity-person">
@@ -2122,6 +2125,12 @@ function ContactDetailRecord() {
                   <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">Owner: {(contact as any).assignedTo || "Unassigned"}</span></span>
                   {contact.vertical && <Badge variant="outline" data-testid="badge-vertical">{contact.vertical}</Badge>}
                 </div>
+                <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
+                  <span className="font-medium text-foreground">Next action:</span>{" "}
+                  {headerNextAction.href
+                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
+                    : headerNextAction.text}
+                </p>
                 <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="contact-authority-status">
                   <Badge variant={statusColor(contact.status)} data-testid="badge-status">{contact.status}</Badge>
                   <Badge variant="outline" data-testid="badge-lifecycle-state">
@@ -2151,14 +2160,10 @@ function ContactDetailRecord() {
                     {outbound.reason && <span className="break-words text-muted-foreground">{outbound.reason}</span>}
                   </span>
                 </div>
-                <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
-                  <span className="font-medium text-foreground">Next action:</span>{" "}
-                  {headerNextAction.href
-                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
-                    : headerNextAction.text}
-                </p>
+
               </div>
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
+                <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="menu-action-edit"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
                   <Phone className="mr-1.5 h-4 w-4" /> Log Call
                 </Button>
@@ -2221,9 +2226,6 @@ function ContactDetailRecord() {
                         </a>
                       </DropdownMenuItem>
                     ))}
-                    <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => startEdit(), 0); }} data-testid="menu-action-edit">
-                      <Edit2 className="h-4 w-4" /> Edit contact
-                    </DropdownMenuItem>
                     <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setEmailComposerOpen(true), 0); }} data-testid="menu-action-email">
                       <Mail className="h-4 w-4" /> Compose email
                     </DropdownMenuItem>
@@ -2668,7 +2670,10 @@ function ContactDetailRecord() {
         initialVertical={contact.vertical ?? undefined}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
       />
-      <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" />
+      <details className="crm-record-area-menu rounded-lg border bg-card">
+        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium">Record area: {areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area"}</summary>
+        <div className="border-t p-2"><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></div>
+      </details>
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}

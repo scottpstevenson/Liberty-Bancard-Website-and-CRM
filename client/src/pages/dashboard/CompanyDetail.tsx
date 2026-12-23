@@ -1,3 +1,4 @@
+import "@/styles/crm-domain-design.css";
 import {ShareRecord} from "@/components/crm/Collaboration";
 import { Link, useParams, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -242,7 +243,7 @@ function CompanyWorkspace() {
   const activeCount = safeLinkedContacts.filter(c => !c.emailStatus || c.emailStatus === "active").length;
 
   return (
-    <CrmPage className="space-y-6">
+    <CrmPage className="space-y-4 crm-domain-design crm-company-record">
       <RecordHeader>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
@@ -253,7 +254,9 @@ function CompanyWorkspace() {
       </RecordHeader>
       <ShareRecord kind="company" recordId={companyId}/>
       {company.recordClass==="unknown"&&<p role="status" className="rounded-md border p-3 text-sm">Pending review · This company needs verification before onboarding.</p>}
-      <section aria-label="Related work" className="space-y-2">
+      <details className="crm-related-work rounded-lg border bg-card">
+        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold">Related work · deals, tasks and service{related.isError?" · unavailable":related.isLoading?" · loading":""}</summary>
+      <section aria-label="Related work" className="space-y-2 px-4 pb-4">
         <div className="flex flex-wrap gap-2 items-baseline justify-between"><h2>Related work</h2><span className="text-xs text-muted-foreground">Up to five per list · Based on your access</span></div>
         {related.isError?<Button variant="outline" onClick={()=>related.refetch()}>Retry related work</Button>:related.isLoading?<Skeleton className="h-24"/>:
         <div className={canManageMa?"grid gap-3 lg:grid-cols-3":"grid gap-3 md:grid-cols-2"}>
@@ -267,6 +270,7 @@ function CompanyWorkspace() {
           </Card>)}
         </div>}
       </section>
+      </details>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card>

@@ -1,3 +1,4 @@
+import "@/styles/crm-domain-design.css";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState, useMemo, useEffect } from "react";
 import {portfolioFollowupDay,portfolioFollowupDays,portfolioFollowupCarrier} from "@/lib/portfolio-followup-date";
@@ -377,9 +378,9 @@ export default function MerchantPortfolio() {
   const summary = data?.summary;
 
   return (
-    <CrmPage className="p-6 space-y-6">
+    <CrmPage className="space-y-4 crm-domain-design crm-account-workspace">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="min-w-0">
         <CrmPageHeader title="My Portfolio" icon={<Briefcase className="w-5 h-5" />}
           description={role === "agent"
             ? "Your assigned merchants — health signals and open actions at a glance"
@@ -517,8 +518,8 @@ export default function MerchantPortfolio() {
                   onSave={handleSaveFollowUp} saving={row.editableDealId!==null&&savingDealId===row.editableDealId}/></div>
               </article>)}
           </div>
-          <div className="crm-portfolio-table overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+          <div className="crm-portfolio-table overflow-x-auto rounded-lg border" role="region" aria-label="Merchant account worklist" tabIndex={0}>
+            <table className="w-full text-sm crm-data-table"><caption className="sr-only">Merchant health, assigned work and follow-up dates</caption>
               <thead>
                 <tr className="bg-muted/50 border-b">
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground w-[220px]">Merchant</th>

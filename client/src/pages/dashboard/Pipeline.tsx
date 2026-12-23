@@ -1,3 +1,6 @@
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
 import {ShareRecord} from "@/components/crm/Collaboration";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import { PageTitle } from "@/components/ui/page-header";
@@ -45,7 +48,7 @@ import Comments from "@/components/Comments";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { useConfirmationFailedBatch, type ConfirmationFailedStatus } from "@/hooks/use-confirmation-failed-batch";
-import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
+import { CrmPage, CrmPageHeader, CrmDataState, CrmDataTable } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
 import {
@@ -700,7 +703,7 @@ function SortableDealCard({
               onClick={(e) => e.stopPropagation()}
               title="Drag to move"
             >
-              <div className={`font-medium text-sm ${isDealArchived ? "line-through" : ""}`} data-testid={`text-deal-contact-${deal.id}`}>
+              <div className={`font-medium text-sm ${isDealArchived ? "line-through" : ""}`} title={identity.primary} data-testid={`text-deal-contact-${deal.id}`}>
                 {identity.primary}
               </div>
             </div>
@@ -1197,7 +1200,7 @@ function DroppableColumn({
     <div className="w-[270px] max-w-[300px] flex-shrink-0" data-testid={`stage-column-${stage.replace(/\s+/g, "-").toLowerCase()}`}>{/* #233 — kanban column max-width cap */}
       <div className="bg-primary text-primary-foreground px-3 py-2 rounded-md mb-3 flex items-center justify-between gap-2">
         <span aria-hidden="true" className={`${colorClass} h-2 w-2 rounded-full shrink-0`}/>
-        <span className="text-sm font-semibold truncate">{stage}</span>
+        <span className="text-sm font-semibold break-words" title={stage}>{stage}</span>
         <div className="flex items-center gap-1">
           {/* #367 — Stage estimated revenue total · #469 — avg deal value tooltip */}
           {(() => {
@@ -1426,6 +1429,7 @@ function PipelineWorkspace() {
   const archiveReview=useArchiveReview();
   const { toast } = useToast();
   const { user } = useAuth();
+  const { openTour } = useTour();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null);
   const sensors = useSensors(
@@ -2570,14 +2574,13 @@ function PipelineWorkspace() {
   }
 
   return (
-    <CrmPage className={"space-y-6 liberty-sales"+(showBoardTools?" show-tools":"")}>
+    <CrmPage className={"space-y-6 liberty-sales crm-domain-design"+(showBoardTools?" show-tools":"")}>
       {archiveReview.dialog}
       {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert">Requested record unavailable.
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
-      {/* #190 — Sticky header on scroll */}
-      {/* Pinned only where the toolbar leaves room for the board; below md it is taller than the screen and would cover every card. */}
-      <div className="lg:sticky lg:top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
+      {/* Keep controls in normal flow so they cannot cover the board in short viewports. */}
+      <div className="crm-pipeline-controls z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
           <PageTitle className="text-2xl font-semibold" data-testid="text-pipeline-title">
@@ -2586,7 +2589,7 @@ function PipelineWorkspace() {
               <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
             )}
           </PageTitle>
-          <ProductionScopeNote className="mt-1 max-w-xl hidden md:block" />
+          <div className="flex items-center gap-2"><WorkflowHelp role={user?.role??""} openTour={openTour}/><ProductionScopeNote className="max-w-xl hidden md:block" /></div>
           <div className="mt-2 flex gap-2 md:hidden">
             <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
             <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>
@@ -2634,7 +2637,7 @@ function PipelineWorkspace() {
               variant={viewMode === "kanban" ? "secondary" : "ghost"}
               size="sm" className="h-8 px-3 rounded-none text-xs"
               onClick={() => setViewMode("kanban")}
-              data-testid="button-view-kanban"
+              aria-pressed={viewMode === "kanban"} data-testid="button-view-kanban"
             >
               Kanban
             </Button>
@@ -2642,7 +2645,7 @@ function PipelineWorkspace() {
               variant={viewMode === "list" ? "secondary" : "ghost"}
               size="sm" className="h-8 px-3 rounded-none text-xs"
               onClick={() => setViewMode("list")}
-              data-testid="button-view-list"
+              aria-pressed={viewMode === "list"} data-testid="button-view-list"
             >
               List
             </Button>
@@ -2857,7 +2860,7 @@ function PipelineWorkspace() {
         </Dialog>
         </div>
       </div>
-      </div>{/* end sticky header */}
+      </div>{/* end pipeline controls */}
 
       {selectedDealIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="pipeline-bulk-bar">
@@ -3146,38 +3149,30 @@ function PipelineWorkspace() {
                 >{label}</button>
               ))}
             </div>
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-xs text-muted-foreground bg-muted/40 border-b">
-                    <th className="text-left px-3 py-2">Deal</th>
-                    <th className="text-left px-3 py-2">Stage</th>
-                    <th className="text-left px-3 py-2">Owner</th>
-                    <th className="text-right px-3 py-2">Volume</th>
-                    <th className="text-left px-3 py-2">Follow-up</th>
-                    <th className="text-left px-3 py-2">Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.map(deal => {
-                    const identity = getDealCardIdentity(deal, deal.contactId);
-                    return (
-                      <tr key={deal.id} onClick={() => openDealDetail(deal)} className="cursor-pointer hover:bg-muted/30 border-b last:border-0 transition-colors" data-testid={`list-row-deal-${deal.id}`}>
-                        <td className="px-3 py-2 font-medium max-w-[200px] truncate"><button className="text-left underline-offset-4 hover:underline" onClick={e=>{e.stopPropagation();openDealDetail(deal)}}>{identity.primary}</button></td>
-                        <td className="px-3 py-2">
-                          <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`} />
-                          {deal.stage}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground text-xs">{(deal as any).owner || "—"}</td>
-                        <td className="px-3 py-2 text-right text-xs font-mono">{(deal as any).totalVolume ? `$${Number((deal as any).totalVolume).toLocaleString()}` : "—"}</td>
-                        <td className="px-3 py-2 text-xs">{deal.nextFollowUp ? new Date(deal.nextFollowUp).toLocaleDateString() : "—"}</td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">{deal.updatedAt ? new Date(deal.updatedAt).toLocaleDateString() : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <CrmDataTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
+              className="crm-pipeline-record-table" testId="pipeline-deals" onRowClick={openDealDetail}
+              columns={[
+                {id:"name",label:"Deal",render:deal=><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"
+                  title={getDealCardIdentity(deal,deal.contactId).primary} data-testid={`list-row-deal-${deal.id}`}
+                  onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button>},
+                {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
+                {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).owner || "—"}</span>},
+                {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
+                {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"},
+                {id:"updated",label:"Updated",render:deal=>deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"},
+              ]}
+              mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
+                <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
+                  title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
+                <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
+                  <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).owner || "—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Volume</dt><dd>{(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"}</dd></div>
+                </dl>
+              </div>}
+            />
           </div>
         );
       })()}
