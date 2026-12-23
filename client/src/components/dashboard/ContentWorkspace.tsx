@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useLocation, useSearch } from "wouter";
 import { contentWorkspaceState, contentWorkspaceUrl } from "@/lib/crm-destination-state";
-import { PackageContentEditor } from "./PackageContentEditor";
+import { GuidedPackageWorkspace } from "@/components/communications/GuidedPackageWorkspace";
 import { useAuth } from "@/hooks/use-auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -149,11 +150,11 @@ export function ContentWorkspace({ canView, canPublish = false }: { canView: boo
                               <td className="pr-2">{cumulativeDays.join(" / ") || "-"}</td>
                               <td className="pr-2">{p.startedJourneys === null ? "-" : p.startedJourneys}{(p.startedJourneys ?? 0) > 0 && <Badge variant="outline" className="ml-1 text-xs">protected</Badge>}</td>
                               <td className="pr-2 font-mono text-xs">{p.contentHash.slice(0, 12)}</td>
-                              <td><Button size="sm" variant="outline" className="min-h-11" onClick={() => go({ package: p.packageKey })} aria-pressed={sel.package === p.packageKey} data-testid={`button-open-content-${p.packageKey}`}>Open content</Button></td>
+                              <td><Button size="sm" variant="outline" className="min-h-11" onClick={() => go({ package: p.packageKey })} aria-pressed={sel.package === p.packageKey} data-testid={`button-open-content-${p.packageKey}`}>Open campaign workspace</Button></td>
                             </tr>);
                           })}</tbody></table></div>}
                       {sel.package && (
-                        <PackageContentEditor key={sel.package} packageKey={sel.package} canPublish={canPublish}
+                        <GuidedPackageWorkspace key={sel.package} packageKey={sel.package} canPublish={canPublish}
                           families={drafts.data?.families.map((f) => ({ family: f.family, vertical: f.vertical, touches: f.touches.map((t) => ({ touch: t.touch, day: t.day, subject: t.subject, body: t.body })) })) ?? []}
                           onClose={() => go({ package: null })} />
                       )}

@@ -1,0 +1,41 @@
+import type { Express,Response } from 'express';
+import { z } from 'zod';
+import { isDashboardUser,requireRole } from '../replit_integrations/auth';
+import { pool } from '../db';
+import { bindWorkActor,WorkCommandError } from '../services/work-item-command';
+import { CommunicationRecoveryStore,CommunicationError } from '../services/communications/recovery-store';
+import { createFutureCampaignRevision } from '../services/communications/future-revision';
+const source=z.enum(['gmail','sales','ghl','site_chat','form','call']);
+const reviewsQuery=z.object({source,accountId:z.string().min(1).max(254)}).strict();
+function fail(res:Response,error:unknown){
+  if(error instanceof z.ZodError)return res.status(400).json({code:'INVALID_COMMUNICATION_INPUT',message:'Check the submitted fields.'});
+  if(error instanceof CommunicationError)return res.status(error.status).json({code:error.code,message:error.code});
+  if(error instanceof WorkCommandError)return res.status(error.status).json({code:'COMMUNICATION_CONTEXT_UNAVAILABLE',message:'Context unavailable. Reload.'});
+  return res.status(503).json({code:'COMMUNICATION_WORKSPACE_UNAVAILABLE',message:'Communications workspace unavailable. Retry without changing scope.'});
+}
+/** Coordinator registers once after the existing dashboard session/CSRF fences.
+ * All mutations here are local. No route opens a reader or invokes dispatch. */
+export function registerCommunicationsWorkspace(app:Express){
+  const store=new CommunicationRecoveryStore(pool);
+  const admin=[isDashboardUser,requireRole('admin')];
+  app.get('/api/communications/health',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json({accounts:await store.health(bindWorkActor(req.user)),asOf:new Date().toISOString(),scope:'local_recovery',providerEffects:0});}catch(error){return fail(res,error);}
+  });
+  app.get('/api/communications/reviews',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{const q=reviewsQuery.parse(req.query);return res.json({items:await store.reviews(bindWorkActor(req.user),q.source,q.accountId),limit:100});}catch(error){return fail(res,error);}
+  });
+  app.get('/api/communications/projections',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{const q=reviewsQuery.parse(req.query);return res.json({items:await store.projectionPreview(bindWorkActor(req.user),q.source,q.accountId),limit:100,providerEffects:0});}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/recovery',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await store.command(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await createFutureCampaignRevision(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+}

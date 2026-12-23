@@ -1,0 +1,21 @@
+PASS Native keys preserve provider, mailbox and thread identity
+PASS Visibility requires record AND mailbox AND current grant on every surface
+PASS Workflow enabled is independent from credential and heartbeat evidence
+PASS Two attempts, one recipient, late bounce/reply keep a single exact population
+PASS Upkeep refuses stale versions, protected fields, foreign owners and loops
+PASS Failed/denied/partial reads never render successful-empty, including stale cache
+PASS verified receipt commits once and divergent replay conflicts
+PASS effect rollback, restart, exact local replay and checkpoint CAS
+PASS local command receipts, payload conflict and revocation before replay
+PASS identity ambiguity and uncertain-send review; bounded failures retain dead letter and local-only replay
+PASS upkeep dry-run/apply/replay/pause/undo; newer local touch and opt-out preserved
+(node:16457) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS future v2 creates draft/paused paired content; v1 steps and active enrollment unchanged; retries fenced
+PASS sequence accepted-attempt census covers real email transports without inferring eligibility
+PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+Task 1721 mixed-source pagination regression passed
+PASS zero outbound provider calls
+16 focused communication checks passed

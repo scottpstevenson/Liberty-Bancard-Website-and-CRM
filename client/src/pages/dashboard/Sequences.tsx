@@ -948,6 +948,14 @@ export default function Sequences() {
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "active").length} active</span>
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "completed").length} completed</span>
                       </div>
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid={`sequence-runtime-${seq.id}`}>
+                        <span>Enrolled history: {(seq as any).runtimeFacts?.historicalEnrollments ?? "Unavailable"}</span>
+                        <span>Held/paused memberships: {(seq as any).runtimeFacts?.heldEnrollments ?? "Unavailable"}</span>
+                        <span>Eligible now: {(seq as any).runtimeFacts?.eligibleNow ?? "Not observed"}</span>
+                        <span>Revision: {(seq as any).runtimeFacts?.packageRevision?.slice(0,8) ?? "Not package-pinned"}</span>
+                        <span>Next recorded action: {(seq as any).runtimeFacts?.nextActionAt ? new Date((seq as any).runtimeFacts.nextActionAt).toLocaleString() : "None recorded"}</span>
+                        <span>Last accepted send: {(seq as any).runtimeFacts?.lastSentAt ? new Date((seq as any).runtimeFacts.lastSentAt).toLocaleString() : "Not observed"}</span>
+                      </div>
                       {(() => {
                         const lanes = sequenceLaneStates({
                           sequence: { id: seq.id, status: seq.status, totalSteps: seq.totalSteps ?? null, retiredAt: seq.retiredAt ?? null },

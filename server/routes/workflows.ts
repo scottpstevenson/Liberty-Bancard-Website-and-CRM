@@ -15,6 +15,8 @@ import { WorkflowCommandError } from "../services/workflow-command-error";
 import { WorkflowSmsWordingError, getWorkflowSmsWorkspace, previewWorkflowSms, publishWorkflowSmsStep } from "../services/workflow-sms-wording";
 import { WorkflowEmailWordingError, getWorkflowEmailWorkspace, previewWorkflowEmail, publishWorkflowEmailStep } from "../services/workflow-email-wording";
 
+import { readWorkflowObservations } from "../services/communications/workflow-observation";
+
 const positiveId = z.coerce.number().int().positive().safe();
 
 export function registerWorkflowsRoutes(app: Express) {
@@ -76,8 +78,9 @@ export function registerWorkflowsRoutes(app: Express) {
   // === WORKFLOWS ===
   app.get("/api/workflows", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const wfs = await storage.getWorkflows();
-      res.json(wfs);
+      const [wfs,observations] = await Promise.all([storage.getWorkflows(),readWorkflowObservations()]);
+      res.set("Cache-Control","private, no-store");
+      res.json(wfs.map(wf=>({...wf,observation:observations.get(wf.id)})));
     } catch (err: any) {
       serverError(res, err);
     }

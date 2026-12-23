@@ -1,0 +1,16 @@
+Baseline: 7c2a16b261e57e81f50e4431a48b11eb933980be
+Branch: codex/crm-communications
+
+node_modules/.bin/tsx scripts/test-crm-communications.ts
+Exit 0. 16 focused checks passed against a disposable Unix-socket PostgreSQL cluster.
+Includes existing Task 1721 mixed-source pagination check in the same local fixture.
+Provider fetch calls: 0. No live service operations.
+Detailed sanitized output: focused-checks.txt
+
+node_modules/.bin/tsc --noEmit --incremental false --pretty false
+Exit 0. No diagnostics.
+
+git diff --cached --check
+Exit 0. No whitespace errors.
+
+No full test suite or build was run. No publication, push, live role/browser acceptance or complete migration-chain rehearsal was performed.
