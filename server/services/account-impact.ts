@@ -28,7 +28,8 @@ export async function previewAccountImpact(actor:WorkActor,userId:string){
   const state=await snapshot(tx,userId);
   const replacements=await tx.select({id:users.id,email:users.email,firstName:users.firstName,lastName:users.lastName}).from(users)
    .where(sql`${users.accountState}='active' AND ${users.role} IN ('admin','manager','agent') AND ${users.id}<>${userId} AND nullif(trim(${users.email}),'') IS NOT NULL`).orderBy(asc(users.id));
-  return {...state,replacements,permanentDeletionAllowed:false,policy:"Deactivate login; transfer current owned work to an active replacement. Historical attribution and commissions are retained. Provider originals are unchanged."};
+  const inTrash=process.env.LIBERTY_PERMANENT_DELETE==="true"&&!!(await tx.execute(sql`SELECT 1 FROM crm_user_trash WHERE user_id=${userId}`)).rows.length;
+  return {...state,replacements,inTrash,permanentDeletionAllowed:inTrash,policy:"Deactivate login; transfer current owned work to an active replacement. Historical attribution and commissions are retained. Provider originals are unchanged."};
  });
 }
 export async function transferAndDeactivate(actor:WorkActor,input:{userId:string;replacementId:string;expectedVersion:number;fingerprint:string;commandId:string}):Promise<HandoffReceipt>{

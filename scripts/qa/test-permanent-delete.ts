@@ -8,7 +8,8 @@ const h=await stage3BHttpFixture(async app=>{
  (await import("../../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
 },undefined,{backgroundProfile:"off"});
 const one=async (q:string,a:unknown[]=[]) =>(await h.pool.query(q,a)).rows[0];
-const post=(b:any,role="admin",action="preview")=>h.request(role,"POST","/api/operations/permanent-delete/"+action,b);
+const headers=(role:string)=>({"X-Operations-Actor":h.userId(role),"X-Operations-Version":"1"});
+const post=(b:any,role="admin",action="preview")=>h.request(role,"POST","/api/operations/permanent-delete/"+action,b,true,headers(role));
 try{
  const {id}=await one("INSERT INTO tasks(title) VALUES('Return sample kit') RETURNING id");
  const input={kind:"task",id};
@@ -39,5 +40,21 @@ try{
  const linked=await post({kind:"ticket",id:ticket.id});
  assert.ok(linked.body.links.some((x:any)=>x.table==="tasks"&&x.count===1),JSON.stringify(linked.body));
  assert.ok(linked.body.blockers.length);
+ const userId=h.userId("other"),replacementId=h.userId("manager");
+ const stage={userId,replacementId};
+ assert.equal((await post(stage,"admin","user-trash")).status,409);
+ const impact=await h.request("admin","GET","/api/operations/users/"+userId+"/impact");
+ assert.equal(impact.status,200,JSON.stringify(impact.body));
+ const transfer=await h.request("admin","POST","/api/operations/users/"+userId+"/handoff",{replacementId,expectedVersion:impact.body.user.version,fingerprint:impact.body.fingerprint,commandId:crypto.randomUUID()},true,headers("admin"));
+ assert.equal(transfer.status,200,JSON.stringify(transfer.body));
+ assert.equal((await post({...stage,replacementId:h.userId("agent")},"admin","user-trash")).status,409);
+ assert.equal((await post(stage,"admin","user-trash")).status,200);
+ const user={kind:"user",id:userId};
+ const view=await post(user);assert.equal(view.status,200,JSON.stringify(view.body));
+ const result=await confirm({...user,typedName:view.body.name,fingerprint:view.body.fingerprint,reason:"approved_request"});
+ assert.equal(result.status,200,JSON.stringify([view.body,result.body]));
+ assert.deepEqual(await one("SELECT email,account_state FROM users WHERE id=$1",[userId]),{email:null,account_state:"deactivated"});
+ await assert.rejects(one("UPDATE users SET account_state='active' WHERE id=$1",[userId]),/attribution/);
+ console.log("PASS user handoff, replacement check, retained attribution and reactivation protection");
  console.log("PASS off, roles, Trash, exact name, linked records, hold recheck, concurrent confirmation and minimal audit");
 }finally{await h.close()}

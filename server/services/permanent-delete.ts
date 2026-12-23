@@ -70,7 +70,7 @@ export async function governedDelete(actor:WorkActor,input:z.infer<typeof target
    if(actor.id===id||data.account_state!=="deactivated"||!(await tx.execute(sql`SELECT 1 FROM users WHERE id=${state.replacement_id} AND id<>${id} AND account_state='active' FOR SHARE`)).rows.length)
     blockers.push("Complete the handoff to an active replacement first.");
    if(!(await tx.execute(sql`SELECT 1 FROM users WHERE id<>${id} AND role='admin' AND account_state='active' FOR SHARE`)).rows.length)blockers.push("The last active administrator must be retained.");
-   if((await tx.execute(sql`SELECT 1 WHERE EXISTS(SELECT FROM contacts WHERE lower(trim(assigned_to))=lower(trim(${data.email}))) OR EXISTS(SELECT FROM deals WHERE lower(trim(owner))=lower(trim(${data.email}))) OR EXISTS(SELECT FROM tasks WHERE assigned_to=${data.email}) OR EXISTS(SELECT FROM tickets WHERE assigned_to=${data.email}) OR EXISTS(SELECT FROM inbox_items WHERE owner_id=${id})`)).rows.length)blockers.push("Transfer remaining owned work first.");
+   if((await tx.execute(sql`SELECT 1 WHERE EXISTS(SELECT FROM contacts WHERE lower(trim(assigned_to))=lower(trim(${data.email}))) OR EXISTS(SELECT FROM deals WHERE lower(trim(owner))=lower(trim(${data.email}))) OR EXISTS(SELECT FROM tasks WHERE assigned_to=${data.email}) OR EXISTS(SELECT FROM tickets WHERE assigned_to=${data.email}) OR EXISTS(SELECT FROM companies WHERE steward_user_id=${id}) OR EXISTS(SELECT FROM inbox_items WHERE owner_id=${id})`)).rows.length)blockers.push("Transfer remaining owned work first.");
   }else if(links.length)blockers.push("Move or resolve the linked records first. Signed applications, original submissions, consent, financial, commission and movement history must stay intact.");
   const fingerprint=createHash("sha256").update(JSON.stringify([actor.id,kind,id,data,state,links,blockers])).digest("hex");
   if(!confirm)return {name,links,blockers,fingerprint,providerEffects:false};
@@ -84,5 +84,27 @@ export async function governedDelete(actor:WorkActor,input:z.infer<typeof target
   }
   await tx.execute(sql`INSERT INTO crm_deletion_audit(kind,record_key,actor_id,reason) VALUES(${kind},${String(id)},${actor.id},${confirm.reason})`);
   return {deleted:true,providerEffects:false};
+ });
+}
+
+export const userStage=z.object({userId:z.string().min(1),replacementId:z.string().min(1),restore:z.boolean().optional()}).strict();
+export async function stageDeletedUser(actor:WorkActor,input:z.infer<typeof userStage>){
+ if(process.env.LIBERTY_PERMANENT_DELETE!=="true")throw unavailable();
+ const {userId,replacementId}=input;
+ return db.transaction(async tx=>{
+  await operationsPrincipal(tx,actor,["admin"]);
+  const [user]=(await tx.execute(sql`SELECT account_state FROM users WHERE id=${userId} FOR UPDATE`)).rows;
+  if(userId===actor.id||(!input.restore&&userId===replacementId)||user?.account_state!=="deactivated")throw new WorkCommandError("Deactivate and transfer this account first.",409);
+  if(input.restore){
+   await tx.execute(sql`DELETE FROM crm_user_trash WHERE user_id=${userId}`);
+   return {trashed:false};
+  }
+  const [handoff]=(await tx.execute(sql`SELECT receipt->>'replacementId' AS owner FROM crm_operations_receipts
+    WHERE receipt->>'userId'=${userId} AND receipt ? 'sessionsInvalidated' ORDER BY created_at DESC LIMIT 1`)).rows;
+  if(handoff?.owner!==replacementId||!(await tx.execute(sql`SELECT 1 FROM users WHERE id=${replacementId} AND account_state='active' FOR SHARE`)).rows.length||
+   (await tx.execute(sql`SELECT 1 FROM crm_deletion_audit WHERE kind='user' AND record_key=${userId}`)).rows.length)
+    throw new WorkCommandError("Choose the active replacement from the latest handoff.",409);
+  await tx.execute(sql`INSERT INTO crm_user_trash(user_id,replacement_id,trashed_by) VALUES(${userId},${replacementId},${actor.id}) ON CONFLICT DO NOTHING`);
+  return {trashed:true};
  });
 }

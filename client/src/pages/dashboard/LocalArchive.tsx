@@ -1,3 +1,4 @@
+import {PermanentDelete} from "@/components/crm/PermanentDelete";
 import {useOperationsScopeReset} from "@/hooks/use-operations-request";
 import {useState} from "react";
 import {useCrmQuery} from "@/hooks/use-crm-query";
@@ -68,7 +69,7 @@ function RecordRecovery({archive}:{archive:boolean}){
           <h2 className="font-semibold">{row.label||"Record #"+row.id}</h2>
           <p className="text-sm text-muted-foreground">{row.owner||"Unassigned"} · {deleted?"Deleted":"Archived"} {new Date(row.archivedAt).toLocaleDateString()} by {row.archivedBy||"Unknown"}</p>
         </div>
-        <RecoveryActions kind={row.kind} ids={[row.id]} operations={["restore"]} onChanged={()=>{setMessage(row.label+" restored.");void list.refetch();if(list.data?.rows.length===1&&offset)page(offset-25)}}/>
+        {deleted&&<PermanentDelete kind={row.kind} id={row.id} onChanged={()=>void list.refetch()}/>}<RecoveryActions kind={row.kind} ids={[row.id]} operations={["restore"]} onChanged={()=>{setMessage(row.label+" restored.");void list.refetch();if(list.data?.rows.length===1&&offset)page(offset-25)}}/>
       </li>)}</ul>}
     <div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!offset} onClick={()=>page(offset-25)}>Previous</Button>Page {1+offset/25}<Button variant="outline" disabled={!list.data?.hasNext} onClick={()=>page(offset+25)}>Next</Button></div>
   </section>;
