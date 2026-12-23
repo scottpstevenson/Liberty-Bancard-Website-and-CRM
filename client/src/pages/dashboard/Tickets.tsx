@@ -294,7 +294,7 @@ function TicketConversation({
           placeholder={isInternal ? "Add an internal note..." : "Type your reply..."}
           className="resize-none"
           rows={4}
-          data-testid="input-reply-content"
+          aria-label={isInternal?"Internal ticket note":"External ticket reply"} data-testid="input-reply-content"
         />
         {replyContent.trim() && (
           <p className="text-xs text-muted-foreground" data-testid="text-draft-saved-indicator">
@@ -619,7 +619,7 @@ export default function Tickets() {
               <div className="space-y-2">
                 <Label>Contact</Label>
                 <Select value={newTicket.contactId} onValueChange={(v) => setNewTicket({ ...newTicket, contactId: v })}>
-                  <SelectTrigger data-testid="select-ticket-contact">
+                  <SelectTrigger aria-label="Ticket contact" data-testid="select-ticket-contact">
                     <SelectValue placeholder="Select a contact (optional)" />
                   </SelectTrigger>
                   <SelectContent>
@@ -637,7 +637,7 @@ export default function Tickets() {
                   value={newTicket.subject}
                   onChange={(e) => setNewTicket({ ...newTicket, subject: e.target.value })}
                   placeholder="Ticket subject"
-                  data-testid="input-ticket-subject"
+                  aria-label="Ticket subject" data-testid="input-ticket-subject"
                 />
               </div>
               <div className="space-y-2">
@@ -646,14 +646,14 @@ export default function Tickets() {
                   value={newTicket.description}
                   onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
                   placeholder="Describe the issue..."
-                  data-testid="input-ticket-description"
+                  aria-label="Ticket description" data-testid="input-ticket-description"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Category</Label>
                   <Select value={newTicket.category} onValueChange={(v) => setNewTicket({ ...newTicket, category: v })}>
-                    <SelectTrigger data-testid="select-ticket-category">
+                    <SelectTrigger aria-label="Ticket category" data-testid="select-ticket-category">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -666,7 +666,7 @@ export default function Tickets() {
                 <div className="space-y-2">
                   <Label>Priority</Label>
                   <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v })}>
-                    <SelectTrigger data-testid="select-ticket-priority">
+                    <SelectTrigger aria-label="Ticket priority" data-testid="select-ticket-priority">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1030,7 +1030,7 @@ export default function Tickets() {
                 <div className="space-y-2">
                   <Label>Status</Label>
                   <Select value={editStatus} onValueChange={setEditStatus}>
-                    <SelectTrigger data-testid="select-edit-status">
+                    <SelectTrigger aria-label="Ticket status" data-testid="select-edit-status">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1047,7 +1047,7 @@ export default function Tickets() {
                     value={editAssignedTo}
                     onChange={(e) => setEditAssignedTo(e.target.value)}
                     placeholder="Assign to..."
-                    data-testid="input-edit-assigned-to"
+                    aria-label="Ticket assigned to" data-testid="input-edit-assigned-to"
                   />
                 </div>
               </div>
