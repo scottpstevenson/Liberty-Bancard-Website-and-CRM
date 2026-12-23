@@ -39,3 +39,10 @@ for(const kind of [...Object.keys(integrationCardDefinitions),'scott-gmail','mai
  assert.ok(!markup.includes('fixture-credential'));
 }
 console.log('PASS LB30 all settings and communication connector card definitions: purpose, team owner, configuration/connection separation, direction, unavailable success/freshness and safe recovery');
+
+const {serviceQueueFilterHref}=await import('../shared/service-queue-state');
+const retained=new URL(serviceQueueFilterHref('https://fixture.invalid/dashboard/tickets?ticketState=open&service_page=3&service_q=old#row','service_owner','mine'),'https://fixture.invalid');
+assert.equal(retained.searchParams.get('ticketState'),'open');assert.equal(retained.searchParams.get('service_q'),'old');assert.equal(retained.searchParams.get('service_owner'),'mine');assert.equal(retained.searchParams.has('service_page'),false);assert.equal(retained.hash,'#row');
+for(const q of ['all','any'])assert.equal(new URL(serviceQueueFilterHref(retained.href,'service_q',q),'https://fixture.invalid').searchParams.get('service_q'),q);
+assert.equal(new URL(serviceQueueFilterHref(retained.href,'service_owner','any'),'https://fixture.invalid').searchParams.has('service_owner'),false);
+console.log('PASS service list URL scope retention, atomic filter/page change, hash retention and literal all/any search terms');

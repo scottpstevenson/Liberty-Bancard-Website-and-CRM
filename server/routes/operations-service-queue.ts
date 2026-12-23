@@ -13,7 +13,7 @@ export function registerOperationsServiceQueue(app:Express){
   const result=await db.transaction(async tx=>{
    const u=await operationsPrincipal(tx,bindWorkActor(req.user)),staff=['admin','manager'].includes(u.role??'');
    const values:unknown[]=[101,(q.page-1)*100],param=(value:unknown)=>'$'+values.push(value);
-   const visible=contactReadPredicate(u,{limit:1,offset:0,recordClass:'production'},values),open="coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed')";
+   const visible=contactReadPredicate({role:u.role??undefined,email:u.email},{limit:1,offset:0,recordClass:'production'},values),open="coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed')";
    const where=[`((${visible}) OR (t.contact_id IS NULL AND ${staff?'TRUE':'FALSE'}))`];
    if(q.state==='open'||q.sla==='breached'||q.view!=='all')where.push(open);
    if(q.state==='resolved')where.push('NOT ('+open+')');

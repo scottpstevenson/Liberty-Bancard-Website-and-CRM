@@ -413,7 +413,7 @@ try{
    for(const report of [card,source,work]){assert.equal(report.population.attempts,direct.attempts);assert.equal(report.population.recipients,direct.recipients);assert.equal(report.population.bounced,direct.bounced);assert.equal(report.population.replied_attempts,1);assert.equal(report.population.replied_recipients,1);assert.equal(report.contract.timezone,'UTC');assert.equal(report.contract.filters.sequenceId,'1');assert.equal(report.contract.sampleSize,2)}
    assert.deepEqual(source.items.map((r:any)=>`sequence:${r.id}`).sort(),['sequence:1','sequence:2']);
    assert.deepEqual(work.work.map((r:any)=>r.attemptKey).sort(),['sequence:1','sequence:2']);
-   assert.equal(work.work.find((w:any)=>w.attemptKey==='sequence:2').state,'reply_observed');assert.ok(work.work.find((w:any)=>w.attemptKey==='sequence:2').replyWorkRef.includes('salesMessage=123%3A1'));
+   assert.equal(work.work.find((w:any)=>w.attemptKey==='sequence:2').state,'reply_observed');assert.equal(work.work.find((w:any)=>w.attemptKey==='sequence:2').replyWorkRef,'/dashboard/comms-hub?view=sales&salesMessage=123%3A1');
    const exported=await response('export');assert.equal(exported.status,200);assert.ok(exported.headers.get('content-type')?.includes('text/csv'));
    const csv=await exported.text(),csvRows=csv.split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m=>m[1].replaceAll('""','"')));
    assert.deepEqual(csvRows.filter(r=>r[0]==='attempt').map(r=>r[1]).sort(),['sequence:1','sequence:2']);
