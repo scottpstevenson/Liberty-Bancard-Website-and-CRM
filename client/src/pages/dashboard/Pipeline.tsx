@@ -92,11 +92,11 @@ const PRESET_COLORS = [
 
 interface MidSummary {
   dealId: number;
-  mid: string;
+  midMasked: string;
   totalVolume: number;
   txCount: number;
   chargebackCount: number;
-  trendPct: number;
+  trendPct: number|null;
   sparkline: number[];
   latestDate: string | null;
   fetchedAt: string | null;
@@ -160,19 +160,19 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
         variant="outline"
         className="text-xs no-default-hover-elevate no-default-active-elevate"
         data-testid={`badge-no-volume-${summary.dealId}`}
-        title={`MID ${summary.mid} — no recent processing activity`}
+        title={`MID ${summary.midMasked} — no recent processing activity`}
       >
         <Activity className="w-3 h-3 mr-1 opacity-60" /> No activity
       </Badge>
     );
   }
-  const trendUp = summary.trendPct >= 0;
+  const trendUp = (summary.trendPct??0) >= 0;
   return (
     <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5" data-testid={`mid-summary-${summary.dealId}`}>
       <div className="flex flex-col min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold tabular-nums" data-testid={`text-deal-volume-${summary.dealId}`}>
-            30d: {fmtCompactCurrency(summary.totalVolume)}
+            30d: {new Intl.NumberFormat("en-US",{notation:"compact"}).format(summary.totalVolume)} (source units)
           </span>
           {summary.chargebackCount > 0 && (
             <Badge
@@ -196,7 +196,7 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
             className={trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
             data-testid={`text-deal-trend-${summary.dealId}`}
           >
-            {trendUp ? "+" : ""}{summary.trendPct.toFixed(0)}%
+            {trendUp ? "+" : ""}{summary.trendPct==null?"Unavailable":summary.trendPct.toFixed(0)+"%"}
           </span>
         </div>
       </div>
@@ -1692,7 +1692,7 @@ function PipelineWorkspace() {
   const clearCreatedCohort = () => { const params = new URLSearchParams(search); params.delete("created"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
   const savedSort=savedPipelineLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
   const dealScopeFilters={...(savedSort?{savedSort}:{}),pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
-    noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
+    ...(["trending_down","no_activity"].includes(sortMode)?{processingSignal:sortMode}:{}),noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
     ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(verticalFilter?{vertical:verticalFilter}:{}),
     ...(offerPathFilter?{offerPath:offerPathFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
   const dealPagesQueryKey = ["/api/deals", dealScopeFilters] as const;
@@ -1763,19 +1763,10 @@ function PipelineWorkspace() {
       vertical:facts.contactVertical,employeeCount:facts.contactEmployeeCount,leadSource:facts.contactLeadSource} as Contact] as const;
   })).values()],[deals]);
 
-  const { data: midSummaryData, isError: midSummaryError, refetch: refetchMidSummaries } = useQuery<{ summaries: Record<string, MidSummary>; days: number }>({
-    queryKey: ["/api/mid-stats/pipeline-summary"],
-    queryFn: async () => {
-      const res = await fetch("/api/mid-stats/pipeline-summary?days=30", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch MID summaries");
-      const result=await res.json();
-      if(!result||!result.summaries||typeof result.summaries!=="object"||Array.isArray(result.summaries))
-        throw new Error("Processing summaries are unavailable");
-      return result;
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-  const midSummaries = midSummaryData?.summaries || {};
+  const midSummaries=useMemo(()=>Object.fromEntries((deals??[]).flatMap(deal=>{
+    const summary=(deal as Deal&{processingSummary?:MidSummary|null}).processingSummary;
+    return summary?[[String(deal.id),summary]]:[];
+  })),[deals]);
 
   // Parent accounts available in the filter dropdown
   const [newDealContactChoice,setNewDealContactChoice]=useState<ContactChoice|null>(null);
@@ -1944,7 +1935,7 @@ function PipelineWorkspace() {
     ...SALES_STAGES, ...Object.keys(dealsResult?.stageDistribution ?? {}),
     ...(deals ?? []).map(deal=>deal.stage).filter((stage):stage is string=>typeof stage==="string"&&stage.length>0),
   ])];
-  const hasLoadedSignalFilter=sortMode==="trending_down"||sortMode==="no_activity";
+  const hasLoadedSignalFilter=false; // Signal membership is resolved before server paging.
 
   const handleDragStart = (event: DragStartEvent) => {
     const deal = deals?.find((d) => d.id === event.active.id);
@@ -2493,14 +2484,7 @@ function PipelineWorkspace() {
       // existing authorized reader, not the first contact page.
       // #1055 — past expected go-live date filter (overdue, not yet closed/live)
       if ((d as any).showPastGoLiveOnly) { /* handled as sort mode */ }
-      if (sortMode === "trending_down") {
-        const s = midSummaries[String(d.id)];
-        if (!s || s.totalVolume <= 0 || s.trendPct >= 0) return false;
-      } else if (sortMode === "no_activity") {
-        if (!d.mid) return false;
-        const s = midSummaries[String(d.id)];
-        if (!s || s.totalVolume > 0) return false;
-      } else if (sortMode === "past_golive") {
+      if (sortMode === "past_golive") {
         // #1055 — filter to deals where expected go-live is in the past and not already closed/live
         const egl = (d as any).expectedGoLiveDate;
         const bs = (d as any).boardingStatus;
@@ -3012,9 +2996,7 @@ function PipelineWorkspace() {
           setViewMode(filters.viewMode==="list"?"list":"kanban");
         }}
       />
-      {hasLoadedSignalFilter&&<CrmDataState state={midSummaryError?"unavailable":"degraded"}
-        message={`${midSummaryError?"Processing summaries unavailable.":"Loaded processing-signal filter."} Only deals with known processing summaries are classified. Missing summaries are unknown, not zero activity; matching population totals are unavailable.`}
-        onRetry={midSummaryError?()=>void refetchMidSummaries():undefined}/>}
+      {["trending_down","no_activity"].includes(sortMode)&&<p className="text-xs text-muted-foreground">Complete authorized population. Signal cohorts require all 30 completed UTC days of finite registered-MID observations. Missing or sparse evidence is unknown and excluded.</p>}
       {agentsError&&<CrmDataState state="unavailable" message="Rep choices unavailable. The current Pipeline scope remains in effect; this is not an empty team." onRetry={()=>void refetchAgents()}/>}
 
       <details className="rounded-lg border bg-card px-3"><summary className="py-3 text-sm font-medium cursor-pointer">Stage counts, upcoming dates and rep activity</summary>
