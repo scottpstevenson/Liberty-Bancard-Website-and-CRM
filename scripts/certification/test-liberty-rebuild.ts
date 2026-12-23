@@ -22,6 +22,7 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/admin")).registerAdminRoutes(app);
   (await import("../../server/routes/contacts")).registerContactsRoutes(app);
   (await import("../../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../../server/routes/canonical-enrichment")).registerCanonicalEnrichmentRoutes(app);
   (await import("../../server/routes/boarding")).registerBoardingRoutes(app);
   (await import("../../server/routes/live-chat")).registerLiveChatRoutes(app);
   (await import("../../server/routes/imports")).registerImportsRoutes(app);
@@ -610,6 +611,7 @@ try{
               }
               const selected=await b.evaluate('document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()');
               const current=await b.evaluate('location.pathname+location.search');
+              if(/failed to load data|could not (?:be )?load|unexpected application error|fail-closed default/i.test(summary))failures.push(item.label+" shows an error or internal status");
               console.log("TOOL",area.name,item.label,current,selected,summary.slice(0,55).replaceAll("\n"," "));
               if(item.href==="/assets" && /^\/assets\/?$/.test(current) && summary.includes("Back to Resources")) continue;
               const target=new URL(item.href,"http://localhost"), actual=new URL(current,"http://localhost");
