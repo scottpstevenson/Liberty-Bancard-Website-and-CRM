@@ -88,7 +88,7 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
           work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
           <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · {work.data.totalOpen} open · Showing up to 5, overdue first, then priority and deadline.</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
             <tbody>{work.data.items.map(row=><tr key={row.id}>
-              <td><Link href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority} priority</small>}</Link></td>
+              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority} priority</small>}</Link></td>
               <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}</td>
               <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?new Date(row.dueDate).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"No date"}</span></td>
             </tr>)}</tbody></table></div></div>}
