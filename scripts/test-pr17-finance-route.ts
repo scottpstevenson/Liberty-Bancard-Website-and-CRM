@@ -8,3 +8,7 @@ assert.equal(activeDestination('admin','/dashboard/reporting','tab=operations').
 assert.match(financeWorkspaceUrl('financialTab=bad'),/selectionIssue=invalid/);
 assert.equal(new URL(financeWorkspaceUrl('financialTab=forecasting&dealId=42','','revenue'),'https://fixture.test').searchParams.get('dealId'),'42');
 console.log('PASS Finance has its own workspace destination and retains safe record, child, error and anchor context');
+const drill=financeWorkspaceUrl('tab=financial&financialTab=revenue&reviewPeriod=2026-11&reviewLine=17&financeStep=receipt&payoutMonth=2026-10&payoutStatus=paid&reviewImport=21');
+const drillParams=new URL(drill,'https://fixture.test').searchParams;
+for(const [key,value] of Object.entries({reviewPeriod:'2026-11',reviewLine:'17',financeStep:'receipt',payoutMonth:'2026-10',payoutStatus:'paid',reviewImport:'21'}))assert.equal(drillParams.get(key),value,'Finance redirect must retain '+key);
+console.log('PASS Finance exception, source journey, import and payout drill-through context survives redirects');

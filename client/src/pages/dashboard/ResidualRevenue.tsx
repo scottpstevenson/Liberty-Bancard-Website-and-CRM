@@ -3,7 +3,7 @@ import {useReviewTarget} from "@/hooks/use-review-target";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef } from "react";
 import { useSearch, useLocation } from "wouter";
-import { selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
+import { financeWorkspaceUrl, financeContextKeys, selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
 import { getCsrfToken } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -509,14 +509,14 @@ export default function ResidualRevenue() {
   const activeTab=view.value;
   const setActiveTab=(next:string)=>{
     if(!revenueViews.includes(next as typeof activeTab))return;
-    const params=safeParams(search,[...safeContextKeys,...revenueFilterKeys]);
+    const params=safeParams(search,[...safeContextKeys,...revenueFilterKeys,...financeContextKeys]);
     preserveRevenueFilters(search,params);
     params.set("tab","financial");params.set("financialTab","revenue");params.set("revenueView",next);
-    navigate(destinationUrl("/dashboard/reporting",params,window.location.hash));
+    navigate(financeWorkspaceUrl(params.toString(),window.location.hash,"revenue"));
   };
   const filters=revenueFilterState(search);
   const searchQuery=filters.query,observationPeriod=filters.period,groupFilterParentId=filters.parentContactId;
-  const setFilters=(next:Partial<Omit<typeof filters,"issues">>)=>navigate(revenueFilterUrl(search,window.location.hash,{...filters,...next}));
+  const setFilters=(next:Partial<Omit<typeof filters,"issues">>)=>navigate(revenueFilterUrl(search,window.location.hash,{...filters,...next},"/dashboard/finance"));
   const setSearchQuery=(query:string)=>setFilters({query});
   const setObservationPeriod=(period:string)=>setFilters({period});
   const setGroupFilterParentId=(parentContactId:number|null)=>setFilters({parentContactId});

@@ -2519,7 +2519,13 @@
         "funnelBreakdown",
         "funnelStage",
         "funnelAsOf",
-        "funnelCursor"
+        "funnelCursor",
+        "reviewPeriod",
+        "reviewLine",
+        "financeStep",
+        "payoutMonth",
+        "payoutStatus",
+        "reviewImport"
       ],
       "selectors": [
         "overview",
@@ -7129,7 +7135,13 @@
         "businessId",
         "dealId",
         "sourceId",
-        "from"
+        "from",
+        "reviewPeriod",
+        "reviewLine",
+        "financeStep",
+        "payoutMonth",
+        "payoutStatus",
+        "reviewImport"
       ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
@@ -9310,7 +9322,13 @@
         "businessId",
         "dealId",
         "sourceId",
-        "from"
+        "from",
+        "reviewPeriod",
+        "reviewLine",
+        "financeStep",
+        "payoutMonth",
+        "payoutStatus",
+        "reviewImport"
       ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
