@@ -117,6 +117,7 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/outreach-queue": { file: "OutreachQueue", text: "Ready for Outreach" },
   "/dashboard/outbound-center": { file: "OutboundCenter", text: "Campaigns" },
   "/dashboard/reporting": { file: "ReportingHub", text: "Reports" },
+  "/dashboard/finance": { file: "FinanceWorkspace", text: "Finance" },
   "/dashboard/my-earnings": { file: "MyEarnings", text: "My Earnings" },
   "/dashboard/admin-hub": { file: "AdminHub", text: "Settings" },
   "/dashboard/knowledge-base": { file: "KnowledgeBase", text: "Knowledge Base" },
