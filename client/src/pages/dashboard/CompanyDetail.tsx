@@ -251,9 +251,13 @@ function CompanyWorkspace() {
     <CrmPage className="space-y-4 crm-domain-design crm-company-record">
       <RecordHeader>
       <CompanyRecordEditor company={company}/>
-      {canManageMa&&<RecordChangeActions kind="company" ids={[company.id]}/>}
-      <p className="text-sm">Owner: {company.stewardName??"Needs owner review"}</p>
-      <p className="text-sm text-muted-foreground">Local master: {company.localState??'active'}. Archive retains all relationships and history. Restore resumes no work.</p>
+      {canManageMa&&<div className="flex flex-wrap gap-2">{company.localState==='trashed'?<RecordChangeActions kind="company" ids={[company.id]} masterAction="restore"/>:<><RecordChangeActions kind="company" ids={[company.id]} masterAction={company.localState==='archived'?'activate':'archive'}/><RecordChangeActions kind="company" ids={[company.id]} masterAction="trash"/></>}</div>}
+      <dl className="grid gap-3 sm:grid-cols-3 text-sm">
+        <div><dt className="text-muted-foreground">Owner</dt><dd>{company.stewardName??"Needs owner review"}</dd></div>
+        <div><dt className="text-muted-foreground">Lifecycle · latest linked opportunity</dt><dd>{related.isError?'Unavailable':related.isLoading?'Checking…':related.data?.opportunities[0]?.stage??'No opportunity recorded'}</dd></div>
+        <div><dt className="text-muted-foreground">Next step</dt><dd>{company.localState==='trashed'?'Review Restore from Trash before editing':company.localState==='archived'?'Review Restore Archive before editing':related.isError?'Refresh related work before choosing a next step':related.data?.work[0]?<Link className="underline" href={`/dashboard/tasks-appointments?taskId=${related.data.work[0].id}`}>{related.data.work[0].title}</Link>:related.data?.opportunities[0]?<Link className="underline" href={`/dashboard/pipeline?id=${related.data.opportunities[0].id}`}>Review the latest opportunity</Link>:'Confirm the recorded company and contact relationships'}</dd></div>
+      </dl>
+      <p className="text-sm text-muted-foreground">CRM status: {company.localState??'active'}. Archive and Trash retain relationships and history. Restore resumes no work.</p>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
         <Button variant="ghost" size="sm" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company">
