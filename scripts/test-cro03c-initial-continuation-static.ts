@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import ts from 'typescript';
 
 const source = (path: string): string => readFileSync(path, "utf8");
 const continuation = source("server/services/cro03/initial-continuation.ts");
@@ -77,10 +78,23 @@ ordered(continuation, [
 assert.match(worker, /await assertCro03cAuthorityBeforeIo\(context\);[\s\S]*?await reserveCro03cProviderOperation\(/);
 assert.match(worker, /await assertCro03cAuthorityBeforeIo\(context\);[\s\S]*?await executeCro03cLiveProvider\(/);
 assert.match(executor, /case "zerobounce":[\s\S]*?await assertCro03cAuthorityBeforeIo\(context\);[\s\S]*?await processValidationIntent\(input\.intentId!?/);
-assert.ok(
-  (readiness.match(/await currentCanonicalValidationSelection\(/g) ?? []).length >= 4,
-  "canonical selection must remain checked across claim, admission, projection and dispatch",
-);
+// The worker now selects one of two explicit owners. Normal intents still use
+// canonical selection; national-proof intents require the separate opt-in.
+// Count actual awaited calls, not a spelling that disappeared behind an alias.
+const readinessAst=ts.createSourceFile('provider-readiness-control.ts',readiness,ts.ScriptTarget.Latest,true);
+const owners:ts.VariableDeclaration[]=[],selectionCalls:ts.CallExpression[]=[];
+function visitSelection(node:ts.Node){
+  if(ts.isVariableDeclaration(node)&&node.name.getText(readinessAst)==='selectCurrent')owners.push(node);
+  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='selectCurrent'&&ts.isAwaitExpression(node.parent))selectionCalls.push(node);
+  ts.forEachChild(node,visitSelection);
+}visitSelection(readinessAst);
+assert.equal(owners.length,1,'one explicit worker selection owner');
+const selection=owners[0].initializer;assert.ok(selection&&ts.isConditionalExpression(selection));
+assert.equal(selection.condition.getText(readinessAst).replace(/\s+/g,''),'intent.purpose===proofPurpose');
+assert.ok(ts.isIdentifier(selection.whenFalse)&&selection.whenFalse.text==='currentCanonicalValidationSelection','normal intents cannot bypass canonical selection');
+assert.match(selection.whenTrue.getText(readinessAst),/nationalSelection\(intentId,id,token,tx\)/);
+assert.equal(selectionCalls.length,4,'claim, pre-budget, transactional reservation and immediate dispatch all await the selected authority');
+assert.match(readiness,/purpose<>\$\{proofPurpose\} OR \(\$\{deps\.nationalProof===true\} AND attempt_count=0\)/,'proof selection requires explicit one-attempt opt-in');
 assert.match(readiness, /await claimCanonicalAddressValidation\(tokenHash!,tx\)/);
 assert.match(readiness, /await markCanonicalAddressDispatch\(addressOwner,String\(operationId\),tx\)/);
 assert.match(readiness, /if \(!state\?\.enabled \|\| state\.circuit_state !== "closed"\)/);
