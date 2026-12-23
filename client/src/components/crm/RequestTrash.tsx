@@ -22,14 +22,14 @@ export function RequestTrashAction({id,label,version,restore=false,onDone}:Omit<
   finally{setBusy(false)}
  }
  return <>
-  <Button variant="outline" className="min-h-11" onClick={()=>{setError("");setCommand(crypto.randomUUID())}}>{title}</Button>
+  <Button data-testid={restore?"restore-request":"trash-request"} variant="outline" className="min-h-11" onClick={()=>{setError("");setCommand(crypto.randomUUID())}}>{title}</Button>
   <Dialog open={!!command} onOpenChange={open=>{if(!open&&!busy)setCommand("")}}>
    <DialogContent><DialogHeader><DialogTitle className="break-words">{title} · {label}</DialogTitle>
     <DialogDescription>{restore?"Return this request to the queue as closed.":"Remove this closed request from intake queues. You can recover it in Settings → Trash."} The original submission, linked tasks, delivery history and scheduled work stay unchanged.</DialogDescription>
    </DialogHeader>
    <p className="text-xs break-all">Request {id}</p>
    {error&&<p role="alert">{error}</p>}
-   <div className="flex flex-wrap gap-2 justify-end"><Button variant="outline" disabled={busy} onClick={()=>setCommand("")}>Cancel</Button><Button disabled={busy} onClick={confirm}>{restore?"Confirm restore":"Move to Trash"}</Button></div>
+   <div className="flex flex-wrap gap-2 justify-end"><Button variant="outline" disabled={busy} onClick={()=>setCommand("")}>Cancel</Button><Button data-testid="confirm-request-trash" disabled={busy} onClick={confirm}>{restore?"Confirm restore":"Move to Trash"}</Button></div>
    </DialogContent>
   </Dialog>
  </>

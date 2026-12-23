@@ -9129,11 +9129,11 @@
     "id": "R-150",
     "pattern": "/dashboard/trash",
     "currentTarget": "LocalArchive",
-    "guard": "ProtectedRoute: admin/manager",
+    "guard": "ProtectedRoute: admin/manager/agent",
     "owner": "C5",
     "workspace": "C5 / Administration / operational controls",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/trash\">\n          <ProtectedRoute component={LocalArchive} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+      "<Route path=\"/dashboard/trash\">\n          <ProtectedRoute component={LocalArchive} allowedRoles={[\"admin\",\"manager\",\"agent\"]} />\n        </Route>"
     ],
     "renderOwner": "C5 / Administration / operational controls",
     "actualWrapperKinds": [
@@ -9149,12 +9149,13 @@
     },
     "wrapperRoles": [
       "admin",
-      "manager"
+      "manager",
+      "agent"
     ],
     "childCapabilities": {},
     "entityParameters": [],
     "queryPolicy": {
-      "allowed": [],
+      "allowed": ["section", "state"],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
       "unknown": "not authority; adopted codecs strip unregistered keys"

@@ -148,7 +148,7 @@ R-146,Route,Forbidden,/dashboard/forbidden,Settings / Access denied,Keep,Forbidd
 R-147,Route,Canonical Enrichment,/dashboard/canonical-enrichment,Sales / Prospecting / Canonical enrichment,Keep,CanonicalEnrichment,ProtectedRoute: admin/manager,"Preserve current role, selection and history. Use one editor across entrances.",Registry path matched
 R-148,Route,Intake Center,/dashboard/intake,Work / Submissions,Keep,IntakeCenter,ProtectedRoute: admin/manager,"One receipt list for five types. Original payload, owner, deadline, correspondence, uploads and exact source link. Use linked specialist actions in place.",Registry path matched
 R-149,Route,Merchant Opportunities,/dashboard/merchant-opportunities,Records / Merchant Opportunities,Keep,MerchantOpportunities,ProtectedRoute: admin,Keep restricted research separate from Sales deals.,Registry path matched
-R-150,Route,LocalArchive,/dashboard/trash,Settings / Trash,Keep,LocalArchive,ProtectedRoute: admin/manager,Recheck current access on every read,Added in rebuild
+R-150,Route,LocalArchive,/dashboard/trash,Settings / Trash,Keep,LocalArchive,ProtectedRoute: admin/manager/agent,Recheck current access on every read,Added in rebuild
 R-151,Route,SharedWork,/dashboard/shared,Work / Shared with me,Keep,SharedWork,ProtectedRoute: admin/manager,Recheck current access on every read,Added in rebuild
 E-001,Entrance,Overview,/dashboard,Home / Today,Keep,Expanded • dailyWork,"admin, manager","Preserve selection, access and origin","Workspace selection matched for admin, manager"
 E-002,Entrance,Contacts & Leads,/dashboard/contacts-leads,Records / Contacts,Keep,Expanded • dailyWork,"admin, manager","Preserve selection, access and origin","Workspace selection matched for admin, manager, agent"
