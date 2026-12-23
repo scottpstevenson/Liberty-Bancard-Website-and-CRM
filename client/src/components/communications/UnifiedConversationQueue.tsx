@@ -1,3 +1,4 @@
+import {MailboxReadStatus} from './MailboxReadStatus';
 import {ConversationSourceFilters,useConversationSourceFilters} from './ConversationSourceFilters';
 import {conversationFilterParams,type ConversationFilter} from '@/lib/conversation-source-filter';
 import { useState } from 'react';
@@ -64,16 +65,9 @@ export function UnifiedConversationQueue(){
       <Input aria-label="Search conversation queue" className="min-h-11" value={input} maxLength={160} onChange={e=>setInput(e.target.value)} placeholder="Search conversations"/>
       <Button className="min-h-11" type="submit">Search</Button>
     </form>
-    <div className="text-xs text-muted-foreground">
-    <p className="py-2 font-medium text-foreground">Mailbox status · {feeds.filter(f=>f.query.isError).length} failed · {feeds.filter(f=>!f.query.isError&&f.query.data?.pages.at(-1)?.complete===false).length} partial</p>
-    <p className="mb-2">Search covers retained CRM messages before pagination, Gmail’s mailbox search, and Sales sender/subject search. Load further pages for additional results.</p>
-    <div className="flex flex-wrap gap-2" aria-label="Source read status">{feeds.map(({id,label,query})=><div key={id} className="rounded-md border px-3 py-2 text-xs">
-      <strong>{label}</strong> · {denied(query.error)?'Access unavailable':query.isError?'Read failed':query.isLoading?'Loading':query.data?.pages.at(-1)?.complete===false?'Partial':'Read successful'}
-      <span className="block text-muted-foreground">Source last sync: {query.data?.pages[0]?.lastSyncAt?new Date(query.data.pages[0].lastSyncAt).toLocaleString():'Not observed'}</span>
-      {<Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={()=>void query.refetch()}>Retry {label}</Button>}
-    </div>)}</div>
-    </div>
-    {state!=='success'&&<CrmDataState state={state} message={state==='unavailable'?'The mailbox read failed. Open mailbox status to retry to check for messages.':state==='empty'?'No messages in these successfully read mailboxes.':state==='no-match'?'No messages match these filters.':state==='pending'?'No matches in loaded pages. More source pages are available.':state==='degraded'?'Some sources are incomplete. This is a partial worklist.':state==='stale'?'Some mailboxes could not refresh. Results may be incomplete.':undefined}/>}
+    <MailboxReadStatus sources={feeds.map(({id,label,query})=>({id,label,failed:query.isError,partial:query.data?.pages.at(-1)?.complete===false,
+      state:denied(query.error)?'Access unavailable':query.isError?'Read failed':query.isLoading?'Loading':query.data?.pages.at(-1)?.complete===false?'More pages available':'Read successful',lastSyncAt:query.data?.pages[0]?.lastSyncAt??null}))} onRetry={()=>{for(const feed of feeds)void feed.query.refetch();}}/>
+    {state!=='success'&&!(rows.length>0&&['stale','degraded'].includes(state))&&<CrmDataState state={state} message={state==='unavailable'?'The mailbox read failed. Open mailbox status to retry to check for messages.':state==='empty'?'No messages in these successfully read mailboxes.':state==='no-match'?'No messages match these filters.':state==='pending'?'No matches in loaded pages. More source pages are available.':state==='degraded'?'Some sources are incomplete. This is a partial worklist.':state==='stale'?'Some mailboxes could not refresh. Results may be incomplete.':undefined}/>}
     {state!=='denied'&&<div className="min-w-0 divide-y rounded-md border" aria-label="Authorized loaded messages">{rows.map(row=><article key={row.key} className="block min-h-12 p-3 hover:bg-muted"><Link href={row.href} className="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
       <div className="flex flex-wrap items-center gap-2"><span className="font-medium break-all">{row.sender}</span><Badge variant="outline">{row.mailbox} · {row.channel}</Badge>
         <Badge variant="outline">{row.visibility}</Badge>{row.unread===true&&<Badge>Unread</Badge>}<time className="ml-auto text-xs text-muted-foreground">{row.receivedAt?new Date(row.receivedAt).toLocaleString():'Time unavailable'}</time></div>
