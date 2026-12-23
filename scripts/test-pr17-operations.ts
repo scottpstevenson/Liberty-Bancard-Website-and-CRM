@@ -134,5 +134,12 @@ try{
   }
   assert.equal((await h.originalFetch(h.base+'/api/department-reports/outcomes',{headers:{Cookie:h.sessions.get('merchant')!.cookie}})).status,403);
  }
+ if(selected==='7-health'){
+  const blocker=await h.pool.connect();await blocker.query('BEGIN;LOCK TABLE sunbiz_entities IN ACCESS EXCLUSIVE MODE');
+  const released=new Promise<void>((resolve,reject)=>setTimeout(()=>{void blocker.query('COMMIT').then(()=>{blocker.release();resolve()},reject)},2300));
+  const start=performance.now();const response=await h.request('manager','GET','/api/lead-ops/health');const elapsedMs=Math.round(performance.now()-start);await released;
+  console.log(JSON.stringify({case:'7-health',coldResponseStatus:response.status,coldResponseMs:elapsedMs}));assert.equal(response.status,202,'cold slow health must return a real preparing state instead of holding the request');assert.equal(response.body.snapshotState,'preparing');assert.equal(response.body.asOf,null);assert.ok(elapsedMs<1000);assert.ok(!('queueDepth' in response.body),'a pending snapshot never supplies zero counters');
+  let ready:any;for(let n=0;n<30;n++){ready=await h.request('manager','GET','/api/lead-ops/health');if(ready.status===200)break;await new Promise(r=>setTimeout(r,100))}assert.equal(ready.status,200,JSON.stringify(ready.body));assert.ok(ready.body.asOf);assert.equal((await h.request('agent','GET','/api/lead-ops/health')).status,403);
+ }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}

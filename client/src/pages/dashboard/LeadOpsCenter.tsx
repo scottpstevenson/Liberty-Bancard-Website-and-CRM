@@ -1,3 +1,4 @@
+import {isPreparingLeadHealth,type PreparingLeadHealth} from '@shared/lead-health-read';
 import {ReadStatus} from "@/components/ui/data-state";
 import ScheduledDiscoveryPanel from "@/components/discovery/ScheduledDiscoveryPanel";
 import { PageHeadingLevel } from "@/components/ui/page-header";
@@ -2253,12 +2254,14 @@ export default function LeadOpsCenter() {
     refetchOnWindowFocus: false,
   });
 
-  const healthQuery = useCrmQuery<LeadOpsHealth>({
+  const healthQuery = useCrmQuery<LeadOpsHealth|PreparingLeadHealth>({
     queryKey: ["/api/lead-ops/health"],
     queryFn: ({ signal }) => crmFetch("/api/lead-ops/health", signal),
     enabled: onPipeline,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+    retry:false,
+    refetchInterval:query=>query.state.status!=='error'&&isPreparingLeadHealth(query.state.data)?1500:false,
   });
 
   const freeLaneHealthQuery = useCrmQuery<any>({
@@ -2403,7 +2406,8 @@ export default function LeadOpsCenter() {
     { label: "Hot Leads",          value: stats?.hot?.toLocaleString()                       || "—", icon: TrendingUp,   color: "text-red-600 dark:text-red-400" },
   ];
 
-  const health = healthQuery.data;
+  const healthPending=isPreparingLeadHealth(healthQuery.data);
+  const health=healthPending?undefined:healthQuery.data as LeadOpsHealth|undefined;
   const config = configQuery.data;
   const showSerperBanner = !serperBannerDismissed && config !== undefined && !config.serperConfigured;
 
@@ -2756,12 +2760,14 @@ export default function LeadOpsCenter() {
               }
             </div>
             <span className="text-[10px] text-muted-foreground">
-              Auto-refreshes every 2m
+              Refreshes on entry; status checks while preparing
             </span>
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          {healthQuery.isLoading ? (
+          {healthPending&&!healthQuery.isError&&<p role="status" data-testid="health-snapshot-preparing" className="mb-3 text-sm text-muted-foreground">Preparing the health snapshot. No counters are assumed while the read completes.</p>}
+          {healthQuery.isError&&<p role="alert" className="mb-3 text-sm">Health snapshot unavailable. <Button variant="outline" onClick={()=>void healthQuery.refetch()}>Retry health</Button></p>}
+          {healthQuery.isLoading||(healthPending&&!healthQuery.isError) ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 rounded-lg" />
