@@ -1,0 +1,16 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_6201ba84120fa8cd142dfd40aa22a0e5_http_fixture_c6e18785eee448d6b9b1b62f022ef7d8_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_operations_journey_3097477c5c384b74af901b2e857adb62
+[CanonicalURL] Resolved: http://127.0.0.1:1 (source: APP_URL)
+(node:96556) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: 'dafc02e8-0c31-438a-bebe-6d026cc445ba',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+PASS guarded HTTP Operations context, role denials, company fence, retained task source and original byte identity
+PASS connected Operations source-browser and guarded HTTP journey, retained original, exact task/company/underwriting/account, employee service case, response-loss replay, preserved owner/deadline and private denials; zero provider effects
