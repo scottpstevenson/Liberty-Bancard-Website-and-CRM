@@ -1,3 +1,4 @@
+import {OperationsTaskContext} from "./OperationsTaskContext";
 import {useState,type ReactNode} from 'react';
 import {Link,useLocation,useSearch} from 'wouter';
 import {useCrmQuery} from '@/hooks/use-crm-query';
@@ -15,10 +16,12 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
  const facet=Object.hasOwn(labels,requested)?requested as keyof typeof labels:'overview';
  const [selected,setSelected]=useState<Row|null>(null),[relationships,setRelationships]=useState(false);
  const query=useCrmQuery<Snapshot>({queryKey:[`/api/records/companies/${companyId}/facets`],staleTime:0,retry:false});
+ const operationsTask=new URLSearchParams(search).get("operationsTask");
  const current=facet==='overview'?null:query.data?.facets[facet];
  const href=(row:Row)=>row.kind==='contact'?`/dashboard/contacts/${row.id}`:row.kind==='deal'?`/dashboard/pipeline?id=${row.id}`:row.kind==='ticket'?`/dashboard/support-hub?tab=tickets&id=${row.id}`:row.kind==='account'?`/dashboard/boarding?view=mid-registry&midRecord=${row.id}`:null;
  return <section className="min-w-0 space-y-4" data-testid="company-facets">
  <Tabs value={facet} onValueChange={value=>{const p=new URLSearchParams(search);p.set('facet',value);navigate(path+'?'+p,{state:window.history.state});setSelected(null)}}><div className="overflow-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company workspace facets">{Object.entries(labels).map(([key,label])=><TabsTrigger className="shrink-0" key={key} value={key} data-testid={`company-facet-${key}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
+ {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={companyId}/>}
  <DataState query={query} source="Company relationships" scope="Authorized company workspace" isEmpty={()=>false} testId="company-facets">
  <p className="text-sm" data-testid="company-workspace-steward">Workspace steward: {query.data?.steward}</p>
  <p className="text-xs text-muted-foreground">{query.data?.scope}</p>

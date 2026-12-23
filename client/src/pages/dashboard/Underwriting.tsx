@@ -1,3 +1,4 @@
+import {OperationsTaskContext} from "@/components/crm/OperationsTaskContext";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useEffect } from "react";
 import { useSearch, useLocation } from "wouter";
@@ -126,6 +127,7 @@ export default function UnderwritingPage() {
   const [,navigate]=useLocation();
   const view=selectValue(new URLSearchParams(search),"underwritingView",underwritingViews,"queue");
   const tab=view.value;
+  const opsParams=new URLSearchParams(search),operationsTask=opsParams.get("operationsTask"),operationsCompany=opsParams.get("operationsCompany");
   const setTab=(next:string)=>{
     if(!underwritingViews.includes(next as typeof tab))return;
     const params=safeParams(search,safeContextKeys);
@@ -247,6 +249,7 @@ export default function UnderwritingPage() {
     <>
     {view.issues.length>0 && <p role="status" className="text-sm border rounded p-3">{view.issues[0].reason}</p>}
     <div className="space-y-6" data-testid="page-underwriting">
+      {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={operationsCompany&&/^[1-9]\d{0,9}$/.test(operationsCompany)?Number(operationsCompany):undefined} underwriting/>}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <PageTitle className="text-2xl font-bold tracking-tight" data-testid="heading-underwriting">Underwriting</PageTitle>

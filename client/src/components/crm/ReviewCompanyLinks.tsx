@@ -1,10 +1,14 @@
-import { Link } from "wouter";
+import {safeWorkReturn} from "@shared/task-evidence";
+import { Link,useSearch } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Button } from "@/components/ui/button";
 
 /** A statement belongs to its recorded opportunity. Never infer a company
  * from display names, email matches or the first account on a contact. */
 export function ReviewCompanyLinks({dealId,contactId}:{dealId:number;contactId:number}) {
+  const search=useSearch(),workReturn=safeWorkReturn(new URLSearchParams(search).get("workReturn"));
+  const taskId=workReturn?new URL(workReturn,"https://local.invalid").searchParams.get("taskId"):null;
+  const taskContext=taskId&&/^[1-9]\d{0,9}$/.test(taskId)?"&operationsTask="+taskId:"";
   const company = useCrmQuery<{id:number;name:string}|null>({
     queryKey:["/api/deals",dealId,"statement-company",contactId],
     staleTime:0, gcTime:0, retry:false,
@@ -27,7 +31,7 @@ export function ReviewCompanyLinks({dealId,contactId}:{dealId:number;contactId:n
   const base="/dashboard/companies/"+company.data.id;
   return <nav aria-label="Statement company" className="flex flex-wrap items-center gap-x-4 text-sm text-primary underline underline-offset-4 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">
     <Link href={base} data-testid="statement-company">{company.data.name}</Link>
-    <Link href={base+"?facet=accounts"} data-testid="statement-company-accounts">Merchant accounts</Link>
-    <Link href={base+"?facet=service"} data-testid="statement-company-service">Service cases</Link>
+    <Link href={base+"?facet=accounts"+taskContext} data-testid="statement-company-accounts">Merchant accounts</Link>
+    <Link href={base+"?facet=service"+taskContext} data-testid="statement-company-service">Service cases</Link>
   </nav>;
 }

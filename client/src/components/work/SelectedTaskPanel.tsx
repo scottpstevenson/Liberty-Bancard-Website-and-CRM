@@ -1,3 +1,4 @@
+import {OperationsTaskContext} from "@/components/crm/OperationsTaskContext";
 import {statementReviewProgress} from '@shared/statement-review-progress';
 import {TaskRecordedRelationships} from './TaskRecordedRelationships';
 import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
@@ -203,7 +204,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
         ))}
       </div>
       {["open","in_progress"].includes(task.authorityState??"")&&<OwnershipReviewRequest key={task.id+"."+task.authorityFence} taskId={task.id} expectedFence={task.authorityFence}/>}
-      <TaskRecordedRelationships key={task.id} taskId={task.id}/>
+      <TaskRecordedRelationships key={task.id} taskId={task.id}/><OperationsTaskContext key={"operations:"+task.id} taskId={task.id}/>
       <TaskEvidenceSection taskId={task.id} workReturn={workReturn} />
       <div className="flex flex-wrap gap-2">
         {action && (
