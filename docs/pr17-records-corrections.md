@@ -107,3 +107,11 @@ Confirmed the table had status but no lifecycle column, a manually maintained la
 Before: real People HTTP rows had no resolved owner name. After: seven HTTP/PostgreSQL checks passed for owner, recorded lifecycle, actual communication time despite later manual/failed timestamps, unknown evidence and assigned-only agent scope; sixty-five saved-view/navigation checks passed. The table's fixed action index changed from 11 to 13 because two real columns were added; its explicit action-preservation assertion was updated accordingly. Initial fixture setup used an unsupported queued communication status and was corrected to the actual failed-status contract.
 
 Status: implemented; focused checks passed. Historical contact status and manually entered Last Contacted are not represented as communication evidence.
+
+## Records — LB-UX-10 team saved views
+
+Confirmed sharing was limited to individual staff. Migration 0451 adds explicit team preference grants using the existing staff-directory team authority. Owners choose a named team; private reps can grant only to their current team, while managers/admins can choose active recorded teams. Owners can revoke their old-team grant after changing teams. Membership is evaluated at read and duplicate time; current/future active members are disclosed in the UI. Individual sharing remains separate. No record/file/financial permission is granted.
+
+Before: the real team-share route returned 404. After: nine HTTP checks passed for explicit grant, nonowner read, no contact-access widening, cross-team denial, team departure, duplicate denial and revocation after owner departure; four mounted UI and twelve existing private-view store checks passed. The fixture initially looked for team on users, then was corrected to the actual crm_staff_directory owner before establishing the route regression.
+
+Status: implemented; focused checks passed. Coordinator must register migration 0451. New team-grant references must be handled explicitly by the separately owned permanent-delete review.
