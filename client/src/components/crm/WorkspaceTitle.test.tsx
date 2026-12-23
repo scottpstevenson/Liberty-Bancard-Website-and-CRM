@@ -101,7 +101,7 @@ assert.equal(byTest("workspace-title")?.getAttribute("data-area"), null);
 await show({ role: "manager", location: "/dashboard/reporting", search: "tab=constructor" });
 assert.deepEqual(byTest("shell-breadcrumb") ? crumbText() : [], [], "an unknown tab shows no trail below Reports");
 await show({ role: "manager", location: "/dashboard/finance", search: "financialTab=revenue" });
-assert.deepEqual(crumbText(), ["Finance", "Revenue"], "Financial reporting belongs to the approved Finance workspace");
+assert.deepEqual(crumbText(), ["Finance", "Revenue Dashboard"], "Financial reporting belongs to the approved Finance workspace and names its actual tab");
 await show({ role: "manager", location: "/dashboard/finance", search: "financialTab=forecasting" });
 assert.deepEqual(crumbText(), ["Finance", "Forecasting"]);
 

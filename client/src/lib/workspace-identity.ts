@@ -127,7 +127,7 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
   const pageTitle = areaLabel==="Finance" && path==="/dashboard/reporting" ? destination.label : rule?.page ?? (rule?.tabs ? areaLabel : destination.label || areaLabel);
   let tabLabel: string | null = null;
   let tabHref: string | null = null;
-  if (areaLabel!=="Finance" && rule?.tabParam && rule.tabs) {
+  if (!(areaLabel==="Finance" && path==="/dashboard/reporting") && rule?.tabParam && rule.tabs) {
     const selected = single(params, rule.tabParam);
     const adminRelease = path === "/dashboard/outbound-center" && selected === "release";
     if (selected && (!adminRelease || role === "admin") && slug.test(selected) && Object.prototype.hasOwnProperty.call(rule.tabs, selected)) {
