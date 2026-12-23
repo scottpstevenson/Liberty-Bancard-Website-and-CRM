@@ -1,3 +1,4 @@
+import {usePortalTab} from "@/hooks/use-portal-tab";
 import {PartnerOrganizationWorkspace} from "@/components/crm/PartnerOrganizationWorkspace";
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "wouter";
@@ -53,6 +54,7 @@ interface Proposal {
 }
 
 export default function PartnerOrgDashboard() {
+  const [portalTab,setPortalTab]=usePortalTab(["workspace","proposals","team"] as const,"workspace");
   const { slug } = useParams<{ slug: string }>();
   const { toast } = useToast();
   const [authAction] = useState(() => {
@@ -321,6 +323,8 @@ export default function PartnerOrgDashboard() {
     </div>;
   }
 
+  useEffect(()=>{if(!session)return;if(portalTab==="team"&&session.user.role==="admin")void loadTeam();if(portalTab==="proposals")void loadProposals()},[portalTab,session?.user.id]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -466,11 +470,12 @@ export default function PartnerOrgDashboard() {
 
         <div className="space-y-6">
             {/* Tabs */}
-            <Tabs defaultValue="workspace" className="space-y-4" onValueChange={v => {
+            <Tabs value={portalTab==="team"&&!isAdmin?"workspace":portalTab} className="space-y-4 min-w-0" onValueChange={v => {
+              setPortalTab(v as typeof portalTab);
               if (v === "team") loadTeam();
               if (v === "proposals") loadProposals();
             }}>
-              <TabsList>
+              <TabsList className="portal-tab-strip flex max-w-full flex-nowrap justify-start overflow-x-auto">
                 <TabsTrigger value="workspace" data-testid="tab-workspace">Company workspace</TabsTrigger>
                 <TabsTrigger value="proposals" data-testid="tab-proposals">
                   <FileText className="w-3.5 h-3.5 mr-1.5" />Proposals
