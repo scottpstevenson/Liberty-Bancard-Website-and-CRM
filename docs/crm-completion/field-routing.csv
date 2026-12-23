@@ -1344,33 +1344,35 @@ crm_finance_reviews,company_id,server/services/finance-review.ts,Preserve exact 
 crm_finance_reviews,deal_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
 crm_finance_reviews,reviewed_by,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
 crm_finance_reviews,reviewed_at,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
-crm_frozen_selections,id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,actor_id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,account_version,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,kind,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,operation,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,filter_snapshot,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,selection,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,expires_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_frozen_selections,created_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_recovery_state,kind,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_recovery_state,record_id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_recovery_state,state,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_recovery_state,changed_by,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_recovery_state,changed_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
-crm_intake_accountability,source_kind,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,source_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,next_action,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,owner_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,escalation_owner_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,response_due_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,responded_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,waiting_reason,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,paused_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,closed_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,updated_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,updated_by,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
-crm_intake_accountability,version,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_frozen_selections,id,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,actor_id,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,account_version,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,kind,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,operation,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,filter_snapshot,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,selection,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,expires_at,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_frozen_selections,created_at,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_recovery_state,kind,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_recovery_state,record_id,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_recovery_state,state,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_recovery_state,changed_by,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_recovery_state,changed_at,server/services/operations-recovery.ts,Preview the frozen selection. Separate local archive and Trash. Restore the prior state.
+crm_intake_accountability,source_kind,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,source_id,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,next_action,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,owner_id,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,escalation_owner_id,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,response_due_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,responded_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,waiting_reason,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,paused_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,closed_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,updated_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,updated_by,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,version,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,trashed_at,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
+crm_intake_accountability,trashed_by,server/services/records-intake-accountability.ts,Retain submissions and links when closed requests move to Trash. Staff email delivery is restricted to Scott.
 crm_merchant_handoff_reviews,deal_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
 crm_merchant_handoff_reviews,company_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
 crm_merchant_handoff_reviews,owner_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
@@ -1490,10 +1492,42 @@ crm_campaign_future_adoptions,state,server/services/communications/future-adopti
 crm_campaign_future_adoptions,version,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
 crm_campaign_future_adoptions,created_at,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
 crm_campaign_future_adoptions,rolled_back_at,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
-crm_master_record_retention,kind,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,record_id,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,state,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,version,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,reason,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,changed_by,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
-crm_master_record_retention,changed_at,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,kind,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,record_id,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,state,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,version,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,reason,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,changed_by,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,changed_at,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,restore_state,server/services/records-master-retention.ts,Separate local archive and Trash. Restore the prior state. Preserve associations and history. Do not resume scheduled work.
+crm_work_trash,object_kind,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,object_id,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,trashed_at,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,trashed_by,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,reason,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,restored_at,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash,restored_by,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash_receipts,actor_id,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash_receipts,command_id,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash_receipts,intent_hash,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash_receipts,result,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_work_trash_receipts,created_at,server/services/work-trash.ts,"Retain the prior work state, links and idempotent receipts. Never delete externally."
+crm_draft_trash,kind,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,object_id,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,state,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,version,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,before_snapshot,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,reason,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,trashed_by,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,trashed_at,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,restored_by,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_draft_trash,restored_at,server/services/communications/draft-trash.ts,Keep unsent work stopped. Require fresh approval after restore.
+crm_campaign_step_trash,step_id,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,campaign_id,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,state,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,version,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,snapshot,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,removed_by,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,removed_at,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,restored_by,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.
+crm_campaign_step_trash,restored_at,server/services/communications/draft-step-trash.ts,Keep removed draft steps reversible and never resume delivery.

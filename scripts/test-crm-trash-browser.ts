@@ -88,6 +88,8 @@ try{
   await wait('!document.getElementById("local-change-field")');
   await activate(actions+' > button:nth-child(2)');
   await wait('!!document.getElementById("master-retention-reason")');
+  await wait(`(()=>{const box=document.querySelector('[role="dialog"]')?.getBoundingClientRect();return !!box&&box.x>=0&&box.right<=innerWidth+1&&box.y>=0&&box.bottom<=innerHeight+1})()`);
+  await new Promise(resolve=>setTimeout(resolve,350));
   await browser.screenshot('company-trash-preview-'+width);
   await activate('[data-testid="cancel-record-change"]');
   await wait('!document.getElementById("master-retention-reason")');
