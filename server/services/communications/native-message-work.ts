@@ -28,6 +28,7 @@ export async function readNativeMessageWork(source:'gmail'|'sales',account:strin
    SELECT e.direction,r.occurred_at FROM crm_communication_receipts r
    JOIN crm_communication_identity_links l ON l.observation_id=r.id JOIN communication_events e ON e.id=l.canonical_event_id
    WHERE r.source=${source} AND r.account_id=${account} AND e.contact_id=c.id AND r.kind='message'
+    AND (e.direction='inbound' OR e.direction='outbound' AND e.status IN ('sent','delivered','accepted'))
     AND (r.provider_message_id=x.provider_message_id OR r.native_thread_id IS NOT NULL AND r.native_thread_id IN (
      SELECT native_thread_id FROM identities WHERE provider_message_id=x.provider_message_id))
    ORDER BY r.occurred_at DESC,e.id DESC LIMIT 1
