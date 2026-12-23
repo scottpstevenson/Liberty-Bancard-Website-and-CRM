@@ -11,11 +11,11 @@ import {revenuePredicateSql} from './revenue-read-authority';
 import {taskReadPredicate} from './task-read-authority';
 import {commandWorkItems,resolveWorkAssignee,validateLinks,WorkCommandError,type WorkActor} from './work-item-command';
 
-export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','ticket']),action:z.enum(['edit','reassign','unlink_company']),ids:z.array(z.number().int().positive().max(2147483647)).max(200).default([]),allMatching:z.boolean().default(false),filterSnapshot:z.object({q:z.string().max(200).default(''),owner:z.string().max(254).default(''),pipeline:z.enum(['sales','onboarding','partner_recruitment']).optional()}).strict().default({q:'',owner:''}),patch:z.record(z.string(),z.string().max(10000)).default({}),newOwner:z.string().min(1).max(254).optional(),companyId:z.number().int().positive().optional(),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid()}).strict();
+export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','ticket']),action:z.enum(['edit','reassign','unlink_company']),ids:z.array(z.number().int().positive().max(2147483647)).max(1000).default([]),allMatching:z.boolean().default(false),filterSnapshot:z.object({q:z.string().max(200).default(''),owner:z.string().max(254).default(''),pipeline:z.enum(['sales','onboarding','partner_recruitment']).optional()}).strict().default({q:'',owner:''}),patch:z.record(z.string(),z.string().max(10000)).default({}),newOwner:z.string().min(1).max(254).optional(),companyId:z.number().int().positive().optional(),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid()}).strict();
 type Input=z.infer<typeof bulkRecordPlan>;
 type Item={id:number;rowCommandId:string;authorityCommandId:string;preview:any;fingerprint:string};
 type Run={runId:string;kind:Input['kind'];action:Input['action'];input:Input;items:Item[];accountVersion:number;authEpoch:number;expiresAt:string;selectionKind:string;parentRunId?:string;excludedSucceeded:number[]};
-const policy='Frozen IDs for 30 minutes. Each eligible row uses its existing authority in an isolated savepoint; successful rows commit together when the attempt finishes. Results identify successes and failures; retry review excludes completed rows and never reruns the filter. No external sync, sends, implicit child reassignment or target deletion.';
+const policy='Frozen IDs for 30 minutes. Each eligible row uses its existing authority in an isolated savepoint; up to 200 rows commit together. Larger selections run in the background in batches of 25. Results identify successes and failures; retry review excludes completed rows and never reruns the filter. No external sync, sends, implicit child reassignment or target deletion.';
 function validate(input:Input){
  if(input.kind==='contact'&&input.filterSnapshot.pipeline)throw new WorkCommandError('Pipeline is not a contact filter',400);
  if(!input.allMatching&&(input.filterSnapshot.q||input.filterSnapshot.owner||input.filterSnapshot.pipeline))throw new WorkCommandError('Explicit rows and filter matching must be reviewed separately',400);
@@ -30,9 +30,9 @@ function validate(input:Input){
 async function selection(tx:RecordsTx,actor:WorkActor,input:Input){
  const p=await recordsActor(tx,actor,true);if(!input.allMatching){if(!input.ids.length)throw new WorkCommandError('Select records or freeze a supported filter',400);return [...input.ids].sort((a,b)=>a-b)}
  const f=input.filterSnapshot;
- const rows=input.kind==='contact'?recordRows(await tx.execute(sql`SELECT contacts.id FROM contacts WHERE ${revenuePredicateSql(p,'contact',{recordClass:'production',search:f.q,assignedTo:f.owner||undefined})} ORDER BY id LIMIT 201 FOR SHARE`)):
- recordRows(await tx.execute(sql`SELECT deals.id FROM deals WHERE ${revenuePredicateSql(p,'deal',{pipeline:f.pipeline??'sales',assignedTo:f.owner||undefined})} AND strpos(lower(concat_ws(' ',deals.id,deals.name,deals.stage)),lower(${f.q}))>0 ORDER BY id LIMIT 201 FOR SHARE`));
- if(rows.length>200)throw new WorkCommandError('More than 200 records match. Narrow the search/owner filter; no selection was truncated.',409);
+ const rows=input.kind==='contact'?recordRows(await tx.execute(sql`SELECT contacts.id FROM contacts WHERE ${revenuePredicateSql(p,'contact',{recordClass:'production',search:f.q,assignedTo:f.owner||undefined})} ORDER BY id LIMIT 1001 FOR SHARE`)):
+ recordRows(await tx.execute(sql`SELECT deals.id FROM deals WHERE ${revenuePredicateSql(p,'deal',{pipeline:f.pipeline??'sales',assignedTo:f.owner||undefined})} AND strpos(lower(concat_ws(' ',deals.id,deals.name,deals.stage)),lower(${f.q}))>0 ORDER BY id LIMIT 1001 FOR SHARE`));
+ if(rows.length>1000)throw new WorkCommandError('More than 1,000 records match. Narrow the search/owner filter; no selection was truncated.',409);
  if(!rows.length)throw new WorkCommandError('No authorized production records match this filter',409);
  return rows.map(r=>r.id);
 }
@@ -125,9 +125,7 @@ async function commitRow(actor:WorkActor,run:Run,item:Item,parent:RecordsTx){
   return {id:item.id,label:item.preview.label,status:'succeeded',action:b.action,providerEffects:false,targetRecordsRetained:true};
  },true,rowTx));
 }
-export async function executeBulkRecordPlan(actor:WorkActor,b:{runId:string;fingerprint:string;commandId:string;confirmed:boolean}){
- return recordsCommand(actor,b.commandId,'bulk_record_attempt',b,async tx=>{
-  const run=await readRun(tx,actor,b.runId);if(!b.confirmed||recordsHash(run)!==b.fingerprint)throw new WorkCommandError('Confirm the exact frozen impact preview',409);
+async function applyRows(tx:RecordsTx,actor:WorkActor,run:Run){
   const results=[];const prior=await completedBatch(tx,actor,run.items);
   for(const item of run.items){
    if(prior.has(item.rowCommandId)){results.push({id:item.id,label:item.preview.label,status:'succeeded',replayed:true});continue}
@@ -137,13 +135,61 @@ export async function executeBulkRecordPlan(actor:WorkActor,b:{runId:string;fing
   }
   const final=await completedBatch(tx,actor,run.items);
   for(const [i,item] of run.items.entries()){const saved=final.get(item.rowCommandId);if(saved&&results[i].status!=='succeeded')results[i]={...saved,replayed:true}}
+  return results;
+}
+
+type Attempt={runId:string;fingerprint:string;commandId:string;confirmed:boolean};
+// A claim lasts exactly one transaction. A lost process cannot strand a lease.
+// Retrying the same reviewed selection resumes its first uncommitted batch.
+async function drainReview(actor:WorkActor,id:string){
+ for(;;){
+  const again=await db.transaction(async tx=>{
+   const job=recordRows(await tx.execute(sql`SELECT * FROM crm_bulk_review_jobs WHERE actor_id=${actor.id} AND run_id=${id}::uuid AND state='queued' FOR UPDATE SKIP LOCKED`))[0];
+   if(!job)return false;
+   const run=await readRun(tx,actor,id);
+   const items=run.items.slice(job.next_row,job.next_row+25);
+   const results=await applyRows(tx,actor,{...run,items});
+   const next=job.next_row+items.length,finished=next===run.items.length;
+   await tx.execute(sql`UPDATE crm_bulk_review_jobs SET next_row=${next},results=results||${JSON.stringify(results)}::jsonb,state=${finished?'complete':'queued'},updated_at=clock_timestamp() WHERE actor_id=${actor.id} AND run_id=${id}::uuid`);
+   return !finished;
+  });
+  if(!again)return;
+ }
+}
+export async function confirmBulkReview(actor:WorkActor,b:Attempt){
+ const queued=await db.transaction(async tx=>{
+  const run=await readRun(tx,actor,b.runId);
+  if(!b.confirmed||recordsHash(run)!==b.fingerprint)throw new WorkCommandError('Review the current selection first.',409);
+  if(run.items.length<=200)return false;
+  await tx.execute(sql`INSERT INTO crm_bulk_review_jobs(actor_id,run_id,command_id) VALUES(${actor.id},${b.runId}::uuid,${b.commandId}::uuid)
+    ON CONFLICT(actor_id,run_id) DO UPDATE SET state='queued',updated_at=clock_timestamp() WHERE crm_bulk_review_jobs.state='interrupted'`);
+  return true;
+ });
+ if(!queued)return executeBulkRecordPlan(actor,b);
+ setImmediate(()=>void drainReview(actor,b.runId).catch(async()=>{
+  try{await db.execute(sql`UPDATE crm_bulk_review_jobs SET state='interrupted',updated_at=clock_timestamp() WHERE actor_id=${actor.id} AND run_id=${b.runId}::uuid AND state='queued'`)}
+  catch{console.error('Bulk review interrupted. Resume from the last recorded batch.')}
+ }));
+ return {queued:true,runId:b.runId};
+}
+
+export async function executeBulkRecordPlan(actor:WorkActor,b:{runId:string;fingerprint:string;commandId:string;confirmed:boolean}){
+ return recordsCommand(actor,b.commandId,'bulk_record_attempt',b,async tx=>{
+  const run=await readRun(tx,actor,b.runId);if(!b.confirmed||recordsHash(run)!==b.fingerprint)throw new WorkCommandError('Confirm the exact frozen impact preview',409);
+  const results=await applyRows(tx,actor,run);
   return {runId:run.runId,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length,providerEffects:false,mode:'per_record',policy:'Successful rows commit together when this attempt finishes; failed rows roll back to their savepoints. Failed-only review never reruns the filter or re-applies a completed row.'};
  },true);
 }
 
 export async function readBulkRecordPlan(actor:WorkActor,id:string){
  return db.transaction(async tx=>{
-  const run=await readRun(tx,actor,id),latest=recordRows(await tx.execute(sql`SELECT receipt FROM crm_records_commands WHERE actor_id=${actor.id} AND kind='bulk_record_attempt' AND receipt->>'runId'=${id} ORDER BY created_at DESC LIMIT 1`))[0]?.receipt;
+  const run=await readRun(tx,actor,id);
+  const job=run.items.length>200?recordRows(await tx.execute(sql`SELECT state,next_row,results,updated_at<now()-interval '2 minutes' AS stalled FROM crm_bulk_review_jobs WHERE actor_id=${actor.id} AND run_id=${id}::uuid`))[0]:null;
+  if(job){
+   const results=job.results as Array<{status:string}>;
+   return {...publicRun(run),background:{processed:job.next_row,state:job.state==='queued'&&job.stalled?'interrupted':job.state},execution:job.state==='complete'?{runId:id,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length,providerEffects:false}:null};
+  }
+  const latest=recordRows(await tx.execute(sql`SELECT receipt FROM crm_records_commands WHERE actor_id=${actor.id} AND kind='bulk_record_attempt' AND receipt->>'runId'=${id} ORDER BY created_at DESC LIMIT 1`))[0]?.receipt;
   const completed=await completedBatch(tx,actor,run.items);
   const results=[];for(const item of run.items){const done=completed.get(item.rowCommandId);results.push(done??latest?.results?.find((r:any)=>r.id===item.id)??{id:item.id,label:item.preview.label,status:item.preview.eligible?'pending':'failed',reason:item.preview.reason})}
   return {...publicRun(run),execution:latest?{...latest,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length}:null};
