@@ -1,0 +1,47 @@
+Source: Delivery receipts · Scope: 2026-11-23 to 2026-12-24 · all · Last successful read: 12/23/2026, 2:23:37 PM
+
+Dated messages & results
+
+Campaign #2 and sequence #2
+
+Receipt source
+Receipt work
+From (UTC)
+Until (UTC, excluded)
+Observation
+all
+accepted
+delivered
+failed
+bounced
+replied
+uncertain
+attempts
+0
+recipients
+0
+accepted
+0
+delivered
+0
+failed
+0
+bounced
+0
+replied attempts
+0
+replied recipients
+0
+uncertain
+0
+delivery unobserved
+0
+
+Totals and the latest page share one database snapshot and these exact filters. Dates use acceptance or recorded failure time. Delivery is observed or unavailable. Export reads the full matching population in one statement (up to 10,000 attempts); larger scopes require narrowing. Export includes definition and population records.
+
+NOTHING RECORDED
+
+No sent receipts in this population.
+
+Metric definition and scope
+Export all matching receipts

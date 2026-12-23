@@ -1,0 +1,46 @@
+{
+  "baseSource": "415b18c",
+  "method": "Actual Air Chrome UI via cua_repl; real local sessions/CSRF/handlers; only final SMTP transport fake",
+  "result": "PASS_BOUNDED_AC17_MARKETING",
+  "assertions": [
+    "Home link to Campaigns and actual workspace controls",
+    "Future revision save, native preview: 1 eligible and 1 DNC excluded",
+    "Content review and exact adoption do not dispatch",
+    "Preparation remains ready-held until exact release",
+    "Exact release of reviewed recipient; dated revision Results remains empty before worker",
+    "Real worker accepts once; replay processes zero and attempts remains one",
+    "Reopened exact revision Results accepted=1, delivered=0; delivered filter empty",
+    "Blocked recipient has no enrollment or attempt; released attempt retains adopted package pin",
+    "Server/provider deny boundary observes zero attempted external effects"
+  ],
+  "unverified": [
+    "Live providers and historical populations",
+    "Responsive/mobile and assistive-technology matrix",
+    "Replied/bounced status and response loss use earlier targeted cold cases, not this browser journey",
+    "CSV export click was exercised but downloaded artifact was unavailable to capture; export content is not certified here",
+    "Peripheral Home APIs are intentionally unregistered and visibly unavailable; only Marketing journey is claimed"
+  ],
+  "files": {
+    "accepted-results.txt": "4f936752dce62a2675909f4f1d2ff464b2ec951579d12aeec5b79f09727e455a",
+    "migrate.ts.log": "1b8d1a0d2fa74c35c2ce8865fafdda620ffb5cc0eaa5afd2a00fb19f85d18985",
+    "prepared-held.txt": "fc9c982b997dbf30d7362152429c37e0390bd6ab78ebd6694ac054543b3ea3d8",
+    "release-recorded.jpg": "3c6fd843890f89581366cd729d020eb72f5e39d66d470643838dcae7dda13995",
+    "serve-marketing-browser-fixture.ts.log": "5886a3c408ffe6bc3c8c70ea2a19c35a68d9c0941be38ffbd2ba751d53205958",
+    "accepted-results.jpg": "55a48d0f6fe869670230803a6645ec1b9ca88f9c434caba91465754b4e77cd74",
+    "prepared-held.jpg": "c5d93b6386eabd4361a4681a0d8943db05794605e381261540112ab704969810",
+    "release-recorded.txt": "d85b811ad213fa6b7e7bbc6ee102fc6833f88f08bf41faecd0decca6c50ad0e4",
+    "replayed-worker-state.json": "9810cf7fbf5b4d80b716e5fc2e2000e511a5d1b9a7186c9715c0e94b29fade5b",
+    "mixed-preview.jpg": "457a9cba24ab48812e2e1b8aa7eeb334a1c66f89050eb5012a787c96af40bb6c",
+    "accepted-filter.txt": "1b1c6095ec834f5cc123362b4245b2f00279bb2fe711556baceafca6a0adb7cf",
+    "delivered-filter.txt": "671e330e57b52bdb56258ee3423dadf594843683ba665d32eb824caccfc1c1f6",
+    "fixture-location.txt": "4f5e3f0ede112c4027581fbd7909e7ebaf10485eeb8fc08157da4d71b1bcf432",
+    "first-worker-state.json": "746085db13df093f6f027eed84f5b537f63519308af6d3bf2d8666cb816e87a8",
+    "syntax.log": "b0b1eec514cc50b4964df14fc436ced83072d9030a8a77030f3faf0902fcd3f2",
+    "mixed-preview.txt": "b5dc5f1443c030add55afdb4165a09658243ee918aeda959744b37dc7f03ee97",
+    "final-state.json": "0d2f4363eb9d09e32114fbd290933131122bcf0d44126ea99d76b23ba2106ab2",
+    "before-worker-state.json": "64d3fb61944a2daa79cd5cbccb8946c16af16cfafb0ca2e5504c9745f610fdfa",
+    "delivered-filter.jpg": "62d7936b862a00f972aa1bbc5365b2f969383796f39c2ab3079a345944f43e36",
+    "accepted-filter.jpg": "fcdd501edc8cd0ad5aa5e5698c42ce9f295f0bb5961fb6af8e59ea6cff3e7441",
+    "before-worker-results.txt": "db306090608cfb30df198a956dbaa214c1869baf3217892b891091e702c90cad"
+  }
+}
