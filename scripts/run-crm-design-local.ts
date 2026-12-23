@@ -28,6 +28,6 @@ try{
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  await run('scripts/migrate.ts',env);
  const mode=process.argv[2]??'services';
- if(!['services','browser','trash'].includes(mode))throw new Error('Use services or browser');
- await run(mode==='trash'?'scripts/test-crm-trash-browser.ts':mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env,process.argv.slice(3));
+ if(!['services','browser','trash','route-access'].includes(mode))throw new Error('Use services or browser');
+ await run(mode==='route-access'?'scripts/test-pr17-design-route-access.ts':mode==='trash'?'scripts/test-crm-trash-browser.ts':mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env,process.argv.slice(3));
 }finally{await admin.end();await redis?.stop();await cluster.stop()}
