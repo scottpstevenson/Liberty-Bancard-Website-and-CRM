@@ -68,7 +68,7 @@ try{
  await pool.query('DROP TRIGGER fixture_alert_failure ON team_intake_alerts');
  const content=svc.renderTeamIntakeAlert(ma);
  check(content.html.includes('&lt;img')&&!content.html.includes('<img')&&content.html.includes('&amp;'),'Untrusted fields are HTML escaped');
- check(content.subject==='Liberty Bancard: New merchant referral'&&content.text.includes('/dashboard/intake?tab=referrals'),'Server-owned subject and CRM link; no customer-supplied URL');
+ check(content.subject===`[Partnerships] New merchant referral — Fixture & Company — ${String(mr.id).slice(0,8)}`&&content.to==='scott@libertybancard.com'&&content.text.includes(`https://libertybancard.com/dashboard/intake?tab=referrals&reviewKind=merchant_referrals&reviewId=${mr.id}`),'Server-owned subject and CRM link; no customer-supplied URL');
  let c=await claim(ma);const lease={alertId:c.id,attemptToken:c.attempt_token};
  check((await pause.authorizeTeamIntakeAlertSend(content,lease)).allowed,'Exact staff intake message obtains a lease while globally paused');
  const before=calls.length;
@@ -101,7 +101,7 @@ try{
  const beforeGhl=calls.length;
  await svc.processTeamIntakeAlerts();
  assert.deepEqual(calls.slice(beforeGhl).map(m=>m.subject).sort(),[
-  'Liberty Bancard: New inbound call','Liberty Bancard: New inbound text','Liberty Bancard: New sales meeting booked',
+  'Liberty Bancard: New inbound call','Liberty Bancard: New inbound text',`[Merchant Sales] New sales meeting booking — Business not supplied — ${booking.request.id.slice(0,8)}`,
  ]);
  check(calls.slice(beforeGhl).every(m=>m.to===svc.TEAM_INTAKE_RECIPIENT),'Incoming call, text and booking each deliver one staff-only SMTP envelope while globally paused');
  const replaySource=await merchant('claim-replay'),replayRow=await claim(await alert('merchant_referral:'+replaySource.id));
