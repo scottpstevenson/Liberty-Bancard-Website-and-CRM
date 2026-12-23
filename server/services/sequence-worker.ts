@@ -1,3 +1,4 @@
+import {withCanonicalSmtpIdentity} from './communications/canonical-smtp-identity';
 import { pool as deliveryPool } from "../db";
 import { applySfpFailure, claimSfpSlot, sfpSlotAvailable, sfpRetryMinutes, type SfpFailure } from "./sfp-delivery";
 import {
@@ -1879,7 +1880,7 @@ export async function processSequenceEnrollments(
                   }
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                   const sendSequenceEmail = sequenceTransport(needsSfpColdSmtp);
-                  const result = await sendSequenceEmail({
+                  const deliver=()=>sendSequenceEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,
                     html: trackedEmailBody(),
@@ -1889,6 +1890,7 @@ export async function processSequenceEnrollments(
                     unsubscribeMailto: needsSfpColdSmtp ? sfpContext.agentEmail : resolvePolicy("cold_outreach").replyTo,
                     ...(phase7Experiment ? { phase7Attempt: { idempotencyKey: emailIdemKey } } : {}),
                   });
+                  const result=canonicalReleaseAdmitted?await withCanonicalSmtpIdentity(emailIdemKey,deliver):await deliver();
                   if (!result.success) {
                     failureKind = result.sfpFailure;
                     if (canonicalCapacityPath) canonicalSmtpOutcome = result.outcome === "unsent" ? "unsent" : "uncertain";
@@ -1953,13 +1955,15 @@ export async function processSequenceEnrollments(
                 }
                 stepExecuted = true;
                 // Record in canonical communication_events table (Wave A3 — non-blocking)
-                import("./communication-events").then(({ recordOutboundSend }) => {
-                  recordOutboundSend({
+                import("./communication-events").then(async({ recordOutboundSend }) => {
+                  const receipt=canonicalReleaseAdmitted?await getSendLogByKey(emailIdemKey):null;
+                  await recordOutboundSend({
                     contactId: enrollment.contactId!,
                     channel: "email",
                     // Label the transport that actually carried the message; historical rows are not relabeled.
                     provider: useGmailForThisStep ? "gmail" : (useSmtpForThisStep || testRedirectTo) ? "smtp" : "ghl",
                     subject: deliverySubject,
+                    ...(receipt?.providerMessageId&&receipt.fromAddress?{externalMessageId:receipt.providerMessageId,metadata:{providerAccountId:receipt.fromAddress,nativeAccountId:receipt.fromAddress,nativeMessageId:receipt.providerMessageId,sfp:{sendId:receipt.id,enrollmentId:enrollment.id}}}:{}),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
                     status: "sent",
