@@ -1,15 +1,15 @@
 {
-  "sha": "dc62e0c8cb72a2487cb8137fccb656da546905a6",
-  "fixture": "stage3b-84bfc25c-56d2-44b6-8704-c07c2f1fd03c",
+  "sha": "ba7f6541b686aaef186dec9df393c658cfc0a313",
+  "fixture": "stage3b-28fd89ab-6f10-4b40-9511-72f0781c0a33",
   "transport": "actual HTTP sessions/CSRF; no mocked handlers",
-  "browserExecuted": false,
+  "browserExecuted": true,
   "trace": [
     {
       "department": "Pipeline saved name ordering",
       "assertions": [],
       "gaps": [],
       "verdict": "FAIL",
-      "failure": "AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {\"message\":\"Internal server error\",\"code\":\"DEALS_LIST_INTERNAL_ERROR\",\"correlationId\":\"bd83f1d6-502d-41d9-8c45-380ca40e2504\"}\n\n500 !== 200\n\n    at request (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:54:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:71:14)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:70:2)"
+      "failure": "AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {\"message\":\"Internal server error\",\"code\":\"DEALS_LIST_INTERNAL_ERROR\",\"correlationId\":\"49962ee7-54d3-484d-a31c-ecace01b0ff2\"}\n\n500 !== 200\n\n    at request (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:54:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:71:14)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:70:2)"
     },
     {
       "department": "Classification",
@@ -76,6 +76,73 @@
       ],
       "gaps": [
         "Actual rendered report-filter return and stale/partial-source propagation into summaries remain browser assertions."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Sales browser",
+      "assertions": [
+        "Rendered /dashboard?department=Sales",
+        "Rendered /dashboard/companies/1",
+        "Rendered /dashboard/comms-hub?channel=email&thread=audit%3Alocal%3A%3Aemail%3A5"
+      ],
+      "gaps": [
+        "Failure context: em on People with the Record class filter.\n\nShow Archived\nHide empty\nUnassigned\nKanban\nList\nDefault order\nAll reps\nAll verticals\nAll paths\nNo follow-up\nAll groups\nExport Deals\nAI Auto-Progress\nConfigure Stages\nNew Deal\nArchived views\nSave Filter\nInformation unavailable\nRep choices unavailable. The current Pipeline scope remains in effect; this is not an empty team.\nTry Again\nStage counts, upcoming dates and rep activity\nNot shown on the board:\nClosed Lost 0\nNurture / Not Now 0\nShow all 12 stages\nNew Lead\n0\n\nNo deals in this stage\n\nAdd Deal\nEnriched\n0\n\nNo deals in this stage\n\nAdd Deal\nStatement Received\n0\n\nNo deals in this stage\n\nAdd Deal\nReview In Progress\n0\n\nNo deals in this stage\n\nAdd Deal\nCall Booked\n0\n\nNo deals in this stage\n\nAdd Deal\nProposal Sent\n0\n\nNo deals in this stage\n\nAdd Deal\nNegotiation / Follow-Up\n0\n\nNo deals in this stage\n\nAdd Deal\nVerbal Commit\n0\n\nNo deals in this stage\n\nAdd Deal\nPromise to Submit\n0\n\nNo deals in this stage\n\nAdd Deal\nClosed Won\n1\nJordan Journey\nOwner\nstage3b-28fd89ab-6f10-4b40-9511-72f0781c0a33-journey-sales@example.test\nChanged\nUpdated today\nFollow-up\nClosed\nOpen deal\nOverdue\n👤 stage3b-28fd89ab-6f10-4b40-9511-72f0781c0a33-journey-sales@example.test\nDetails unavailable\n12/23/2026\n(0d old)\nAdd note\nDeal Details\nShare deal\nOpportunity identity and handoff\n\nType: Needs review · Review required\n\nWon, submitted, boarded and processing are independent states. This review does not board an account or start provider work.\n\nOpen exact company #1\nReview opportunity type\nReview company, location and account relationship\nRetain account evidence in the authenticated record\nRecord agent disposition\nReview opportunity type\nContactJordan Journey\nCompany\nN/A\nPipeline\nsales\nOffer Path\nN/A\nCreated\n12/23/2026\nOwner\nstage3b-28fd89ab-6f10-4b40-9511-72f0781c0a33-journey-sales@example.test\nFollow-up\n12/22/2026, 1:12:26 PM\nStage\nClosed Won\nVertical\n— None —\nNotes\nNext Follow-Up\nExpected Go-Live Date\n\nWhen you expect this merchant to start processing.\n\nMerchant ID (MID)\n\nUsed to match incoming residual reports back to this deal.\n\nTerminal Economics\nAssigned Agent\nUnassigned\nDeal age:\n0 days\n\nReady for boarding? Submit this deal for manager review before boarding.\n\n📋 Submit for Manager Review\nArchive\nCancel\nSave Changes\n\nCompetitors\n+ Add\n\nNo competitors tracked yet.\n\n0 Comments\n\nNo comments yet. Be the first to add one.\n\nChange History\n\nInformation unavailable\nImmutable deal history could not be loaded; this is not an empty history.\nTry Again\nClose",
+        "Failed fixture reads: [{\"url\":\"/api/ma-events?entityType=company&entityId=1\",\"method\":\"GET\",\"documentId\":\"A66827C1263BCFF284054C524C9B0211\",\"status\":501},{\"url\":\"/api/admin/ghl-health\",\"method\":\"GET\",\"documentId\":\"5A2D004F9429423C4C8BD10D277F518A\",\"status\":501},{\"url\":\"/api/notifications/count\",\"method\":\"GET\",\"documentId\":\"5A2D004F9429423C4C8BD10D277F518A\",\"status\":501},{\"url\":\"/api/live-chat/sessions?status=active\",\"method\":\"GET\",\"documentId\":\"5A2D004F9429423C4C8BD10D277F518A\",\"status\":501},{\"url\":\"/api/outreach-queue/count\",\"method\":\"GET\",\"documentId\":\"5A2D004F9429423C4C8BD10D277F518A\",\"status\":501},{\"url\":\"/api/admin/ghl-health\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/agents\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/notifications/count\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/live-chat/sessions?status=active\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/outreach-queue/count\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/deals/1/co-branded-proposals\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/agent-merchants/deal/1\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/comments?entityType=deal&entityId=1\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/audit-logs/entity/deal/1?limit=50\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501},{\"url\":\"/api/live-chat/sessions?status=active\",\"method\":\"GET\",\"documentId\":\"0420B3BB01FCFA566993A1DD7988F390\",\"status\":501}]"
+      ],
+      "verdict": "FAIL",
+      "failure": "Error: Browser text unavailable: Journey Market\n    at Object.waitFor (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/fixtures/private-stage3-browser.ts:152:13)\n    at async departmentBrowserJourneys (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/department-browser-journeys.ts:20:41)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:181:3)"
+    },
+    {
+      "department": "Marketing browser",
+      "assertions": [
+        "Rendered /dashboard?department=Marketing",
+        "Rendered /dashboard/contacts-leads?tab=people",
+        "Rendered /dashboard/outbound-center?tab=campaigns",
+        "Rendered /dashboard/reporting?tab=outreach-analytics"
+      ],
+      "gaps": [
+        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Operations browser",
+      "assertions": [
+        "Rendered /dashboard?department=Operations",
+        "Rendered /dashboard/intake?tab=forms",
+        "Rendered /dashboard/companies/1",
+        "Rendered /dashboard/onboarding",
+        "Rendered /dashboard/support-hub"
+      ],
+      "gaps": [
+        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Finance browser",
+      "assertions": [
+        "Rendered /dashboard?department=Finance",
+        "Rendered /dashboard/reporting?tab=financial&financialTab=revenue",
+        "Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence"
+      ],
+      "gaps": [
+        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Executive browser",
+      "assertions": [
+        "Rendered /dashboard?department=Executive",
+        "Rendered /dashboard/reporting?tab=movement",
+        "Rendered /dashboard/companies/1",
+        "Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1",
+        "Actual Executive movement card retains exact interval through report and canonical company drilldown"
+      ],
+      "gaps": [
+        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
       ],
       "verdict": "PARTIAL"
     }

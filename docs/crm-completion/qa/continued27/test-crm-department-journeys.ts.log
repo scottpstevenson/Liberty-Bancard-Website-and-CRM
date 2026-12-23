@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_badb9a84a6cfd4a03e41e4dd85279b11_http_fixture_c0d81377582642beb023e7be2220ee55_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_909c98ba259a49c6a0192020d9af0ac7
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_e89c18ae9c83eba10b2320c5d5677cdf_http_fixture_9863d51e1d79448da92105a936eb928c_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_0c4dbe7f338140ff9afbc28906192d60
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:54507) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:55265) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '84251d95-d191-4ece-a16f-5a50ec989ca4',
+  correlationId: '503a9990-c505-469a-8632-c173723af19e',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -13,10 +13,10 @@ Operational diagnostic {
   status: 0
 }
 [BackgroundProfile] not selected — MerchantApplicationOutboxWorker not started
-{"event":"db:transaction_query","connectionId":"c954759d-0504-434f-b932-7ee4c27aa461","backendId":54536,"backendIdSource":"protocol","protocolBackendId":54536,"checkoutId":"7e5157fd-a6eb-4242-b8c3-57660ae29be8","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"9ac63252c8e99ceb","queryKind":"query","executionMs":1.697208000000046,"sqlState":"42P01","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P01","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:11:12.997Z"}
-{"event":"db:connection_release","connectionId":"c954759d-0504-434f-b932-7ee4c27aa461","backendId":54536,"backendIdSource":"protocol","protocolBackendId":54536,"checkoutId":"7e5157fd-a6eb-4242-b8c3-57660ae29be8","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":1.5883749999998145,"executionMs":1.697208000000046,"checkoutDurationMs":2.0602499999999964,"transactionOpen":false,"sqlState":"42P01","lastQuery":{"queryHash":"9ac63252c8e99ceb","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:11:12.997Z"}
-{"route":"GET /api/deals","code":"DEALS_LIST_INTERNAL_ERROR","status":500,"correlationId":"bd83f1d6-502d-41d9-8c45-380ca40e2504"}
-FAIL Pipeline saved name ordering AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {"message":"Internal server error","code":"DEALS_LIST_INTERNAL_ERROR","correlationId":"bd83f1d6-502d-41d9-8c45-380ca40e2504"}
+{"event":"db:transaction_query","connectionId":"289006c0-4c7f-45b8-b662-f41a9dc9ca1d","backendId":55282,"backendIdSource":"protocol","protocolBackendId":55282,"checkoutId":"61647168-bc61-470c-8b44-7b2ccc17d91e","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"9ac63252c8e99ceb","queryKind":"query","executionMs":1.2447919999999613,"sqlState":"42P01","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P01","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:12:26.031Z"}
+{"event":"db:connection_release","connectionId":"289006c0-4c7f-45b8-b662-f41a9dc9ca1d","backendId":55282,"backendIdSource":"protocol","protocolBackendId":55282,"checkoutId":"61647168-bc61-470c-8b44-7b2ccc17d91e","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.048584000000118976,"executionMs":1.2447919999999613,"checkoutDurationMs":1.5338339999998425,"transactionOpen":false,"sqlState":"42P01","lastQuery":{"queryHash":"9ac63252c8e99ceb","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:12:26.031Z"}
+{"route":"GET /api/deals","code":"DEALS_LIST_INTERNAL_ERROR","status":500,"correlationId":"49962ee7-54d3-484d-a31c-ecace01b0ff2"}
+FAIL Pipeline saved name ordering AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {"message":"Internal server error","code":"DEALS_LIST_INTERNAL_ERROR","correlationId":"49962ee7-54d3-484d-a31c-ecace01b0ff2"}
 
 500 !== 200
 
@@ -35,3 +35,19 @@ PARTIAL Marketing Home links exact saved campaign; production contact retains su
 PARTIAL Operations Exact intake task -> recorded upload receipt -> same retained original statement; Retained synthetic bytes; committed response loss retries to exactly one analyst review; Analyst review returns to the recorded original website request; Actual analyst claim and invalid progression refused; Unwon/unreviewed handoff held; reviewed fixture prepares one onboarding account under retained command replay; Same merchant service case retains next action and one customer-visible local reply
 PARTIAL Finance Unknown MID quarantined with exact cents; repeat creates no duplicate obligation; Finance Home exception endpoint names the exact active quarantined line and period after replay; Explicit MID match plus adjustment reconciles one company period; original retained; rep denied
 PARTIAL Executive Exact movement query/as-of reconciles with immutable summary; transition -> same company -> accountable task
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":31,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":6,"idle":2,"waiting":5},"poolAtRelease":{"total":13,"idle":7,"waiting":0},"ts":"2026-12-23T18:12:29.740Z"}
+FAIL Sales browser Error: Browser text unavailable: Journey Market
+    at Object.waitFor (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/fixtures/private-stage3-browser.ts:152:13)
+    at async departmentBrowserJourneys (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/department-browser-journeys.ts:20:41)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:181:3)
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":9,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":13,"idle":10,"waiting":5},"poolAtRelease":{"total":13,"idle":11,"waiting":0},"ts":"2026-12-23T18:12:45.644Z"}
+PARTIAL Marketing browser Rendered /dashboard?department=Marketing; Rendered /dashboard/contacts-leads?tab=people; Rendered /dashboard/outbound-center?tab=campaigns; Rendered /dashboard/reporting?tab=outreach-analytics
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":13,"idle":12,"waiting":5},"poolAtRelease":{"total":13,"idle":8,"waiting":0},"ts":"2026-12-23T18:12:49.356Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":13,"idle":12,"waiting":5},"poolAtRelease":{"total":13,"idle":10,"waiting":0},"ts":"2026-12-23T18:12:50.097Z"}
+PARTIAL Operations browser Rendered /dashboard?department=Operations; Rendered /dashboard/intake?tab=forms; Rendered /dashboard/companies/1; Rendered /dashboard/onboarding; Rendered /dashboard/support-hub
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":9,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":13,"idle":9,"waiting":5},"poolAtRelease":{"total":13,"idle":4,"waiting":0},"ts":"2026-12-23T18:12:54.520Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":3,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":13,"idle":12,"waiting":5},"poolAtRelease":{"total":13,"idle":12,"waiting":0},"ts":"2026-12-23T18:12:56.560Z"}
+PARTIAL Finance browser Rendered /dashboard?department=Finance; Rendered /dashboard/reporting?tab=financial&financialTab=revenue; Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":16,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":13,"idle":8,"waiting":5},"poolAtRelease":{"total":13,"idle":10,"waiting":0},"ts":"2026-12-23T18:12:59.549Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":10,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":11,"idle":7,"waiting":5},"poolAtRelease":{"total":11,"idle":8,"waiting":0},"ts":"2026-12-23T18:13:03.121Z"}
+PARTIAL Executive browser Rendered /dashboard?department=Executive; Rendered /dashboard/reporting?tab=movement; Rendered /dashboard/companies/1; Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1; Actual Executive movement card retains exact interval through report and canonical company drilldown

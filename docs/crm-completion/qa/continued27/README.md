@@ -30,3 +30,11 @@ node node_modules/tsx/dist/cli.mjs scripts/qa/run-crm-independent.ts --journeys 
 ```
 
 The main independent-review.csv remains its prior committed snapshot until all relevant worker updates are reassessed. This is an incremental, candid QA batch; all 27 remain in scope and validation continues.
+
+## Second source-served browser execution
+
+At QA commit ba7f654 (application sources still dc62e0c), actual Marketing, Operations, Finance and Executive browser checks completed. Finance Home clicks through to the exact 2026-11 line and DOM focus; Executive Home preserves both interval instants through the movement report and canonical Company link. These are now independently executed, not just inspected coordinator evidence.
+
+Sales browser reproduced a Pipeline displayed-identity regression: the new embedded-contact map omits companyName/email/phone, and the selected deal displays Company N/A despite those facts being returned by the authorized reader. Navigation reaches the exact deal, but the expected company label is missing. The failure trace distinguishes unrelated 501 readers absent from this bounded fixture. No inference of a general page failure or provider failure is made.
+
+The new c26207a owner fixes for the SQL alias and document scope are incoming and have not yet been independently rerun in this evidence snapshot.
