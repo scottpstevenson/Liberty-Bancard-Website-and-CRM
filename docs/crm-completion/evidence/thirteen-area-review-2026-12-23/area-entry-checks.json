@@ -1,0 +1,273 @@
+{
+  "phase": "26 completed area-entry assertions; separate focused interaction rerun follows",
+  "base": "6988f63",
+  "implementationSeries": [
+    "c1cfa3f",
+    "9f3bce7",
+    "dd7d16f"
+  ],
+  "evidence": [
+    {
+      "area": "Home",
+      "width": 1440,
+      "url": "/dashboard",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Work",
+      "width": 1440,
+      "url": "/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Inbox",
+      "width": 1440,
+      "url": "/dashboard/comms-hub",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Records",
+      "width": 1440,
+      "url": "/dashboard/contacts-leads?tab=people",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Sales",
+      "width": 1440,
+      "url": "/dashboard/pipeline",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Marketing",
+      "width": 1440,
+      "url": "/dashboard/outbound-center?tab=campaigns",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Partners",
+      "width": 1440,
+      "url": "/dashboard/referral-program",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Merchants",
+      "width": 1440,
+      "url": "/dashboard/portfolio",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Service",
+      "width": 1440,
+      "url": "/dashboard/support-hub",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Finance",
+      "width": 1440,
+      "url": "/dashboard/reporting?tab=financial&financialTab=revenue",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Reports",
+      "width": 1440,
+      "url": "/dashboard/reporting?tab=overview",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Resources",
+      "width": 1440,
+      "url": "/dashboard/knowledge-base",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Settings",
+      "width": 1440,
+      "url": "/dashboard/admin-hub?tab=users",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Home",
+      "width": 375,
+      "url": "/dashboard",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Work",
+      "width": 375,
+      "url": "/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Inbox",
+      "width": 375,
+      "url": "/dashboard/comms-hub",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Records",
+      "width": 375,
+      "url": "/dashboard/contacts-leads?tab=people",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Sales",
+      "width": 375,
+      "url": "/dashboard/pipeline",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Marketing",
+      "width": 375,
+      "url": "/dashboard/outbound-center?tab=campaigns",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Partners",
+      "width": 375,
+      "url": "/dashboard/referral-program",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Merchants",
+      "width": 375,
+      "url": "/dashboard/portfolio",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Service",
+      "width": 375,
+      "url": "/dashboard/support-hub",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Finance",
+      "width": 375,
+      "url": "/dashboard/reporting?tab=financial&financialTab=revenue",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Reports",
+      "width": 375,
+      "url": "/dashboard/reporting?tab=overview",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Resources",
+      "width": 375,
+      "url": "/dashboard/knowledge-base",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    },
+    {
+      "area": "Settings",
+      "width": 375,
+      "url": "/dashboard/admin-hub?tab=users",
+      "onePrimaryHeading": true,
+      "rootOverflow": false,
+      "nativeFocusSteps": 12,
+      "focusIssues": [],
+      "unnamedControls": []
+    }
+  ],
+  "externalCalls": 0,
+  "exceptions": []
+}

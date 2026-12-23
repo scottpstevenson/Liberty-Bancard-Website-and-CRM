@@ -1,0 +1,927 @@
+{
+  "evidence": [
+    {
+      "legacy": "/dashboard/calendar",
+      "area": "Work",
+      "destination": "/dashboard/tasks-appointments?tab=calendar",
+      "selected": "Work"
+    },
+    {
+      "legacy": "/dashboard/cold-leads",
+      "area": "Marketing",
+      "destination": "/dashboard/outbound-center?tab=prospects",
+      "selected": "Marketing"
+    },
+    {
+      "legacy": "/dashboard/user-management",
+      "area": "Settings",
+      "destination": "/dashboard/admin-hub?tab=users",
+      "selected": "Settings"
+    },
+    {
+      "legacy": "/dashboard/contacts",
+      "area": "Records",
+      "destination": "/dashboard/contacts",
+      "selected": "Records"
+    },
+    {
+      "legacy": "/dashboard/knowledge-base",
+      "area": "Resources",
+      "destination": "/dashboard/knowledge-base",
+      "selected": "Resources"
+    },
+    {
+      "knowledgeExcerptPlain": true,
+      "articleNativeEnter": true,
+      "contextualGuides": 5,
+      "departmentApprovalNotClaimed": true,
+      "portfolioFailureNotZero": true
+    }
+  ],
+  "coldReadTrace": [],
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/knowledge-base",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "B9B4E9EEF11006D1160081C8C25197CB",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=ticket&archived=false",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tickets/queue?state=all&sla=all&view=all&owner=any&q=&status=&sorts=%5B%5D&page=1",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts?limit=500",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 501
+    },
+    {
+      "url": "/api/tickets/1/comments",
+      "method": "GET",
+      "documentId": "47CD536733302EB4C0E2D375189DA648",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 501
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "C7F55BACE354852E51D5060111BA16AC",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=contact&archived=false",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts?limit=50&offset=0&recordClass=production",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/facets?recordClass=production",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/class-counts",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/confirmation-status/batch",
+      "method": "POST",
+      "documentId": "39CC9655EE4F923713BCB99C800BED4A",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/items?limit=60&channel=all&filter=all&source=all&owner=all&department=all&company=",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/sales?search=",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 501
+    },
+    {
+      "url": "/api/inbox/items?channel=sms&filter=unread&limit=60",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "3F1BEB364C218B018CF4E8595A8BE386",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/deals?limit=250&offset=0&pipeline=sales&includeArchived=false&noFollowUp=false&unassigned=false&pastGoLive=false",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/analytics/pipeline",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-stages?pipeline=sales",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-owner-options?archived=false",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 501
+    },
+    {
+      "url": "/api/records/views?entityType=deal&archived=false",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/deals/1/checklist-summary",
+      "method": "GET",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/confirmation-status/batch",
+      "method": "POST",
+      "documentId": "021913115E9937378D9F660989049BE8",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/portfolio?sort=risk&limit=50&offset=0",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/portfolio/owners",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "D7F14E26A8BDA2F18169FE5B48AD44E4",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 200
+    },
+    {
+      "url": "/api/portfolio?sort=risk&limit=50&offset=0",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 503
+    },
+    {
+      "url": "/api/portfolio/owners",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 503
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "E2A2456D75B87C66E83244011C393505",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/finance-review?period=2026-12",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 503
+    },
+    {
+      "url": "/api/payouts?read=1&month=2026-12",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/revenue/residual-group-scope?search=&period=all",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 501
+    },
+    {
+      "url": "/api/mid-stats/summary",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 501
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/residuals/imports",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "FB743363C31CE59E1C4686483973EF0A",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/calendar-events?start=2026-12-01T05%3A00%3A00.000Z&end=2027-01-01T05%3A00%3A00.000Z",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 501
+    },
+    {
+      "url": "/api/appointments/range?start=2026-12-01T05%3A00%3A00.000Z&end=2027-01-01T05%3A00%3A00.000Z&purpose=sales",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 501
+    },
+    {
+      "url": "/api/deals?limit=2000&offset=0&followUpFrom=2026-12-01T05%3A00%3A00.000Z&followUpTo=2027-01-01T05%3A00%3A00.000Z",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "56B513B9023A670D1AD0E66BE587B04C",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/cold-leads?page=0",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9"
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "BE5D35AED7FB52BF0A580057AF3A89C9",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/users-directory?q=&sort=name&page=1&view=active",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/mfa-settings",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "415EAA642DFB02FFD2E55015BBB331B5",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=contact&archived=false",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts?limit=50&offset=0&recordClass=production",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/facets?recordClass=production",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/class-counts",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/confirmation-status/batch",
+      "method": "POST",
+      "documentId": "C5ACE9B5BADEF3A266EC693DB0906578",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/knowledge-base",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "4E8B619F1426043BDF3A01131D0ADEB6",
+      "status": 501
+    }
+  ],
+  "exceptions": [],
+  "externalCalls": 0
+}
