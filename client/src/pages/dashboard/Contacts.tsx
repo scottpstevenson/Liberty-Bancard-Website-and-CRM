@@ -1,4 +1,7 @@
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { savedContactKeys } from "@shared/liberty-saved-view";
@@ -404,6 +407,7 @@ export default function Contacts() {
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const { user } = useAuth();
+  const { openTour } = useTour();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search,isManagerOrAdmin,assignmentFilterSupported);
@@ -880,9 +884,9 @@ export default function Contacts() {
   ] as const;
 
   return (
-    <CrmPage className={"space-y-3 liberty-people"+(showTools?" show-tools":"")}>
+    <CrmPage className={"space-y-3 liberty-people crm-domain-design"+(showTools?" show-tools":"")}>
       {archiveReview.dialog}
-      <CrmPageHeader title="Contacts"
+      <CrmPageHeader title="Contacts" secondaryActions={<WorkflowHelp role={user?.role??""} openTour={openTour}/>}
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
@@ -1007,6 +1011,7 @@ export default function Contacts() {
             size="sm"
             className="gap-1.5"
             onClick={() => setShowAdvancedFilters(v => !v)}
+            aria-expanded={showAdvancedFilters}
             data-testid="button-advanced-filters"
           >
             <Activity className="w-3.5 h-3.5" />
@@ -1817,6 +1822,7 @@ export default function Contacts() {
                 </span>
               </div>
               <CrmDataTable
+                caption="Contacts in the current view" pinIdentity density="standard" className="crm-contact-record-table"
                 containerResponsive
                rows={sortedContacts ?? []}
               columns={[
@@ -1849,7 +1855,7 @@ export default function Contacts() {
                           {contact.firstName?.[0] ?? '?'}{contact.lastName?.[0] ?? ''}
                         </div>
                         <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
-                          className={`inline-flex min-h-11 items-center text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
+                          title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
                           data-testid={`link-contact-${contact.id}`}>{contactLinkLabel(contact)}</a>
                         {confirmationFailedMap.has(contact.id) && (
                           <Badge variant="destructive" className="text-xs gap-1 cursor-pointer no-default-hover-elevate no-default-active-elevate"
@@ -2052,7 +2058,7 @@ export default function Contacts() {
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label="More actions"
+                            <Button variant="ghost" size="icon" aria-label={`Actions for ${contactLinkLabel(contact)}`}
                               onClick={(e: React.MouseEvent) => e.stopPropagation()} data-testid={`button-actions-${contact.id}`}
                             >
                               <MoreHorizontal className="h-4 w-4" />
@@ -2101,7 +2107,7 @@ export default function Contacts() {
                     );
                   },
                 },
-               ].map((column,index)=>({id:String(index),label:column.header,
+               ].map((column,index)=>({id:index===0?"selection":column.header?column.header.toLowerCase().replaceAll(" ","-"):"actions",label:column.header|| (index===0?"Select":"Actions"),
                  render:(row:any)=>column.cell ? column.cell(row) : String(row[column.accessorKey!] ?? "—"),
                  headerClassName:column.className,cellClassName:column.className}))}
               onRowClick={(c: any) => setLocation(`/dashboard/contacts/${c.id}`)}
@@ -2129,7 +2135,7 @@ export default function Contacts() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1 flex-wrap">
                         <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
-                          className={`inline-flex min-h-11 items-center font-medium text-sm text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
+                          title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center font-medium text-sm text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
                           data-testid={`link-contact-card-${contact.id}`}>{contactLinkLabel(contact)}</a>
                         {(contact as any).isDecisionMaker && <Star className="h-3 w-3 fill-amber-400 text-amber-400" />}
                         {/* #542 — DNC flag */}
@@ -2137,8 +2143,8 @@ export default function Contacts() {
                           <span className="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 dark:bg-red-900/30 dark:text-red-400" data-testid={`badge-dnc-${contact.id}`} title="Do Not Contact">⛔ DNC</span>
                         )}
                       </div>
-                      <div className="text-xs text-muted-foreground truncate">{contact.companyName}</div>
-                      <div className="text-xs text-muted-foreground truncate">{contact.email}</div>
+                      <div className="text-xs text-muted-foreground break-words">{contact.companyName}</div>
+                      <div className="text-xs text-muted-foreground break-all">{contact.email}</div>
                     </div>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium shrink-0
                       ${contact.status === 'New' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
