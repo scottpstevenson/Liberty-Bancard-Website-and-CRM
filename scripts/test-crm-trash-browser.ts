@@ -10,7 +10,7 @@ let devSocketServer:import('node:http').Server|undefined;
 const httpOnly=process.argv.includes('--http-only');
 const output='generated-artifacts/crm-trash-'+(httpOnly?'http':'browser');
 const h=await stage3BHttpFixture(async app=>{
- for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['operations-admin','registerOperationsAdmin']]){const mod=await import('../server/routes/'+file);mod[name](app)}
+ for(const [file,name] of [['admin','registerAdminRoutes'],['notifications','registerNotificationsRoutes'],['merchants','registerMerchantsRoutes'],['outreach-queue','registerOutreachQueueRoutes'],['rate-review','registerRateReviewRoutes'],['tickets-tasks','registerTicketsTasksRoutes'],['inbox','registerInboxRoutes'],['live-chat','registerLiveChatRoutes'],['nba','registerNbaRoutes'],['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['operations-admin','registerOperationsAdmin']]){const mod=await import('../server/routes/'+file);mod[name](app)}
  app.use('/api',(_req,res)=>res.status(501).json({message:'Unregistered isolated fixture service'}));
  if(httpOnly)return;
  if(process.argv.includes('--built')){
