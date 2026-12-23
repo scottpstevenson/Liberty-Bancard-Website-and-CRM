@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {stage3BHttpFixture} from './fixtures/stage3-b-http';
+import {privateStage3Browser} from './fixtures/private-stage3-browser';
+import {applyCertificationProviderDenyBoundary} from './certification-provider-deny';
+applyCertificationProviderDenyBoundary({fatal:true});
+let vite:import('vite').ViteDevServer|undefined;
+const layoutOnly=process.argv.includes('--layout');
+const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':'');
+const h=await stage3BHttpFixture(async app=>{
+ for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['search','registerSearchRoutes'],['admin','registerAdminRoutes'],['operations-admin','registerOperationsAdmin'],['tickets-tasks','registerTicketsTasksRoutes'],['notifications','registerNotificationsRoutes'],['lead-ops','registerLeadOpsRoutes'],['canonical-enrichment','registerCanonicalEnrichmentRoutes'],['sent-email','registerSentEmailRoutes'],['analytics','registerAnalyticsRoutes'],['acquisition','registerAcquisitionRoutes'],['department-report','registerDepartmentReports']]){
+  const mod=await import('../server/routes/'+file);if(typeof mod[name]!=='function')throw new Error(file+': missing '+name);mod[name](app);
+ }
+ // Explicit authenticated read-only synthetic campaign fixture, never registered in the application.
+ app.get('/api/content-workspace/packages/design-fixture',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({packageKey:'design-fixture',versionId:'design-fixture-v1',contentHash:'fixture',vertical:'Synthetic browser fixture',campaignId:999991,sequenceId:999991,campaignStatus:'draft',sequenceStatus:'paused',startedJourneys:0,activeEnrollments:0,editable:false,refusals:['Read-only fixture'],steps:[]})});
+ app.get('/api/campaigns/999991/audience-preview',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({status:'done',previewId:1,result:{eligibleCount:2,blockedCount:1,blockReasons:{fixture_exclusion:1},queueable:2,alreadyQueued:0}})});
+ app.use('/api',(_req,res)=>res.status(501).json({message:'Unregistered isolated fixture service'}));
+ vite=await (await import('vite')).createServer({configFile:path.resolve('vite.config.ts'),appType:'custom',cacheDir:path.resolve(output,'vite-cache'),server:{middlewareMode:true,host:'127.0.0.1',hmr:false},plugins:[{name:'private-design-fixture',resolveId(id){if(id==='/src/design-fixture.tsx')return '\0design-fixture.tsx'},async load(id){if(id!=='\0design-fixture.tsx')return;const source=`
+import React from 'react';import {useAuth} from '@/hooks/use-auth';import {createRoot} from 'react-dom/client';import {QueryClientProvider} from '@tanstack/react-query';import {queryClient} from '@/lib/queryClient';import {HelmetProvider} from 'react-helmet-async';import {TooltipProvider} from '@/components/ui/tooltip';import {BusinessesTab} from '@/pages/dashboard/LeadOpsCenter';import Canonical from '@/pages/dashboard/CanonicalEnrichment';import Operations from '@/pages/dashboard/OperationsReport';import {GuidedPackageWorkspace} from '@/components/communications/GuidedPackageWorkspace';import {SentPopulationReport} from '@/components/communications/SentPopulationReport';import {TechnicalDetails} from '@/components/crm/TechnicalDetails';import {WorkflowHelp} from '@/components/crm/WorkflowHelp';import {DataState} from '@/components/ui/data-state';import '@/index.css';
+function AuthStamp(){const {user}=useAuth();return <output>Authenticated fixture role: {user?.role??"loading"}</output>}
+const kind=location.pathname.split('/').at(-1);const component=kind==='business'?<BusinessesTab userRole="admin"/>:kind==='enrichment'?<Canonical embedded/>:kind==='operations'?<Operations/>:kind==='audience'?<GuidedPackageWorkspace packageKey="design-fixture" families={[]} canPublish={true} onClose={()=>{}}/>:kind==='delivery'?<SentPopulationReport/>:<><WorkflowHelp role="admin" openTour={()=>{}}/><TechnicalDetails text="DIAGNOSTIC_FIXTURE_CODE" testId="fixture-technical"/><DataState query={{data:[1],dataUpdatedAt:Date.now()-600000}} source="Recorded fixture snapshot" scope="Synthetic only" isEmpty={()=>false}><p>Fixture snapshot</p></DataState></>;
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={queryClient}><HelmetProvider><TooltipProvider><main className="p-4"><AuthStamp/><button data-testid="fixture-refresh" onClick={()=>queryClient.invalidateQueries()}>Refresh fixture reads</button>{component}</main></TooltipProvider></HelmetProvider></QueryClientProvider>);`;return (await (await import("vite")).transformWithEsbuild(source,"design-fixture.tsx",{loader:"tsx",jsx:"automatic"})).code}}]});
+ app.use(vite.middlewares);
+ app.get(/.*/,async(req,res,next)=>{try{const html=req.path.startsWith('/__design/')?'<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/src/design-fixture.tsx"></script></html>':await readFile(path.resolve('client/index.html'),'utf8');res.type('html').send(await vite!.transformIndexHtml(req.originalUrl,html))}catch(e){next(e)}});
+},undefined,{backgroundProfile:'off'});
+let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
+const evidence:any[]=[];
+try{
+ const one=async(q:string,args:unknown[]=[]) =>(await h.pool.query(q,args)).rows[0];
+ const company=await one("INSERT INTO companies(legal_name,created_by_user_id,record_class) VALUES('Design Journey Company',$1,'production') RETURNING id",[h.userId('agent')]);
+ const contact=await one("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Design','Journey','+15555550999',$1,'production') RETURNING id",[h.email('agent')]);
+ await one("INSERT INTO contact_companies(company_id,contact_id,role,is_primary) VALUES($1,$2,'employee',true) RETURNING id",[company.id,contact.id]);
+ const deal=await one("INSERT INTO deals(contact_id,company_id,owner,pipeline,stage,record_class) VALUES($1,$2,$3,'sales','New Lead','production') RETURNING id",[contact.id,company.id,h.email('agent')]);
+ const longCompany=await one("INSERT INTO companies(legal_name,created_by_user_id,record_class) VALUES($1,$2,'production') RETURNING id",['Design Long Business Identity '.repeat(7),h.userId('agent')]);
+ await one("INSERT INTO documents(contact_id,deal_id,type,file_name) VALUES($1,$2,'statement','Synthetic statement metadata.pdf') RETURNING id",[contact.id,deal.id]);
+ await one("INSERT INTO merchant_mids(contact_id,deal_id,mid,status) VALUES($1,$2,'SYNTHETIC-DESIGN-999','assigned') RETURNING id",[contact.id,deal.id]);
+ await one("INSERT INTO tickets(contact_id,subject,description) VALUES($1,'Synthetic service context','Browser fixture only') RETURNING id",[contact.id]);
+ const sequence=await one("INSERT INTO follow_up_sequences(name,status) VALUES('Synthetic paused sequence','paused') RETURNING id");
+ await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,deal_id,status) VALUES($1,$2,$3,'paused') RETURNING id",[sequence.id,contact.id,deal.id]);
+ await h.pool.query('UPDATE users SET tour_completed_at=NOW()');
+ await h.pool.query("UPDATE users SET account_state='deactivated' WHERE id=$1",[h.userId('other')]);
+ const inactiveAgent=await one("INSERT INTO agents(first_name,last_name,email,status) VALUES('Design','Inactive','design-inactive@example.test','inactive') RETURNING id");
+ const agent=await one("INSERT INTO agents(first_name,last_name,email,status) VALUES('Design','Profile','design-profile@example.test','active') RETURNING id");
+ browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,output,{realInput:true});
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ if(layoutOnly){
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
+  await browser.navigate('/dashboard/companies/'+longCompany.id);await browser.waitFor(/Design Long Business Identity/);
+  assert.equal(await browser.evaluate(`(()=>{const tabs=[...document.querySelectorAll('[data-testid=company-facets] [role=tab]')];return tabs.every((e,i)=>e.scrollWidth<=e.clientWidth+2&&(!i||e.getBoundingClientRect().left>=tabs[i-1].getBoundingClientRect().right-1))})()`),true,'facet labels neither compress nor overlap');
+  assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);await browser.screenshot('phone-readable-facets');
+  await browser.click('[data-testid=company-facet-service]');await browser.waitFor(/No authorized records in this facet/);
+  await browser.navigate('/dashboard/companies/'+company.id);await browser.waitFor(/Workspace steward/);await browser.click('[data-testid=company-facet-contacts]');await browser.waitFor(/1 authorized records/);await browser.click('[data-testid^=company-related-contact-]');await browser.waitFor(/Read-only company relationship context/);
+  await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
+  assert.deepEqual(await browser.evaluate('(()=>{const r=document.querySelector("[role=dialog]").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)}})()'),{width:430,height:900});await browser.screenshot('phone-full-width-drawer');
+  for(let n=0;n<12;n++){await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert.equal(await browser.evaluate('!!document.activeElement.closest("[role=dialog]")'),true)}
+  await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid^=company-related-contact-]")'),true);
+  await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active humans/);await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Add New Agent/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('Math.round(document.querySelector("[role=dialog]").getBoundingClientRect().width)'),430);await browser.screenshot('agent-full-width-phone');
+  evidence.push({phoneWidth:430,drawerHeight:900,readableNonoverlappingTabs:true,offscreenFacetReachable:true,nativeTabsContained:12,escapeFocusReturned:true,agentPhoneWidth:430});assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);console.log('PASS focused phone layout: nonoverlapping facet labels, full viewport drawers, native keyboard containment and focus return');
+ }else{
+ await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design');
+ await browser.waitFor(/Design Journey Company/);
+ await browser.screenshot('directory-desktop');
+ const companyLink=`a[href="/dashboard/companies/${company.id}"]`;
+ const snapshot=async()=>one("SELECT edit_version,(SELECT count(*)::int FROM audit_logs WHERE entity_type='company' AND entity_id=$1 AND action='company_updated') audits FROM companies WHERE id=$1",[company.id]);
+ const journey=async(label:string,origin:string,enter:()=>Promise<unknown>)=>{
+  await browser!.navigate(origin);await enter();await browser!.waitFor(/Edit details/);
+  assert.equal(await browser!.evaluate('location.pathname'),'/dashboard/companies/'+company.id);
+  await browser!.click('[data-testid=company-facet-contacts]');await browser!.waitFor(/1 authorized records/);
+  const before=await snapshot();
+  await browser!.click('[data-testid=edit-company-details]');await browser!.waitFor(/Edit company details/);
+  await browser!.set('#company-edit-dba','Discarded draft '+label);browser!.acceptDialogs(false);
+  await browser!.click('[data-testid=cancel-company-details]');
+  assert.equal(await browser!.evaluate('!!document.querySelector("#company-edit-dba")'),true,'declined discard keeps editor');
+  browser!.acceptDialogs(true);await browser!.click('[data-testid=cancel-company-details]');
+  assert.deepEqual(await snapshot(),before,'Cancel never writes');
+  await browser!.click('[data-testid=edit-company-details]');
+  await browser!.set('#company-edit-dba','Saved '+label);
+  if(label==='directory'){
+   await browser!.set('#company-edit-legalName','');await browser!.waitFor(/Legal business name is required/);
+   assert.equal(await browser!.evaluate('document.querySelector("#company-edit-legalName").getAttribute("aria-invalid")'),'true');
+   await browser!.screenshot('company-validation');
+   await browser!.set('#company-edit-legalName','Design Journey Company');
+  }
+  await browser!.click('[data-testid=save-company-details]');await browser!.waitFor(/Company details saved/);
+  const after=await snapshot();assert.equal(after.edit_version,before.edit_version+1);assert.equal(after.audits,before.audits+1);
+  assert.match(await browser!.evaluate('document.querySelector("[data-testid=company-save-status]").getAttribute("role")'),/status/);
+  await browser!.click('[data-testid=btn-back-company]');
+  assert.equal(await browser!.evaluate('location.pathname+location.search'),origin,'filtered source restored after facet navigation');
+  evidence.push({label,origin,companyId:company.id,cancelUnchanged:true,versionIncrement:1,auditIncrement:1,restored:true});console.log('PASS journey',label);
+ };
+ await journey('directory','/dashboard/contacts-leads?tab=companies&companyQuery=Design',async()=>{await browser!.waitFor(/Design Journey Company/);await browser!.click(companyLink)});
+ for(const [label,origin] of [['work-search','/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine'],['sales-search','/dashboard/pipeline?view=list&pipeline=sales&stage=New+Lead']]){
+  await journey(label,origin,async()=>{await browser!.waitFor(/Work|Pipeline/);await browser!.set('[data-testid=input-universal-search]','Design Journey Company');await browser!.waitFor(/Design Journey Company/);await browser!.click(`[data-testid=search-result-company-${company.id}]`)});
+ }
+ await journey('contact-relationship',`/dashboard/contacts/${contact.id}?area=overview&section=overview`,async()=>{await browser!.waitFor(/Design Journey Company/);await browser!.click('[data-testid^=link-company-detail-]')});
+ await journey('opportunity-handoff','/dashboard/pipeline?view=list&pipeline=sales',async()=>{await browser!.waitFor(/Design Journey/);await browser!.click(`[data-testid=list-row-deal-${deal.id}]`);await browser!.waitFor(/Open exact company/);await browser!.click(`[data-testid=dialog-deal-detail] ${companyLink}`)});
+ await browser.navigate('/dashboard/companies/'+company.id);
+ await browser.waitFor(/Workspace steward/);
+ for(const facet of ['activity','contacts','opportunities','marketing','documents','accounts','service']){
+  await browser.click('[data-testid=company-facet-'+facet+']');await browser.waitFor(/authorized records/);await browser.click('[data-testid^=company-related-]');await browser.waitFor(/Read-only company relationship context/);assert.equal(await browser.evaluate('document.querySelector("[role=dialog]").getAttribute("aria-modal")'),'true');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('facet-'+facet);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+ }
+ evidence.push({companyFacets:8,relatedRecordDrawers:7,metadataOnlyDocumentsAndAccounts:true});await browser.click('[data-testid=company-facet-overview]');
+ await browser.click('[data-testid=company-relationship-drawer]');await browser.waitFor(/Explicit reviewed associations/);
+ await browser.screenshot('company-relationship-drawer');
+ await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+ await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
+ await browser.click('[data-testid=edit-company-details]');await browser.waitFor(/Edit company details/);
+ await browser.set('#company-edit-legalName','A very long legal business name '.repeat(7));
+ for(let n=0;n<20;n++){await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert.equal(await browser.evaluate('!!document.activeElement.closest("[role=dialog]")'),true)}
+ assert.equal(await browser.evaluate('document.querySelector("[role=dialog]").scrollWidth<=document.querySelector("[role=dialog]").clientWidth+2'),true);
+ await browser.screenshot('company-long-label-phone');browser.acceptDialogs(true);await browser.click('[data-testid=cancel-company-details]');
+ await browser.navigate('/dashboard/companies/'+longCompany.id);await browser.waitFor(/Design Long Business Identity/);assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);await browser.screenshot('company-long-identity-phone');
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:640,height:400,deviceScaleFactor:2,mobile:false});await browser.click('[data-testid=edit-company-details]');await browser.waitFor(/Edit company details/);assert.equal(await browser.evaluate('document.querySelector("[role=dialog]").scrollWidth<=document.querySelector("[role=dialog]").clientWidth+2'),true);await browser.screenshot('company-landscape-editor');await browser.click('[data-testid=cancel-company-details]');
+ evidence.push({ac12:'long field content, required field alert, status live region, twenty native Tab events contained at 430px; discard preserves saved data'});
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ for(const [name,url,read,source] of [['business','/__design/business','/api/lead-ops/businesses','Business inventory'],['enrichment','/__design/enrichment?view=health','/api/canonical-enrichment/status','Enrichment status'],['audience','/__design/audience?campaignStep=Audience','/api/campaigns/999991/audience-preview','Audience preview'],['delivery','/__design/delivery','/api/inbox/sent-email','Delivery receipts'],['operations','/__design/operations','/api/reporting/operations','Operations report']]){
+  browser.failRead(read);await browser.navigate(url.replace('/ __','/__'));await browser.waitFor(new RegExp('Source: '+source));await browser.waitFor(/Failed to load data|Taking longer than expected/);
+  assert.match(await browser.text(),/Scope: .*Last successful read:/);assert.ok(!/No businesses match|No sent receipts|0 canonical businesses/.test(await browser.text()),'failure never implies zero or empty');
+  await browser.screenshot(name+'-unavailable');browser.failRead(null);
+  await browser.click('[data-testid=datastate-retry]');
+  await browser.waitFor(/Last successful read: (?!Not yet available)/);
+  browser.failRead(read);await browser.click('[data-testid=fixture-refresh]');await browser.waitFor(/Previously loaded .* snapshot exists/);await browser.screenshot(name+'-stale');browser.failRead(null);
+  const started=Date.now();browser.delayRead(read,12000);await browser.navigate(url.replace('/ __','/__'));await browser.waitFor(/Taking longer than expected|Failed to load data/);assert.ok(Date.now()-started>=9000&&Date.now()-started<16000,"authorized read must reach its ten-second bound");assert.ok(!/No businesses match|No sent receipts/.test(await browser.text()));browser.delayRead(null,0);await browser.screenshot(name+'-timeout');
+  evidence.push({boundedReadMilliseconds:Date.now()-started,staleFailureLabeled:true,statePanel:name,actualComponent:true,fault503:true,sourceScopeLastSuccess:true,retry:true});console.log('PASS source states',name);
+ }
+ await browser.navigate('/dashboard/admin-hub?area=users-access&tab=users');await browser.waitFor(/Active humans/);
+ assert.equal(await browser.evaluate(`document.querySelector('select[aria-label="User account status"]').value`),'active');
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="User account status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await browser.waitFor(/stage3b-/);
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="User account status"]');e.value='retired';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-user-${h.userId('other')}"]')`),true);
+ assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-user-${h.userId('agent')}"]')`),false);
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="User account status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+await browser.click(`[data-testid="edit-user-${h.userId('agent')}"]`);await browser.waitFor(/Edit user account/);
+ await browser.set('[role=dialog] input[name=firstName]','Unsaved synthetic account');browser.acceptDialogs(false);
+ await browser.click('[role=dialog] > button');assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);
+ browser.acceptDialogs(true);await browser.click('[role=dialog] > button');
+ await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active humans/);
+ assert.equal(await browser.evaluate(`document.querySelector('select[aria-label="Agent profile status"]').value`),'active');
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="Agent profile status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await browser.waitFor(/Design Profile/);
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="Agent profile status"]');e.value='archived';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await browser.waitFor(/Design Inactive/);assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-agent-${agent.id}"]')`),false);
+ await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="Agent profile status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
+ await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Add New Agent/);await browser.set('[data-testid=input-first-name]','Unsaved synthetic profile');
+ await browser.screenshot('agent-editor-phone');browser.acceptDialogs(false);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);browser.acceptDialogs(true);await browser.click('[role=dialog] > button');
+ evidence.push({staff:'User and Agent active default, explicit test view, retained dirty profile/account drawer on declined discard; agent phone drawer',lifecycleWrites:0});console.log('PASS staff drawers');
+ await browser.navigate('/__design/disclosure');await browser.waitFor(/Previously loaded information/);await browser.waitFor(/Technical details/);
+ assert.equal(await browser.evaluate('document.querySelector("[data-testid=fixture-technical]").open'),false);assert.equal(await browser.evaluate('document.querySelector("[data-testid=fixture-technical] pre").checkVisibility()'),false);
+ await browser.click('[data-testid=fixture-technical] summary');await browser.waitFor(/DIAGNOSTIC_FIXTURE_CODE/);await browser.screenshot('management-disclosure');
+ await browser.click('[data-testid=button-tour-help]');await browser.waitFor(/Workflow guides/);
+ for(const title of ['Handle an inquiry','Work with a company','Send or log a reply','Move an opportunity','Onboard a merchant'])assert.ok((await browser.text()).includes(title));
+ await browser.screenshot('workflow-guides');evidence.push({guides:5,staffApproval:'pending',staffTiming:'not performed',staleSnapshotLabel:true});
+ await mkdir(output,{recursive:true});
+ await writeFile(output+'/result.json',JSON.stringify({evidence,exceptions:browser.exceptions,externalCalls:h.externalCalls()},null,2));
+ await browser.call('Storage.clearCookies');
+ for(const entry of h.sessions.get('agent')!.cookie.split('; ')){const i=entry.indexOf('=');await browser.call('Storage.setCookies',{cookies:[{name:entry.slice(0,i),value:entry.slice(i+1),url:h.base}]})}
+ await browser.navigate('/__design/disclosure');
+ await browser.waitFor(/Authenticated fixture role: agent/);
+ assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=fixture-technical]")'),false);evidence.push({technicalDisclosure:'collapsed for management, absent for agent',externalEffects:0});
+ // Existing confirmation-status batch is a bounded read expressed as POST (contacts.ts); exclude only that exact read.
+ const writes=browser.requests.filter(r=>!['GET','HEAD','OPTIONS'].includes(r.method)&&!(r.method==='POST'&&r.url==='/api/contacts/confirmation-status/batch'));assert.equal(writes.length,5,JSON.stringify(writes));assert.ok(writes.every(r=>r.method==='PUT'&&r.url==='/api/companies/'+company.id));assert.deepEqual(browser.exceptions,[]);
+ assert.equal(h.externalCalls(),0);console.log('PASS browser follow-up: five canonical company journeys, five read panels, bounded timeout, staff drawers, guides and role-gated disclosure');
+
+ }
+}finally{await mkdir(output,{recursive:true});await writeFile(output+"/trace.json",JSON.stringify({evidence,requests:browser?.requests,exceptions:browser?.exceptions,externalCalls:h.externalCalls()},null,2));await browser?.close();await vite?.close();await h.close()}

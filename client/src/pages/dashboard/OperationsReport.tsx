@@ -410,7 +410,7 @@ export default function OperationsReport() {
   const [adSpendApplied, setAdSpendApplied] = useState(0);
   const [spendError, setSpendError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
+  const { data, isPending:isLoading, isError, error, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
     queryKey: ["/api/reporting/operations", days, adSpendApplied],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({ days, adSpend: String(adSpendApplied) });

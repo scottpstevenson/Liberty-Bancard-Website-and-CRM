@@ -125,5 +125,5 @@ export default DataState;
 
 /** Shared provenance/status line for legacy panels retaining their own content renderer. */
 export function ReadStatus({query,source,scope}:{query:QueryLike;source:string;scope:string}){
- return <>{query.isError&&query.data!=null&&<p role="status">Previously loaded {source.toLowerCase()} remains visible below. Current information is unavailable.</p>}<DataState query={query} source={source} scope={scope} isEmpty={()=>false}><p role="status" className="text-xs text-muted-foreground">Source: {source} · Scope: {scope} · Last successful read: {query.dataUpdatedAt?new Date(query.dataUpdatedAt).toLocaleString():"Not yet available"}</p></DataState></>;
+ return <>{query.isError&&query.data!=null&&<p role="status">Previously loaded {source.toLowerCase()} snapshot exists. Current information is unavailable.</p>}<DataState query={query} source={source} scope={scope} isEmpty={()=>false}><p role="status" className="text-xs text-muted-foreground">Source: {source} · Scope: {scope} · Last successful read: {query.dataUpdatedAt?new Date(query.dataUpdatedAt).toLocaleString():"Not yet available"}</p></DataState></>;
 }
