@@ -1,3 +1,4 @@
+import {bulkRecordPlan,freezeBulkRecordPlan,executeBulkRecordPlan,reviewFailedBulkRows,readBulkRecordPlan} from '../services/records-bulk-review';
 import {readMasterArchive} from '../services/records-master-retention';
 import {readTaskRelationships,readTaskSourceReviewQueue} from '../services/records-task-context';
 import {localChangePlan,previewLocalRecordChange,commitLocalRecordChange} from '../services/records-local-change';
@@ -29,6 +30,10 @@ const actor=(r:Request)=>bindWorkActor(r.user);
 const intentActor={expectedActorId:z.string().min(1),expectedAccountVersion:localId};
 const bound=(r:Request,b:{expectedActorId:string;expectedAccountVersion:number})=>bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion);
 export function registerRecordsWorkspaceRoutes(app:Express){
+ app.post('/api/records/bulk-review/preview',isDashboardUser,wrap(r=>{const b=bulkRecordPlan.extend(intentActor).parse(r.body);return freezeBulkRecordPlan(bound(r,b),b);}));
+ app.post('/api/records/bulk-review/confirm',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,runId:z.string().uuid(),fingerprint:z.string().length(64),commandId:z.string().uuid(),confirmed:z.literal(true)}).strict().parse(r.body);return executeBulkRecordPlan(bound(r,b),b);}));
+ app.post('/api/records/bulk-review/failed',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,runId:z.string().uuid(),commandId:z.string().uuid()}).strict().parse(r.body);return reviewFailedBulkRows(bound(r,b),b.runId,b.commandId);}));
+ app.get('/api/records/bulk-review/:id',isDashboardUser,wrap(r=>readBulkRecordPlan(actor(r),z.string().uuid().parse(r.params.id))));
  app.get('/api/records/tasks/:id/relationships',isDashboardUser,wrap(r=>readTaskRelationships(actor(r),id(r.params.id))));
  app.get('/api/records/task-source-review',isDashboardUser,wrap(r=>readTaskSourceReviewQueue(actor(r),z.coerce.number().int().nonnegative().default(0).parse(r.query.after))));
  app.post('/api/records/local-changes/preview',isDashboardUser,wrap(r=>{

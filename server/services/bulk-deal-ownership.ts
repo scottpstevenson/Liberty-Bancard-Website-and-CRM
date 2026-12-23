@@ -1,7 +1,7 @@
 import {and,asc,eq,inArray,sql} from "drizzle-orm";
 import {z} from "zod";
 import {deals} from "@shared/schema";
-import {recordsCommand} from "./records-command";
+import {recordsCommand,type RecordsTx} from "./records-command";
 import {auditChange} from "./audit-change";
 import {resolveWorkAssignee,WorkCommandError,type WorkActor} from "./work-item-command";
 import {revenuePredicateSql} from "./revenue-read-authority";
@@ -9,7 +9,7 @@ export const ownerSelection=z.object({
  commandId:z.string().uuid(),expectedActorId:z.string().min(1).max(200),expectedAccountVersion:z.number().int().positive(),
  owner:z.string().email(),items:z.array(z.object({id:z.number().int().positive().max(2147483647),updatedAt:z.string().datetime().nullable(),owner:z.string().nullable()}).strict()).min(1).max(500)
 }).strict().refine(b=>new Set(b.items.map(i=>i.id)).size===b.items.length);
-export function changeDealOwners(actor:WorkActor,b:z.infer<typeof ownerSelection>){
+export function changeDealOwners(actor:WorkActor,b:z.infer<typeof ownerSelection>,existingTx?:RecordsTx){
  return recordsCommand(actor,b.commandId,"sales_owner_review",b,async(tx,p)=>{
   const rep=await resolveWorkAssignee(b.owner,tx,undefined,true);
   const items=[...b.items].sort((a,b)=>a.id-b.id);
@@ -23,5 +23,5 @@ export function changeDealOwners(actor:WorkActor,b:z.infer<typeof ownerSelection
     for(const row of changes)await auditChange({userId:p.id,actorType:"user",action:"deal_updated",entityType:"deal",entityId:row.id,before:{owner:row.owner},after:{owner:rep.email,commandId:b.commandId}},tx);
   }
   return {changed:changes.length,unchanged:rows.length-changes.length,providerEffects:0};
- },true);
+ },true,existingTx);
 }

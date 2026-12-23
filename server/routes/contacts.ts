@@ -1,3 +1,5 @@
+import {bindWorkActor} from '../services/work-item-command';
+import {assignContactOwners} from '../services/bulk-contact-ownership';
 import { registerDirectory } from "./crm-directory";
 import type { Express } from "express";
 import { coldLeadPredicate, requestColdReengagement } from "../services/cold-lead-authority";
@@ -3101,9 +3103,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const actorId = (req.user as any)?.id ?? null;
       for (const p of previews) {
         const expectedFingerprint = fingerprintMap[String(p.contactId)];
-        // Re-fetch under lock
+        // Snapshot only; assignContactOwners owns the transactional lock/CAS.
         const [locked] = await db.execute(
-          sql`SELECT id, assigned_to, email FROM contacts WHERE id = ${p.contactId} FOR UPDATE`
+          sql`SELECT id, assigned_to, email FROM contacts WHERE id = ${p.contactId}`
         ).then((r: any) => r.rows ?? []);
         if (!locked) {
           rejected.push({ contactId: p.contactId, name: p.name, reason: "Row disappeared during execution" });
@@ -3117,15 +3119,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
             continue;
           }
         }
-        // Write assignment
-        await db.execute(sql`UPDATE contacts SET assigned_to = ${assignTo}, updated_at = NOW() WHERE id = ${p.contactId}`);
-        await storage.createAuditLog({
-          action: "contact_bulk_assigned",
-          entityType: "contact",
-          entityId: p.contactId,
-          userId: actorId,
-          details: { assignTo, previousAssignedTo: locked.assigned_to ?? null },
-        });
+        const current=await storage.getContact(p.contactId);
+        if(!current){rejected.push({contactId:p.contactId,name:p.name,reason:'Contact unavailable'});continue;}
+        try{await assignContactOwners(bindWorkActor(req.user),{commandId:crypto.randomUUID(),owner:assignTo,items:[{id:p.contactId,owner:locked.assigned_to,email:locked.email,updatedAt:current.updatedAt?.toISOString()??null}]});}
+        catch(error){rejected.push({contactId:p.contactId,name:p.name,reason:error instanceof Error?error.message:'Ownership handoff unavailable'});continue;}
         accepted.push({ contactId: p.contactId, name: p.name });
       }
 

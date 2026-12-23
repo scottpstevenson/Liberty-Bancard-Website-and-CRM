@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parents[1]
 base = Path(tempfile.mkdtemp(prefix="lb-records-", dir="/tmp"))
 (base / "socket").mkdir()
 env = {key: value for key, value in os.environ.items() if key in {"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}}
-env.update({"NODE_ENV": "test", "BACKGROUND_PROFILE": "off"})
+env.update({"NODE_ENV": "test", "BACKGROUND_PROFILE": "off", "BACKGROUND_JOB_PROFILE": "off", "TZ": "UTC"})
 started = False
 
 def run(args, **kwargs):
@@ -19,7 +19,7 @@ def run(args, **kwargs):
 
 try:
     run(["initdb", "-D", str(base / "data"), "-A", "trust", "--no-locale", "-E", "UTF8"], stdout=subprocess.DEVNULL)
-    run(["pg_ctl", "-D", str(base / "data"), "-l", str(base / "postgres.log"), "-o", f"-k {base / 'socket'} -p 55439 -c listen_addresses=''", "start"], stdout=subprocess.DEVNULL)
+    run(["pg_ctl", "-D", str(base / "data"), "-l", str(base / "postgres.log"), "-o", f"-k {base / 'socket'} -p 55439 -c listen_addresses='' -c timezone=UTC", "start"], stdout=subprocess.DEVNULL)
     started = True
     run(["createdb", "-h", str(base / "socket"), "-p", "55439", "test_crm_records"])
     env["DATABASE_URL"] = f"postgresql://{os.environ.get('USER', 'matt')}@localhost:55439/test_crm_records?host={base / 'socket'}"
@@ -49,7 +49,7 @@ try:
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")
     print("PASS isolated schema and 0412–0419 applied twice", flush=True)
-    test_script="scripts/test-crm-master-retention.ts" if "--retention" in sys.argv[1:] else "scripts/test-crm-records-completion.ts" if "--completion" in sys.argv[1:] else "scripts/test-crm-qa-followup.ts" if "--qa-followup" in sys.argv[1:] else "scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
+    test_script="scripts/test-crm-bulk-review.ts" if "--bulk-review" in sys.argv[1:] else "scripts/test-crm-master-retention.ts" if "--retention" in sys.argv[1:] else "scripts/test-crm-records-completion.ts" if "--completion" in sys.argv[1:] else "scripts/test-crm-qa-followup.ts" if "--qa-followup" in sys.argv[1:] else "scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
     run([str(root / "node_modules/.bin/tsx"), test_script])
 finally:
     if started:

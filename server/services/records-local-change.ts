@@ -88,10 +88,11 @@ async function inspect(tx:RecordsTx,actor:WorkActor,plan:Plan){
  }
  return {results,fingerprint:recordsHash([plan.kind,patch,results]),matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length};
 }
-export async function previewLocalRecordChange(actor:WorkActor,plan:Plan){
- return db.transaction(async tx=>{const view=await inspect(tx,actor,plan);return {...view,results:view.results.map(({privateFingerprint,...r})=>r),policy:('retention' in plan.patch&&(plan.kind==='company'||plan.kind==='location'))?masterRetentionPolicy:'Exact selected records, frozen by their current fields and dependencies. Confirmation is all-or-nothing. No provider effects, automatic analysis, ownership transfer, or linked record deletion. Restoring a document returns it to pending review.'};});
+export async function previewLocalRecordChange(actor:WorkActor,plan:Plan,existingTx?:RecordsTx){
+ const execute=async(tx:RecordsTx)=>{const view=await inspect(tx,actor,plan);return {...view,results:view.results.map(({privateFingerprint,...r})=>r),policy:('retention' in plan.patch&&(plan.kind==='company'||plan.kind==='location'))?masterRetentionPolicy:'Exact selected records, frozen by their current fields and dependencies. Confirmation is all-or-nothing. No provider effects, automatic analysis, ownership transfer, or linked record deletion. Restoring a document returns it to pending review.'};};
+ return existingTx?execute(existingTx):db.transaction(execute);
 }
-export async function commitLocalRecordChange(actor:WorkActor,body:Plan&{fingerprint:string;commandId:string;confirmed:boolean}){
+export async function commitLocalRecordChange(actor:WorkActor,body:Plan&{fingerprint:string;commandId:string;confirmed:boolean},existingTx?:RecordsTx){
  return recordsCommand(actor,body.commandId,'local_record_metadata_change',body,async tx=>{
   const now=await inspect(tx,actor,body);
   if(!body.confirmed||now.blocked||now.fingerprint!==body.fingerprint)throw new WorkCommandError('A selected record or dependency changed, or the selection is blocked. Recalculate the preview; nothing changed.',409);
@@ -113,5 +114,5 @@ export async function commitLocalRecordChange(actor:WorkActor,body:Plan&{fingerp
    }
   }
   return {changed:now.results.length,results:now.results.map(r=>({id:r.id,label:r.label,status:'changed',before:r.before,after:r.after})),providerEffects:false,atomic:true};
- });
+ },false,existingTx);
 }
