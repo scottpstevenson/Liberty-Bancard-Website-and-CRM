@@ -1,0 +1,3 @@
+PASS UserManagement actual component presentation with isolated query/auth fixtures: preserved filter labels, server population count, table controls, error and empty states
+PASS Tickets actual component presentation with isolated query/auth fixtures: preserved filter labels, server population count, table controls, error and empty states
+PASS AgentManagement actual component presentation with isolated query/auth fixtures: preserved filter labels, server population count, table controls, error and empty states
