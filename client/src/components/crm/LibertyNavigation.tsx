@@ -7,7 +7,7 @@ import {activeDestination,libertyNavigation,showWorkspaceTabs} from "@/lib/liber
 
 const icons:Record<string,typeof House>={Home:House,Work:ListChecks,Inbox,Records:ContactRound,Sales:ChartNoAxesCombined,Marketing:Megaphone,Partners:Handshake,Merchants:Store,Service:Headphones,Finance:Wallet,Reports:ChartColumn,Resources:BookOpen,Settings};
 
-export function LibertyNavigation({role,sms,overdue}:{role:string;sms:number|null;overdue:number|null}){
+export function LibertyNavigation({role,sms,overdue,inboxLoading=false,inboxHref}:{role:string;sms:number|null;overdue:number|null;inboxLoading?:boolean;inboxHref?:string}){
   const [path]=useLocation(),search=useSearch();
   const active=activeDestination(role,path,search);
   const [expanded,setExpanded]=useState<string|undefined>();
@@ -35,15 +35,15 @@ export function LibertyNavigation({role,sms,overdue}:{role:string;sms:number|nul
       return <div key={name}>
         {nav[i-1]?.group!==group&&<h2>{group}</h2>}
         <div className="liberty-area" data-selected={selected}>
-          <Link href={items[0].href} onClick={()=>{setExpanded(undefined);setOpenMobile(false);setTerm("")}} aria-current={selected&&(!open||items.length===1)?"page":undefined} data-testid={"link-sidebar-"+name.toLowerCase()}>
-            <Icon size={17} aria-hidden="true"/>{q&&items.length===1?items[0].label:name}{name==="Work"&&!!overdue&&<small aria-label={overdue+" overdue tasks"}>{overdue}</small>}
+          <Link href={name==="Inbox"&&inboxHref?inboxHref:items[0].href} onClick={()=>{setExpanded(undefined);setOpenMobile(false);setTerm("")}} aria-current={selected&&(!open||items.length===1)?"page":undefined} data-testid={"link-sidebar-"+name.toLowerCase()}>
+            <Icon size={17} aria-hidden="true"/>{q&&items.length===1?items[0].label:name}{name==="Inbox"&&<small aria-label={inboxLoading?"Loading unread messages":sms===null?"Unread messages unavailable":sms+" unread messages"}>{inboxLoading?"…":sms??"!"}</small>}{name==="Work"&&!!overdue&&<small aria-label={overdue+" overdue tasks"}>{overdue}</small>}
           </Link>
           {items.length>1&&<button type="button" aria-label={name+" tools"} aria-expanded={open} aria-controls={`${navId}-${name}`}
             onClick={()=>{setTerm("");setExpanded(open?undefined:name)}}><ChevronDown size={15}/></button>}
         </div>
         {open&&items.length>1&&<div id={`${navId}-${name}`} className="liberty-tools">{items.map(({label,href})=>
           <Link key={href} href={href} aria-current={active.href===href?"page":undefined}
-            onClick={()=>{setTerm("");setOpenMobile(false)}}>{label}{label==="Unread SMS"&&path==="/dashboard/comms-hub"&&<small>{sms??"Unavailable"}</small>}</Link>)}</div>}
+            onClick={()=>{setTerm("");setOpenMobile(false)}}>{label}</Link>)}</div>}
       </div>;
     })}
   </nav>;
