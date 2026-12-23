@@ -94,7 +94,14 @@ ok(/launch-inventory\/progress/.test(client) && /enabled: busy/.test(client), "p
 const snapshotUsers = fs.readdirSync("server/services", { recursive: true, encoding: "utf8" })
   .filter((f) => f.endsWith(".ts"))
   .filter((f) => /withContactPolicySnapshot\(/.test(fs.readFileSync(`server/services/${f}`, "utf8")) && !/contact-policy-read-snapshot\.ts$/.test(f));
-eq(snapshotUsers, ["sfp-launch-inventory.ts"], "only the launch inventory aggregate enters a contact-policy snapshot");
+const observationalReaders=["communications/sequence-readiness.ts","communications/warm-readiness.ts"];
+eq(snapshotUsers.sort(), [...observationalReaders,"sfp-launch-inventory.ts"].sort(), "only inventory and the two explicitly read-only readiness observers may enter a policy snapshot");
+for(const reader of observationalReaders){
+ const code=fs.readFileSync("server/services/"+reader,"utf8");
+ const calls=code.split("withContactPolicySnapshot(").slice(1);
+ eq(calls.length,1,reader+" has one reviewed snapshot callback");
+ ok(/^snapshot,\s*\(\)\s*=>\s*evaluateContactability\(\{[^{};]*?(?:\$\{[^}]+\}[^{};]*)?mode:\s*['"]dryRun['"][^;]*?\}\)\)/.test(calls[0]),reader+" evaluates contactability in dry-run mode only");
+}
 ok(/if \(ctx\) \{[\s\S]{0,1200}loadContactPolicySnapshot/.test(inventoryService), "the snapshot is loaded only when the bounded aggregate context exists");
 ok(/!opts\.intentIds \|\| opts\.intentIds\.length >= SET_READ_MIN_RECIPIENTS/.test(inventoryService),
   "set reads are used only for whole-population reads (no intent filter or 50 or more recipients)");
