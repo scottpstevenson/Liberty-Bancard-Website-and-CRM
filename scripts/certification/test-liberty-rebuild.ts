@@ -709,7 +709,16 @@ try{
             await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
             await new Promise(resolve=>setTimeout(resolve,900));
             assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"));
+            await b.waitFor(/Work Trash/);
             await b.screenshot("trash-work-phone");
+            for (const [key,title] of [["masters",/Company and location Trash/],["drafts",/Draft Delete to Trash/]] as const) {
+              await b.click("[data-testid=trash-"+key+"]");
+              await b.waitFor(title);
+              await new Promise(resolve=>setTimeout(resolve,500));
+              assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"),key+" mobile width");
+              assert.ok(!/Master Trash unavailable|Drafts unavailable/.test(await b.evaluate("document.body.innerText")));
+              await b.screenshot("trash-"+key+"-phone");
+            }
             await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
             await b.navigate("/dashboard/trash?state=archive");
             await b.waitFor(/Restore/);
