@@ -1,0 +1,57 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_8589e42a7aed7e480c01adc984398c2f_http_fixture_7b363acd57054dc3a2d4cce1e1a4a555_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_df8940ad0b014bc0832a8a1043217a6a
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:6787) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '0f7169f7-5052-4ebb-9304-677057f25a03',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:transaction_query","connectionId":"ca2be961-2f1d-436e-b0cb-f9ed26d24635","backendId":6805,"backendIdSource":"protocol","protocolBackendId":6805,"checkoutId":"f47d4a1a-e822-48d5-88da-6191ce52d710","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"ad18a88c1c471abb","queryKind":"query","executionMs":4.068708999999217,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:29.785Z"}
+{"event":"db:connection_release","connectionId":"ca2be961-2f1d-436e-b0cb-f9ed26d24635","backendId":6805,"backendIdSource":"protocol","protocolBackendId":6805,"checkoutId":"f47d4a1a-e822-48d5-88da-6191ce52d710","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.4425410000003467,"executionMs":4.068708999999217,"checkoutDurationMs":11.698583000001236,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"ad18a88c1c471abb","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:29.785Z"}
+{"event":"db:transaction_query","connectionId":"b7527acf-7d9d-4d0c-9a14-cc9c39667e5a","backendId":7104,"backendIdSource":"protocol","protocolBackendId":7104,"checkoutId":"3a1f9798-e59a-4149-8b7a-97fede0184a5","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"b74806d9e623bd5f","queryKind":"query","executionMs":3.4947919999976875,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:29.791Z"}
+{"event":"db:connection_release","connectionId":"b7527acf-7d9d-4d0c-9a14-cc9c39667e5a","backendId":7104,"backendIdSource":"protocol","protocolBackendId":7104,"checkoutId":"3a1f9798-e59a-4149-8b7a-97fede0184a5","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.07099999999991269,"executionMs":3.4947919999976875,"checkoutDurationMs":4.085166999997455,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"b74806d9e623bd5f","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:29.791Z"}
+{"event":"db:transaction_query","connectionId":"82b4892f-8251-4829-8044-e7a0416b731b","backendId":7109,"backendIdSource":"protocol","protocolBackendId":7109,"checkoutId":"4e48ffcd-4544-40e0-a1bc-a5f718dfc955","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"5aa49069a67a4d8c","queryKind":"query","executionMs":4.0867920000018785,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:30.663Z"}
+{"event":"db:connection_release","connectionId":"82b4892f-8251-4829-8044-e7a0416b731b","backendId":7109,"backendIdSource":"protocol","protocolBackendId":7109,"checkoutId":"4e48ffcd-4544-40e0-a1bc-a5f718dfc955","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.044708000001264736,"executionMs":4.0867920000018785,"checkoutDurationMs":4.341791999999259,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"5aa49069a67a4d8c","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:30.663Z"}
+{"event":"db:transaction_query","connectionId":"32ed989c-cf15-4e5b-8cc2-356576e945ab","backendId":7102,"backendIdSource":"protocol","protocolBackendId":7102,"checkoutId":"0ecc568a-d362-4ff0-a2f5-0b17c7699239","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"869a55f97f0ff9e0","queryKind":"query","executionMs":0.6448750000017753,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:30.665Z"}
+{"event":"db:connection_release","connectionId":"32ed989c-cf15-4e5b-8cc2-356576e945ab","backendId":7102,"backendIdSource":"protocol","protocolBackendId":7102,"checkoutId":"0ecc568a-d362-4ff0-a2f5-0b17c7699239","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.09008399999947869,"executionMs":0.6448750000017753,"checkoutDurationMs":1.1205830000035348,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"869a55f97f0ff9e0","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:30.665Z"}
+{"event":"db:transaction_query","connectionId":"928492d6-37c0-4ac6-9c5f-2360e5668022","backendId":7111,"backendIdSource":"protocol","protocolBackendId":7111,"checkoutId":"36adf995-81e0-48ec-9e4b-97b966c6b448","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"3291ef988380f534","queryKind":"query","executionMs":1.3231249999989814,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:53:30.667Z"}
+{"event":"db:connection_release","connectionId":"928492d6-37c0-4ac6-9c5f-2360e5668022","backendId":7111,"backendIdSource":"protocol","protocolBackendId":7111,"checkoutId":"36adf995-81e0-48ec-9e4b-97b966c6b448","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.05033299999922747,"executionMs":1.3231249999989814,"checkoutDurationMs":1.6280420000002778,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"3291ef988380f534","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:53:30.668Z"}
+{"event":"db:transaction_query","connectionId":"4bee335e-408f-4612-b800-04886a94321f","backendId":7115,"backendIdSource":"protocol","protocolBackendId":7115,"checkoutId":"8e62dce0-4234-4ca5-b322-7b51604ed82e","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"ddf6c48bf3790f4c","queryKind":"query","executionMs":3.81066600000122,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:32.148Z"}
+{"event":"db:connection_release","connectionId":"4bee335e-408f-4612-b800-04886a94321f","backendId":7115,"backendIdSource":"protocol","protocolBackendId":7115,"checkoutId":"8e62dce0-4234-4ca5-b322-7b51604ed82e","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.40604199999870616,"executionMs":3.81066600000122,"checkoutDurationMs":4.2586670000018785,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"ddf6c48bf3790f4c","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:53:32.148Z"}
+{"event":"db:transaction_query","connectionId":"b05c7cdf-68ba-4229-8a6e-be92a45569cd","backendId":7118,"backendIdSource":"protocol","protocolBackendId":7118,"checkoutId":"96a6d05a-5459-429f-b40c-f94b77a3502a","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"995349652ae1cb92","queryKind":"query","executionMs":0.9125409999978729,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:32.150Z"}
+{"event":"db:connection_release","connectionId":"b05c7cdf-68ba-4229-8a6e-be92a45569cd","backendId":7118,"backendIdSource":"protocol","protocolBackendId":7118,"checkoutId":"96a6d05a-5459-429f-b40c-f94b77a3502a","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.04854200000045239,"executionMs":0.9125409999978729,"checkoutDurationMs":1.1035830000000715,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"995349652ae1cb92","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:53:32.150Z"}
+{"event":"db:transaction_query","connectionId":"9efc1ec0-3405-4166-b100-9d9f07409b00","backendId":7112,"backendIdSource":"protocol","protocolBackendId":7112,"checkoutId":"c5817f71-5af6-4047-bc07-4c461a2edfe2","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"64559601635b86f6","queryKind":"query","executionMs":3.172500000000582,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:53:32.153Z"}
+{"event":"db:connection_release","connectionId":"9efc1ec0-3405-4166-b100-9d9f07409b00","backendId":7112,"backendIdSource":"protocol","protocolBackendId":7112,"checkoutId":"c5817f71-5af6-4047-bc07-4c461a2edfe2","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.06241600000066683,"executionMs":3.172500000000582,"checkoutDurationMs":3.305625000000873,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"64559601635b86f6","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:53:32.153Z"}
+[
+  {
+    "id": "WT-task",
+    "verdict": "PASS",
+    "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
+  },
+  {
+    "id": "WT-ticket",
+    "verdict": "PASS",
+    "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
+  },
+  {
+    "id": "WT-rfi",
+    "verdict": "PASS",
+    "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
+  },
+  {
+    "id": "WT-LINKS-BULK",
+    "verdict": "PASS",
+    "evidence": "Linked Task blocks case Trash without cascade; stale mixed selection atomic; agent bulk denied; explicit parent-first recovery retains internal comments."
+  },
+  {
+    "id": "WT-EGRESS",
+    "verdict": "PASS",
+    "evidence": "Zero provider and blocked external attempts, including native-linked Task round-trip."
+  }
+]
