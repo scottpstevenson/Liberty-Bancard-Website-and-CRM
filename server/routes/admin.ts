@@ -783,16 +783,6 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/agents/:id", requireRole('admin', 'manager'), async (req, res) => {
-    try {
-      const agent = await storage.getAgent(Number(String(req.params.id)));
-      if (!agent) return res.status(404).json({ message: "Not found" });
-      res.status(409).json({ message: "Rep profile retirement does not deactivate its login. Use User Management's recoverable account controls.", code: "ACCOUNT_LIFECYCLE_COMMAND_REQUIRED" });
-    } catch (err: any) {
-      serverError(res, err);
-    }
-  });
-
   // === AGENT BINDING (Rep Identity) ===
 
   app.get("/api/agent-login-options",requireRole("admin","manager"),async(req,res)=>{
