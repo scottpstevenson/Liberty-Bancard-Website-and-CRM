@@ -217,6 +217,7 @@ export function registerContactDeletionRoutes(app: Express): void {
     "/api/admin/contacts/bulk-hard-delete",
     isDashboardUser,
     requireRole("admin"),
+    (_req,res)=>{res.status(403).json({message:"Permanent deletion is disabled. Use local archive and restore."})},
     async (req, res) => {
       try {
         const actorId: number = (req.user as any)?.id;

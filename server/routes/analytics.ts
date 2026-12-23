@@ -111,6 +111,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const dealPredicate = dealReadPredicate(actor, {}, dealValues);
       const contactValues: unknown[] = [thirtyDaysAgo, sevenDaysAgo, now];
       const contactPredicate = contactReadPredicate(actor, { limit: 1, offset: 0, recordClass: "production" }, contactValues);
+      const ticketValues:unknown[]=[now,thirtyDaysAgo];
+      const ticketPredicate=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},ticketValues);
       const repValues: unknown[] = [];
       const repPredicate = dealReadPredicate(actor, {}, repValues);
 
@@ -121,7 +123,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             stage: string; pipeline: string; cnt: string;
             closed_won_30d: string; closed_lost_30d: string;
             new_leads_30d: string; new_leads_7d: string;
-            total_volume: string; total_residual: string;
+            total_volume: string;
             total_profit: string; deal_count: string;
           }>(`
             SELECT
@@ -135,7 +137,6 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
               COUNT(*) FILTER (WHERE pipeline='sales' AND created_at >= $1)::text            AS new_leads_30d,
               COUNT(*) FILTER (WHERE pipeline='sales' AND created_at >= $2)::text            AS new_leads_7d,
               COALESCE(SUM(${storedAmountNumericRawSql("total_volume")}),0)::text                  AS total_volume,
-              COALESCE(SUM(0),0)::text                                                        AS total_residual,
               COALESCE(SUM(${storedAmountNumericRawSql("estimated_gross_profit_monthly")}),0)::text AS total_profit,
               COUNT(*)::text                                                                  AS deal_count
             FROM deals d
@@ -166,9 +167,9 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             open: string; breached: string; avg_hours: string | null;
           }>(`
             SELECT
-              COUNT(*) FILTER (WHERE t.status NOT IN ('Resolved','Closed'))::text            AS open,
-              COUNT(*) FILTER (WHERE t.sla_deadline < $1 AND t.resolved_at IS NULL
-                AND t.status NOT IN ('Resolved','Closed'))::text                             AS breached,
+              COUNT(*) FILTER (WHERE COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed'))::text            AS open,
+              COUNT(*) FILTER (WHERE t.sla_deadline < $1
+                AND COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed'))::text                             AS breached,
               CASE WHEN COUNT(*) FILTER (WHERE t.status IN ('Resolved','Closed')
                                               AND resolved_at IS NOT NULL
                                               AND resolved_at >= $2) > 0
@@ -183,7 +184,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
               END                                                                            AS avg_hours
             FROM tickets t
             LEFT JOIN contacts c ON c.id = t.contact_id
-          `, [now, thirtyDaysAgo]),
+            WHERE (${ticketPredicate}) OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"})
+          `, ticketValues),
 
           // Query 4 — task aggregates (was 2 separate queries)
           // Only count tasks linked to production contacts (or unlinked tasks).
@@ -208,7 +210,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const stagesCount: Record<string, number> = {};
       let totalActiveSales = 0;
       let closedWon30d = 0, closedLost30d = 0, recentDealsCount = 0, newLeads7d = 0;
-      let totalVolume = 0, totalResidual = 0, totalProfit = 0, dealCount = 0;
+      let totalVolume = 0, totalProfit = 0, dealCount = 0;
       const onboardingStages: Record<string, number> = {};
 
       for (const row of dealsAggRow.rows) {
@@ -227,7 +229,6 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         recentDealsCount += parseInt(row.new_leads_30d ?? "0", 10);
         newLeads7d     += parseInt(row.new_leads_7d    ?? "0", 10);
         totalVolume   += parseFloat(row.total_volume  ?? "0");
-        totalResidual += parseFloat(row.total_residual ?? "0");
         totalProfit   += parseFloat(row.total_profit  ?? "0");
         dealCount     += cnt;
       }
@@ -252,7 +253,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           totalActive: totalActiveSales,
           // Scope of totalActive: every owner for admin/manager; owned-or-unassigned deals for other roles.
           // Outreach Command's openSalesProduction counts the same deals for ALL owners regardless of role.
-          totalActiveScope: actor?.role === "admin" || actor?.role === "manager" ? "all_owners" : "owned_or_unassigned",
+          totalActiveScope: actor?.role === "admin" || actor?.role === "manager" ? "all_owners" : "owned",
           closedWon30d,
           closedLost30d,
           conversionRate: recentDealsCount > 0 ? Math.round((closedWon30d / recentDealsCount) * 100) : 0,
@@ -286,7 +287,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         topRepsByPipeline: topRepsRow.rows.map(r => ({ owner: r.owner, openDeals: parseInt(r.cnt, 10) })),
         revenue: {
           totalEstVolume:   totalVolume,
-          totalEstResidual: totalResidual,
+          totalEstResidual: null,
           totalEstProfit,
           avgDealProfit: dealCount > 0 ? Math.round(totalEstProfit / dealCount) : 0,
         },
@@ -305,40 +306,47 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
 
+      const actor=req.user as any;
+      const dealDates:unknown[]=[thisMonthStart,lastMonthStart,now];
+      const contactDates:unknown[]=[...dealDates];
+      const dealWhere=dealReadPredicate(actor,{},dealDates);
+      const contactWhere=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},contactDates);
       const [dealsRows, contactsRows, wonRows, ticketsRows] = await Promise.all([
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production' AND created_at >= $2 AND created_at <= $3
+          FROM deals d
+          WHERE ${dealWhere} AND created_at >= $2 AND created_at <= $3
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production' AND created_at >= $2 AND created_at <= $3
+          FROM contacts c
+          WHERE ${contactWhere} AND created_at >= $2 AND created_at <= $3
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, contactDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN updated_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production' AND stage = 'Closed Won'
+          FROM deals d
+          WHERE ${dealWhere} AND stage = 'Closed Won'
             AND updated_at >= $2 AND updated_at <= $3
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM tickets
-          WHERE created_at >= $2 AND created_at <= $3
+          FROM tickets t
+          WHERE created_at >= $2 AND created_at <= $3 AND
+          (EXISTS (SELECT 1 FROM contacts c WHERE c.id=t.contact_id AND ${contactWhere})
+           OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, contactDates),
       ]);
 
       const tally = (rows: { period: string; cnt: string }[]) => {

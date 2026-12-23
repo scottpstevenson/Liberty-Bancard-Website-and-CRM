@@ -213,9 +213,9 @@ export default function UniversalSearch() {
   function getAdvancedResultHref(type: string, item: any): string {
     switch (type) {
       case "contacts": return `/dashboard/contacts/${item.id}`;
-      case "deals": return `/dashboard/pipeline`;
-      case "tickets": return `/dashboard/tickets`;
-      case "tasks": return `/dashboard/tasks`;
+      case "deals": return `/dashboard/pipeline?id=${item.id}`;
+      case "tickets": return `/dashboard/support-hub?tab=tickets&id=${item.id}`;
+      case "tasks": return `/dashboard/tasks-appointments?tab=tasks&taskId=${item.id}`;
       default: return "/dashboard";
     }
   }

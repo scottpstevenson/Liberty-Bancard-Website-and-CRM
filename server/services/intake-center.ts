@@ -46,17 +46,21 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 }
 
 /** A bounded triage view with the same role and source boundaries as the record drawer. */
-export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent") {
+import {staffTestSql} from "@shared/staff-test-label";
+import {formDepartmentSql,type Department} from "@shared/intake-departments";
+export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
  const filter = kind === "forms"
   ? "WHERE source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
   : kind === "merchants" ? "WHERE submitted" : "";
  const viewParam = kind === "forms" ? "$4" : "$3";
+ const departmentFilter=kind==="forms"&&department?` AND (${formDepartmentSql})=$5`:"";
+ const offsetParam=kind==="forms"?department?"$6":"$5":"$4";
  const { rows } = await pool.query(`
   WITH source_rows AS (
    SELECT id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source
-   ${filter}
+   ${filter}${departmentFilter}
   ), triage AS (
-  SELECT r.id, r.name, r.status, r.received_at,
+  SELECT r.id, r.name, r.status, r.received_at,contact.archived_at IS NOT NULL AS archived_contact,
     CASE WHEN review.id IS NOT NULL THEN reviewer.email
          ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to) END AS owner,
     CASE WHEN review.id IS NOT NULL THEN review.metadata->>'reviewDueAt'
@@ -66,7 +70,13 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
     ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
-    (COALESCE(contact.record_class='test',false) OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
+    (COALESCE(contact.record_class IN ('test','demo','synthetic'),false)
+      OR EXISTS(SELECT 1 FROM staff_test_records cm WHERE cm.source_kind='contacts' AND cm.source_id=contact.id::text)
+      OR COALESCE(${staffTestSql("request.attribution_refs->>'businessName'")},false)
+      OR EXISTS(SELECT 1 FROM tasks direct WHERE direct.id=op.task_id AND direct.source='staff_test')
+      OR EXISTS(SELECT 1 FROM inbound_request_work_links x JOIN tasks linked ON linked.id=x.task_id
+        WHERE x.request_id=request.id AND linked.source='staff_test')
+      OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
   FROM source_rows r
   LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
@@ -94,13 +104,13 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
       (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain')) AS delivery
     FROM triage
   )
-  SELECT * FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT is_test AND CASE ${viewParam}
+  SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
       WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery
       WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
   ORDER BY CASE WHEN ${viewParam}<>'recent' AND overdue THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
-    received_at DESC NULLS LAST,id DESC LIMIT 24
- `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view]);
+    received_at DESC NULLS LAST,id DESC LIMIT 24 OFFSET ${offsetParam}
+ `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view,...(departmentFilter?[department]:[]),offset]);
  return rows;
 }
 

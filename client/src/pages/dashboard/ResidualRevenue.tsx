@@ -735,7 +735,11 @@ export default function ResidualRevenue() {
       {membership.isError && <CrmDataState state="unavailable" message="Financial parent/member/MID scope unavailable. A selected group cannot be treated as empty or exported." onRetry={()=>void membership.refetch()}/>}
       {groupFilterParentId && membership.isLoading && <CrmDataState state="loading" message="Reading exact group/MID scope…"/>}
       {filters.issues.length>0 && <CrmDataState state="unavailable" message={filters.issues.map(i=>i.reason).join(" ")}/>}
-      {!residualsError && membership.data && <p className="text-xs text-muted-foreground">A-owned registry-linked observation population: {membership.data.completeness} · source {membership.data.observationSummary.source} · read asOf {membership.data.asOf}. Summary, worklist, recorded-period chart and export share parent/search/period scope ({membership.data.observationSummary.period}); recorded period strings are not assumed event-time windows. Source currency is not recorded; USD is a display assumption. Native execution/ingestion completeness is unverified. Legacy import/history facts are separate named populations, not this filtered aggregate.</p>}
+      {!residualsError && membership.data && <details className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Stored residuals · Processing totals unverified · USD assumed</summary>
+        <p className="mt-2">Figures cover matched merchant IDs for the selected group, search and recorded period ({membership.data.observationSummary.period}). The period may differ from the transaction date. Imports and historical reports have separate totals.</p>
+        <p>Source {membership.data.observationSummary.source} · {membership.data.completeness} · {membership.data.asOf}. Source currency and ingestion completeness are unverified.</p>
+      </details>}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
           <div>
@@ -801,7 +805,7 @@ export default function ResidualRevenue() {
               <CardContent className="py-8 text-center">
                 <AlertTriangle className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
                 <p className="text-muted-foreground" data-testid="text-no-data">
-                  No registry-linked observations match this parent/search/recorded-period scope. Native ingestion completeness and actual revenue remain unavailable.
+                  No matched merchant records for these filters. Actual revenue remains unverified.
                 </p>
               </CardContent>
             </Card>

@@ -573,7 +573,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         avgDaysDormant,
         meta: { contractVersion: 1, asOf: asOf.toISOString(), unit: "contacts",
           population: "Production sourced contacts dormant over 45 days with no active deal",
-          actorScope: (req.user as any)?.role === "agent" ? "owned_or_unassigned_or_owned_deal" : "management",
+          actorScope: (req.user as any)?.role === "agent" ? "owned" : "management",
           revenue: "unavailable", eligibility: "audience_membership_is_not_send_permission" },
         page,
         pageSize,
@@ -1656,6 +1656,21 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const {strictRecordId}=await import("@shared/work-item-commands");
       const rows=await readCompanyMembers(bindWorkActor(req.user),strictRecordId.parse(req.params.id));
       res.json(rows);
+    } catch (err: any) {
+      if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid company ID"});
+      const {WorkCommandError}=await import("../services/work-item-command");
+      if(err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
+      serverError(res, err);
+    }
+  });
+
+  app.get("/api/companies/:id/work", isDashboardUser, async (req, res) => {
+    try {
+      const {readCompanyWork}=await import("../services/company-authority");
+      const {bindWorkActor}=await import("../services/work-item-command");
+      const {strictRecordId}=await import("@shared/work-item-commands");
+      const rows=await readCompanyWork(bindWorkActor(req.user),strictRecordId.parse(req.params.id));
+      res.set("Cache-Control","no-store").json(rows);
     } catch (err: any) {
       if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid company ID"});
       const {WorkCommandError}=await import("../services/work-item-command");

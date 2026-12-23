@@ -32,6 +32,10 @@ export function registerSearchRoutes(app: Express) {
       ]);
       const results: Array<{ type: string; id: number; title: string; subtitle: string; href: string }> = [];
 
+      const {searchShares}=await import("./collaboration");
+      for(const share of await searchShares(bindWorkActor(user),q)){
+        results.push({type:"shared record",id:Number(share.id),title:String(share.label),subtitle:"Shared with me",href:"/dashboard/shared?grantId="+share.id});
+      }
       for (const company of companies.items) {
         results.push({type:"company",id:company.id,title:company.legalName,
           subtitle:company.dba || "Company",href:"/dashboard/companies/"+company.id});

@@ -737,7 +737,7 @@ function SortableDealCard({
                   </DropdownMenuItem>
                 ) : (
                   <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); archiveDealMutation.mutate(deal.id); }}
+                    onClick={(e) => { e.stopPropagation(); if (confirmDealArchive(1)) archiveDealMutation.mutate(deal.id); }}
                     data-testid={`menu-archive-deal-${deal.id}`}
                   >
                     <Archive className="w-4 h-4 mr-2" /> Archive
@@ -1763,6 +1763,10 @@ function PipelineWorkspace() {
     },
   });
 
+  const ownerOptions=useQuery<string[]>({
+    queryKey:["/api/pipeline-owner-options?archived="+String(showArchived)],
+    enabled:isManagerOrAdmin, staleTime:0,
+  });
   const { data: agentsList, isError: agentsError, refetch: refetchAgents } = useQuery<Agent[]>({
     queryKey: ["/api/agents"],
     queryFn: async ({signal}) => {
@@ -1860,10 +1864,17 @@ function PipelineWorkspace() {
     },
   });
 
+  const localChange=async(ids:number[],operation:"archive"|"restore")=>{
+    const items=ids.map(id=>{
+      const row=deals?.find(d=>d.id===id)??(selectedDeal?.id===id?selectedDeal:null);
+      if(!row) throw new Error("Reload the selected deals before making changes.");
+      return {id,updatedAt:row.updatedAt?new Date(row.updatedAt).toISOString():null};
+    });
+    return (await apiRequest("POST","/api/deals/bulk-"+operation,{commandId:crypto.randomUUID(),items})).json();
+  };
   const archiveDealMutation = useMutation({
     mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/deals/${id}/archive`);
-      return res.json();
+      return localChange([id],"archive");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
@@ -1876,8 +1887,7 @@ function PipelineWorkspace() {
 
   const restoreDealMutation = useMutation({
     mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/deals/${id}/restore`);
-      return res.json();
+      return localChange([id],"restore");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
@@ -2138,10 +2148,7 @@ function PipelineWorkspace() {
 
   const bulkArchiveMutation = useMutation({
     mutationFn: async (dealIds: number[]) => {
-      const results = await Promise.all(
-        dealIds.map((id) => apiRequest("POST", `/api/deals/${id}/archive`))
-      );
-      return results;
+      return localChange(dealIds,"archive");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
@@ -2575,7 +2582,7 @@ function PipelineWorkspace() {
           <div className="flex items-center gap-2" data-testid="toggle-unassigned-only">
             <Switch
               checked={showUnassignedOnly}
-              onCheckedChange={setShowUnassignedOnly}
+              onCheckedChange={v=>{if(v)setRepEmailFilter("");setShowUnassignedOnly(v)}}
               aria-label="Show unassigned deals only"
               data-testid="switch-unassigned-only"
             />
@@ -2621,19 +2628,19 @@ function PipelineWorkspace() {
               <SelectItem value="no_activity" data-testid="sort-no-activity">No activity (MID idle)</SelectItem>
             </SelectContent>
           </Select>
+          {ownerOptions.isError&&<Button variant="outline" onClick={()=>ownerOptions.refetch()}>Owners unavailable · Retry</Button>}
           {/* #739 — Rep filter */}
-          {agentsList && agentsList.length > 0 && (
-            <Select value={repEmailFilter || "__all__"} onValueChange={v => setRepEmailFilter(v === "__all__" ? "" : v)}>
+          {isManagerOrAdmin && (
+            <Select value={repEmailFilter || "__all__"} onValueChange={v => {setShowUnassignedOnly(false);setRepEmailFilter(v === "__all__" ? "" : v)}}>
               <SelectTrigger aria-label="Filter pipeline by representative" className="h-9 w-[160px]" data-testid="select-pipeline-rep-filter">
                 <SelectValue placeholder="All reps" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">All reps</SelectItem>
-                {(agentsList || []).filter((a: any) => a.status === "active").map((agent: any) => (
-                  <SelectItem key={agent.id} value={agent.email}>
-                    {agent.firstName} {agent.lastName}
-                  </SelectItem>
-                ))}
+                {ownerOptions.data?.map(owner=>{
+                  const person=agentsList?.find(a=>a.email.toLowerCase()===owner);
+                  return <SelectItem key={owner} value={owner}>{person?`${person.firstName} ${person.lastName} · ${owner}`:owner}</SelectItem>
+                })}
               </SelectContent>
             </Select>
           )}
@@ -2888,7 +2895,7 @@ function PipelineWorkspace() {
               )}
               <DropdownMenuItem
                 data-testid="button-bulk-archive"
-                onClick={() => bulkArchiveMutation.mutate(Array.from(selectedDealIds))}
+                onClick={() => {if(confirmDealArchive(selectedDealIds.size))bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
               >
                 <Archive className="w-4 h-4 mr-2" />
                 Archive Selected
@@ -3578,7 +3585,7 @@ function PipelineWorkspace() {
                 {!(selectedDeal as any).archivedAt && (
                   <Button
                     variant="outline"
-                    onClick={() => { archiveDealMutation.mutate(selectedDeal.id); setDetailOpen(false); }}
+                    onClick={() => { if (confirmDealArchive(1)) { archiveDealMutation.mutate(selectedDeal.id); setDetailOpen(false); } }}
                     data-testid="button-archive-deal-detail"
                   >
                     <Archive className="w-4 h-4 mr-1" /> Archive
@@ -4119,4 +4126,8 @@ function PipelineWorkspace() {
       </AlertDialog>
     </CrmPage>
   );
+}
+
+function confirmDealArchive(count:number){
+  return window.confirm(`Archive ${count} ${count===1?"deal":"deals"}? This only archives records in Liberty. You can restore them from Archived. GoHighLevel stays unchanged.`);
 }

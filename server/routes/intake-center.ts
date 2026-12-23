@@ -3,6 +3,8 @@ import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
 import {z} from 'zod';
 import {pool} from '../db';
+import {departments,departmentKeys} from "@shared/intake-departments";
+import {TEAM_INTAKE_RECIPIENT} from "../services/team-intake-alerts";
 import {requireRole} from '../replit_integrations/auth';
 import {serverError} from '../utils/server-error';
 import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask} from '../services/intake-center';
@@ -10,7 +12,19 @@ const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
- app.get('/api/intake-center/coordination/check',requireRole('admin','manager'),(req,res)=>{
+ app.get('/api/intake-center/department',requireRole('admin','manager'),async(req,res)=>{
+  const parsed=z.object({team:z.enum(departmentKeys as [keyof typeof departments,...(keyof typeof departments)[]]),
+   kind:z.enum(intakeKinds),view:z.enum(intakeTriageViews).default("recent"),page:z.coerce.number().int().min(1).max(1000000).default(1)}).strict().safeParse(req.query);
+  if(!parsed.success)return res.status(400).json({message:"Invalid department view."});
+  const {team,kind,view,page}=parsed.data;
+  if(!(departments[team].kinds as readonly string[]).includes(kind))return res.status(400).json({message:"This source belongs to a different department."});
+  try{
+   const data=await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,(page-1)*24);
+   const total=data[0]?.queue_total ?? (page>1 ? (await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,0))[0]?.queue_total : 0);
+   res.json({team,kind,recipient:TEAM_INTAKE_RECIPIENT,rows:data,total:total??0,page});
+  }catch(e){serverError(res,e)}
+ });
+ app.get('/api/intake-center/coordination/check' ,requireRole('admin','manager'),(req,res)=>{
    const {facts}=requestEvidence(req);
    res.json({via:facts.via, proxyConfigured:!!intakeProxyPath(),
      device:[facts.category,facts.os,facts.browser].join(' / '),

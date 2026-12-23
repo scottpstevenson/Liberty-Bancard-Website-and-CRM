@@ -1,9 +1,10 @@
+import { contactReadPredicate } from "../services/revenue-read-authority";
 import type { Express } from "express";
 import { strictRecordId, taskEditCommand, ticketEditCommand, taskCreateCommand,ticketCreateCommand } from "@shared/work-item-commands";
 import { commandWorkItems, WorkCommandError, bindWorkActor, createHumanTask,createHumanTicket } from "../services/work-item-command";
 import { db,pool } from "../db";
-import { and, desc, eq, like } from "drizzle-orm";
-import { merchantProfiles, tickets } from "@shared/schema";
+import { and, asc, sql, desc, eq, like } from "drizzle-orm";
+import { tasks,contacts,merchantProfiles, tickets } from "@shared/schema";
 import { isAuthenticated, requireRole, isDashboardUser } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import { insertTicketCommentSchema, insertTicketSchema } from "@shared/schema";
 import { createPreferenceAwareNotification } from "../services/digest-service";
 import { serverError } from "../utils/server-error";
 import { authorizeContactAccess, authorizeDealAccess, denyCrmObject } from "../services/crm-object-access";
-import { readTaskMetrics } from "../services/task-read-authority";
+import { taskReadPredicate,readTaskMetrics } from "../services/task-read-authority";
 import { readTaskEvidence } from "../services/task-evidence";
 import { APP_TIMEZONE } from "../config";
 
@@ -21,6 +22,20 @@ export async function authorizeTicketScope(req: any, res: any, ticket: { contact
 }
 
 export function registerTicketsTasksRoutes(app: Express) {
+  app.get("/api/home/priorities", isDashboardUser, async (req,res)=>{
+    try {
+      const actor=req.user as {role:string;email?:string;id:string};
+      if(!actor.email?.trim()) return res.status(409).json({message:"Assignment identity unavailable"});
+      const now=new Date();
+      const result=await db.select({id:tasks.id,title:tasks.title,company:contacts.companyName,contactId:tasks.contactId,
+        dueDate:tasks.dueDate,overdue:sql<boolean>`coalesce(${tasks.dueDate}<now(),false)`})
+        .from(tasks).leftJoin(contacts,eq(contacts.id,tasks.contactId))
+        .where(and(taskReadPredicate({actor,asOf:now,timezone:APP_TIMEZONE,states:["open","in_progress"]}),
+          sql`coalesce(${tasks.canonicalAssignee},${tasks.assignedTo}) in (${actor.email},${actor.id})`))
+        .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(5);
+      res.set("Cache-Control","no-store").json(result);
+    }catch(error){serverError(res,error)}
+  });
   app.get("/api/task-options", isDashboardUser, async (req,res)=>{
     try {
       const actor=req.user as {role:string;email?:string;id:string};
@@ -93,6 +108,40 @@ export function registerTicketsTasksRoutes(app: Express) {
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
       const offset = req.query.offset ? Number(req.query.offset) : undefined;
       const user = req.user as any;
+      if(req.query.scope==="production" || req.query.scope==="queue"){
+        const page=z.object({
+          state:z.enum(["all","open","resolved"]).default("all"),sla:z.enum(["all","breached"]).default("all"),
+          owner:z.enum(["any","mine","unassigned"]).default("any"),q:z.string().max(250).default(""),status:z.string().max(100).default(""),
+          before:z.coerce.number().int().positive().max(2147483647).optional(),
+          limit:z.coerce.number().int().min(1).max(500).default(100),offset:z.coerce.number().int().min(0).max(2147483647).default(0)
+        }).safeParse(req.query);
+        if(!page.success)return res.status(400).json({message:"Invalid ticket filters"});
+        const {state,sla,owner,q,status,before,limit,offset}=page.data;
+        const values:unknown[]=[limit+1,offset,before??null];
+        const param=(value:string)=>"$"+values.push(value);
+        const staff=["admin","manager"].includes(user.role);
+        const visible=req.query.scope==="production"?contactReadPredicate(user,{limit:1,offset:0,recordClass:"production"},values)
+          :staff?"TRUE":user.role==="agent" && user.email?.trim()?`c.archived_at IS NULL AND c.assigned_to=${param(user.email)}`:"FALSE";
+        const open="COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed')";
+        const where=[`((${visible}) OR (t.contact_id IS NULL AND ${staff?"TRUE":"FALSE"}))`];
+        if(state==="open" || sla==="breached")where.push(open);
+        if(state==="resolved")where.push("NOT ("+open+")");
+        if(sla==="breached")where.push("t.sla_deadline < NOW()");
+        if(status)where.push("t.status="+param(status));
+        if(q)where.push(`strpos(lower(concat_ws(' ',t.subject,t.description)),lower(${param(q)}::text))>0`);
+        const assignee="NULLIF(btrim(COALESCE(t.canonical_assignee,t.assigned_to)), '')";
+        if(owner==="mine")where.push(user.email?.trim()?assignee+"="+param(user.email):"FALSE");
+        if(owner==="unassigned")where.push(assignee+" IS NULL");
+        const result=await pool.query(`WITH visible AS MATERIALIZED (
+          SELECT t.id FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE ${where.join(" AND ")}
+        ), page AS (
+          SELECT id FROM visible WHERE $3::int IS NULL OR id<$3 ORDER BY id DESC LIMIT $1 OFFSET $2
+        ) SELECT t.*,(SELECT count(*) FROM visible) AS matching_total
+          FROM (SELECT 1) anchor LEFT JOIN page ON TRUE LEFT JOIN tickets t ON t.id=page.id ORDER BY t.id DESC`,values);
+        const rows=result.rows.filter(row=>row.id!=null);
+        const data=rows.slice(0,limit).map(({matching_total,...row})=>Object.fromEntries(Object.entries(row).map(([key,v])=>[key.replace(/_([a-z])/g,(_,letter)=>letter.toUpperCase()),v])));
+        return res.set("Cache-Control","no-store").json({data,total:Number(result.rows[0].matching_total),limit,offset,next:rows.length>limit?rows[limit-1].id:null});
+      }
       const result = user?.role === "agent"
         ? await storage.getTicketsForActor(user.email, { limit, offset })
         : await storage.getTickets({ limit, offset });

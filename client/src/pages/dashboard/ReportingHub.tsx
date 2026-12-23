@@ -46,6 +46,12 @@ export default function ReportingHub() {
     goTab(area === "outreach" ? "outreach-analytics" : area);
   };
 
+  if (tab==="financial") return (
+    <CrmPage className="space-y-4">
+      <CrmPageHeader title="Finance" />
+      <FinancialHub/>
+    </CrmPage>
+  );
   return (
     <CrmPage className="space-y-5">
       <CrmPageHeader title="Reports" description="Business performance, outreach, operations and financial views in the same authorized scope." />
@@ -83,7 +89,7 @@ export default function ReportingHub() {
         <TabsContent value="win-loss"><WinLoss /></TabsContent>
         <TabsContent value="outreach-analytics"><OutreachAnalytics /></TabsContent>
         <TabsContent value="operations"><OperationsReport /></TabsContent>
-        <TabsContent value="financial"><FinancialHub /></TabsContent>
+
       </Tabs>
     </CrmPage>
   );

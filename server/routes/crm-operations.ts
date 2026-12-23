@@ -1,9 +1,11 @@
+import {registerCollaboration} from "./collaboration";
+import { registerLocalArchive } from "./local-archive";
 import type { Express } from "express";
 import { strictRecordId, workCommandEnvelope, workSelection } from "@shared/work-item-commands";
 import { commandWorkItems, WorkCommandError, bindWorkActor } from "../services/work-item-command";
 import {contactLifecycleFields,commandContactLifecycle} from "../services/contact-lifecycle-command";
 import {readContactCompanies,linkCompany,unlinkCompany} from "../services/company-authority";
-import { deleteTaskCommand, type NativeTaskDeleteTransport } from "../services/task-deletion-command";
+import { type NativeTaskDeleteTransport } from "../services/task-deletion-command";
 import { registerWorkBulkRoutes } from "./work-bulk-commands";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -14,7 +16,7 @@ import { parse } from "csv-parse/sync";
 import { isGhlConfigured, upsertGhlContact } from "../services/ghl";
 import { syncContactToGhl, syncDealToGhl } from "../services/ghl-sync";
 import { extractRelationshipsForContact } from "../services/relationship-extractor";
-import { propagateDealDeleteToGhl, propagateTaskDeleteToGhl } from "../services/ghl-delete-sync";
+import { dealSelection, changeLocalDeals } from "../services/local-deal-changes";
 import { serverError } from "../utils/server-error";
 import { streamKeysetCsv } from "../services/bounded-csv-export";
 import { contactReadPredicate, dealReadPredicate } from "../services/revenue-read-authority";
@@ -55,6 +57,8 @@ async function readHeaderBusinessRelationship(contactId:number):Promise<HeaderBu
 export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDeleteTransport?: NativeTaskDeleteTransport;
   relationshipExtractor?:(contactId:number)=>Promise<unknown>;
   onboardingPreparationAfterStep?:(step:string)=>Promise<void> } = {}) {
+  registerLocalArchive(app);
+  registerCollaboration(app);
   const preparationError=(res:any,error:unknown)=>{
     if(error instanceof z.ZodError)return res.status(400).json({message:error.issues[0].message});
     if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});
@@ -321,45 +325,20 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
     }
   });
 
-  app.post("/api/deals/:id/archive", isDashboardUser, async (req, res) => {
-    try {
-      const dealId = Number(req.params.id);
-      const auditCtx = { actorType: "user" as const, userId: (req.user as any)?.id ?? null };
-      const existingDeal = await storage.getDeal(dealId);
-      if (!existingDeal) return res.status(404).json({ message: "Not found" });
-      // C-02 (#1626): propagate the GHL delete BEFORE archiving locally, and
-      // leave local state unchanged when propagation is pause-blocked or fails.
-      const ghlResult = await propagateDealDeleteToGhl(dealId);
-      if (!ghlResult.ok) {
-        const status = ghlResult.reason === "paused" ? 503 : 409;
-        return res.status(status).json({
-          message: `GHL delete did not complete (${ghlResult.reason}). Deal was NOT archived locally — retry archive to re-attempt.`,
-          localArchived: false,
-          ghlPropagated: false,
-          reason: ghlResult.reason,
-        });
+  for (const operation of ["archive","restore"] as const) {
+    app.post(["/api/deals/:id/"+operation,"/api/deals/bulk-"+operation],isDashboardUser,async(req,res)=>{
+      try {
+        const body=dealSelection.parse(req.body);
+        if (req.params.id && (body.items.length!==1 || body.items[0].id!==strictRecordId.parse(req.params.id)))
+          return res.status(400).json({message:"Selection does not match the requested deal."});
+        res.json(await changeLocalDeals(bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion),operation,body));
+      } catch (error) {
+        if(error instanceof z.ZodError) return res.status(400).json({message:"Refresh the deal list and review your selection."});
+        if(error instanceof WorkCommandError) return res.status(error.status).json({message:error.message});
+        serverError(res,error);
       }
-      const result = await storage.archiveDeal(dealId, auditCtx);
-      if (!result) return res.status(404).json({ message: "Not found" });
-      res.json(result);
-    } catch (err: any) {
-      console.error("Archive deal error:", err.message);
-      serverError(res, err);
-    }
-  });
-
-  app.post("/api/deals/:id/restore", isDashboardUser, async (req, res) => {
-    try {
-      const auditCtx = { actorType: "user" as const, userId: (req.user as any)?.id ?? null };
-      const result = await storage.restoreDeal(Number(req.params.id), auditCtx);
-      if (!result) return res.status(404).json({ message: "Not found" });
-      res.json(result);
-    } catch (err: any) {
-      console.error("Restore deal error:", err.message);
-      serverError(res, err);
-    }
-  });
-
+    });
+  }
 
   // === BULK OPERATIONS ===
   app.post("/api/deals/bulk-stage", requireRole("admin", "manager"), async (req, res) => {
@@ -443,7 +422,8 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
       const id = strictRecordId.parse(req.params.id);
       const body = workCommandEnvelope.strict().parse(req.body);
       const user = req.user as any;
-      res.json(await deleteTaskCommand({ id, ...body, actor: bindWorkActor(user, body.expectedActorId,body.expectedAccountVersion) }, deps.nativeTaskDeleteTransport));
+      res.json(await commandWorkItems({kind:"task",items:[{id,expectedFence:body.expectedFence}],commandId:body.commandId,
+        recordClass:body.recordClass,actor:bindWorkActor(user,body.expectedActorId,body.expectedAccountVersion),operation:"soft_delete",updates:{}}));
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       if (err instanceof WorkCommandError) return res.status(err.status).json({ message: err.message, localDeleted: false });

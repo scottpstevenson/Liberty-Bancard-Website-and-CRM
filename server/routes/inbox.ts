@@ -712,6 +712,13 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           return !!contact && !!agentEmail && contact.assignedTo === agentEmail;
         }));
         for (let i = items.length - 1; i >= 0; i--) if (!visibility[i]) items.splice(i, 1);
+        for(const source of sources){
+          source.fetched=items.filter(item=>{
+            const name=item.channel==="site"?"live_chat":item.channel==="email"?
+              (item.id.startsWith("audit:local::")?"email_audit":"ghl_email"):item.channel==="ghl_chat"?"ghl_chat":"ghl_"+item.channel;
+            return name===source.source;
+          }).length;
+        }
       }
       for (const item of items) {
         item.detailAccess = item.channel === "site" || item.contactId !== null

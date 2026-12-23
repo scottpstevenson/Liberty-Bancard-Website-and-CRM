@@ -2891,6 +2891,20 @@
       "when": 1800400330023,
       "tag": "0409_communication_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
+      "when": 1800400330024,
+      "tag": "0410_local_deal_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1800400330025,
+      "tag": "0411_record_collaboration",
+      "breakpoints": true
     }
   ]
 }

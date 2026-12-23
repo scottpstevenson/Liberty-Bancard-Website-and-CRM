@@ -1132,18 +1132,6 @@ export default function Contacts() {
                 <DropdownMenuItem disabled data-testid="bulk-linkedin-enrich">
                   Enrich from LinkedIn (retired — CRO-03 provider transport disabled)
                 </DropdownMenuItem>
-                {/* #1784 — Permanent hard delete (admin only, test/demo/synthetic) */}
-                {user?.role === "admin" && (
-                  <DropdownMenuItem
-                    disabled={bulkUpdating || isLoadingSnapshot}
-                    data-testid="bulk-hard-delete"
-                    className="text-red-600 dark:text-red-400 focus:text-red-700 focus:bg-red-50 dark:focus:bg-red-900/30"
-                    onClick={handleHardDeletePreview}
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    {isLoadingSnapshot ? "Loading preview…" : "Permanently delete…"}
-                  </DropdownMenuItem>
-                )}
                 {/* #507 — Bulk archive selected contacts */}
                 {isManagerOrAdmin && (
                   <DropdownMenuItem
