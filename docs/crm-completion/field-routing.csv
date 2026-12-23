@@ -55,6 +55,7 @@ companies,management_type,server/services/company-authority.ts,Reuse verified co
 companies,created_at,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
 companies,record_class,server/services/commercial-classification-authority.ts,Classification changes require source evidence and a reviewed decision.
 companies,created_by_user_id,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
+companies,edit_version,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
 contact_companies,id,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
 contact_companies,contact_id,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
 contact_companies,company_id,server/services/company-authority.ts,Reuse verified company membership. A matching domain does not establish ownership.
@@ -403,6 +404,7 @@ deals,inbound_request_id,server/routes/deals.ts,Restrict direct creation to init
 deals,processor_program,server/routes/deals.ts,Restrict direct creation to initial stages. Preserve owner and verified contact.
 deals,boarding_ambiguous_at,server/routes/deals.ts,Restrict direct creation to initial stages. Preserve owner and verified contact.
 deals,boarding_reconciled_at,server/routes/deals.ts,Restrict direct creation to initial stages. Preserve owner and verified contact.
+deals,opportunity_type,server/routes/deals.ts,Restrict direct creation to initial stages. Preserve owner and verified contact.
 inbound_requests,id,server/services/inbound-request-authority.ts,Keep submitted identity and occurrence independent of subsequent edits.
 inbound_requests,idempotency_key,server/services/inbound-request-authority.ts,Keep submitted identity and occurrence independent of subsequent edits.
 inbound_requests,occurrence_key,server/services/inbound-request-authority.ts,Keep submitted identity and occurrence independent of subsequent edits.
@@ -1151,3 +1153,303 @@ ghl_sync_status,last_error,server/services/ghl-sync-runtime.ts,Preserve directio
 ghl_sync_status,local_count,server/services/ghl-sync-runtime.ts,Preserve direction and cursor ownership. A read does not authorize a provider write.
 ghl_sync_status,ghl_count,server/services/ghl-sync-runtime.ts,Preserve direction and cursor ownership. A read does not authorize a provider write.
 ghl_sync_status,updated_at,server/services/ghl-sync-runtime.ts,Preserve direction and cursor ownership. A read does not authorize a provider write.
+crm_business_company_links,id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,company_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,business_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,relationship,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,source_kind,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,source_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,reason,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,reviewed_by,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,command_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,created_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,archived_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,archived_by,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_business_company_links,version,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,company_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,business_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,source_kind,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,source_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,snapshot_hash,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,status,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,reason,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,proposed_by,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,reviewed_by,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,reviewed_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,link_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,created_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationship_reviews,version,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,parent_company_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,child_company_id,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,relationship,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,reviewed_by,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,reason,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,created_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_company_relationships,archived_at,server/services/records-company-workspace.ts,Keep reviewed evidence and distinct legal identities. No automatic merge.
+crm_campaign_future_revisions,id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,actor_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,command_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,payload_hash,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,parent_version_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,package_version_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,campaign_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,sequence_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,created_at,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_future_revisions,setup,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_commands,actor_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_commands,command_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_commands,payload_hash,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_commands,result,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_commands,created_at,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,revision_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,content_hash,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,setup_hash,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,campaign_revision,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,preview_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,actor_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,command_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,reviewed_at,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_communication_accounts,source,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,account_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,owner_user_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,direction,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,permissions,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,state,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,cursor,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,cursor_expires_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,last_read_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,last_write_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,last_error,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,excluded,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_accounts,version,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,actor_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,command_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,action,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,source,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,account_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,before_state,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,after_state,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_audit,created_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_commands,actor_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_commands,command_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_commands,payload_hash,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_commands,result,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_commands,created_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_identity_links,observation_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_identity_links,canonical_event_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_identity_links,reviewed_by,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_identity_links,command_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_identity_links,created_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_native_links,observation_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_native_links,native_table,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_native_links,native_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_native_links,contact_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_native_links,created_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,receipt_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,state,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,attempts,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,next_attempt_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,last_error,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_outbox,applied_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,source,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,account_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,provider_event_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,provider_message_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,native_thread_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,kind,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,direction,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,occurred_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,payload,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,payload_hash,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_receipts,received_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,source,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,account_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,kind,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,record_key,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,reason,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,expected_version,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,state,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,details,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,resolution,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,owner_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,version,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,created_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_reviews,resolved_at,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
+crm_communication_upkeep_policy,source,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_policy,account_id,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_policy,enabled,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_policy,field,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,command_id,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,receipt_id,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,contact_id,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,before_state,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,after_state,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,source_version,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,state,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,actor_id,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,created_at,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_communication_upkeep_receipts,undone_at,server/services/communications/upkeep.ts,Apply only approved field policies to committed local evidence.
+crm_deal_movements,id,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_deal_movements,deal_id,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_deal_movements,recorded_at,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_deal_movements,event_kind,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_deal_movements,before_state,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_deal_movements,after_state,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_movement_coverage,singleton,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_movement_coverage,started_at,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,id,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,user_id,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,account_version,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,definition,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,cadence,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,delivery,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,created_at,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_requests,paused_at,server/services/department-report.ts,Recompute from authorized events and preserve scope and coverage boundaries.
+crm_report_periods,request_id,server/services/department-periods.ts,Honor schedule pauses and current access at execution.
+crm_report_periods,opening,server/services/department-periods.ts,Honor schedule pauses and current access at execution.
+crm_report_periods,closing,server/services/department-periods.ts,Honor schedule pauses and current access at execution.
+crm_report_periods,generated_at,server/services/department-periods.ts,Honor schedule pauses and current access at execution.
+crm_report_runs,id,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,request_id,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,user_id,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,account_version,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,scheduled_for,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,report,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_report_runs,created_at,server/services/report-summary-runs.ts,Revalidate owner and population before download.
+crm_finance_batches,id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_batches,source,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_batches,period,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_batches,currency,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_batches,created_by,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_batches,created_at,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,batch_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,source_key,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,revision,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,mid,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,amount_cents,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,replaces_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_lines,created_at,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,line_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,contact_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,company_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,deal_id,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,reviewed_by,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_finance_reviews,reviewed_at,server/services/finance-review.ts,Preserve exact period and currency. Review unmatched identifiers.
+crm_frozen_selections,id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,actor_id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,account_version,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,kind,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,operation,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,filter_snapshot,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,selection,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,expires_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_frozen_selections,created_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_recovery_state,kind,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_recovery_state,record_id,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_recovery_state,state,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_recovery_state,changed_by,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_recovery_state,changed_at,server/services/operations-recovery.ts,Preview the frozen selection. Local archive and restore only.
+crm_intake_accountability,source_kind,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,source_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,next_action,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,owner_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,escalation_owner_id,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,response_due_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,responded_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,waiting_reason,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,paused_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,closed_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,updated_at,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,updated_by,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_intake_accountability,version,server/services/records-intake-accountability.ts,Keep route and department context on the intake. Staff email delivery is restricted to Scott.
+crm_merchant_handoff_reviews,deal_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,company_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,owner_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,assigned_agent_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,agent_disposition,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,location_business_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,account_evidence_ref,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,reviewed_by,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,reviewed_at,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,deal_version_snapshot,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_handoff_reviews,version,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,profile_id,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,milestone,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,equipment,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,tracking,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,contact_name,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,contact_email,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,version,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,updated_by,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_merchant_milestones,updated_at,server/services/records-merchant-handoff.ts,Link milestones to reviewed merchant records. Do not initiate a provider action.
+crm_operations_receipts,actor_id,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_operations_receipts,command_id,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_operations_receipts,fingerprint,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_operations_receipts,receipt,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_operations_receipts,created_at,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_staff_directory,user_id,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_staff_directory,team,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_staff_directory,is_test,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_staff_directory,updated_by,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_staff_directory,updated_at,server/services/operations-authority.ts,"Validate role, session and command ownership before changing a record."
+crm_partner_workspace_links,org_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,partner_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,company_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,linked_by,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,linked_at,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,portal_visible,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_partner_workspace_links,version,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,ticket_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,author_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,command_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,content,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,audience,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_portal_replies,created_at,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,ticket_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,next_action,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,waiting_on_merchant,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,version,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,updated_by,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_actions,updated_at,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_reply_documents,reply_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_service_reply_documents,document_id,server/routes/operations-service.ts,Respect portal identity and file grants on every read.
+crm_records_commands,actor_id,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_records_commands,command_id,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_records_commands,kind,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_records_commands,fingerprint,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_records_commands,receipt,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_records_commands,created_at,server/services/records-command.ts,Keep version and command receipts for safe retries.
+crm_saved_view_grants,view_id,server/services/records-saved-views.ts,Default to private. Revalidate explicit sharing.
+crm_saved_view_grants,member_id,server/services/records-saved-views.ts,Default to private. Revalidate explicit sharing.
+crm_saved_view_grants,granted_by,server/services/records-saved-views.ts,Default to private. Revalidate explicit sharing.
+crm_saved_view_grants,created_at,server/services/records-saved-views.ts,Default to private. Revalidate explicit sharing.
+crm_saved_view_grants,revoked_at,server/services/records-saved-views.ts,Default to private. Revalidate explicit sharing.
+crm_work_ownership_reviews,id,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,task_id,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,requested_by,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,proposed_assignee,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,reviewer_id,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,expected_fence,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,reason,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,command_id,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,state,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,decision_reason,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,decided_by,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,decided_at,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,created_at,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_work_ownership_reviews,version,server/services/records-ownership-review.ts,Resolve ambiguous staff identities by review.
+crm_attribution_touches,id,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,deal_id,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,source_key,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,source,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,campaign,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,touched_at,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,created_by,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_touches,created_at,server/routes/finance-review.ts,Retain first and influenced touches separately.
