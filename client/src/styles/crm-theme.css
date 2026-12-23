@@ -879,3 +879,11 @@
   position: sticky; left: 44px; z-index: 1; background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border));
 }
 .crm-table-scroll[data-pin-identity="true"][data-selectable="true"] .crm-data-table thead th:nth-child(2) { z-index: 3; }
+
+@media (max-width: 639px) {
+  .crm-theme main [data-testid="card-tickets-list"] tbody td {
+    height: auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
