@@ -1,4 +1,4 @@
-import {walkthroughState} from './fixtures/walkthrough-state';
+import {walkthroughExpression} from './fixtures/walkthrough-state';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {readFile,mkdir,writeFile,rm} from 'node:fs/promises';
@@ -86,7 +86,7 @@ try{
     const unnamed=await browser.evaluate(`(()=>{const visible=e=>e.checkVisibility()&&e.getBoundingClientRect().width>0;return [...document.querySelectorAll('main button,main input,main select,main textarea')].filter(visible).filter(e=>!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!e.innerText?.trim()&&!e.labels?.length&&!(e.tagName==='INPUT'&&['hidden','submit','button'].includes(e.type))).map(e=>({tag:e.tagName,type:e.type,testId:e.getAttribute('data-testid'),placeholder:e.getAttribute('placeholder')}))})()`);
     assert.deepEqual(unnamed,[],area.name+" named visible controls");
     evidence.push({area:area.name,width,url:await browser.evaluate('location.pathname+location.search'),onePrimaryHeading:true,rootOverflow:false,nativeFocusSteps:12,focusIssues,unnamedControls:unnamed});
-    const readState=await browser.evaluate(`(${walkthroughState.toString()})(document)`);assert.deepEqual(readState.errors,[],area.name+' must not be captured with a read error');assert.equal(readState.loading,false,area.name+' must finish loading before capture');
+    const readState=await browser.evaluate(walkthroughExpression());assert.deepEqual(readState.errors,[],area.name+' must not be captured with a read error');assert.equal(readState.loading,false,area.name+' must finish loading before capture');
     await browser.screenshot('area-'+width+'-'+area.name);console.log('PASS area review',width,area.name);
    }
   }

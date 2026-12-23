@@ -584,11 +584,12 @@
 .liberty-top {background:hsl(var(--card));min-height:64px}
 .liberty-top .liberty-search>div {width:clamp(210px,32vw,490px);max-width:100%}
 .liberty-top input {height:42px;background:hsl(var(--background))}
-.liberty-tabs {display:flex;align-items:center;position:relative;gap:24px;padding:0 24px;overflow-x:auto;flex:none;white-space:nowrap;border-bottom:1px solid hsl(var(--border));scrollbar-width:thin}
-.liberty-tabs a {display:flex;align-items:center;border-bottom:3px solid transparent;color:hsl(var(--muted-foreground));min-height:47px;font-weight:500;font-size:14px}
-.liberty-tabs a:is(:hover,[aria-current=page]) {border-color:hsl(219 78% 47%);color:hsl(219 77% 39%)}
-.dark .liberty-tabs a:is(:hover,[aria-current=page]) {color:hsl(213 100% 76%)}
-.liberty-tabs a:focus-visible {outline:2px solid hsl(var(--ring));outline-offset:-3px}
+.liberty-tabs {min-width:0;max-width:100%;display:flex;align-items:center;position:relative;gap:24px;padding:0 24px;overflow-x:auto;flex:none;white-space:nowrap;border-bottom:1px solid hsl(var(--border));scrollbar-width:thin}
+.liberty-tabs > :is(a,button) {flex:0 0 auto}
+.liberty-tabs :is(a,button) {display:flex;align-items:center;border-bottom:3px solid transparent;color:hsl(var(--muted-foreground));min-height:47px;font-weight:500;font-size:14px}
+.liberty-tabs :is(a,button):is(:hover,[aria-current=page]) {border-color:hsl(219 78% 47%);color:hsl(219 77% 39%)}
+.dark .liberty-tabs :is(a,button):is(:hover,[aria-current=page]) {color:hsl(213 100% 76%)}
+.liberty-tabs :is(a,button):focus-visible {outline:2px solid hsl(var(--ring));outline-offset:-3px}
 .liberty-home-heading .liberty-tabs {margin-top:12px;padding:0}
 .liberty-home-heading h1 {font-size:25px!important;line-height:32px!important;font-weight:700!important}
 .liberty-overview {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(270px,1fr);gap:18px;align-items:start}
@@ -910,7 +911,7 @@
 .crm-theme [role="checkbox"]::before { content: ""; position: absolute; width: 16px; height: 16px; border: 1px solid hsl(var(--primary)); border-radius: 4px; background: hsl(var(--card)); }
 .crm-theme [role="checkbox"][data-state="checked"]::before { background: hsl(var(--primary)); }
 .crm-theme [role="checkbox"] > span { position: relative; z-index: 1; }
-.crm-pipeline-header-layout { flex-wrap: wrap; align-items: flex-start; }
+.crm-pipeline-header-layout { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 .crm-pipeline-header-layout > div:first-child { flex: 1 1 24rem; min-width: 0; }
 .crm-pipeline-header-layout > .liberty-board-tools { flex: 1 1 24rem; min-width: 0; }
 .crm-pipeline-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
