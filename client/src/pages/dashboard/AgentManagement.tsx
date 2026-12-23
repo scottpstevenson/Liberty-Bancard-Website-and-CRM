@@ -343,11 +343,10 @@ export default function AgentManagement() {
       const { hireDate, commissionSplitPercent, ...rest } = data;
       const payload = {
         ...rest,
-        ...(!editingAgent?{commissionSplitPercent}:{}),
         ...(hireDate ? { hireDate: new Date(hireDate).toISOString() } : {}),
       };
       if (editingAgent) { await updateAgent.mutateAsync({ id: editingAgent.id, data: payload }); }
-      else { await createAgent.mutateAsync(payload); }
+      else { await createAgent.mutateAsync({...payload,commissionSplitPercent}); }
     } catch { }
   };
 
