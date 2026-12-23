@@ -1,0 +1,16 @@
+{
+  "evidence": [
+    {
+      "http": "real authenticated routes + CSRF",
+      "bulk": 2,
+      "staleDependencyAtomic": true,
+      "replay": true,
+      "retainedLinks": true,
+      "restoreSameIds": true,
+      "noResume": true,
+      "roleDenials": 3,
+      "externalEffects": 0
+    }
+  ],
+  "externalCalls": 0
+}

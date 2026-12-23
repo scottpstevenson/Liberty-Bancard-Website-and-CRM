@@ -2117,7 +2117,7 @@ export default function Contacts() {
                                 <Archive className="w-4 h-4 mr-2" /> Archive
                               </DropdownMenuItem>
                             ))}
-                            {isManagerOrAdmin&&!isArchived&&<DropdownMenuItem data-testid={`menu-trash-contact-${contact.id}`} onSelect={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</DropdownMenuItem>}
+                            {isManagerOrAdmin&&!isArchived&&<DropdownMenuItem data-testid={`menu-trash-contact-${contact.id}`} onClick={e=>e.stopPropagation()} onSelect={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
