@@ -763,7 +763,7 @@ function SortableDealCard({
                     <Archive className="w-4 h-4 mr-2" /> Archive
                   </DropdownMenuItem>
                 )}
-                {!isDealArchived&&onTrash&&<DropdownMenuItem data-testid={`menu-trash-deal-${deal.id}`} onSelect={()=>onTrash(deal.id)}>Delete to Trash</DropdownMenuItem>}
+                {!isDealArchived&&onTrash&&<DropdownMenuItem data-testid={`menu-trash-deal-${deal.id}`} onClick={e=>e.stopPropagation()} onSelect={()=>onTrash(deal.id)}>Delete to Trash</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
