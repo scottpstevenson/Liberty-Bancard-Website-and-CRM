@@ -34,9 +34,11 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
   const recordClass = scope.recordClass ?? "production";
   const agent = scope.actor?.role === "agent";
   const owner = scope.actor?.email ?? "";
+  // An explicit staff-only exact-task read may follow the durable intake task
+  // link before orchestration is ready or has stamped its request receipt.
   const review = scope.intakeReviewTaskId && ["admin", "manager"].includes(scope.actor?.role ?? "")
     ? sql`(${tasks.id}=${scope.intakeReviewTaskId} AND ${tasks.source}=${STAFF_TEST_TASK_SOURCE} AND EXISTS
-        (SELECT 1 FROM intake_operations io WHERE io.ready AND io.task_id=${tasks.id} AND io.request_id IS NOT NULL))`
+        (SELECT 1 FROM intake_operations io WHERE io.task_id=${tasks.id}))`
     : sql`false`;
   const contactFilter = (alias: string) => sql`
     ${sql.raw(`${alias}.archived_at`)} IS NULL
