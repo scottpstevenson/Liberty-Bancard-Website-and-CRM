@@ -877,7 +877,7 @@ export function registerCampaignsRoutes(app: Express) {
       const { classifySequenceBucket, getSequenceWiringMap } = await import("../services/sequence-grouping");
       const sequences = await storage.getFollowUpSequences();
       const wiringMap = await getSequenceWiringMap(sequences.map(s => ({ name: s.name, triggerType: s.triggerType })));
-      const routes = await pool.query("SELECT sequence_id,bool_or(action_type='ghl_workflow') AS uses_ghl FROM sequence_steps GROUP BY sequence_id");
+      const routes = await pool.query("SELECT s.id AS sequence_id,coalesce(bool_or(step.action_type='ghl_workflow'),false) AS uses_ghl FROM follow_up_sequences s LEFT JOIN sequence_steps step ON step.sequence_id=s.id GROUP BY s.id");
       const crmOnly = new Set(routes.rows.filter(row=>row.uses_ghl===false).map(row=>Number(row.sequence_id)));
       const meta = sequences.map(s => ({
         id: s.id,

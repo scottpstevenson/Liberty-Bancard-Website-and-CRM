@@ -16,21 +16,34 @@ export async function readSequenceFacts(pool:Pick<Pool,'query'>,ids:number[],opt
     ORDER BY CASE WHEN lifecycle_state='current' THEN 0 ELSE 1 END,created_at DESC,id DESC LIMIT 1) v ON true
   WHERE s.id=ANY($1::int[])`,[ids]);
  const now=options.now??new Date(),probe=options.probe??readMembershipPolicy;
- const limit=Math.max(1,Math.min(2000,options.memberLimit??2000));
- const members=await pool.query(`SELECT id,sequence_id,status,current_step,next_action_at AT TIME ZONE 'UTC' AS next_action_at,
-   contact_id,created_at AT TIME ZONE 'UTC' AS created_at,website_admission_id,metadata
-   FROM sequence_enrollments WHERE sequence_id=ANY($1::int[]) AND status IN ('active','paused','held','blocked')
-   ORDER BY sequence_id,id LIMIT $2`,[ids,limit]);
+ // A list read never executes an unbounded series of dispatch-policy reads.
+ // Incomplete observations remain unknown; this does not reserve capacity.
+ const limit=Math.max(1,Math.min(64,options.memberLimit??64));
+ const members=await pool.query(`SELECT e.id,e.sequence_id,e.status,e.current_step,e.next_action_at AT TIME ZONE 'UTC' AS next_action_at,
+   e.contact_id,e.created_at AT TIME ZONE 'UTC' AS created_at,e.website_admission_id,e.metadata
+   FROM unnest($1::int[]) WITH ORDINALITY requested(sequence_id,ordinal)
+   CROSS JOIN LATERAL(SELECT * FROM sequence_enrollments e WHERE e.sequence_id=requested.sequence_id
+     AND e.status IN ('active','paused','held','blocked') ORDER BY e.id LIMIT $2) e
+   ORDER BY e.id,requested.ordinal LIMIT $3`,[[...new Set(ids)],Math.max(1,Math.ceil(limit/new Set(ids).size)),limit]);
+ const decisions=new Map<number,Awaited<ReturnType<typeof observeMembership>>>();
+ const sequences=new Map(result.rows.map(row=>[Number(row.id),row]));
+ let next=0;
+ await Promise.all(Array.from({length:Math.min(4,members.rows.length)},async()=>{
+  while(next<members.rows.length){
+   const raw=members.rows[next++],row=sequences.get(Number(raw.sequence_id));
+   if(!row)continue;
+   const member=readMember(raw);
+   decisions.set(Number(raw.id),await observeMembership(member,{id:row.id,status:row.configured_state,retiredAt:row.retired_at,triggerType:row.trigger_type,triggerConfig:row.trigger_config,sequenceFamily:row.sequence_family,eligibleConsentTiers:row.eligible_consent_tiers,lifecycleStagesAllowed:row.lifecycle_stages_allowed},now,probe));
+  }
+ }));
  const facts=new Map<number,any>();
  for(const row of result.rows){
   const observed=members.rows.filter(member=>member.sequence_id===row.id);
   const reasons:Record<string,number>={},lastObservedHolds:Record<string,number>={};
   let eligible=0,held=0,waiting=0,unknown=0;
   for(const raw of observed){
-   const member:ReadinessMember={id:raw.id,sequenceId:raw.sequence_id,status:raw.status,currentStep:raw.current_step??0,
-    nextActionAt:raw.next_action_at?new Date(raw.next_action_at).toISOString():null,contactId:raw.contact_id,
-    createdAt:raw.created_at?new Date(raw.created_at).toISOString():null,websiteAdmissionId:raw.website_admission_id??null,metadata:raw.metadata??{}};
-   const decision=await observeMembership(member,{id:row.id,status:row.configured_state,retiredAt:row.retired_at,triggerType:row.trigger_type,triggerConfig:row.trigger_config,sequenceFamily:row.sequence_family,eligibleConsentTiers:row.eligible_consent_tiers,lifecycleStagesAllowed:row.lifecycle_stages_allowed},now,probe);
+   const member=readMember(raw);
+   const decision=decisions.get(Number(raw.id))!;
    if(decision.state==='eligible')eligible++;else if(decision.state==='held')held++;else if(decision.state==='waiting')waiting++;else unknown++;
    if(decision.state==='held'||decision.state==='unknown')reasons[decision.reason]=(reasons[decision.reason]??0)+1;
    if(member.metadata._holdDeferredStep===member.currentStep&&typeof member.metadata._holdDeferredReason==='string'){
@@ -47,4 +60,10 @@ export async function readSequenceFacts(pool:Pick<Pool,'query'>,ids:number[],opt
   readinessPopulation:{total:row.candidate_memberships,observed:observed.length,complete}});
  }
  return facts;
+}
+
+function readMember(raw:any):ReadinessMember {
+ return {id:raw.id,sequenceId:raw.sequence_id,status:raw.status,currentStep:raw.current_step??0,
+  nextActionAt:raw.next_action_at?new Date(raw.next_action_at).toISOString():null,contactId:raw.contact_id,
+  createdAt:raw.created_at?new Date(raw.created_at).toISOString():null,websiteAdmissionId:raw.website_admission_id??null,metadata:raw.metadata??{}};
 }
