@@ -40,7 +40,7 @@ export async function readCompanyIdentity(actor:WorkActor,id:number){
   return {companyId:id,links,reviews,restrictedInventory:p.role==='agent',identityPolicy:'Companies are relationship workspaces. Business inventory IDs are independent. Reviewed workspace links do not rewrite canonical commercial mapping or grant business access.'};
  });
 }
-async function identitySnapshot(tx:RecordsTx,companyId:number,businessId:number){
+export async function identitySnapshot(tx:RecordsTx,companyId:number,businessId:number){
  const c=recordRows(await tx.execute(sql`SELECT id,legal_name,dba,edit_version,record_class FROM companies WHERE id=${companyId} FOR SHARE`))[0];
  const b=recordRows(await tx.execute(sql`SELECT id,canonical_name,city,state,website_domain,main_phone,record_class FROM businesses WHERE id=${businessId} FOR SHARE`))[0];
  if(!c||!b)throw new WorkCommandError('Identity unavailable',404);
@@ -59,6 +59,11 @@ export async function proposeCompanyIdentity(actor:WorkActor,input:{companyId:nu
 }
 export async function decideCompanyIdentity(actor:WorkActor,id:number,input:{expectedVersion:number;accept:boolean;relationship:'legal_entity'|'dba'|'location';reason:string;commandId:string}){
  return recordsCommand(actor,input.commandId,'company_identity_reviewed',[id,input],async tx=>{
+  return applyReviewedCompanyIdentity(tx,actor,id,input);
+ },true);
+}
+/** Shared transaction authority for single review and all-or-nothing migration batches. */
+export async function applyReviewedCompanyIdentity(tx:RecordsTx,actor:WorkActor,id:number,input:{expectedVersion:number;accept:boolean;relationship:'legal_entity'|'dba'|'location';reason:string;commandId:string}){
   const r=recordRows(await tx.execute(sql`SELECT * FROM crm_company_relationship_reviews WHERE id=${id} FOR UPDATE`))[0];
   if(!r)throw new WorkCommandError('Review unavailable',404);
   if(r.version!==input.expectedVersion||r.status!=='pending')throw new WorkCommandError('Review changed. Reload before deciding.',409);
@@ -76,7 +81,6 @@ export async function decideCompanyIdentity(actor:WorkActor,id:number,input:{exp
   }
   return recordRows(await tx.execute(sql`UPDATE crm_company_relationship_reviews SET status=${input.accept?'accepted':'rejected'},reason=${input.reason},
    reviewed_by=${actor.id},reviewed_at=now(),link_id=${linkId},version=version+1 WHERE id=${id} RETURNING *`))[0];
- },true);
 }
 /** Rollback changes only the exact reviewed link; subsequent company/business edits remain untouched. */
 export async function archiveCompanyIdentity(actor:WorkActor,id:number,expectedVersion:number,archive:boolean,commandId:string){

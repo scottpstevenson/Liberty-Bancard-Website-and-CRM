@@ -41,7 +41,7 @@ try:
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")
     print("PASS isolated schema and 0412–0419 applied twice", flush=True)
-    test_script="scripts/test-crm-qa-followup.ts" if "--qa-followup" in sys.argv[1:] else "scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
+    test_script="scripts/test-crm-records-completion.ts" if "--completion" in sys.argv[1:] else "scripts/test-crm-qa-followup.ts" if "--qa-followup" in sys.argv[1:] else "scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
     run([str(root / "node_modules/.bin/tsx"), test_script])
 finally:
     if started:
