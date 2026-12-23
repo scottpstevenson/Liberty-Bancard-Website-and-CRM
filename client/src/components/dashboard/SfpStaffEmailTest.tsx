@@ -16,6 +16,7 @@ interface TestStatus {
   authorization: { mailbox: string } | null;
   blockedBecause: string | null;
   outboundPause: { reasonCode: string; seedLease: { eligible: boolean } };
+  mailforgeRoute?: {host:string; port:number; tls:string} | null;
   deliveryRedirectActive: boolean;
   receipts: TestReceipt[];
 }
@@ -100,6 +101,8 @@ export function SfpStaffEmailTest() {
     for (const [packageKey,label] of [
       ["staff.mailforge.neutral","Mailforge · Neutral staff check"],
       ["staff.mailforge.direct","Mailforge · Trades Email 1 without tracking"],
+      ["staff.mailforge.direct23","Mailforge · Full Trades · direct links"],
+      ["staff.mailforge.short23","Mailforge · Short Trades · direct links"],
       ["staff.sendgrid.neutral","SendGrid · Neutral staff check"],
     ]) options.push({value:packageKey + ":1", label, packageKey, stepOrder:1});
   }
@@ -173,6 +176,9 @@ export function SfpStaffEmailTest() {
       </CardHeader>
       <CardContent className="space-y-5">
         {(status.isError || catalog.isError) && <p role="alert" className="text-sm text-destructive">The test controls couldn’t load. Refresh the test status.</p>}
+        {status.data && <p className="text-sm">Mailforge configuration · {status.data.mailforgeRoute
+          ? `${status.data.mailforgeRoute.host}:${status.data.mailforgeRoute.port} · ${status.data.mailforgeRoute.tls} · login matches sender`
+          : "Route unavailable"}</p>}
         {status.data?.deliveryRedirectActive && <p role="alert" className="text-sm">A delivery redirect is active. This test is blocked.</p>}
         {status.data && !status.data.outboundPause.seedLease.eligible && <p role="alert" className="text-sm">{testUnavailable}</p>}
         <form className="space-y-3" onSubmit={event => {
@@ -222,7 +228,7 @@ export function SfpStaffEmailTest() {
             <EmailPreviewContent subject={preview.subject} body={preview.html} showComplianceNotice={false} />
             <p className="text-xs text-muted-foreground">{preview.packageKey.startsWith("staff.") ?
                 "One message only. No open or click tracking, enrollment or follow-up. Check the receiving folder separately." :
-                "Sending adds signed open and click tracking, the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics."}</p>
+                "Sending adds click tracking only (no open pixel), the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics."}</p>
             {preview.unresolvedPlaceholders.length > 0 && <p role="alert" className="text-sm text-destructive">This template has unresolved fields. Choose another template.</p>}
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !canSend || Boolean(lastAttempt) || send.isError}

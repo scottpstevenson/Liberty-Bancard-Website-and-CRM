@@ -97,6 +97,7 @@ export async function readSeedStatus() {
   return {
     authorization: auth, blockedBecause: seedAuthorizationProblem(auth),
     outboundPause: pause,
+    mailforgeRoute: (await import("./smtp-email")).verifiedMailforgeRoute(),
     deliveryRedirectActive: Boolean(process.env.EMAIL_OVERRIDE_TO?.trim()),
     receipts,
   };
@@ -156,7 +157,8 @@ export function permitsStaffEnrollment(mailbox: string) {
   return onceHashes.has(hashSeedMailbox(mailbox));
 }
 
-const diagnosticKeys = new Set(["staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
+const pairedKeys = new Set(["staff.mailforge.direct23", "staff.mailforge.short23"]);
+const diagnosticKeys = new Set([...pairedKeys, "staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
 async function diagnosticGuard(auth: SeedAuthorization) {
   if (!permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
     throw new SeedTestError("STAFF_DIAGNOSTIC_MAILBOX_DENIED", 403);
@@ -176,10 +178,23 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
     const original = await buildSeedMessage(oncePackage, 1, auth);
     if (original.fromAddress.toLowerCase() !== "sales@meetlibertybancard.com")
       throw new SeedTestError("STAFF_DIAGNOSTIC_IDENTITY");
-    const direct = packageKey === "staff.mailforge.direct";
+    const paired = pairedKeys.has(packageKey);
+    if (paired && !(await import("./smtp-email")).verifiedMailforgeRoute())
+      throw new SeedTestError("STAFF_ROUTE_UNAVAILABLE");
+    const short = packageKey === "staff.mailforge.short23";
+    const direct = paired || packageKey === "staff.mailforge.direct";
     const fromAddress = packageKey === "staff.sendgrid.neutral" ? "support@libertybancard.com" : original.fromAddress;
-    const subject = direct ? original.subject : "Liberty staff mailbox check";
-    const html = direct ? original.html : "<p>Hi Matt,</p><p>This is a Liberty Bancard staff email to check delivery. No action is needed.</p>";
+    const subject = short ? "A quick statement review for your business" : direct ? original.subject : "Liberty staff mailbox check";
+    const html = short ? renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(
+      "Hi Seed,\n\nWhen you take a deposit or collect the final payment, how much goes to processing fees? Liberty Bancard can break down one statement for free and show you where you could save.",
+      1, SFP_FIRST_EMAIL_CTA_REVISION), sfpLaunchRenderContext(SEED_PREVIEW_RECIPIENT)) : direct ? original.html : "<p>Hi Matt,</p><p>This is a Liberty Bancard staff email to check delivery. No action is needed.</p>";
+    if (paired) {
+      const links = Array.from(html.matchAll(/href\s*=\s*["']([^"']+)["']/gi), m => m[1]);
+      const site = "https://libertybancard.com";
+      const required = [site + "/book", site + "/upload-statement"];
+      if (!required.every(url => links.includes(url)) || links.some(url => ![site, site + "/", ...required].includes(url)))
+        throw new SeedTestError("STAFF_DIRECT_LINKS_REQUIRED");
+    }
     if (/email-engagement\//i.test(html)) throw new SeedTestError("STAFF_DIAGNOSTIC_TRACKING");
     const previewHash = sha256(JSON.stringify([original.previewHash, packageKey, fromAddress, subject, html]));
     return { ...original, workerEligible: false, packageKey, subject, html, fromAddress, previewHash };

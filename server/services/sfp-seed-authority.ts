@@ -109,7 +109,7 @@ export async function verifySeedTransportCapability(
         return { ok:true, neutral:receipt.packageKey === "staff.sendgrid.neutral" ? "sendgrid" : "mailforge",
           complianceLoader: async () => ({ok:false, error:"STAFF_NEUTRAL_ONLY"}) };
       }
-      if (receipt.packageKey !== "staff.mailforge.direct") return {ok:false,error:"STAFF_DIAGNOSTIC_UNKNOWN"};
+      if (!(["staff.mailforge.direct","staff.mailforge.direct23","staff.mailforge.short23"].includes(receipt.packageKey))) return {ok:false,error:"STAFF_DIAGNOSTIC_UNKNOWN"};
     }
     const { getCommercialComplianceConfig } = await import("./can-spam-footer");
     const { generateSeedUnsubscribeToken } = await import("./unsubscribe-token");

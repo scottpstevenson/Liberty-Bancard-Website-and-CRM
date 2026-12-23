@@ -347,6 +347,28 @@ check((await seed.revokeSeedMailbox()).revoked && (await seed.readSeedStatus()).
 // The approved Mailforge identity must work through the same staff-only lease while every pause stays in place.
 const mailforgeAddress = "sales@meetlibertybancard.com";
 process.env.SFP_COLD_SMTP_FROM = mailforgeAddress;
+const smtpService = await import("../../server/services/smtp-email");
+const localMailer = (await import("nodemailer")).default;
+const fixtureTransport = localMailer.createTransport;
+const fixtureUser = process.env.SFP_COLD_SMTP_USER;
+const fixtureHost = process.env.SFP_COLD_SMTP_HOST;
+const assignedHost = "core.thecentralunity.com";
+check(!smtpService.verifiedMailforgeRoute(),"Reject wrong host");
+process.env.SFP_COLD_SMTP_HOST = assignedHost;
+check(!smtpService.verifiedMailforgeRoute(),"Reject mismatched login");
+process.env.SFP_COLD_SMTP_USER = mailforgeAddress;
+process.env.SFP_COLD_SMTP_PORT = "25";
+check(!smtpService.verifiedMailforgeRoute(),"Reject unsupported port");
+process.env.SFP_COLD_SMTP_PORT = "587";
+check(smtpService.verifiedMailforgeRoute()?.tls === "STARTTLS","Require STARTTLS on 587");
+process.env.SFP_COLD_SMTP_PORT = "465";
+localMailer.createTransport = ((options:any) => {
+  if(options.host !== assignedHost) return fixtureTransport(options);
+  assert.equal(options.auth.user,mailforgeAddress);
+  assert.equal(options.secure,true);
+  if(options.tls) assert.equal(options.tls.rejectUnauthorized,true);
+  return fixtureTransport({...options,host:fixtureHost,auth:{...options.auth,user:fixtureUser}});
+}) as typeof fixtureTransport;
 await seed.authorizeSeedMailbox({ mailbox, actorId: "cert" });
 const mailforgePreview = await seed.previewSeedSend({ packageKey, stepOrder: 1 });
 check(mailforgePreview.fromAddress === mailforgeAddress
@@ -403,7 +425,7 @@ check(savedSeed.recipient === mailbox && savedSeed.sender === mailforgeAddress &
 check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.content.html.includes("seed.")
   && !savedSeed.content.text.includes("CAN-SPAM-FOOTER") && savedSeed.content.text.includes("Unsubscribe: https://"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
-assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123" });
+assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123", route:{host:assignedHost,port:465,tls:"implicit TLS"} });
 const { recordEmailEngagement } = await import("../../server/services/email-engagement");
 check(!savedSeed.content.html.includes("/api/email-engagement/open/"), "SFP sends no open pixel");
 const clicks = [...savedSeed.content.html.matchAll(/click\/(seed[.][^/]+)\/([a-zA-Z0-9_-]+)/g)];
@@ -445,7 +467,7 @@ await seed.revokeSeedMailbox();
 const staff = process.env.SFP_CERT_STAFF_MAILBOX?.trim().toLowerCase();
 if (staff) {
   if (!seed.permitsStaffEnrollment(staff) || process.env.VG_PROVIDER_DENY_MODE !== "1"
-    || process.env.SMTP_HOST !== "127.0.0.1" || process.env.SFP_COLD_SMTP_HOST !== "smtp.cold.example.test")
+    || process.env.SMTP_HOST !== "127.0.0.1" || process.env.SFP_COLD_SMTP_HOST !== assignedHost || fixtureHost !== "smtp.cold.example.test")
     throw new Error("Staff certification requires approved identity and isolated SMTP fixtures");
   await setPause("paused");
   const baseline = await snapshot();
@@ -538,8 +560,21 @@ if (staff) {
     && d.header("X-SMTPAPI")?.includes("clicktrack"),"Route identities and tracking controls");
   check(captured.length===offset+3 && captured.slice(offset).every(x=>x.rcpt.length===1 && x.rcpt[0].includes(staff)) &&
     JSON.stringify(before)===JSON.stringify(await snapshot()),"Only three staff sends and no enrollment, cap or pause effects");
+  for (const variant of ["staff.mailforge.direct23","staff.mailforge.short23"]) {
+    await fresh();
+    const message = await checkVariant(variant);
+    const raw = parseMessage(captured[captured.length-1].data);
+    check(message.receipt.state==="sent" && !message.receipt.workerEnrollmentId,"Paired staff send only");
+    check(raw.all.includes("/book") && raw.all.includes("/upload-statement") && raw.all.includes("logo-blue.png")
+      && !raw.all.includes("email-engagement") && !!raw.header("List-Unsubscribe"),"Both direct links, branding and opt-out");
+    check(raw.all.includes("final payment") === variant.endsWith("short23"),"Distinct short version");
+    await fresh();
+    await expectError(()=>checkVariant(variant),"STAFF_DIAGNOSTIC_ALREADY_ATTEMPTED","No replay of paired test");
+  }
+  check(captured.length===offset+5 && JSON.stringify(before)===JSON.stringify(await snapshot()),"No additional sends or enrollment changes");
   await seed.revokeSeedMailbox();
 } else console.log("SKIP positive staff worker check without SFP_CERT_STAFF_MAILBOX");
+localMailer.createTransport=fixtureTransport;
 delete process.env.SFP_COLD_SMTP_FROM;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;
 

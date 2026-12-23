@@ -71,9 +71,18 @@ function readSfpColdSmtpConfig() {
   const user = process.env.SFP_COLD_SMTP_USER?.trim();
   const pass = process.env.SFP_COLD_SMTP_PASS;
   if (!host || !from || !user || !pass?.trim() || !/^\d{1,5}$/.test(rawPort) || port < 1 || port > 65535) return null;
+  if (from.toLowerCase() === "sales@meetlibertybancard.com" &&
+      (host.toLowerCase() !== "core.thecentralunity.com" || user.toLowerCase() !== from.toLowerCase()
+        || !["465", "587"].includes(rawPort))) return null;
   if (host.toLowerCase() === process.env.SMTP_HOST?.trim().toLowerCase() &&
       user.toLowerCase() === process.env.SMTP_USER?.trim().toLowerCase()) return null;
   return { host, port, user, pass, from };
+}
+
+export function verifiedMailforgeRoute() {
+  const config = readSfpColdSmtpConfig();
+  if (config?.from.toLowerCase() !== "sales@meetlibertybancard.com") return null;
+  return { host: config.host, port: config.port, tls: config.port === 465 ? "implicit TLS" : "STARTTLS" };
 }
 
 export function isSfpColdSmtpConfigured(): boolean {
@@ -455,11 +464,14 @@ async function _sendSmtpEmailInner(params: {
     return { success: false, error: prohibitErr.message };
   }
 
+  let route: ReturnType<typeof verifiedMailforgeRoute> = null;
   let transport: SmtpTransporter | null;
   if (useSfpColdTransport) {
     if (params.phase7Attempt) return { success: false, error: "CRO07_SENDGRID_FEEDBACK_REQUIRED", outcome: "unsent" };
     const config = readSfpColdSmtpConfig();
     if (!config) return { success: false, error: "SFP_COLD_SMTP_CONFIGURATION_REQUIRED", outcome: "unsent" };
+    if (process.env.EMAIL_OVERRIDE_TO?.trim()) return {success:false,error:"SFP_DELIVERY_OVERRIDE_ACTIVE",outcome:"unsent"};
+    route = verifiedMailforgeRoute();
     const allowedCategory = params.salesInbox ? params.category === "support" : params.category === "cold_outreach";
     if (!allowedCategory || fromAddress.toLowerCase() !== config.from.toLowerCase()
         || replyToAddress?.toLowerCase() !== config.from.toLowerCase()) {
@@ -470,6 +482,7 @@ async function _sendSmtpEmailInner(params: {
       port: config.port,
       secure: config.port === 465,
       requireTLS: config.port !== 465,
+      ...(route ? { tls: { servername: config.host, rejectUnauthorized: true, minVersion: "TLSv1.2" as const } } : {}),
       auth: { user: config.user, pass: config.pass },
       ...(params.salesInbox ? { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 } : {}),
       disableFileAccess: true,
@@ -548,7 +561,7 @@ async function _sendSmtpEmailInner(params: {
       ?? null;
     return {
       success: true, messageId: info.messageId, fromAddress, outcome: "sent",
-      ...(response ? { smtpReceipt: { response, queueId } } : {}),
+      ...(response ? { smtpReceipt: { response, queueId, ...(route ? {route} : {}) } } : {}),
     };
   } catch (err: any) {
     console.error(`[SMTP] Failed to send email to ${redactToken(params.to)}:`, err.message);
