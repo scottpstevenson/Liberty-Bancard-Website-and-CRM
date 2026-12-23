@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CommEvent {
+  visibility?:'Team'|'Restricted';
   review?: { references:string[]; taskId:number|null };
   id: number;
   contactId: number | null;
@@ -189,7 +190,7 @@ function EventRow({ event }: { event: CommEvent }) {
           data-testid={`comm-event-channel-${event.id}`}
         >
           {channelIcon(event.channel)}
-          {channelLabel(event.channel)}
+          {channelLabel(event.channel)} · {event.visibility??'Team'}
         </span>
 
         {/* Provider */}

@@ -1,3 +1,4 @@
+import {sentVisibilityFacts} from '../services/communications/message-visibility';
 import {sentReportContract,sentReportCsv,sentReceiptWork} from "@shared/sent-report-contract";
 import {sentEmailPopulation,sentEmailSummary,sentEmailPageWithTotals} from "../services/communications/sent-population";
 import { traceDelivery, type TraceTarget } from "../services/mailforge-diagnostics";
@@ -126,6 +127,7 @@ export function registerSentEmailRoutes(app: Express) {
           AND (l.sent_at IS NOT NULL OR l.status IN ('sent', 'delivered', 'bounced', 'failed', 'complained')
             OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
           ${ownerFilter}
+          AND (SELECT allowed FROM (${sentVisibilityFacts(sql`'sequence'::text`,sql`l.id`,actor.id??'')}) scope)
       `;
       const { rows } = await db.execute<TraceTarget & { content: SentEmailContent | null; smtpReceipt: SmtpAcceptanceReceipt | null }>(lookup);
       if (!rows.length) return res.status(404).json({ message: "Sent email could not be found." });

@@ -1,3 +1,4 @@
+import {assertInboxVisibility} from './communications/message-visibility';
 import {createHash} from "node:crypto";
 import {and,asc,eq,isNull,sql} from "drizzle-orm";
 import {z} from "zod";
@@ -75,6 +76,7 @@ export async function commandInboxWork(input:{
     if(!contact) throw unavailable();
     const [before]=await tx.select().from(inboxItems).where(eq(inboxItems.id,metadata.id)).for("update");
     if(!before || before.contactId!==contact.id || (input.fields.contactId!==undefined && input.fields.contactId!==contact.id)) throw unavailable();
+    await assertInboxVisibility(tx,input.sourceKey,actor.id);
     const dealId=input.fields.dealId===undefined?before.dealId:input.fields.dealId;
     const [deal]=dealId ? await tx.select().from(deals).where(and(eq(deals.id,dealId),
       eq(deals.contactId,contact.id),isNull(deals.archivedAt),eq(deals.recordClass,"production"),
