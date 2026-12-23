@@ -1,0 +1,59 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a9b2598af9f6c43d2765254ca8af1b70_http_fixture_29c2f1bf20fa43d09172252274005b74_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_d8672801ca3b4d85a29cc337db77f743
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:3883) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '8de6c07f-1184-4938-a5ca-48c3e82034c9',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":2,"idle":2,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":2,"idle":2,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":2,"idle":2,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:48:24.233Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.233Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:48:24.234Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:48:24.312Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.312Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":7,"waiting":0},"ts":"2026-12-23T19:48:24.313Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":8,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":1,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
+[
+  {
+    "id": "RM01",
+    "verdict": "PASS",
+    "evidence": "Manager trash, admin restore, real role/CSRF denial, actor-private receipt, stale refusal, exact submission/task/link unchanged."
+  },
+  {
+    "id": "RM02",
+    "verdict": "PASS",
+    "evidence": "Open queue and closed privacy receipt protected; eligible closed support and fulfillment round-trip through both management roles."
+  },
+  {
+    "id": "RM-company",
+    "verdict": "PASS",
+    "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+  },
+  {
+    "id": "RM-location",
+    "verdict": "PASS",
+    "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+  },
+  {
+    "id": "RM-EGRESS",
+    "verdict": "PASS",
+    "evidence": "Zero live or blocked provider calls; no provider original mutated."
+  }
+]
