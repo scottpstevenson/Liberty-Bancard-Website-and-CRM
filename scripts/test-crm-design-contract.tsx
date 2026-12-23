@@ -23,6 +23,7 @@ assert.ok(!showWorkspaceTabs("/dashboard/support-hub"));
 assert.ok(!showWorkspaceTabs("/dashboard/lead-ops"));
 assert.ok(!showWorkspaceTabs("/dashboard/companies/42"));
 assert.ok(showWorkspaceTabs("/dashboard/contacts-leads"));
+assert.ok(showWorkspaceTabs("/dashboard/tasks-appointments"),"Work renders its tabs in the shell");
 const taskAlias=legacyAliasUrl("/dashboard/tasks","?taskId=42&taskState=open&taskOwner=mine","#notes");
 assert.ok(taskAlias?.includes("taskId=42"));
 assert.equal(activeDestination("admin","/dashboard/tasks-appointments","tab=calendar").area,"Work");

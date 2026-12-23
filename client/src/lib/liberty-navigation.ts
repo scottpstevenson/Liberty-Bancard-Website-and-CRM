@@ -48,7 +48,7 @@ export function activeDestination(role:string,path:string,search:string){
 /** These hubs own their local tab row. Sibling tools remain in the workspace disclosure.
  * Keep this presentation policy separate from routing and authorization. */
 const localNavigationOwners = new Set([
-  "/dashboard/comms-hub", "/dashboard/tasks-appointments", "/dashboard/intake",
+  "/dashboard/comms-hub", "/dashboard/intake",
   "/dashboard/lead-ops", "/dashboard/outbound-center", "/dashboard/admin-hub",
   "/dashboard/reporting", "/dashboard/support-hub", "/dashboard/merchant-risk",
   "/dashboard/merchant-success", "/dashboard/referral-program", "/dashboard/content-hub",

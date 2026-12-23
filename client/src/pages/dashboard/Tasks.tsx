@@ -1,3 +1,4 @@
+import {HandoffInbox} from "@/components/crm/RecordHandoffs";
 import { useState, useEffect, useRef, Fragment, type ReactNode } from "react";
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
@@ -863,6 +864,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         }}
       /></div>
 
+      <HandoffInbox/>
       <UnassignedQueueBanner
         kind="task" summary={unassignedSummary} active={filterOwner === "unassigned"} canClaim={canClaim}
         overdueLabel="overdue"

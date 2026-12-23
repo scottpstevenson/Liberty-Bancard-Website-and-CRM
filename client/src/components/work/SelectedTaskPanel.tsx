@@ -1,3 +1,4 @@
+import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
 import { Link, useLocation, useSearch } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -198,6 +199,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
           </Link>
         ))}
       </div>
+      {["open","in_progress"].includes(task.authorityState??"")&&<OwnershipReviewRequest key={task.id+"."+task.authorityFence} taskId={task.id} expectedFence={task.authorityFence}/>}
       <TaskEvidenceSection taskId={task.id} workReturn={workReturn} />
       <div className="flex flex-wrap gap-2">
         {action && (
