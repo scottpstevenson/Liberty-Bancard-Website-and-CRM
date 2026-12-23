@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { isValidReturnUrl } from "../client/src/lib/crm-return-context";
 import { PUBLIC_INDUSTRIES } from "../shared/public-industries";
 import { getIndustryHtml } from "../server/ssr/industries";
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {Switch} from '../client/src/components/ui/switch';
+(globalThis as any).React=React;
 
 let checks = 0;
 const check = (value: unknown, label: string) => { assert.ok(value, label); checks++; console.log(`✓ ${label}`); };
@@ -46,7 +51,8 @@ check(/AbortController/.test(hook) && /generation/i.test(hook), "Picker aborts a
 // UI-01, UI-03, UI-05, UI-06.
 const contact = read("client/src/pages/dashboard/ContactDetail.tsx");
 check(/RetainedContactCore/.test(contact) && /protectedScope\(user\)/.test(contact) && /contact-section-loading/.test(contact), "Contact core is retained only for the same actor and contact");
-check(/today-next-actions/.test(read("client/src/pages/dashboard/Overview.tsx")), "Today has a Next actions worklist");
+const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/crm/DepartmentHome.tsx');
+check(/<PriorityWorkspace\b/.test(overview)&&priorities.includes('/api/home/priorities/summary')&&priorities.includes('home-priority-task-')&&priorities.includes('<th>Next action</th>'), "Home renders the current shared priority worklist and exact task links");
 const people = read("client/src/pages/dashboard/Contacts.tsx");
 check(/people-selected-filters/.test(people) && /people-quick-filters/.test(people), "People has selected chips and a filter drawer");
 check(/is-current-group/.test(read("client/src/components/crm/MerchantOperationsNav.tsx")), "Merchant Operations emphasizes the current group");
@@ -95,8 +101,18 @@ const statsBody = stats.slice(stats.indexOf('"/api/dashboard/stats"'));
 check(/readPipelineAnalytics/.test(statsBody) && !/limit:\s*500/.test(statsBody), "Dashboard stats use the canonical pipeline read and no capped 500-row sample");
 // D-V accessibility crawl repairs: controls that had no accessible name.
 check(/function contactLinkLabel/.test(people) && !/\{contact\.firstName\} \{contact\.lastName\}<\/a>/.test(people), "People contact links fall back to company, email or id when a record has no person name");
-check(/aria-label="Show archived contacts"/.test(people), "People Show Archived switch has an accessible name");
-check(["Show archived deals", "Hide empty stages", "Show unassigned deals only"].every(l => read("client/src/pages/dashboard/Pipeline.tsx").includes(`aria-label="${l}"`)), "Pipeline toggles have accessible names");
+function namedSwitch(source:string,id:string,label:string){
+ const sf=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let found=false;
+ const visit=(node:ts.Node)=>{
+  if((ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node))&&node.tagName.getText(sf)==='Switch'){
+   const props=Object.fromEntries(node.attributes.properties.filter(ts.isJsxAttribute).filter(a=>a.initializer&&ts.isStringLiteral(a.initializer)).map(a=>[a.name.getText(sf),(a.initializer as ts.StringLiteral).text]));
+   if(props['data-testid']===id){assert.equal(props['aria-label'],label);const html=renderToStaticMarkup(React.createElement(Switch,{'aria-label':props['aria-label'],checked:false}));assert.match(html,/role="switch"/);assert.ok(html.includes(`aria-label="${label}"`));found=true;}
+  }ts.forEachChild(node,visit);
+ };visit(sf);return found;
+}
+check(namedSwitch(people,'switch-show-archived-contacts','Include archived contacts and Trash'), "People retained-record switch renders its precise accessible name");
+const pipelineSource=read('client/src/pages/dashboard/Pipeline.tsx');
+check(namedSwitch(pipelineSource,'switch-show-archived-deals','Include archived opportunities and Trash')&&['Hide empty stages','Show unassigned deals only'].every(l=>pipelineSource.includes(`aria-label="${l}"`)), "Pipeline retained-record and scope toggles have accessible names");
 check(/aria-label=\{`Email \$\{partner\.email\}`\}/.test(read("client/src/pages/dashboard/PartnerReferralPipeline.tsx")), "Partner email icon link has an accessible name");
 check(/aria-label=\{`Archive source /.test(read("client/src/pages/dashboard/KnowledgeAdmin.tsx")), "Knowledge source archive icon button has an accessible name");
 const ssr = read("server/routes/ssr-routes.ts");
