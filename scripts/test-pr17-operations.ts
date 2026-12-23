@@ -6,6 +6,7 @@ applyCertificationProviderDenyBoundary({fatal:true});
 assert.equal(process.env.BACKGROUND_JOB_PROFILE,'off');
 const h=await stage3BHttpFixture(async app=>{
  (await import('../server/routes/imports')).registerImportsRoutes(app);
+ (await import('../server/routes/partner-orgs')).registerPartnerOrgsRoutes(app);
  (await import('../server/routes/lead-ops')).registerLeadOpsRoutes(app);
  (await import('../server/routes/tickets-tasks')).registerTicketsTasksRoutes(app);
  (await import('../server/routes/deals')).registerDealsRoutes(app);
@@ -104,6 +105,22 @@ try{
    const csv=await h.originalFetch(h.base+run.body.downloadUrl,{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(csv.status,200);const text=await csv.text();assert.ok(text.includes('coverageStart'));assert.ok(text.includes(coverage));assert.equal(text.trim().split('\n').slice(2).length,expected);
    const denied=role==='agent'?'other':'merchant';assert.equal((await h.request(denied,'GET',run.body.summaryUrl)).status,denied==='merchant'?403:404);
   }
+ }
+ if(selected==='29'){
+  const org=(await sql(`INSERT INTO partner_organizations(name,slug,status,commission_rate) VALUES('Named synthetic organization','pr17-synthetic','active',7) RETURNING id`))[0];
+  const foreign=(await sql(`INSERT INTO partner_organizations(name,slug,status) VALUES('Private foreign organization','pr17-foreign','active') RETURNING id`))[0];
+  const person=(await sql(`INSERT INTO partners(contact_name,email,company_name,status) VALUES('Named Partner','partner-pr17@example.test','Named synthetic organization','pending') RETURNING id`))[0];
+  await sql(`INSERT INTO crm_partner_workspace_links(org_id,partner_id,portal_visible,linked_by) VALUES($1,$2,false,$3)`,[org.id,person.id,h.userId('manager')]);
+  const c=(await sql(`INSERT INTO contacts(first_name,last_name,phone,company_name,partner_org_id,record_class) VALUES('Referred','Merchant','2025550197','Named merchant',$1,'production') RETURNING id`,[org.id]))[0];
+  await sql(`INSERT INTO deals(name,contact_id,partner_org_id,record_class,pipeline,stage,opportunity_type) VALUES('Named merchant opportunity',$1,$2,'production','sales','New Lead','merchant'),('Named recruitment opportunity',$1,$2,'production','partner_recruitment','New','partner_recruitment')`,[c.id,org.id]);
+  await sql(`INSERT INTO referrals(partner_id,contact_id,referred_name,referred_company,status,commission_amount) VALUES($1,$2,'Named merchant contact','Named merchant','pending','4.50')`,[person.id,c.id]);
+  await sql(`INSERT INTO agent_payouts(agent_user_id,partner_org_id,period_month,partner_share,status) VALUES($1,$2,'2026-11','12.30','paid'),($1,$3,'2026-11','999.99','pending')`,[h.userId('agent'),org.id,foreign.id]);
+  const staff=await h.request('manager','GET','/api/operations/partners/'+org.id+'/workspace');assert.equal(staff.status,200);assert.equal(staff.body.deals[0].name,'Named merchant opportunity');assert.equal(staff.body.recruitment[0].name,'Named recruitment opportunity');assert.equal(staff.body.referrals[0].merchantName,'Named merchant');assert.equal(staff.body.commission.items[0].amount,'12.30');assert.equal(staff.body.commission.currency,null);assert.equal(staff.body.commission.reconciledEarnings,null);assert.ok(!JSON.stringify(staff.body.commission).includes('999.99'));assert.ok(!JSON.stringify(staff.body.commission).includes(h.userId('agent')));
+  assert.equal((await h.request('agent','GET','/api/operations/partners/'+org.id+'/workspace')).status,403);
+  await sql(`INSERT INTO partner_org_users(partner_org_id,email,first_name,password_hash,status) VALUES($1,'member-pr17@example.test','Named member',$2,'active')`,[org.id,h.passwordHash]);
+  const login=await h.request('partner','POST','/api/partner-org/login',{email:'member-pr17@example.test',password:h.password,slug:'pr17-synthetic'},true);assert.equal(login.status,200,JSON.stringify(login.body));
+  const portal=await h.request('partner','GET','/api/partner-org/workspace');assert.equal(portal.status,200);assert.equal(portal.body.org.id,org.id);assert.equal(portal.body.people.length,0);assert.equal(portal.body.referrals.length,0);assert.equal(portal.body.commission.items[0].amount,'12.30');assert.ok(!JSON.stringify(portal.body).includes('999.99'));
+  await sql(`UPDATE partner_org_users SET status='disabled' WHERE email='member-pr17@example.test'`);assert.equal((await h.request('partner','GET','/api/partner-org/workspace')).status,401);
  }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}
