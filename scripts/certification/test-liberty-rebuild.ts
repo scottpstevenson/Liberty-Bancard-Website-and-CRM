@@ -117,6 +117,16 @@ try{
     assert.equal(libertyNavigation("manager").some(a=>a.items.some(item=>item.href===endpoint.replace("/api","/dashboard"))),false);
   }
   console.log("PASS admin-only reporting and privacy links, staff test linked through intake operations excluded");
+  const departmentUrl="/api/home/department-work/";
+  for(const department of ["Sales","Marketing","Finance","Operations","Executive"]){
+    const q=await read("manager",departmentUrl+department);
+    assert.equal(q.status,200,department+JSON.stringify(q.body));
+    assert.equal(q.body.department,department);
+    assert.ok(Array.isArray(q.body.items)&&q.body.items.length<=5);
+    assert.equal((await read("agent",departmentUrl+department)).status,403);
+  }
+  assert.equal((await read("admin",departmentUrl+"Unknown")).status,400);
+  console.log("PASS all five department work queries and rep denial");
   const supportRows=await Promise.all(Array.from({length:25},async()=> (await h.db.insert(inboundRequests).values({idempotencyKey:randomUUID(),occurrenceKey:randomUUID(),requestFingerprint:"a".repeat(64),sourceCategory:"website_form",sourceType:"support_form",sourceClass:"sales_request",callerScope:"test:"+h.prefix,actorType:"system",manifestVersion:"test",manifestHash:"a".repeat(64)} as never).returning())[0]));
   await one("update inbound_requests set attribution_refs=jsonb_build_object('businessName','Liberty internal QA') where id=$1",[supportRows[0].id]);
   assert.equal((await read("manager",queueUrl+"service")).body.total,24);

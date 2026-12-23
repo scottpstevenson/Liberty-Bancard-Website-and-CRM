@@ -1,3 +1,4 @@
+import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useMemo, useRef } from "react";
 import { useSearch, useLocation } from "wouter";
 import { selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
@@ -588,6 +589,7 @@ export default function ResidualRevenue() {
     queryKey: ["/api/residuals/imports"],
   });
 
+  const missingReview=useReviewTarget("reviewImport",activeTab==="reconcile"&&!importsError?imports:undefined,setSelectedImportId,()=>'[data-testid="card-review-panel"]');
   const { data: selectedImport, isLoading: selectedImportLoading, isError: selectedImportError, refetch: retrySelectedImport } = useQuery<ResidualImport | null>({
     queryKey: ["/api/residuals/imports", selectedImportId],
     queryFn: async (): Promise<ResidualImport | null> => {
@@ -1191,6 +1193,7 @@ export default function ResidualRevenue() {
         {/* ── IMPORT & RECONCILE TAB ─────────────────────────────────────── */}
 
         <TabsContent value="reconcile" className="space-y-6">
+          {missingReview&&<p role="status">That import is unavailable in this account.</p>}
           {selectedImportError && <CrmDataState state="unavailable" message="Selected import/reconciliation unavailable. No rows or confirmation state can be inferred." onRetry={()=>void retrySelectedImport()}/>}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Upload Panel */}

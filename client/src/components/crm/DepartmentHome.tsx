@@ -1,3 +1,4 @@
+import {DepartmentWork} from "./DepartmentWork";
 import {useEffect,useState} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
 import {buildAppointmentWindowHref,reportDrilldowns} from "@/lib/crm-destination-state";
@@ -77,6 +78,7 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
   const work=useCrmQuery<Priority[]>({queryKey:["/api/home/priorities"],refetchInterval:60000});
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
+      {["admin","manager"].includes(role)&&<DepartmentWork key={current} department={current}/>}
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.length?<p>No open tasks assigned to you.</p>:

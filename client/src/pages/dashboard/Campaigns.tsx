@@ -1,3 +1,4 @@
+import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useEffect } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
 import { useAuth } from "@/hooks/use-auth";
@@ -1128,6 +1129,10 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   };
   const ownershipCounts = { current: 0, historical: 0, other: 0 };
   if (catalogClassByCampaign) campaigns?.forEach((c) => { ownershipCounts[ownershipOf(c.id)]++; });
+  const missingReview=useReviewTarget("reviewCampaign",isError?undefined:campaigns,id=>{
+    setOwnershipFilter("all");
+    setExpandedId(id);
+  },id=>`[data-testid="card-campaign-${id}"]`);
   const shownCampaigns = !catalogClassByCampaign || ownershipFilter === "all"
     ? (campaigns ?? [])
     : (campaigns ?? []).filter((c) => ownershipOf(c.id) === ownershipFilter);
@@ -1457,6 +1462,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
           <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">No campaigns in this group.</p>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {missingReview&&<p role="status">That campaign is unavailable in this account.</p>}
           {shownCampaigns.map((campaign) => {
             const targetList = campaign.targetListId ? listMap.get(campaign.targetListId) : null;
             const isExpanded = expandedId === campaign.id;
