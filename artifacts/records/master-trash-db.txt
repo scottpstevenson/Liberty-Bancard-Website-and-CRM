@@ -1,0 +1,139 @@
+PASS isolated schema and 0412–0419 applied twice
+(node:2124) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS company private rep cannot archive master
+PASS company manager preview is eligible
+PASS company impact names retained original document
+PASS company stale graph changes nothing
+PASS company queued delivery blocks archive
+PASS company preview names scheduled message blocker
+PASS company blocks tasks pending work
+PASS company blocks sequence_enrollments pending work
+PASS company blocks workflow_runs pending work
+PASS company blocks deal_boarding_outbox pending work
+PASS company master archived locally
+PASS company lost-response retry preserves receipt
+PASS company archive changes no master fields, relationships, MIDs, balances, work or messages
+PASS company recoverable archive lists exact master ID
+PASS company recovery inventory does not widen private rep rights
+PASS Archived company absent from active scoped directory
+PASS Archived company stays visible in exact authorized retained scope
+PASS Archived company excluded from new relationship picker
+PASS Exact authorized company remains readable with archive label
+PASS Archive grants no company access to unrelated rep
+PASS Archived company protects existing versioned edit authority
+PASS company restore rechecks intervening master and financial facts
+PASS company restore retry preserves receipt
+PASS company restore preserves exact original rows and never resumes work
+PASS company restored master leaves archive
+PASS location private rep cannot archive master
+PASS location manager preview is eligible
+PASS location impact names retained original document
+PASS location stale graph changes nothing
+PASS location queued delivery blocks archive
+PASS location preview names scheduled message blocker
+PASS location blocks tasks pending work
+PASS location blocks sequence_enrollments pending work
+PASS location blocks workflow_runs pending work
+PASS location blocks deal_boarding_outbox pending work
+PASS location master archived locally
+PASS location lost-response retry preserves receipt
+PASS location archive changes no master fields, relationships, MIDs, balances, work or messages
+PASS location recoverable archive lists exact master ID
+PASS location recovery inventory does not widen private rep rights
+PASS Archived location excluded from relationship inventory picker
+PASS Retained relationship shows exact local location archive state
+PASS Archived location metadata requires restore
+PASS location restore rechecks intervening master and financial facts
+PASS location restore retry preserves receipt
+PASS location restore preserves exact original rows and never resumes work
+PASS location restored master leaves archive
+PASS company private rep cannot Delete to Trash
+PASS company Trash requires human review reason
+PASS company queued target blocks distinct Delete to Trash
+PASS company Trash names scheduled dependency
+PASS company blocked Trash cannot confirm
+PASS company Trash response-loss replay is identical
+PASS company Delete to Trash retains exact source graph
+PASS company stores distinct Trash with prior active
+PASS company Trash absent from separate archive
+PASS company private Trash inventory discloses exact recovery state
+PASS company unrelated rep cannot read Trash inventory
+PASS company private rep cannot restore master Trash
+PASS company Trash cannot bypass explicit recovery through Active
+PASS company Trash cannot bypass recovery through Archive
+PASS Trash excluded even from normal all-state Companies directory
+PASS Authorized exact company retains explicit Trash identity
+PASS Trashed company blocks existing editor
+PASS company restore preview resolves exact prior state
+PASS company restore after intervening financial edit requires fresh review
+PASS company Trash restore preserves intervening graph changes
+PASS company restores active without resuming anything
+PASS company restored master leaves Trash
+PASS company private rep cannot Delete to Trash
+PASS company Trash requires human review reason
+PASS company queued target blocks distinct Delete to Trash
+PASS company Trash names scheduled dependency
+PASS company blocked Trash cannot confirm
+PASS company Trash response-loss replay is identical
+PASS company Delete to Trash retains exact source graph
+PASS company stores distinct Trash with prior archived
+PASS company Trash absent from separate archive
+PASS company private Trash inventory discloses exact recovery state
+PASS company unrelated rep cannot read Trash inventory
+PASS company private rep cannot restore master Trash
+PASS company Trash cannot bypass explicit recovery through Active
+PASS company Trash cannot bypass recovery through Archive
+PASS Trash excluded even from normal all-state Companies directory
+PASS Authorized exact company retains explicit Trash identity
+PASS Trashed company blocks existing editor
+PASS company restore preview resolves exact prior state
+PASS company restore after intervening financial edit requires fresh review
+PASS company Trash restore preserves intervening graph changes
+PASS company restores archived without resuming anything
+PASS company restored master leaves Trash
+PASS location private rep cannot Delete to Trash
+PASS location Trash requires human review reason
+PASS location queued target blocks distinct Delete to Trash
+PASS location Trash names scheduled dependency
+PASS location blocked Trash cannot confirm
+PASS location Trash response-loss replay is identical
+PASS location Delete to Trash retains exact source graph
+PASS location stores distinct Trash with prior active
+PASS location Trash absent from separate archive
+PASS location private Trash inventory discloses exact recovery state
+PASS location unrelated rep cannot read Trash inventory
+PASS location private rep cannot restore master Trash
+PASS location Trash cannot bypass explicit recovery through Active
+PASS location Trash cannot bypass recovery through Archive
+PASS Trashed location blocks existing metadata editor
+PASS location restore preview resolves exact prior state
+PASS location restore after intervening financial edit requires fresh review
+PASS location Trash restore preserves intervening graph changes
+PASS location restores active without resuming anything
+PASS location restored master leaves Trash
+PASS location private rep cannot Delete to Trash
+PASS location Trash requires human review reason
+PASS location queued target blocks distinct Delete to Trash
+PASS location Trash names scheduled dependency
+PASS location blocked Trash cannot confirm
+PASS location Trash response-loss replay is identical
+PASS location Delete to Trash retains exact source graph
+PASS location stores distinct Trash with prior archived
+PASS location Trash absent from separate archive
+PASS location private Trash inventory discloses exact recovery state
+PASS location unrelated rep cannot read Trash inventory
+PASS location private rep cannot restore master Trash
+PASS location Trash cannot bypass explicit recovery through Active
+PASS location Trash cannot bypass recovery through Archive
+PASS Trashed location blocks existing metadata editor
+PASS location restore preview resolves exact prior state
+PASS location restore after intervening financial edit requires fresh review
+PASS location Trash restore preserves intervening graph changes
+PASS location restores archived without resuming anything
+PASS location restored master leaves Trash
+PASS Each distinct master Trash transition has one retained audit
+PASS Each master Trash restore has a separate retained audit
+PASS No provider calls
+PASS 134 targeted master-retention checks
+Synthetic fixture and logs retained at /tmp/lb-records-o61xqai4

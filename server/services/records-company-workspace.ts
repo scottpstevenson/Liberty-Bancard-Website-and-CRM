@@ -15,7 +15,7 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
   const people=sql`SELECT contacts.id FROM contacts JOIN contact_companies cc ON cc.contact_id=contacts.id
    WHERE cc.company_id=companies.id AND ${revenuePredicateSql(p,'contact',{recordClass:'production'})}`;
   const opportunities=sql`${revenuePredicateSql(p,'deal')} AND deals.company_id=companies.id`;
-  const filter=sql`${companyPredicate(p)} AND ${state==='all'?sql`TRUE`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
+  const filter=sql`${companyPredicate(p)} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
   const totals=recordRows(await tx.execute(sql`SELECT count(*)::int total FROM companies WHERE ${filter}`))[0];
   const items=recordRows(await tx.execute(sql`SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
    (SELECT concat_ws(' ',first_name,last_name) FROM users WHERE id=companies.created_by_user_id) AS "workspaceSteward",
