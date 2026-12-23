@@ -821,3 +821,10 @@ export function intakeDrawerSelection(search:string){
  if(['forms','applications','introductions'].includes(kind)?!uuid.test(id):!(/^[1-9]\d{0,9}$/.test(id)&&Number(id)<=2147483647))return null;
  return {kind,id};
 }
+
+/** Dedicated Finance workspace; financialUrl remains the compatible legacy alias codec. */
+export function financeWorkspaceUrl(search:string,hash="",child?:typeof financialViews[number]){
+ const url=new URL(financialUrl(search,hash,child),"https://crm.invalid");
+ url.pathname="/dashboard/finance";url.searchParams.delete("tab");
+ return url.pathname+url.search+url.hash;
+}

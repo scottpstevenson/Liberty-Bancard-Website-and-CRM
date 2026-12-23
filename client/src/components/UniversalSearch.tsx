@@ -258,15 +258,6 @@ export default function UniversalSearch() {
     }
   }
 
-  // Every server record label is short-lived; discard on focus changes or expiry.
-  useEffect(()=>{
-    if(!isOpen||!results.some(row=>row.type!=="tool"))return;
-    const expire=()=>{abortRef.current?.abort();setResults(rows=>rows.filter(r=>r.type==="tool"));setSelectedIndex(-1);setIsLoading(false);setIsOpen(false)};
-    const timer=window.setTimeout(expire,10000);
-    document.addEventListener("visibilitychange",expire);
-    window.addEventListener("focus",expire);
-    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",expire);window.removeEventListener("focus",expire)};
-  },[isOpen,results]);
   const grouped = results.reduce<Record<string, SearchResult[]>>((acc, item) => {
     if (!acc[item.type]) acc[item.type] = [];
     acc[item.type].push(item);

@@ -10090,5 +10090,17 @@
     "Access boundary": "ProtectedRoute: admin/manager",
     "Context or key": "Preserve recruitment pipeline and current object authority.",
     "Evidence": "App wrapper and registry aligned; runtime walkthrough separate"
+  },
+  {
+    "ID": "R-153",
+    "Kind": "Route",
+    "Label": "Finance",
+    "Original path or host": "/dashboard/finance",
+    "Destination": "Finance",
+    "Disposition": "Keep",
+    "Component or owner": "FinanceWorkspace",
+    "Access boundary": "ProtectedRoute: admin/manager",
+    "Context or key": "Revenue, forecasting and terminal ROI; explicit return to Reports.",
+    "Evidence": "Dedicated route with legacy Reporting financial redirect"
   }
 ]

@@ -28,6 +28,7 @@ try{
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  await run('scripts/migrate.ts',env);
  const mode=process.argv[2]??'services';
- if(!['services','browser','trash','route-access'].includes(mode))throw new Error('Use services or browser');
- await run(mode==='route-access'?'scripts/test-pr17-design-route-access.ts':mode==='trash'?'scripts/test-crm-trash-browser.ts':mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env,process.argv.slice(3));
+ if(mode==='built-review')for(const key of ['PR17_DESIGN_BUILD_SHA','PR17_DESIGN_BUILD_DIR'])if(process.env[key])env[key]=process.env[key];
+ if(!['services','browser','trash','route-access','built-review'].includes(mode))throw new Error('Use services or browser');
+ await run(mode==='built-review'?'scripts/test-pr17-built-design.ts':mode==='route-access'?'scripts/test-pr17-design-route-access.ts':mode==='trash'?'scripts/test-crm-trash-browser.ts':mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env,process.argv.slice(3));
 }finally{await admin.end();await redis?.stop();await cluster.stop()}

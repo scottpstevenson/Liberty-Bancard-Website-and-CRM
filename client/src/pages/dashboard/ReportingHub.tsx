@@ -1,6 +1,6 @@
 import {DepartmentMovementReport} from "@/components/crm/DepartmentMovementReport";
 import { GoogleOfflineConversionsPanel } from "@/components/GoogleOfflineConversionsPanel";
-import { useLocation, useSearch } from "wouter";
+import { Redirect, useLocation, useSearch } from "wouter";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Reporting from "./Reporting";
 import GrowthKPI from "./GrowthKPI";
@@ -8,8 +8,7 @@ import ConversionFunnel from "./ConversionFunnel";
 import WinLoss from "./WinLoss";
 import OutreachAnalytics from "./OutreachAnalytics";
 import OperationsReport from "./OperationsReport";
-import FinancialHub from "./FinancialHub";
-import { selectValue, safeParams, safeContextKeys, destinationUrl, financialViews,growthViews,funnelFilterKeys,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
+import { financeWorkspaceUrl, selectValue, safeParams, safeContextKeys, destinationUrl, financialViews,growthViews,funnelFilterKeys,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 
 const VALID_TABS = ["overview", "movement", "growth", "win-loss", "outreach-analytics", "operations", "financial"] as const;
@@ -44,15 +43,11 @@ export default function ReportingHub() {
       if (activeArea !== "sales") goTab("overview");
       return;
     }
+    if(area==="financial"){const params=new URLSearchParams(search);params.delete("tab");navigate(financeWorkspaceUrl(params.toString(),window.location.hash));return;}
     goTab(area === "outreach" ? "outreach-analytics" : area);
   };
 
-  if (tab==="financial") return (
-    <CrmPage className="space-y-4">
-      <CrmPageHeader title="Finance" />
-      <FinancialHub/>
-    </CrmPage>
-  );
+  if(tab==="financial")return <Redirect replace to={financeWorkspaceUrl(search,window.location.hash)}/>;
   return (
     <CrmPage className="space-y-5">
       <CrmPageHeader title="Reports" description="Business performance, outreach, operations and financial views in the same authorized scope." />

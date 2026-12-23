@@ -248,6 +248,7 @@ const SupportHub = lazy(() => import("@/pages/dashboard/SupportHub"));
 const CommsHub = lazy(() => import("@/pages/dashboard/CommsHub"));
 const SDRHub = lazy(() => import("@/pages/dashboard/SDRHub"));
 const DeliverabilityHub = lazy(() => import("@/pages/dashboard/DeliverabilityHub"));
+const FinanceWorkspace = lazy(() => import("@/pages/dashboard/FinanceWorkspace"));
 const FinancialHub = lazy(() => import("@/pages/dashboard/FinancialHub"));
 const SystemHealthHub = lazy(() => import("@/pages/dashboard/SystemHealthHub"));
 const SharedWork = lazy(() => import("@/components/crm/Collaboration"));
@@ -982,6 +983,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/deliverability-hub">
           <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
+        </Route>
+        <Route path="/dashboard/finance">
+          <ProtectedRoute component={FinanceWorkspace} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/financial-hub">
           <ProtectedRoute component={LegacyFinancialRedirect} allowedRoles={["admin", "manager"]} />
