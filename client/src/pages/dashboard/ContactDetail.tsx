@@ -1,3 +1,5 @@
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {companyOrigin} from "@/lib/company-return";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
@@ -1445,6 +1447,7 @@ function ContactDetailRecord() {
   });
   const detailAuthorized = Boolean(data?.contact && !error);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
+  const retentionStates=useRecoveryStates("contact",[contactId],isManagerOrAdmin&&!!data?.contact?.archivedAt);
   const coreKey = RetainedContactCore.key(protectedScope(user), contactId);
   // Only the projected core (contact + capability flags) is stored; section arrays, notes, deals, tickets and tasks never are.
   const coreStore = useRef(new RetainedContactCore<ContactCoreProjection<ContactDetailData["contact"], ContactDetailData["capabilities"]>>());
@@ -2663,6 +2666,8 @@ function ContactDetailRecord() {
           </div>
         </div>}
       </RecordHeader>
+      {isManagerOrAdmin&&<section className="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Contact retention"><span>{contact.archivedAt?retentionLabel(retentionStates[contactId]):"Local record actions"}</span><RecoveryActions record kind="contact" ids={[contactId]} operations={contact.archivedAt?["restore"]:["archive","trash"]}/></section>}
+
 
       <EmailComposer
         open={emailComposerOpen}

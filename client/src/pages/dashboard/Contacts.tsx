@@ -1,3 +1,5 @@
+import {useRecoveryReview} from "@/hooks/use-recovery-review";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
@@ -408,6 +410,7 @@ function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?:
 
 export default function Contacts() {
   const archiveReview=useArchiveReview();
+  const trashReview=useRecoveryReview("contact",n=>{refreshContactWork();toast({title:`${n} contacts changed locally`})});
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const { user } = useAuth();
@@ -556,6 +559,7 @@ export default function Contacts() {
     createdThisWeek: createdThisWeekOnly,
   });
   const contacts = contactsResult?.data;
+  const retentionStates=useRecoveryStates("contact",(contacts??[]).filter(c=>!!c.archivedAt).map(c=>c.id),isManagerOrAdmin);
 
   // Facets load separately — a slow/failing facet query never blocks contact rows.
   const facetsParams = {
@@ -892,7 +896,7 @@ export default function Contacts() {
 
   return (
     <CrmPage className={"space-y-3 liberty-people crm-domain-design"+(showTools?" show-tools":"")}>
-      {archiveReview.dialog}
+      {archiveReview.dialog}{trashReview.dialog}
       <CrmPageHeader title="Contacts" secondaryActions={<><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="contact" ids={[]} allowFilterSelection/>}</>}
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
@@ -1005,11 +1009,11 @@ export default function Contacts() {
             <Switch
               checked={showArchived}
               onCheckedChange={setShowArchived}
-              aria-label="Show archived contacts"
+              aria-label="Include archived contacts and Trash"
               data-testid="switch-show-archived-contacts"
             />
             <Label className="text-sm cursor-pointer" onClick={() => setShowArchived(!showArchived)}>
-              Show Archived
+              Include Archive / Trash
             </Label>
           </div>
           {/* #236 — Advanced filter toggle */}
@@ -1935,7 +1939,7 @@ export default function Contacts() {
                         )}
                         {isArchived && isManagerOrAdmin && (
                           <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-archived-contact-${contact.id}`}>
-                            <Archive className="w-3 h-3 mr-1" /> Archived
+                            <Archive className="w-3 h-3 mr-1" /> {retentionLabel(retentionStates[contact.id])}
                           </Badge>
                         )}
                       </div>
@@ -2056,7 +2060,7 @@ export default function Contacts() {
                       <div className="flex items-center justify-end gap-1" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
                         {isArchived && (
                           <Button variant="ghost" size="icon" aria-label="Restore contact"
-                            onClick={(e: React.MouseEvent) => { e.stopPropagation(); restoreContactMutation.mutate(contact.id); }}
+                            onClick={(e: React.MouseEvent) => { e.stopPropagation(); trashReview.review("restore",[contact.id]); }}
                             data-testid={`button-restore-contact-${contact.id}`}
                           >
                             <RotateCcw className="h-4 w-4" />
@@ -2103,7 +2107,7 @@ export default function Contacts() {
                               <BellOff className="w-4 h-4 mr-2" /> Snooze {(contact as any).nextAllowedContactDate ? "(active)" : ""}
                             </DropdownMenuItem>
                             {isManagerOrAdmin && (isArchived ? (
-                              <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); restoreContactMutation.mutate(contact.id); }} data-testid={`menu-restore-contact-${contact.id}`}>
+                              <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); trashReview.review("restore",[contact.id]); }} data-testid={`menu-restore-contact-${contact.id}`}>
                                 <RotateCcw className="w-4 h-4 mr-2" /> Restore
                               </DropdownMenuItem>
                             ) : (
@@ -2113,6 +2117,7 @@ export default function Contacts() {
                                 <Archive className="w-4 h-4 mr-2" /> Archive
                               </DropdownMenuItem>
                             ))}
+                            {isManagerOrAdmin&&!isArchived&&<DropdownMenuItem data-testid={`menu-trash-contact-${contact.id}`} onSelect={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>

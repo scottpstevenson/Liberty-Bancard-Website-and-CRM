@@ -103,3 +103,13 @@ export async function commitRecoverySelection(actor:WorkActor,b:{selectionId:str
   return receipt;
  });
 }
+
+/** Bounded, read-only state labels for retained records. Same management scope as recovery commands. */
+export async function readRecoveryStates(actor:WorkActor,kind:Kind,ids:number[]){
+ return db.transaction(async tx=>{
+  await operationsPrincipal(tx,actor,["admin","manager"]);
+  const list=sql.join([...new Set(ids)].map(id=>sql`${id}`),sql`,`);
+  const rows=(await tx.execute(kind==="contact"?sql`SELECT c.id,CASE WHEN c.archived_at IS NULL THEN 'active' ELSE coalesce(r.state,'archive') END state FROM contacts c LEFT JOIN crm_recovery_state r ON r.kind='contact' AND r.record_id=c.id WHERE c.id IN (${list}) AND c.record_class='production' AND NOT ${sql.raw(syntheticQaIdentitySql('c'))}`:sql`SELECT d.id,CASE WHEN d.archived_at IS NULL THEN 'active' ELSE coalesce(r.state,'archive') END state FROM deals d LEFT JOIN crm_recovery_state r ON r.kind='deal' AND r.record_id=d.id WHERE d.id IN (${list}) AND d.record_class='production' AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=d.contact_id AND (c.record_class<>'production' OR ${sql.raw(syntheticQaIdentitySql('c'))}))`)).rows;
+  return {states:Object.fromEntries(rows.map(r=>[String(r.id),r.state]))};
+ });
+}
