@@ -993,7 +993,7 @@ function Router() {
           <ProtectedRoute component={SharedWork} allowedRoles={["admin","manager","agent"]} />
         </Route>
         <Route path="/dashboard/trash">
-          <ProtectedRoute component={LocalArchive} allowedRoles={["admin","manager"]} />
+          <ProtectedRoute component={LocalArchive} allowedRoles={["admin","manager","agent"]} />
         </Route>
         <Route path="/dashboard/admin-hub">
           <ProtectedRoute component={AdminHub} allowedRoles={["admin", "manager"]} />

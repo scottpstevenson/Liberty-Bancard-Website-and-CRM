@@ -31,7 +31,7 @@ export function registerLocalArchive(app:Express){
         FROM archived a LEFT JOIN crm_recovery_state rs ON rs.kind=a.kind AND rs.record_id=a.id LEFT JOIN LATERAL (
           SELECT user_id FROM audit_logs WHERE entity_type=a.kind AND entity_id=a.id AND action=a.kind||'_archived'
           ORDER BY created_at DESC,id DESC LIMIT 1
-        ) actor ON TRUE LEFT JOIN users u ON u.id=actor.user_id
+        ) actor ON TRUE LEFT JOIN users u ON u.id=coalesce(rs.changed_by,actor.user_id)
         WHERE coalesce(rs.state,'archive')=$7 AND ($1='all' OR a.kind=$1) AND strpos(lower(concat_ws(' ',a.label,a.owner,a.id)),lower($2))>0
           AND strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.email)),lower($3))>0
           AND ($4::date IS NULL OR a.archived_at>=$4::date) AND ($5::date IS NULL OR a.archived_at<$5::date+1)

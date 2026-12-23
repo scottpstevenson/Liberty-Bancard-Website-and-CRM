@@ -51,7 +51,7 @@ import {staffTestSql} from "@shared/staff-test-label";
 import {formDepartmentSql,type Department} from "@shared/intake-departments";
 export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
  const filter = kind === "forms"
-  ? "WHERE source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
+  ? "WHERE NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=source.id AND removed.trashed_at IS NOT NULL) AND source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
   : kind === "merchants" ? "WHERE submitted" : "";
  const viewParam = kind === "forms" ? "$4" : "$3";
  const departmentFilter=kind==="forms"&&department?` AND (${formDepartmentSql})=$5`:"";

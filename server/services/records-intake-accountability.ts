@@ -30,6 +30,7 @@ export async function saveIntakeAccountability(actor:WorkActor,input:z.infer<typ
    if(!u)throw new WorkCommandError('An authorized intake reviewer must own and monitor this request',400);
   }
   const before=recordRows(await tx.execute(sql`SELECT * FROM crm_intake_accountability WHERE source_kind=${input.sourceKind} AND source_id=${input.sourceId} FOR UPDATE`))[0];
+  if(before?.trashed_at)throw new WorkCommandError("Restore the request from Trash before editing.",409);
   if((before?.version??0)!==input.expectedVersion)throw new WorkCommandError('Request accountability changed. Reload before saving.',409);
   if(Date.parse(input.responseDueAt)<new Date(source.received_at).getTime())throw new WorkCommandError('Response target cannot precede receipt',400);
   return recordRows(await tx.execute(sql`INSERT INTO crm_intake_accountability(source_kind,source_id,next_action,owner_id,escalation_owner_id,response_due_at,responded_at,waiting_reason,paused_at,closed_at,updated_by)

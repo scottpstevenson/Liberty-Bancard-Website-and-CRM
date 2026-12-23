@@ -17,6 +17,7 @@ import {serverError} from '../utils/server-error';
 import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
 import {readCompanyDirectory,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
 import {readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
+import {deletedRequests,changeRequestTrash,requestTrashCommand} from '../services/intake-trash';
 import {readIntakeAccountability,saveIntakeAccountability} from '../services/records-intake-accountability';
 import {searchRecordsStaff,readOwnershipQueue,requestOwnershipReview,readOwnershipReviews,decideOwnershipReview} from '../services/records-ownership-review';
 const id=(raw:unknown)=>z.coerce.number().pipe(localId).parse(raw);
@@ -86,6 +87,8 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   const b=z.object({memberId:z.string().min(1).max(200),revoke:z.boolean(),commandId:z.string().uuid()}).strict().parse(r.body);
   return shareWorkspaceView(actor(r),id(r.params.id),b.memberId,b.revoke,b.commandId);
  }));
+ app.get('/api/records/request-trash',isDashboardUser,wrap(r=>deletedRequests(actor(r),z.coerce.number().int().min(0).max(2147483647).parse(r.query.offset??0))));
+ app.post('/api/records/request-trash',isDashboardUser,wrap(r=>changeRequestTrash(actor(r),requestTrashCommand.parse(r.body))));
  app.get('/api/records/intake/:kind/:id/accountability',isDashboardUser,wrap(r=>readIntakeAccountability(actor(r),accountabilityCommand.shape.sourceKind.parse(r.params.kind),String(r.params.id))));
  app.post('/api/records/intake/accountability',isDashboardUser,wrap(r=>saveIntakeAccountability(actor(r),accountabilityCommand.parse(r.body))));
  app.get('/api/records/staff',isDashboardUser,wrap(r=>{

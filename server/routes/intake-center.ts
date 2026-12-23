@@ -46,7 +46,10 @@ export function registerIntakeCenterRoutes(app:Express){
   try {if((req.user as any).role!=='admin'&&req.params.kind==='forms'){
    const row=(await pool.query("SELECT source_class FROM inbound_requests WHERE id::text=$1",[req.params.id])).rows[0];
    if(row?.source_class==='privacy_request')return res.status(403).json({message:'Privacy-request correspondence is available only to administrators.'});
-  }next();}catch(e){serverError(res,e);}
+  }
+  if(req.params.kind==='forms'&&(await pool.query("SELECT 1 FROM crm_intake_accountability WHERE source_kind='forms' AND source_id=$1 AND trashed_at IS NOT NULL",[req.params.id])).rowCount)
+    return res.status(409).json({message:'Restore this request from Trash to open it.'});
+  next();}catch(e){serverError(res,e);}
  });
  app.get('/api/intake-center/triage/:kind',requireRole('admin','manager'),async(req,res)=>{
   const kind=z.enum(intakeKinds).safeParse(req.params.kind);

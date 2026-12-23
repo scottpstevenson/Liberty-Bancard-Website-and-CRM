@@ -166,6 +166,25 @@ try{
   assert.equal((await read("manager",taskUrl+"/evidence")).body.request.requestReceipt,request.id);
   assert.equal((await read("agent",taskUrl)).status,404);
   assert.equal((await read("agent",taskUrl+"/evidence")).status,404);
+  const removeUrl="/api/records/request-trash";
+  const removal={id:request.id,operation:"trash",version:1,commandId:randomUUID()};
+  const changeTrash=(role:string,body=removal)=>h.request(role,"POST",removeUrl,body);
+  assert.equal((await changeTrash("manager")).status,409);
+  await one("INSERT INTO crm_intake_accountability(source_kind,source_id,next_action,owner_id,escalation_owner_id,response_due_at,closed_at,updated_by) VALUES('forms',$1,'Resolved locally',$2,$2,now(),now(),$2)",[request.id,h.userId("manager")]);
+  assert.equal((await changeTrash("agent")).status,404);
+  assert.equal((await read("agent",removeUrl)).status,404);
+  const deletedRequest=await changeTrash("manager");
+  assert.equal(deletedRequest.status,200,JSON.stringify(deletedRequest.body));
+  assert.deepEqual((await changeTrash("manager")).body,deletedRequest.body);
+  assert.equal((await read("manager",removeUrl)).body.rows[0].id,request.id);
+  assert.equal((await read("manager","/api/intake-center/records/forms/"+request.id)).status,409);
+  const tests="/api/intake-center/triage/forms?view=tests";
+  assert.ok(!(await read("manager",tests)).body.some((r:any)=>r.id===request.id));
+  assert.equal((await changeTrash("manager",{...removal,operation:"restore",commandId:randomUUID()})).status,409);
+  assert.equal((await changeTrash("manager",{...removal,operation:"restore",version:2,commandId:randomUUID()})).status,200);
+  assert.ok((await read("manager",tests)).body.some((r:any)=>r.id===request.id));
+  assert.equal((await read("manager",taskUrl+"/evidence")).body.request.requestReceipt,request.id);
+  console.log("PASS closed request Trash, owner denial, replay, stale restore, preserved submission and task");
   const queueUrl="/api/intake-center/department?kind=forms&team=";
   assert.equal((await read("manager",queueUrl+"sales")).body.rows.some((row:any)=>row.id===request.id),false);
   for (const endpoint of ["/api/sequence-report","/api/data-requests"]) {
@@ -665,6 +684,15 @@ try{
             await b.waitFor(/Page 2 of 2/);
             const recovery=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,archived_at) values($1,$2,'sales','New Lead','production',now()) returning id",[contact.id,h.email("admin")]);
             await b.navigate("/dashboard/trash");
+            await b.waitFor(/No deleted records match/);
+            await b.screenshot("trash-desktop");
+            await b.click("[data-testid=trash-work]");
+            await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+            await new Promise(resolve=>setTimeout(resolve,900));
+            assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"));
+            await b.screenshot("trash-work-phone");
+            await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+            await b.navigate("/dashboard/trash?state=archive");
             await b.waitFor(/Restore/);
             for (const confirm of [false,true]) {
               await b.click('[data-testid="restore-deal-'+recovery.id+'"]');
