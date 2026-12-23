@@ -1,3 +1,4 @@
+import {processorCardMetadata,safeProcessorError} from "../shared/processor-card-metadata";
 /** Focused rendering and report-period checks; no browser, database or provider calls. */
 import assert from "node:assert/strict";
 import React from "react";
@@ -23,3 +24,9 @@ const result=rebuildMovementReport([{id:1,dealId:1,recordedAt:"2026-11-30T23:59:
 assert.equal(result.opening,0);assert.equal(result.entered.length,1);assert.equal(result.closing,1);assert.equal(result.reconciles,true);
 console.log("PASS merchant landing actions and reviewed status render; partner zero-rate, private summary empty states and no modeled earnings claims");
 console.log("PASS ET report boundaries, 23/25-hour DST days, invalid calendar dates, mixed ISO precision, duplicate events and exclusive closing edge");
+
+const {ProcessorCardMetadata}=await import("../client/src/components/crm/ProcessorCardMetadata");
+const provider=renderToStaticMarkup(<ProcessorCardMetadata metadata={processorCardMetadata("payarc")} lastSuccess="2026-12-01T12:00:00Z" lastError="2026-12-23T12:00:00Z"/>);
+for(const expected of ["Merchant Operations","Write applications; read status","server process","activation contract","Not used:"])assert.ok(provider.includes(expected),expected);
+assert.equal(processorCardMetadata("mock").owner,"Development");assert.ok(processorCardMetadata("unknown").direction.includes("Unknown"));assert.ok(!safeProcessorError("token=fixture-credential")!.includes("fixture-credential"));
+console.log("PASS LB30 provider purpose/owner/direction/freshness/recovery/unused IDs; mock scope and safe error text");

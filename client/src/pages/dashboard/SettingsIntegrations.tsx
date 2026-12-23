@@ -1,3 +1,5 @@
+import {ProcessorCardMetadata} from "@/components/crm/ProcessorCardMetadata";
+import {processorCardMetadata,type ProcessorCardMetadata as ProcessorMetadata} from "@shared/processor-card-metadata";
 import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -676,6 +678,7 @@ type ProcessorHealthState =
   | "held";
 
 interface AdapterStatus {
+  id?:string;metadata?:ProcessorMetadata;
   name: string;
   enabled: boolean;
   configured: boolean;
@@ -714,7 +717,7 @@ interface ProcessorAdaptersResponse {
 function ProcessorAdaptersTab() {
   const { toast } = useToast();
 
-  const { data, isLoading, refetch } = useQuery<ProcessorAdaptersResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<ProcessorAdaptersResponse>({
     queryKey: ["/api/admin/processor-adapters"],
   });
 
@@ -733,7 +736,7 @@ function ProcessorAdaptersTab() {
   const adapters = data?.adapters ?? [];
 
   function formatTimeAgo(dateStr: string | null): string {
-    if (!dateStr) return "Never";
+    if (!dateStr) return "Not observed in this process";
     const diff = Date.now() - new Date(dateStr).getTime();
     const mins = Math.floor(diff / 60000);
     if (mins < 1) return "Just now";
@@ -747,7 +750,7 @@ function ProcessorAdaptersTab() {
     <div className="space-y-4" data-testid="section-processor-adapters">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground flex-1">
-          All registered processor adapters and their live connectivity status. Add new processors by creating an adapter file and registering it — no changes to the boarding flow required.
+          Registered processor configuration and calls observed by this server process. Enabled, configured and successfully connected are separate states.
         </p>
         <Button
           size="sm"
@@ -764,7 +767,7 @@ function ProcessorAdaptersTab() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? <p role="alert">Processor status unavailable. <Button variant="outline" onClick={()=>refetch()}>Retry status</Button></p> : isLoading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
@@ -789,7 +792,7 @@ function ProcessorAdaptersTab() {
                     <div className="flex items-center gap-2">
                       <Cpu className="w-4 h-4 text-muted-foreground" />
                       <span className="font-medium text-sm">{adapter.name}</span>
-                    </div><p className="text-xs text-muted-foreground mt-1">Owner: Operations · Purpose: processor connectivity</p><details className="text-xs mt-1"><summary>Direction and recovery</summary><p>Read/write capabilities remain controlled by the adapter contract and existing authorization. Last success: {adapter.lastSuccessAt||"Unavailable"}. Last error: {adapter.lastErrorAt||"None recorded"}. For expired or drifted connections, have the connection owner review credentials and contract before retrying.</p></details>
+                    </div><ProcessorCardMetadata metadata={adapter.metadata??processorCardMetadata(adapter.id??"")} lastSuccess={adapter.lastSuccessAt} lastError={adapter.lastErrorAt}/>
                   </TableCell>
                   <TableCell>
                     {adapter.enabled
@@ -819,7 +822,7 @@ function ProcessorAdaptersTab() {
                   <TableCell className="text-sm">{adapter.callCount}</TableCell>
                   <TableCell>
                     <span className={`text-sm font-medium ${adapter.errorRate === 0 ? "text-green-600" : adapter.errorRate < 10 ? "text-yellow-600" : "text-red-600"}`}>
-                      {adapter.errorRate}%
+                      {adapter.callCount>0?`${adapter.errorRate}%`:"No calls observed"}
                     </span>
                   </TableCell>
                 </TableRow>

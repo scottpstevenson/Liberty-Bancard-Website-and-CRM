@@ -19,15 +19,16 @@ async function read(tx:OperationsTx,actor:WorkActor,q:DepartmentReportQuery){
   FROM crm_deal_movements m JOIN deals d ON d.id=m.deal_id WHERE ${sql.join(chunks,sql``)} AND m.recorded_at<${q.to}::timestamptz ORDER BY m.recorded_at,m.id`);
  const events=rows.rows.map(r=>({...r,id:Number(r.id),recordedAt:new Date(r.recordedAt as string).toISOString()})) as unknown as Movement[];
  const asOf=new Date().toISOString();
- return {...rebuildMovementReport(events,q),asOf,coverageStart:new Date(coverage.started_at as string).toISOString(),definition:{version:1,name:"Company opportunity movement",object:"deal",inclusions:"production, currently authorized records",exclusions:"test, archived at the measured instant, unavailable current records",ownerScope:u.role==="agent"?"currently owned":"staff",eventDate:"recorded transition time",source:"crm_deal_movements",...q},sampleSize:new Set(events.map(e=>e.dealId)).size};
+ return {...rebuildMovementReport(events,q),sourceRecordIds:[...new Set(events.map(e=>e.dealId))].sort((a,b)=>a-b),asOf,coverageStart:new Date(coverage.started_at as string).toISOString(),definition:{version:1,name:"Company opportunity movement",object:"deal",inclusions:"production, currently authorized records",exclusions:"test, archived at the measured instant, unavailable current records",ownerScope:u.role==="agent"?"currently owned":"staff",eventDate:"recorded transition time",source:"crm_deal_movements",...q},sampleSize:new Set(events.map(e=>e.dealId)).size};
 }
 export async function readDepartmentReport(actor:WorkActor,q:DepartmentReportQuery){return db.transaction(tx=>read(tx,actor,q),{isolationLevel:"repeatable read"});}
-export async function readRequestedReport(actor:WorkActor,id:string){
- return db.transaction(async tx=>{
+export async function readRequestedReport(actor:WorkActor,id:string,existingTx?:OperationsTx){
+ const execute=async(tx:OperationsTx)=>{
   const u=await operationsPrincipal(tx,actor);
   const row=(await tx.execute(sql`SELECT * FROM crm_report_requests WHERE id=${id}::uuid AND user_id=${u.id} FOR SHARE`)).rows[0];
   if(!row||row.account_version!==u.accountVersion)throw new WorkCommandError("The saved report's account access changed. Create a new request.",404);
   const {departmentReportQuery}=await import("@shared/department-report");
   return read(tx,actor,departmentReportQuery.parse(row.definition));
- },{isolationLevel:"repeatable read"});
+ };
+ return existingTx?execute(existingTx):db.transaction(execute,{isolationLevel:"repeatable read"});
 }

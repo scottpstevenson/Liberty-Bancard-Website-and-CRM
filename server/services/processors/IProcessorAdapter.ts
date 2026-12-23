@@ -1,3 +1,4 @@
+import type {ProcessorCardMetadata} from "@shared/processor-card-metadata";
 // ─── Processor Health State Enum ─────────────────────────────────────────────
 
 /**
@@ -242,6 +243,8 @@ export interface MerchantUpdateResult {
 // ─── Adapter Health Status ────────────────────────────────────────────────────
 
 export interface AdapterHealthStatus {
+  id:string;
+  metadata:ProcessorCardMetadata;
   name: string;
   enabled: boolean;
   configured: boolean;
