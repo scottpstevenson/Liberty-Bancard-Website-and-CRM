@@ -33,11 +33,17 @@
     "boundary": "Actual guarded source components, sessions and HTTP; bounded schema/minimal fixture CSS; no payout approval/payment. Synthetic account/ledger checkpoints explicit."
   },
   "pending": {
-    "pairedSuppression": "ENOSPC prevented recording runtime/log; no verdict; database stopped",
-    "bulk39": "Current authority/fixtures independently inspected, runtime re-execution waiting for scratch",
+    "pairedSuppression": "Resolved: independent two-recipient same-release case passed after scratch recovered",
+    "bulk39": "Resolved: independently executed32 frozen bulk/handoff/unlink checks passed at a39305f",
     "marketing": "Communications owns browser; independent confirmation pending delivered delta",
     "operations": "Home/underwriting/account/service source browser pending owner delta",
     "design13": "Source/assertions inspected; current independent execution waiting for scratch"
   },
-  "effects": "No live service/provider or production changes"
+  "effects": "No live service/provider or production changes",
+  "bulk39": {
+    "source": "a39305f",
+    "underlyingApplication": "b01b2a0",
+    "verdict": "PASS",
+    "log": "bulk-review-current.log"
+  }
 }
