@@ -1,3 +1,5 @@
+import {retainEditableCampaignStep} from '../services/communications/draft-step-trash';
+import {bindWorkActor as bindDraftStepActor} from '../services/work-item-command';
 import { readSequenceFacts } from "../services/communications/sequence-facts";
 import { assertCampaignTemplateSupported } from "../services/campaign-merge-fields";
 import type { Express, Request, Response } from "express";
@@ -542,14 +544,14 @@ export function registerCampaignsRoutes(app: Express) {
         if (campaign.status !== "draft") {
           throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
         }
-        await tx.delete(campaignSteps).where(eq(campaignSteps.id, stepId));
+        await retainEditableCampaignStep(tx,bindDraftStepActor(req.user),campaignId,stepId);
         await invalidateApprovalTx(tx, campaignId);
         return true;
       });
       if (!result) return res.status(404).json({ message: "Campaign not found" });
-      res.json({ message: "Step deleted" });
+      res.json({ message: "Step moved to Trash; restore is available in draft Trash." });
     } catch (err: any) {
-      if (err?.httpStatus) return res.status(err.httpStatus).json({ message: err.message });
+      if (err?.httpStatus || err?.status===409 || err?.status===404) return res.status(err.httpStatus??err.status).json({ message: err.message });
       serverError(res, err);
     }
   });
