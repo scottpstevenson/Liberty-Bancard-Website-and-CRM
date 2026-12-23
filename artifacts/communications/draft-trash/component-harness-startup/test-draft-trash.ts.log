@@ -1,0 +1,65 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a17d7f1990094556ac62ea1c2678d846_http_fixture_48400c4929d94acbbbd36cdac4635b63_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_c7b318983d83469dba5f0f44ea757137
+[CanonicalURL] Resolved: https://liberty.fixture.test (source: APP_URL)
+(node:4671) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '767dad51-2e92-4217-b56d-455972267dd8',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+PASS Current manager ownership and agent denial apply to preview/list/commands
+PASS Changed scheduled dependencies invalidate preview atomically
+{"event":"db:transaction_query","connectionId":"33fc301a-907d-47cd-a203-8e571afea146","backendId":4677,"backendIdSource":"protocol","protocolBackendId":4677,"checkoutId":"3964ffff-54f2-4dd8-a307-bf55d89c784f","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"1115ce49f3597c5b","queryKind":"query","executionMs":0.5578329999998459,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:49:39.687Z"}
+{"event":"db:connection_release","connectionId":"33fc301a-907d-47cd-a203-8e571afea146","backendId":4677,"backendIdSource":"protocol","protocolBackendId":4677,"checkoutId":"3964ffff-54f2-4dd8-a307-bf55d89c784f","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.012624999999843567,"executionMs":0.5578329999998459,"checkoutDurationMs":1.0524579999998878,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"1115ce49f3597c5b","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:49:39.687Z"}
+{"event":"db:transaction_query","connectionId":"23e8153a-28fd-4aa4-8ec4-f2bd664bc0f6","backendId":4685,"backendIdSource":"protocol","protocolBackendId":4685,"checkoutId":"75d0aa10-46bb-459a-9fb3-842693da020d","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"008e9588097159ab","queryKind":"query","executionMs":1.268333999999868,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:49:39.689Z"}
+{"event":"db:connection_release","connectionId":"23e8153a-28fd-4aa4-8ec4-f2bd664bc0f6","backendId":4685,"backendIdSource":"protocol","protocolBackendId":4685,"checkoutId":"75d0aa10-46bb-459a-9fb3-842693da020d","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.018084000000044398,"executionMs":1.268333999999868,"checkoutDurationMs":1.4378330000001824,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"008e9588097159ab","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:49:39.689Z"}
+{"event":"db:transaction_query","connectionId":"64f8561e-ac0e-4483-8885-35a306f0d502","backendId":4684,"backendIdSource":"protocol","protocolBackendId":4684,"checkoutId":"9fa24b0c-dd56-4ab4-9119-494ad744cd89","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"bd912646c6555a82","queryKind":"query","executionMs":1.5515829999999369,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.690Z"}
+{"event":"db:connection_release","connectionId":"64f8561e-ac0e-4483-8885-35a306f0d502","backendId":4684,"backendIdSource":"protocol","protocolBackendId":4684,"checkoutId":"9fa24b0c-dd56-4ab4-9119-494ad744cd89","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.022584000000051674,"executionMs":1.5515829999999369,"checkoutDurationMs":1.6240419999999176,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"bd912646c6555a82","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.690Z"}
+{"event":"db:transaction_query","connectionId":"7bff003b-7f87-45e3-9ba5-19cd24d50fd3","backendId":4686,"backendIdSource":"protocol","protocolBackendId":4686,"checkoutId":"f26c2de9-b1d7-46f0-af90-2eb34c574f6b","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"2a0d7bd361e86e53","queryKind":"query","executionMs":2.75974999999994,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.695Z"}
+{"event":"db:connection_release","connectionId":"7bff003b-7f87-45e3-9ba5-19cd24d50fd3","backendId":4686,"backendIdSource":"protocol","protocolBackendId":4686,"checkoutId":"f26c2de9-b1d7-46f0-af90-2eb34c574f6b","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":1.6394159999999829,"executionMs":2.75974999999994,"checkoutDurationMs":3.0050830000000133,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"2a0d7bd361e86e53","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.695Z"}
+{"event":"db:transaction_query","connectionId":"e5c6ada8-7132-4f5f-b85c-63a098c496df","backendId":4687,"backendIdSource":"protocol","protocolBackendId":4687,"checkoutId":"f1848703-45bd-46b5-85f5-80461703b874","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"1ab60246e18d2510","queryKind":"query","executionMs":2.5135830000001533,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.700Z"}
+{"event":"db:connection_release","connectionId":"e5c6ada8-7132-4f5f-b85c-63a098c496df","backendId":4687,"backendIdSource":"protocol","protocolBackendId":4687,"checkoutId":"f1848703-45bd-46b5-85f5-80461703b874","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":1.9497080000001006,"executionMs":2.5135830000001533,"checkoutDurationMs":2.7262500000001637,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"1ab60246e18d2510","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.700Z"}
+PASS Response-loss retry commits once; original rows retained, approval invalidated, pending message cancelled; DB guards block generic activation, cascade/step delete and stale dispatch
+{"event":"db:transaction_query","connectionId":"da76f608-f163-4375-8da8-f474bbb4c9aa","backendId":4688,"backendIdSource":"protocol","protocolBackendId":4688,"checkoutId":"88f811fa-ab4f-410a-9d84-cdefa1ffc0ba","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"2ab4f39d3ea24b84","queryKind":"query","executionMs":0.805667000000085,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:49:39.718Z"}
+{"event":"db:connection_release","connectionId":"da76f608-f163-4375-8da8-f474bbb4c9aa","backendId":4688,"backendIdSource":"protocol","protocolBackendId":4688,"checkoutId":"88f811fa-ab4f-410a-9d84-cdefa1ffc0ba","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.006583000000091488,"executionMs":0.805667000000085,"checkoutDurationMs":0.8689159999998992,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"2ab4f39d3ea24b84","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:49:39.718Z"}
+PASS Restore returns campaign to unapproved draft; old queued work remains permanently held
+{"event":"db:transaction_query","connectionId":"804eb6a3-cd2f-4148-b75b-28025f6f2a31","backendId":4689,"backendIdSource":"protocol","protocolBackendId":4689,"checkoutId":"00b3ae4a-a9eb-4715-9299-b0479584b568","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"bd912646c6555a82","queryKind":"query","executionMs":0.5053749999999582,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.721Z"}
+{"event":"db:connection_release","connectionId":"804eb6a3-cd2f-4148-b75b-28025f6f2a31","backendId":4689,"backendIdSource":"protocol","protocolBackendId":4689,"checkoutId":"00b3ae4a-a9eb-4715-9299-b0479584b568","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.008709000000180822,"executionMs":0.5053749999999582,"checkoutDurationMs":0.6017919999999322,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"bd912646c6555a82","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:49:39.721Z"}
+PASS Ordinary editable-step DELETE requires retained full snapshot; foreign manager refused; undo restores original ID/body/order, invalidates approval and replays once
+{"event":"db:transaction_query","connectionId":"ae8d9104-c6d7-4b7a-9ac9-e37e817438a4","backendId":4691,"backendIdSource":"protocol","protocolBackendId":4691,"checkoutId":"a7f435e1-a263-457c-8f1c-b5895c98542c","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"89e49787ae1884c8","queryKind":"query","executionMs":1.6820829999999205,"sqlState":"23502","transactionOpen":false,"failure":{"causes":[{"sqlState":"23502","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:49:39.763Z"}
+{"event":"db:connection_release","connectionId":"ae8d9104-c6d7-4b7a-9ac9-e37e817438a4","backendId":4691,"backendIdSource":"protocol","protocolBackendId":4691,"checkoutId":"a7f435e1-a263-457c-8f1c-b5895c98542c","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.007249999999885404,"executionMs":1.6820829999999205,"checkoutDurationMs":1.7305410000001302,"transactionOpen":false,"sqlState":"23502","lastQuery":{"queryHash":"89e49787ae1884c8","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:49:39.763Z"}
+/private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45
+    Error.captureStackTrace(err)
+          ^
+
+error: null value in column "phone" of relation "contacts" violates not-null constraint
+    at /private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async q (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/test-draft-trash.ts:9:44)
+    at async one (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/test-draft-trash.ts:10:45)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/test-draft-trash.ts:58:16) {
+  length: 1129,
+  severity: 'ERROR',
+  code: '23502',
+  detail: 'Failing row contains (1, Synthetic, Recipient, trash@fixture.test, null, null, null, null, null, null, null, null, f, f, null, null, f, f, f, null, null, null, null, null, null, null, null, null, null, New, null, 0, 0, 0, 0, 0, null, null, null, null, null, null, null, 1, null, null, null, null, 0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2026-12-23 19:49:39.761864, 2026-12-23 19:49:39.761864, null, null, null, null, f, null, null, unvalidated, null, null, f, 0, unknown, active, null, 100, 0, f, null, cold_no_consent, prospect, null, null, null, null, null, null, null, null, null, f, null, null, null, null, null, null, null, null, null, null, null, null, null, unknown, unknown, not_collected, active, null, null, active, null, none, null, null, none, null, null, null, f, null, [], null, [], null, null, null, null, null, PROSPECT, null, null, null, unknown, 0, null, null, null, null, 1).',
+  hint: undefined,
+  position: undefined,
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: 'public',
+  table: 'contacts',
+  column: 'phone',
+  dataType: undefined,
+  constraint: undefined,
+  file: 'execMain.c',
+  line: '2063',
+  routine: 'ExecConstraints'
+}
+
+Node.js v22.23.2
