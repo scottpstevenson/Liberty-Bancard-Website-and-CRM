@@ -1,3 +1,5 @@
+import {previewPartnerOrgRetention,changePartnerOrgRetention} from "../services/partner-org-retention";
+import {bindWorkActor} from "../services/work-item-command";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -66,7 +68,8 @@ export function registerPartnerOrgsRoutes(app: Express) {
     if (!session?.partnerOrgUserId) return next();
     try {
       const user = await storage.getPartnerOrgUser(session.partnerOrgUserId);
-      if (!user || user.status !== "active" || session.partnerOrgSessionVersion !== user.sessionVersion) {
+      const org=user?await storage.getPartnerOrg(user.partnerOrgId):null;
+      if (!user || user.status !== "active" || session.partnerOrgSessionVersion !== user.sessionVersion || !org || org.status!=="active" || session.partnerOrgArchiveVersion!==org.archiveVersion) {
         return req.session.destroy(() => next());
       }
       return next();
@@ -516,6 +519,7 @@ export function registerPartnerOrgsRoutes(app: Express) {
 
       (req.session as any).partnerOrgUserId = user.id;
       (req.session as any).partnerOrgId = org.id;
+      (req.session as any).partnerOrgArchiveVersion=org.archiveVersion;
       (req.session as any).partnerOrgSlug = org.slug;
        (req.session as any).partnerOrgSessionVersion = user.sessionVersion;
 
@@ -763,12 +767,14 @@ export function registerPartnerOrgsRoutes(app: Express) {
       return res.status(403).json({ message: "Admin only." });
     }
     try {
-      const updates = req.body;
+      const updates = insertPartnerOrgSchema.partial().extend({status:z.enum(["active","inactive","pending"]).optional()}).strict().parse(req.body);
       const org = await storage.updatePartnerOrg(Number(req.params.id), updates);
       if (!org) return res.status(404).json({ message: "Not found." });
       res.json(org);
     } catch (err: any) {
-      res.status(400).json({ message: err.message });
+      if(err?.status===409)return res.status(409).json({message:err.message});
+      if(err instanceof z.ZodError)return res.status(400).json({message:"Review the organization fields before saving."});
+      serverError(res,err);
     }
   });
 
@@ -822,18 +828,16 @@ export function registerPartnerOrgsRoutes(app: Express) {
     }
   });
 
-  // ── Admin: delete partner org ───────────────────────────────────────────────
-  app.delete("/api/partner-orgs/:id", isAuthenticated, async (req, res) => {
-    if ((req.user as any)?.role !== "admin") {
-      return res.status(403).json({ message: "Admin only." });
-    }
-    try {
-      await storage.deletePartnerOrg(Number(req.params.id));
-      res.json({ message: "Deleted." });
-    } catch (err: any) {
-      res.status(400).json({ message: err.message });
-    }
+  const retentionBody=z.object({action:z.enum(['archive','restore']),fingerprint:z.string().length(64),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid(),confirmed:z.literal(true),expectedActorId:z.string().optional(),expectedAccountVersion:z.number().int().positive().optional()}).strict();
+  const retentionError=(res:any,error:any)=>error instanceof z.ZodError?res.status(400).json({message:'Review the organization impact and provide a reason before confirming.'}):error?.status?res.status(error.status).json({message:error.message}):serverError(res,error);
+  app.get('/api/partner-orgs/:id/retention-preview',isAuthenticated,async(req,res)=>{
+    try{res.set('Cache-Control','no-store').json(await previewPartnerOrgRetention(bindWorkActor(req.user),z.coerce.number().int().positive().parse(req.params.id),z.enum(['archive','restore']).parse(req.query.action)))}catch(error){retentionError(res,error)}
   });
+  for(const action of ['archive','restore'] as const){
+    const handler=async(req:any,res:any)=>{try{const b=retentionBody.parse(req.body);if(b.action!==action)return res.status(400).json({message:'Review one organization action at a time.'});res.json(await changePartnerOrgRetention(bindWorkActor(req.user,b.expectedActorId,b.expectedAccountVersion),z.coerce.number().int().positive().parse(req.params.id),b))}catch(error){retentionError(res,error)}};
+    if(action==='archive')app.delete('/api/partner-orgs/:id',isAuthenticated,handler);
+    else app.post('/api/partner-orgs/:id/restore',isAuthenticated,handler);
+  }
 
   // ── Admin: get partner org users ────────────────────────────────────────────
   app.get("/api/partner-orgs/:id/users", isAuthenticated, async (req, res) => {

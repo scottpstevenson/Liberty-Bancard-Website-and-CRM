@@ -23,3 +23,11 @@ Status: implemented; focused checks passed.
 Confirmed that each action cleared the list and a ten-second timer refetched it. Replaced manual data/polling state with the actor-scoped query cache. Same-scope rows remain mounted during refresh; an authorization denial hides them. Action completion restores the focused control or its named grant heading. Reopen/focus refetch remains enabled. Before: the mounted action regression lost the task while its refresh was held. After: four behavioral checks passed for retained rows, pending focus, refreshed task state and returned focus.
 
 Status: implemented; focused checks passed.
+
+## 20 — Partner organization archive
+
+Confirmed an unaudited hard-delete route with raw database errors. Replaced it with admin-only named dependency preview and fingerprinted/replay-safe archive/restore. Migration 0448 retains original status and a portal session generation. Members, referrals, opportunities, proposals and payout rows are named and retained. Archived organizations reject generic editing; sessions from before archive stay invalid after restore. The UI now uses a reviewed Archive/Restore dialog instead of irreversible-delete confirmation. The old storage delete helper refuses direct deletion.
+
+Before: versionless/unreviewed DELETE returned 200 rather than the required 400. After: fourteen real HTTP/PostgreSQL assertions passed, including stale dependency refusal, exact retained member, replay, restore, admin boundary and archived-edit denial; six mounted UI assertions passed, including mandatory reason and stable command retry. Nine changed modules transpiled without syntax diagnostics. No tracked runtime dumps were added.
+
+Status: implemented; focused checks passed. No permanent-delete functionality is claimed here.

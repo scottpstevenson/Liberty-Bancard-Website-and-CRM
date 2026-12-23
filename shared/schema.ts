@@ -6916,6 +6916,9 @@ export type InsertVirtualTerminalTransaction = z.infer<typeof insertVirtualTermi
 
 // ── Sub-ISO White-Label Partner Organizations ─────────────────────────────────
 export const partnerOrganizations = pgTable("partner_organizations", {
+  archivedAt: timestamp("archived_at",{withTimezone:true}),
+  archivePriorStatus:text("archive_prior_status"),
+  archiveVersion:integer("archive_version").notNull().default(1),
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
@@ -6935,6 +6938,7 @@ export const partnerOrganizations = pgTable("partner_organizations", {
 ]);
 
 export const insertPartnerOrgSchema = createInsertSchema(partnerOrganizations).omit({
+  archivedAt:true,archivePriorStatus:true,archiveVersion:true,
   id: true,
   createdAt: true,
   updatedAt: true,
