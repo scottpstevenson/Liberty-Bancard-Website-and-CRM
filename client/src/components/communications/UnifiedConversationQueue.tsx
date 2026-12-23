@@ -1,12 +1,12 @@
 import {MailboxReadStatus} from './MailboxReadStatus';
 import {ConversationSourceFilters,useConversationSourceFilters} from './ConversationSourceFilters';
-import {conversationFilterParams,type ConversationFilter} from '@/lib/conversation-source-filter';
+import {type ConversationFilter} from '@/lib/conversation-source-filter';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { useCrmInfiniteQuery } from '@/hooks/use-crm-infinite-query';
 import { useAuth } from '@/hooks/use-auth';
 import { apiRequest } from '@/lib/queryClient';
-import { decodeQueuePage,mergeQueuePages,queueReadState,type QueueMailbox,type QueuePage } from '@/lib/communication-queue';
+import { queueMailboxParams,decodeQueuePage,mergeQueuePages,queueReadState,type QueueMailbox,type QueuePage } from '@/lib/communication-queue';
 import { SCOTT_GMAIL_ADDRESS } from '@shared/scott-gmail';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,10 +16,8 @@ function useMailbox(mailbox:QueueMailbox,enabled:boolean,q:string,work?:Conversa
   return useCrmInfiniteQuery<QueuePage>({
     queryKey:['communication-queue',mailbox,q,work,unread],enabled,initialPageParam:null as string|null,
     queryFn:async({pageParam,signal})=>{
-      const params=new URLSearchParams();
+      const params=queueMailboxParams(mailbox,q,unread,work,pageParam?String(pageParam):null);
       const path=mailbox==='crm'?'/api/inbox/items':`/api/inbox/${mailbox==='gmail'?'scott-gmail':'sales'}`;
-      if(mailbox==='crm'){params.set('limit','60');params.set('channel','all');params.set('filter',unread?'unread':'all');if(q)params.set('q',q);if(work)for(const [key,value] of conversationFilterParams(work))params.set(key,value);if(pageParam)params.set('cursor',String(pageParam));}
-      else {params.set(mailbox==='gmail'?'q':'search',q);if(pageParam)params.set(mailbox==='gmail'?'page':'before',String(pageParam));}
       return decodeQueuePage(mailbox,await(await apiRequest('GET',`${path}?${params}`,undefined,undefined,signal)).json());
     },getNextPageParam:page=>page.next??undefined,staleTime:30000,
   });

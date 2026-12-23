@@ -1,3 +1,4 @@
+import {conversationFilterParams,type ConversationFilter} from './conversation-source-filter';
 import { z } from 'zod';
 export type QueueMailbox='crm'|'gmail'|'sales';
 export interface QueueRow {key:string;nativeId:string;mailbox:QueueMailbox;channel:string;subject:string;
@@ -43,4 +44,11 @@ export function queueReadState(input:{loading:boolean;failed:boolean;denied:bool
 function oldestCheckpoint(values:Array<string|null>):string|null {
  if(!values.length||values.some(value=>!value||!Number.isFinite(Date.parse(value))))return null;
  return values.reduce((oldest,value)=>Date.parse(value!)<Date.parse(oldest!)?value:oldest)!;
+}
+
+export function queueMailboxParams(mailbox:QueueMailbox,q:string,unread:boolean,work?:ConversationFilter,cursor?:string|null){
+ const params=new URLSearchParams();
+ if(mailbox==='crm'){params.set('limit','60');params.set('channel','all');params.set('filter',unread?'unread':'all');if(q)params.set('q',q);if(work)for(const [key,value] of conversationFilterParams(work))params.set(key,value);if(unread&&params.get('filter')==='all')params.set('filter','unread');if(cursor)params.set('cursor',cursor);}
+ else{params.set(mailbox==='gmail'?'q':'search',q);if(cursor)params.set(mailbox==='gmail'?'page':'before',cursor);}
+ return params;
 }
