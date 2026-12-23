@@ -1,3 +1,4 @@
+import {activeMasterSql,masterStateSql,assertActiveMaster} from './master-retention-state';
 import {revenuePredicateSql} from "./revenue-read-authority";
 import {taskReadPredicate} from "./task-read-authority";
 import {and,asc,desc,eq,inArray,sql,getTableColumns,type SQL} from "drizzle-orm";
@@ -45,7 +46,7 @@ export async function pinCompany(tx:Tx,actor:Principal,id:number) {
 export async function readCompanies(actor:WorkActor,id?:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);
-    const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`}).from(companies).where(and(companyPredicate(principal),id===undefined?undefined:eq(companies.id,id)))
+    const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`,localState:masterStateSql('company',sql`${companies.id}`)}).from(companies).where(and(companyPredicate(principal),id===undefined?activeMasterSql('company',sql`${companies.id}`):eq(companies.id,id)))
       .orderBy(asc(companies.id));
     if(id!==undefined && !rows.length) throw unavailable();
     return id===undefined?rows:rows[0];
@@ -97,7 +98,7 @@ export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:nu
     const principal=await pinActor(tx,actor);
     if(input.excludeContactId!==undefined) await pinContact(tx,principal,input.excludeContactId);
     const pattern=q?`%${likeEscape(q.toLowerCase())}%`:null;
-    const filter=sql`${companyPredicate(principal)}
+    const filter=sql`${companyPredicate(principal)} ${input.companyIds===undefined?sql`AND ${activeMasterSql('company',sql`${companies.id}`)}`:sql``}
       ${input.companyIds===undefined?sql``:input.companyIds.length?sql`AND ${inArray(companies.id,input.companyIds)}`:sql`AND FALSE`}
       ${pattern?sql`AND (lower(${companies.legalName}) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(${companies.dba},'')) LIKE ${pattern} ESCAPE '\\' OR ${companies.id}::text=${q})`:sql``}
       ${input.excludeContactId!==undefined?sql`AND NOT EXISTS (SELECT 1 FROM contact_companies x WHERE x.company_id=${companies.id} AND x.contact_id=${input.excludeContactId})`:sql``}`;
@@ -125,6 +126,7 @@ export async function createOwnedCompany(actor:WorkActor,input:InsertCompany) {
 export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial<InsertCompany>,expectedVersion?:number,transaction?:Tx) {
   const run=async(tx:Tx)=>{
     const principal=await pinActor(tx,actor),before=await pinCompany(tx,principal,id);
+    await assertActiveMaster(tx,'company',id);
     const versionRow=(await tx.execute(sql`SELECT edit_version FROM companies WHERE id=${id}`)).rows[0];
     if(!Number.isSafeInteger(expectedVersion) || Number(versionRow.edit_version)!==expectedVersion)
       throw new WorkCommandError("Company changed. Reload and review your edits before saving.",409);
@@ -159,6 +161,7 @@ export async function linkCompany(actor:WorkActor,input:{contactId:number;compan
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);await pinContact(tx,principal,input.contactId);
     await pinCompany(tx,principal,input.companyId);
+    await assertActiveMaster(tx,'company',input.companyId);
     const [prior]=await tx.select().from(contactCompanies).where(and(eq(contactCompanies.contactId,input.contactId),
       eq(contactCompanies.companyId,input.companyId))).orderBy(asc(contactCompanies.id)).limit(1).for("update");
     if(prior) {

@@ -3115,6 +3115,13 @@
       "when": 1800400330055,
       "tag": "0429_exact_future_adoption",
       "breakpoints": true
+    },
+    {
+      "idx": 445,
+      "version": "7",
+      "when": 1800400330056,
+      "tag": "0442_master_record_retention",
+      "breakpoints": true
     }
   ]
 }

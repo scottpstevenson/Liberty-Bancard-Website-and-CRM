@@ -1,3 +1,4 @@
+import {assertActiveMaster} from './master-retention-state';
 import {randomUUID} from 'node:crypto';
 import {sql} from 'drizzle-orm';
 import {z} from 'zod';
@@ -81,6 +82,7 @@ export async function changeCompanyHierarchy(actor:WorkActor,body:z.infer<typeof
  return recordsCommand(actor,body.commandId,'company_hierarchy_change',body,async(tx,p)=>{
   await tx.execute(sql`SELECT pg_advisory_xact_lock(414,1)`);
   for(const id of [...new Set([body.parentId,body.childId])].sort((a,b)=>a-b))await pinCompany(tx,p,id);
+  if(!body.archived){await assertActiveMaster(tx,'company',body.parentId);await assertActiveMaster(tx,'company',body.childId);}
   if(body.parentId===body.childId)throw new WorkCommandError('A company cannot be its own parent',409);
   const all=await hierarchy(tx);
   if(recordsHash(all)!==body.expectedFingerprint)throw new WorkCommandError('Company hierarchy changed. Reload and review again.',409);
