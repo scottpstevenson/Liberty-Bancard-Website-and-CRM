@@ -192,7 +192,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   const where = [`${alias}.record_class='production'`];
   // The same narrow legacy QA signature the People list applies, so a deal and its contact are never counted
   // under different class rules. It is not a name heuristic: three independent fixture markers are required.
-  where.push(`NOT EXISTS (SELECT 1 FROM contacts ${alias}_qa WHERE ${alias}_qa.id=${alias}.contact_id AND ${syntheticQaIdentitySql(`${alias}_qa`)})`);
+  where.push(`NOT EXISTS (SELECT 1 FROM contacts ${alias}_qa WHERE ${alias}_qa.id=${alias}.contact_id AND (${alias}_qa.record_class<>'production' OR ${alias}_qa.archived_at IS NOT NULL OR ${syntheticQaIdentitySql(`${alias}_qa`)}))`);
   if(!filters.includeArchived)where.push(`${alias}.archived_at IS NULL`);
   if (filters.pipeline) {
     values.push(filters.pipeline);
@@ -807,7 +807,7 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
       WHERE d.archived_at IS NULL AND d.record_class = 'production' AND ${ownership}
         -- Same population as the Pipeline list (dealReadPredicate): a deal whose contact carries the legacy QA fixture
         -- signature is out of both, so the Active Pipeline count and the list it opens cannot differ on it.
-        AND NOT EXISTS (SELECT 1 FROM contacts d_qa WHERE d_qa.id = d.contact_id AND ${syntheticQaIdentitySql("d_qa")})
+        AND NOT EXISTS (SELECT 1 FROM contacts d_qa WHERE d_qa.id = d.contact_id AND (d_qa.record_class<>'production' OR d_qa.archived_at IS NOT NULL OR ${syntheticQaIdentitySql("d_qa")}))
     ), metrics AS (
       SELECT
         COUNT(*) FILTER (WHERE pipeline = 'sales')::int::text AS sales_total,

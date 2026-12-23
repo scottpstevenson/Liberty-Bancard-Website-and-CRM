@@ -66,5 +66,30 @@ try{
  await assert.rejects(()=>readCompanyHierarchy(agent,co1.id),(e:any)=>e.status===404);checks++;
  await changeCompanyHierarchy(actor,{...parent,archived:true,expectedFingerprint:after.fingerprint,commandId:randomUUID()});
  eq((await readCompanyHierarchy(actor,co1.id)).edges.filter(e=>!e.archived_at).length,0,'AC11 parent unlink is local archive and retains history');
+ const {readOperationalDocuments}=await import('../server/services/records-identity-scope');
+ const {listMerchantApplicationsPage,countPendingMerchantApplications}=await import('../server/services/merchant-application-read-model');
+ const {readPipelineAnalytics}=await import('../server/services/revenue-read-authority');
+ const {sql}=await import('drizzle-orm');const {db}=await import('../server/db');
+ const {revenuePredicateSql}=await import('../server/services/revenue-read-authority');
+ const classes=['production','test','demo','synthetic','unknown','archived'];const populations=[];
+ for(const cls of classes){
+  const person=await one(`INSERT INTO contacts(first_name,last_name,phone,email,record_class,archived_at) VALUES ($1,'Parity','+15555550123',$2,$3,$4) RETURNING id`,['Identity '+cls,cls+'@example.test',cls==='archived'?'production':cls,cls==='archived'?new Date():null]);
+  const deal=await one(`INSERT INTO deals(contact_id,owner,pipeline,stage,record_class) VALUES($1,$2,'sales','New Lead','production') RETURNING id`,[person.id,u.email]);
+  const app=await one(`INSERT INTO merchant_applications(contact_id,deal_id,status) VALUES($1,$2,'submitted') RETURNING id`,[person.id,deal.id]);
+  const doc=await one(`INSERT INTO documents(contact_id,deal_id,type,file_name) VALUES($1,$2,'other',$3) RETURNING id`,[person.id,deal.id,cls+'.txt']);populations.push({cls,person:person.id,deal:deal.id,app:app.id,doc:doc.id});
+ }
+ const orphan=await one(`INSERT INTO merchant_applications(status) VALUES('submitted') RETURNING id`);
+ await c.query(`INSERT INTO documents(type,file_name) VALUES('other','unlinked.txt')`);
+ const expected=populations[0];
+ eq((await readOperationalDocuments({role:'admin'},{recordScope:'production'})).map(r=>r.id),[expected.doc],'LB01 document default uses exact production identity IDs');
+ eq((await readOperationalDocuments({role:'admin'},{recordScope:'all'})).length,7,'LB01 history retains excluded and unlinked documents');
+ const apps=await listMerchantApplicationsPage({recordScope:'production'});
+ eq(apps.rows.map(r=>r.id),[expected.app],'LB01 application default excludes unknown, unlinked and archived identities');
+ eq(apps.hiddenByRecordClass,6,'LB01 application exclusion count includes every non-production identity');
+ eq(await countPendingMerchantApplications(),1,'LB01 application badge matches production list');
+ eq((await listMerchantApplicationsPage({recordScope:'all'})).rows.length,7,'LB01 excluded applications remain reviewable');
+ const scoped=(await db.execute(sql`SELECT deals.id FROM deals WHERE ${revenuePredicateSql({role:'admin'},'deal')}`)).rows;
+ eq(scoped.map(r=>r.id),[expected.deal],'LB01 pipeline excludes linked non-production and archived identities');
+ eq((await readPipelineAnalytics({role:'admin'})).data.sales.total,1,'LB01 actual pipeline report matches list identity population');
  eq(externalCalls,0,'No provider calls');console.log(`PASS ${checks} completion checks`);
 }finally{await c.end();await pool.end()}
