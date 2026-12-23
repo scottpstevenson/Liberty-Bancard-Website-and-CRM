@@ -46,7 +46,7 @@ try{
   const {recordCommunicationEvent}=await import('../../server/services/communication-events');
   const account='scenario@example.test',message='native-'+randomUUID();
   await one("INSERT INTO website_inbound_evidence(account_email,provider_message_id,thread_id,kind,state,reason,evidence_hash) VALUES($1,$2,'thread-one','reply','unapplied','QA_NO_ADMISSION','qa') RETURNING id",[account,message]);
-  const event={contactId:person.id,channel:'email',direction:'inbound',provider:'gmail',externalMessageId:message,subject:'Same subject',metadata:{providerAccountId:account,nativeAccountId:account,nativeMessageId:message,nativeThreadId:'thread-one'}};
+  const event={contactId:person.id,channel:'email',direction:'inbound',status:'received',provider:'gmail',externalMessageId:message,subject:'Same subject',metadata:{providerAccountId:account,nativeAccountId:account,nativeMessageId:message,nativeThreadId:'thread-one'}};
   const id=await recordCommunicationEvent(event as never);assert.ok(id);
   assert.equal(await recordCommunicationEvent(event as never),id);
   const links=await q('SELECT canonical_event_id FROM crm_communication_identity_links l JOIN crm_communication_receipts r ON r.id=l.observation_id WHERE r.source=$1 AND r.account_id=$2 AND r.provider_message_id=$3',['gmail',account,message]);
