@@ -1,3 +1,4 @@
+import { Directory } from "@/components/crm/Directory";
 import React, { useState, useMemo, useEffect,useRef } from "react";
 import { useContacts, useContactsFacets, useCreateContact, useUpdateContact } from "@/hooks/use-contacts";
 import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batch";
@@ -978,6 +979,7 @@ export default function Contacts() {
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
       </div>}
+      {user?.role === "admin" && <Directory />}
       {/* Email Health Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="email-health-stats-bar">
         {/* Total */}

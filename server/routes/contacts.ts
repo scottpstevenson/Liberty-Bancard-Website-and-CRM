@@ -1,3 +1,4 @@
+import { registerDirectory } from "./crm-directory";
 import type { Express } from "express";
 import { coldLeadPredicate, requestColdReengagement } from "../services/cold-lead-authority";
 import { authorizeContactAccess } from "../services/crm-object-access";
@@ -166,6 +167,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   writeContact: typeof writeContact;
   orchestrateInboundRequest: typeof orchestrateInboundRequest;
 }> = {}) {
+  registerDirectory(app);
   const createLocalContact = creationDependencies.writeContact ?? writeContact;
   const handoffLocalContact = creationDependencies.orchestrateInboundRequest ?? orchestrateInboundRequest;
   // BT-07 reviewed identity merge API. Read/preview is deliberately limited to
