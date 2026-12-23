@@ -1,6 +1,6 @@
 # Independent request and master Trash verification
 
-Application snapshot: `18bbfbdbe6095672afe6a64c88405e1b2ecdc95e`, clean `codex/crm-qa` fast-forward from QA baseline `ee6bf42`. Reviewed production owners: `intake-trash.ts`, `records-command.ts`, `records-master-retention.ts`, local-change commands, records/intake registered routes, and Request/Master Trash UI callers. Earlier 85-row dispositions remain unchanged pending the final integrated candidate.
+Initial application snapshot: `18bbfbdbe6095672afe6a64c88405e1b2ecdc95e`, clean `codex/crm-qa` fast-forward from QA baseline `ee6bf42`. Reviewed production owners: `intake-trash.ts`, `records-command.ts`, `records-master-retention.ts`, local-change commands, records/intake registered routes, and Request/Master Trash UI callers. Earlier 85-row dispositions remain unchanged pending the final integrated candidate.
 
 Executed independently:
 
@@ -21,3 +21,7 @@ One earlier harness run used the same PostgreSQL placeholder for text `source_id
 ## Limits and remaining checks
 
 This is runtime HTTP evidence, not an independently executed browser journey. UI source callers were inspected; final combined browser/build checks remain with the coordinator. Other workers' Task/Ticket/RFI and draft object implementations were not present in this snapshot and are outside these verdicts. Final migration registration is intentionally pending and must be verified on the combined candidate. No complete expanded LB38/39/41 approval, human signoff, deployment or production-data claim is made by these five passes. Current source implements the tested Request policy as removing **closed queue entries** only; it never deletes the original submitted request or closes/cancels linked work.
+
+Current re-execution at `3e5ddd910310e7e7cff79c66547ac246b89c4839`: all five groups PASS; migration and test child exit 0. This candidate registers 0443–0446, so the runner fallback applied none. This supersedes the earlier pending-registration limit for this group. Same actual-session/CSRF/source-preservation assertions; zero external calls.
+
+Final row fix atd56be23 independently executed: six aggregate groups PASS (five server groups plus one wrapper containing five connected CompanyDirectory DOM/HTTP checks). Actual active row Edit and Delete controls open the shared editor; a real named impact requires reason; Cancel leaves the entire Company row and absent retention overlay unchanged. The owning rep still reads its company but sees no new management controls. company-list-ui.json records the five checks and real request trace. Finalbbd81f9 changes only the shared editor Cancel testid after this execution; no behavior change.

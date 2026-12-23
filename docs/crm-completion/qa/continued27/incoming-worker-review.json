@@ -1,51 +1,15 @@
 {
-  "state": "Final worker deltas adjudicated; see parent final-summary.json",
-  "independentlyExecuted": [
-    {
-      "case": "positive",
-      "verdict": "PASS_POSITIVE_ACCEPTED_RECONCILED_REPLY_NO_DUPLICATE",
-      "source": "9ab3d70",
-      "sha256": "f1893f5d8aca44df521566f3f2dcd3020910a8a9ffad81086aa015e491d57e93"
-    },
-    {
-      "case": "uncertain",
-      "verdict": "PASS_UNCERTAIN_ACCEPTED_RECONCILED_REPLY_NO_DUPLICATE",
-      "source": "9ab3d70",
-      "sha256": "0bb2a11c3c225ac85538cae4b0f69a26bee88da55e0ffb90ee2f1895b69b676b"
-    },
-    {
-      "case": "suppression",
-      "verdict": "PASS_NO_PROVIDER_AFTER_SUPPRESSION",
-      "source": "9ab3d70",
-      "sha256": "6ac04a3d36424298452e4a9914b3426cd5314e85d6a1a696229241f0ada0c649"
-    },
-    {
-      "case": "expiry",
-      "verdict": "PASS_NO_PROVIDER_AFTER_EXPIRY",
-      "source": "9ab3d70",
-      "sha256": "ecc2ab21808c0d220b7fa85e5e9cc7e8f05e833ca74cc7d337145128328b2a9a"
-    }
+  "application": "bbd81f90e6d87c9cbac7ad6acd192149d0b1f684",
+  "status": "ALL_EXPECTED_WORKER_DELTAS_ADJUDICATED",
+  "currentRegressionPass": 11,
+  "expandedServerPass": 24,
+  "connectedComponentPass": 11,
+  "resolved": [
+    "Company active-list affordance",
+    "Draft cancellation/preview and content catalog exclusion"
   ],
-  "finance": {
-    "source": "892251d",
-    "verdict": "PASS",
-    "log": "finance-journey-current.log",
-    "boundary": "Actual guarded source components, sessions and HTTP; bounded schema/minimal fixture CSS; no payout approval/payment. Synthetic account/ledger checkpoints explicit."
-  },
-  "pending": {},
-  "effects": "No live service/provider or production changes",
-  "bulk39": {
-    "source": "a39305f",
-    "underlyingApplication": "b01b2a0",
-    "verdict": "PASS",
-    "log": "bulk-review-current.log"
-  },
-  "operations": {
-    "source": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
-    "verdict": "PASS",
-    "checkpoints": 8,
-    "evidence": "operations-journey/evidence.json",
-    "independent": true
-  },
-  "all85": "84 original-criterion passes, requested38 exception separately scoped-pass; no pending verdict"
+  "materialLocalBlockers": [],
+  "ownerBrowser": "Coordinator native keyboard1440/375 Company/Contact/Pipeline; source/assertions/results and settled phone capture inspected, not personally rerun",
+  "historicalReview": "Original department/cold/records/SDK snapshots and original27 retained; archive-only review saved separately",
+  "external": "LB32 human signoff and production/historical/live verification remain external"
 }

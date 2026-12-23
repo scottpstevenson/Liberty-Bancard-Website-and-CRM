@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a9b2598af9f6c43d2765254ca8af1b70_http_fixture_29c2f1bf20fa43d09172252274005b74_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_d8672801ca3b4d85a29cc337db77f743
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_e50f25f337f3e4aad734d1cc16fdf63a_http_fixture_8d8609ee26cf4a61aa860bf0a4cc127c_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_f4c4f80a26674256a8ca5107d52225a7
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:3883) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:14536) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '8de6c07f-1184-4938-a5ca-48c3e82034c9',
+  correlationId: '407dbbfd-471e-4d23-86f5-2467ee0ebad9',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -12,24 +12,227 @@ Operational diagnostic {
   method: 'N/A',
   status: 0
 }
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":2,"idle":2,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":2,"idle":2,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":2,"idle":2,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:48:24.174Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:48:24.233Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.233Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T19:48:24.234Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:48:24.312Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.312Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":7,"waiting":0},"ts":"2026-12-23T19:48:24.313Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.351Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":0,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":8,"waiting":0},"ts":"2026-12-23T19:48:24.397Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":1,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T19:48:24.471Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":22,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":2,"idle":2,"waiting":6},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T20:07:11.135Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":23,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":2,"idle":2,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T20:07:11.136Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":26,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":2,"idle":2,"waiting":7},"poolAtRelease":{"total":8,"idle":8,"waiting":0},"ts":"2026-12-23T20:07:11.139Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":3,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T20:07:11.531Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":5,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T20:07:11.533Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":9,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":6,"waiting":0},"ts":"2026-12-23T20:07:11.537Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T20:07:12.281Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T20:07:12.282Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T20:07:12.282Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":7,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T20:07:12.520Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":7,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T20:07:12.520Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":7,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T20:07:12.520Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":2,"waiting":0},"ts":"2026-12-23T20:07:12.810Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":3,"waiting":0},"ts":"2026-12-23T20:07:12.810Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":2,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":4,"waiting":0},"ts":"2026-12-23T20:07:12.810Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":1,"checkoutDurationMs":null,"fingerprintSql":"sha256:9df3166c7632f8e4","poolAtAcquire":{"total":8,"idle":8,"waiting":7},"poolAtRelease":{"total":8,"idle":1,"waiting":0},"ts":"2026-12-23T20:07:13.212Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":5,"checkoutDurationMs":null,"fingerprintSql":"sha256:075aab949ee76d09","poolAtAcquire":{"total":8,"idle":8,"waiting":5},"poolAtRelease":{"total":8,"idle":5,"waiting":0},"ts":"2026-12-23T20:07:13.216Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":6,"checkoutDurationMs":null,"fingerprintSql":"sha256:dc54720a80696143","poolAtAcquire":{"total":8,"idle":8,"waiting":6},"poolAtRelease":{"total":8,"idle":7,"waiting":0},"ts":"2026-12-23T20:07:13.217Z"}
+PASS mounted UI Active Company row exposes management Edit and Delete to Trash controls
+PASS mounted UI Row Edit opens actual shared editor and cancels
+PASS mounted UI Row Trash uses real named HTTP impact, mandatory reason and cancel leaves exact source/state unchanged
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to CompanyDirectory inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to CompanyDirectory inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to RecordChangeActions inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RecordChangeActions (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/RecordChangeActions.tsx:25:38)
+    at div
+    at td
+    at tr
+    at tbody
+    at table
+    at div
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to RecordChangeActions inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RecordChangeActions (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/RecordChangeActions.tsx:25:38)
+    at div
+    at td
+    at tr
+    at tbody
+    at table
+    at div
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to RecordChangeActions inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RecordChangeActions (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/RecordChangeActions.tsx:25:38)
+    at div
+    at td
+    at tr
+    at tbody
+    at table
+    at div
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to RecordChangeActions inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RecordChangeActions (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/RecordChangeActions.tsx:25:38)
+    at div
+    at td
+    at tr
+    at tbody
+    at table
+    at div
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+Warning: An update to MasterRetentionArchive inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MasterRetentionArchive (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/MasterRetentionArchive.tsx:9:15)
+    at div
+    at CrmPage (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/components/crm/CrmPresentation.tsx:126:27)
+    at CompanyDirectory (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/client/src/pages/dashboard/CompanyDirectory.tsx:18:15)
+    at QueryClientProvider (/private/tmp/liberty-payarc-production-label-20261222/node_modules/@tanstack/react-query/src/QueryClientProvider.tsx:30:3)
+PASS mounted UI Existing private rep read rights retained without new Edit/Delete grants
+PASS mounted UI Connected Company row made zero provider calls
 [
   {
     "id": "RM01",
@@ -50,6 +253,11 @@ Operational diagnostic {
     "id": "RM-location",
     "verdict": "PASS",
     "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+  },
+  {
+    "id": "RM-COMPANY-LIST",
+    "verdict": "PASS",
+    "evidence": "Actual CompanyDirectory row Edit/Trash controls, real named impact, cancel/no mutation and owning-rep grant boundary pass."
   },
   {
     "id": "RM-EGRESS",

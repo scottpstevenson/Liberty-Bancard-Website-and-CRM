@@ -85,9 +85,13 @@ try{
   await one("UPDATE tasks SET authority_state='completed' WHERE id=$1 RETURNING *",[task.id]);
   return 'Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal.';
  });
+ await check('RM-COMPANY-LIST',async()=>{await(await import('./company-directory-ui-independent')).exerciseCompanyDirectoryActions(h);return 'Actual CompanyDirectory row Edit/Trash controls, real named impact, cancel/no mutation and owning-rep grant boundary pass.'});
  await check('RM-EGRESS',async()=>{assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);return 'Zero live or blocked provider calls; no provider original mutated.'});
 }finally{
- writeFileSync('docs/crm-completion/qa/expanded-trash/request-master/runtime-results.json',JSON.stringify({sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),privateExtraMigrations:['0443','0446'],results,externalCalls:h.externalCalls()},null,2)+'\n');
+ writeFileSync('docs/crm-completion/qa/expanded-trash/request-master/runtime-results.json',JSON.stringify({sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),requiredSchemaMigrations:['0443','0446'],results,externalCalls:h.externalCalls()},null,2)+'\n');
  console.log(JSON.stringify(results,null,2));await h.close();
 }
 if(results.some(r=>r.verdict!=='PASS'))process.exitCode=1;
+
+// Component query timers are cleared; exit only after awaited fixture cleanup.
+process.exit(process.exitCode??0);
