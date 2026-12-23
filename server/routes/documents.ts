@@ -1,3 +1,7 @@
+import {db} from "../db";
+import {eq} from "drizzle-orm";
+import {contacts,merchantProfiles} from "@shared/schema";
+import {merchantCanReadDocument} from "@shared/merchant-document-access";
 import type { Express } from "express";
 import { authStorage, isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -36,12 +40,12 @@ export function registerDocumentsRoutes(app: Express) {
     if (!role) return false;
     if (['admin', 'manager'].includes(role)) return true;
     if (!contactId) return false;
-    const contact = await storage.getContact(contactId);
+    const [contact] = await db.select({id:contacts.id,archivedAt:contacts.archivedAt,assignedTo:contacts.assignedTo,partnerOrgId:contacts.partnerOrgId}).from(contacts).where(eq(contacts.id,contactId));
     if (!contact) return false;
     if (contact.archivedAt) return false;
     if (role === "merchant") {
-      const profile=await storage.getMerchantProfileByUser(user.id);
-      return profile?.contactId===contactId;
+      const profiles=await db.select({contactId:merchantProfiles.contactId}).from(merchantProfiles).where(eq(merchantProfiles.userId,user.id)).limit(2);
+      return profiles.length===1&&profiles[0].contactId===contactId;
     }
     if (role === "partner") return !!user.partnerOrgId && user.partnerOrgId===contact.partnerOrgId;
     return role==="agent" && !!user.email?.trim() && contact.assignedTo===user.email;
@@ -51,7 +55,6 @@ export function registerDocumentsRoutes(app: Express) {
   // Enforces scope, category, and status restrictions per role.
   // admin/manager: all. agent: all docs on their contacts. partner: scope='partner' only.
   // merchant: scope='merchant', allowed categories only, no archived docs.
-  const MERCHANT_ALLOWED_CATEGORIES = ['Application', 'Voided Check', 'Photo ID', 'Bank Statement', 'Signed Proposal', 'Processing Statement'];
 
   function canAccessDocument(user: any, doc: any): boolean {
     const role = user?.role;
@@ -61,11 +64,7 @@ export function registerDocumentsRoutes(app: Express) {
     if (role === 'partner') return doc.accessScope === 'partner';
     if (role === 'merchant') {
       // Merchants may only view documents that have been explicitly approved
-      return (
-        doc.accessScope === 'merchant' &&
-        MERCHANT_ALLOWED_CATEGORIES.includes(doc.category || '') &&
-        doc.status === 'approved'
-      );
+      return merchantCanReadDocument(doc);
     }
     return false;
   }
@@ -76,11 +75,7 @@ export function registerDocumentsRoutes(app: Express) {
     if (['admin', 'manager', 'agent'].includes(role)) return docs;
     if (role === 'partner') return docs.filter(d => d.accessScope === 'partner');
     if (role === 'merchant') {
-      return docs.filter(d =>
-        d.accessScope === 'merchant' &&
-        MERCHANT_ALLOWED_CATEGORIES.includes(d.category || '') &&
-        d.status === 'approved'
-      );
+      return docs.filter(merchantCanReadDocument);
     }
     return docs;
   }

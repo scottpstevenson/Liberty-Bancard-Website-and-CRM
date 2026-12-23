@@ -9,13 +9,14 @@ import {auditChange} from "./audit-change";
 import {WorkCommandError,type WorkActor} from "./work-item-command";
 type Kind="contact"|"deal";type Operation="archive"|"trash"|"restore";
 type RecoveryReceipt={ids:number[];operation:Operation;kind:Kind;changed:number;providerEffects:boolean;outreachResumed:boolean;replayed:boolean};
-type GraphRecord={id:number;label:string;owner:string|null;recordClass:string;version?:number;archivedAt:string|null;email?:string|null;updatedAt?:string|null;linkedContactArchived?:string|null;ownerAccountState?:string|null;state:string};
+type GraphRecord={id:number;label:string;owner:string|null;recordClass:string;version?:number;archivedAt:string|null;email?:string|null;updatedAt?:string|null;linkedContactArchived?:string|null;ownerAccountState?:string|null;duplicateContactIds?:number[]|null;state:string};
 function stable(v:any):any {if(v instanceof Date)return v.toISOString();if(Array.isArray(v))return v.map(stable);if(v&&typeof v==="object")return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])]));return v;}
 const fingerprint=(v:unknown)=>createHash("sha256").update(JSON.stringify(stable(v))).digest("hex");
 async function graph(tx:OperationsTx,kind:Kind,ids:number[]){
  const list=sql.join(ids.map(id=>sql`${id}`),sql`,`);
  await tx.execute(sql`SELECT id FROM users WHERE email IN (${kind==="contact"?sql`SELECT assigned_to FROM contacts WHERE id IN (${list})`:sql`SELECT owner FROM deals WHERE id IN (${list})`}) ORDER BY id FOR SHARE`);
  const rows=kind==="contact"?(await tx.execute(sql`SELECT c.id,concat_ws(' ',c.first_name,c.last_name,c.company_name) AS label,c.assigned_to AS owner,c.record_class AS "recordClass",c.lifecycle_version AS version,c.archived_at AS "archivedAt",c.email,
+  (SELECT jsonb_agg(other.id ORDER BY other.id) FROM contacts other WHERE other.id<>c.id AND other.archived_at IS NULL AND nullif(trim(c.email),'') IS NOT NULL AND lower(other.email)=lower(c.email)) AS "duplicateContactIds",
   (SELECT account_state FROM users WHERE email=c.assigned_to) AS "ownerAccountState",(SELECT account_version FROM users WHERE email=c.assigned_to) AS "ownerAccountVersion",
   (SELECT jsonb_agg(jsonb_build_array(id,updated_at,archived_at) ORDER BY id) FROM deals WHERE contact_id=c.id) AS deals,
   (SELECT jsonb_agg(jsonb_build_array(id,authority_fence) ORDER BY id) FROM tasks WHERE contact_id=c.id AND deleted_at IS NULL) AS tasks,
@@ -25,7 +26,9 @@ async function graph(tx:OperationsTx,kind:Kind,ids:number[]){
  (await tx.execute(sql`SELECT d.id,coalesce(d.name,'Deal #'||d.id) AS label,d.owner,d.record_class AS "recordClass",d.updated_at AS "updatedAt",d.archived_at AS "archivedAt",d.contact_id AS "contactId",
   (SELECT account_state FROM users WHERE email=d.owner) AS "ownerAccountState",(SELECT account_version FROM users WHERE email=d.owner) AS "ownerAccountVersion",
   (SELECT jsonb_agg(jsonb_build_array(id,authority_fence) ORDER BY id) FROM tasks WHERE deal_id=d.id AND deleted_at IS NULL) AS tasks,
-  (SELECT archived_at FROM contacts WHERE id=d.contact_id) AS "linkedContactArchived"
+  (SELECT archived_at FROM contacts WHERE id=d.contact_id) AS "linkedContactArchived",
+  (SELECT jsonb_agg(jsonb_build_array(id,status) ORDER BY id) FROM sequence_enrollments WHERE deal_id=d.id) AS enrollments,
+  (SELECT jsonb_agg(id ORDER BY id) FROM documents WHERE deal_id=d.id) AS documents
   FROM deals d WHERE d.id IN (${list}) AND d.record_class='production' AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=d.contact_id AND (c.record_class<>'production' OR ${sql.raw(syntheticQaIdentitySql('c'))})) ORDER BY d.id FOR UPDATE`)).rows;
  const state=(await tx.execute(sql`SELECT record_id,state FROM crm_recovery_state WHERE kind=${kind} AND record_id IN (${list}) ORDER BY record_id FOR UPDATE`)).rows;
  return rows.map(row=>({...row,state:row.archivedAt?(state.find(s=>s.record_id===row.id)?.state??"archive"):"active"})) as GraphRecord[];
@@ -56,13 +59,14 @@ export async function freezeRecoverySelection(actor:WorkActor,b:{kind:Kind;opera
     if(b.operation==="restore"&&r.state==="active")reason="Record is already active";
     if(b.operation!=="restore"&&r.state!=="active")reason="Record is already retained; restore it before changing its state";
     if(b.operation==="restore"&&r.owner&&r.ownerAccountState!=="active")reason="Previous owner login is inactive or unavailable; review an ownership handoff first";
+    if(b.operation==="restore"&&r.duplicateContactIds?.length)reason="An active contact uses this email. Review the duplicate before restoring.";
     if(b.operation==="restore"&&r.linkedContactArchived)reason="Linked contact is archived; restore that contact first";
    }
    return {id,label:r?.label??"Unavailable record",eligible:!reason,reason,record:r??null};
   });
   const id=randomUUID();
   await tx.execute(sql`INSERT INTO crm_frozen_selections(id,actor_id,account_version,kind,operation,filter_snapshot,selection) VALUES(${id}::uuid,${u.id},${u.accountVersion},${b.kind},${b.operation},${JSON.stringify(b.filterSnapshot)}::jsonb,${JSON.stringify(results)}::jsonb)`);
-  return {id,results,matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length,fingerprint:fingerprint(results),providerEffects:false,policy:"Local recovery has no automatic expiry. Permanent deletion is disabled. Restore preserves history and does not resume outreach."};
+  return {id,kind:b.kind,operation:b.operation,results,matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length,fingerprint:fingerprint(results),providerEffects:false,policy:"Local recovery has no automatic expiry. Permanent deletion is disabled. Restore preserves history and does not resume outreach."};
  });
 }
 export async function commitRecoverySelection(actor:WorkActor,b:{selectionId:string;fingerprint:string;commandId:string;confirmed:boolean}):Promise<RecoveryReceipt>{
@@ -83,8 +87,11 @@ export async function commitRecoverySelection(actor:WorkActor,b:{selectionId:str
   }
   if(kind==="contact"){
    await commandContactLifecycle(actor,operation==="restore"?"restore":"archive",{expectedActorId:u.id,expectedAccountVersion:u.accountVersion,commandId:b.commandId,items:current.map(r=>({id:Number(r.id),expectedVersion:Number(r.version),expectedOwner:r.owner as string|null,expectedRecordClass:String(r.recordClass)}))},tx);
-   if(operation!=="restore")await tx.execute(sql`UPDATE sequence_enrollments SET status='paused' WHERE contact_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND status='active'`);
-  }else await changeLocalDeals(actor,operation==="restore"?"restore":"archive",{expectedActorId:u.id,expectedAccountVersion:u.accountVersion,commandId:b.commandId,items:current.map(r=>({id:Number(r.id),updatedAt:r.updatedAt?new Date(r.updatedAt as string).toISOString():null}))},tx);
+   if(operation!=="restore")await tx.execute(sql`UPDATE sequence_enrollments SET status='paused',paused_at=now(),updated_at=now() WHERE contact_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND status='active'`);
+  }else {
+   await changeLocalDeals(actor,operation==="restore"?"restore":"archive",{expectedActorId:u.id,expectedAccountVersion:u.accountVersion,commandId:b.commandId,items:current.map(r=>({id:Number(r.id),updatedAt:r.updatedAt?new Date(r.updatedAt as string).toISOString():null}))},tx);
+   if(operation!=="restore")await tx.execute(sql`UPDATE sequence_enrollments SET status='paused',paused_at=now(),updated_at=now() WHERE deal_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND status='active'`);
+  }
   for(const id of ids){
    if(operation==="restore")await tx.execute(sql`DELETE FROM crm_recovery_state WHERE kind=${kind} AND record_id=${id}`);
    else await tx.execute(sql`INSERT INTO crm_recovery_state(kind,record_id,state,changed_by) VALUES(${kind},${id},${operation},${u.id}) ON CONFLICT(kind,record_id) DO UPDATE SET state=excluded.state,changed_by=excluded.changed_by,changed_at=now()`);

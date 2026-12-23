@@ -1,3 +1,4 @@
+import {useCrmQuery} from "@/hooks/use-crm-query";
 import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
@@ -1203,12 +1204,12 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
   // Idempotency key: generated once per logical upload, reused on retry, rotated on success.
   const [uploadIdempotencyKey, setUploadIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
-  const { data: documents = [], isLoading } = useQuery<DocType[]>({
+  const { data: documents = [], isLoading, isError:documentsError, refetch:retryDocuments } = useCrmQuery<DocType[]>({
     queryKey: ["/api/merchant-documents/contact", contactId],
     queryFn: async () => {
       if (!contactId) return [];
       const res = await fetch(`/api/merchant-documents/contact/${contactId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Documents unavailable");
       return res.json();
     },
     enabled: !!contactId,
@@ -1279,6 +1280,7 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
     }
   };
 
+  if(documentsError)return <p role="alert">Secure documents are unavailable. <Button onClick={()=>retryDocuments()}>Retry documents</Button></p>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="documents-loading">
@@ -2166,7 +2168,6 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 
   return (
     <div className="space-y-4">
-      <MerchantServiceHome/>
       <div className="flex justify-end">
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogTrigger asChild>
@@ -2271,7 +2272,7 @@ export default function MerchantPortal() {
   const [activeTab, setActiveTab] = useState<TabKey>("guide");
   const { user } = useAuth();
 
-  const { data: profile, isLoading: profileLoading } = useQuery<MerchantProfile | null>({
+  const { data: profile, isLoading: profileLoading, isError:profileError, refetch:retryProfile } = useCrmQuery<MerchantProfile | null>({
     queryKey: ["/api/merchant-profile"],
     queryFn: async () => {
       const res = await fetch("/api/merchant-profile", { credentials: "include" });
@@ -2290,7 +2291,9 @@ export default function MerchantPortal() {
         </p>
       </div>
 
+      {profileError&&<p role="alert">Merchant account unavailable. <Button onClick={()=>retryProfile()}>Retry account</Button></p>}
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
+      {user?.role==="merchant"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
       <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
         {TABS.map((tab) => {

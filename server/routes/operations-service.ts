@@ -1,3 +1,4 @@
+import {MERCHANT_DOCUMENT_CATEGORIES} from "@shared/merchant-document-access";
 import type {Express} from "express";
 import {sql,eq} from "drizzle-orm";
 import {z} from "zod";
@@ -23,14 +24,37 @@ async function portalCase(tx:OperationsTx,user:any,ticketId:number){
  }
  return t;
 }
+async function caseFiles(tx:OperationsTx,contactId:number|null,documentIds?:number[]){
+ if(!contactId)return [];
+ const ids=documentIds?sql`AND d.id IN (${sql.join(documentIds.map(id=>sql`${id}`),sql`,`)})`:sql``;
+ if(documentIds&&!documentIds.length)return [];
+ return (await tx.execute(sql`SELECT d.id,d.file_name AS name,d.category FROM documents d JOIN contacts c ON c.id=d.contact_id
+  WHERE d.contact_id=${contactId} AND c.archived_at IS NULL AND d.access_scope='merchant' AND d.status='approved'
+  AND d.category IN (${sql.join(MERCHANT_DOCUMENT_CATEGORIES.map(category=>sql`${category}`),sql`,`)}) ${ids} ORDER BY d.id FOR SHARE OF d,c`)).rows;
+}
 export function registerOperationsService(app:Express){
  app.get("/api/merchant-portal/service-home",isAuthenticated,requireRole("merchant"),async(req,res)=>{try{
   const result=await db.transaction(async tx=>{
    const u=await operationsPrincipal(tx,bindWorkActor(req.user),["merchant"]);
-   const rows=await tx.execute(sql`SELECT p.id,m.milestone,m.equipment,m.tracking,m.contact_name AS "contactName",m.contact_email AS "contactEmail",m.updated_at AS "updatedAt"
+   const rows=await tx.execute(sql`SELECT p.id,p.account_status AS "accountStatus",m.milestone,m.equipment,m.tracking,m.contact_name AS "contactName",m.contact_email AS "contactEmail",m.updated_at AS "updatedAt"
     FROM merchant_profiles p LEFT JOIN crm_merchant_milestones m ON m.profile_id=p.id WHERE p.user_id=${u.id} FOR SHARE OF p`);
    if(rows.rows.length!==1)throw new WorkCommandError("Merchant account unavailable.",404);
-   return {milestone:rows.rows[0],source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
+   const m=rows.rows[0];
+   const status=String(m.accountStatus??"pending");
+   const nextAction=m.milestone?{title:m.milestone,detail:"Your support team recorded this next milestone.",destination:"onboarding"}:
+    ["active","live","approved"].includes(status)?{title:"Your merchant account is ready for ongoing support",detail:"Review your account checklist, documents or contact your support team.",destination:"support"}:
+    {title:"Review your application checklist",detail:"Check outstanding requirements and securely provide any requested documents.",destination:"onboarding"};
+   return {milestone:m,nextAction,source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
+  });res.set("Cache-Control","private, no-store").json(result);
+ }catch(e){operationsFailure(res,e)}});
+ app.get("/api/operations/merchant-milestones",requireRole("admin","manager"),async(req,res)=>{try{
+  const contactId=id.parse(req.query.contactId);
+  const result=await db.transaction(async tx=>{
+   await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
+   const rows=(await tx.execute(sql`SELECT p.id AS "profileId",coalesce(m.version,0) AS version,m.milestone,m.equipment,m.tracking,m.contact_name AS "contactName",m.contact_email AS "contactEmail"
+    FROM merchant_profiles p LEFT JOIN crm_merchant_milestones m ON m.profile_id=p.id WHERE p.contact_id=${contactId} FOR SHARE OF p`)).rows;
+   if(rows.length!==1)throw new WorkCommandError("This contact has no unique linked merchant account. Review the account link first.",409);
+   return rows[0];
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});
  app.put("/api/operations/merchant-milestones/:id",requireRole("admin","manager"),async(req,res)=>{try{
@@ -49,6 +73,10 @@ export function registerOperationsService(app:Express){
  for(const merchant of [true,false]){
   const path=merchant?"/api/merchant-portal/tickets/:id/replies":"/api/operations/tickets/:id/replies";
   const auth=merchant?requireRole("merchant"):isDashboardUser;
+  app.get(path.replace("/replies","/files"),isAuthenticated,auth,async(req,res)=>{try{
+   const files=await db.transaction(async tx=>{const u=await operationsPrincipal(tx,bindWorkActor(req.user),merchant?["merchant"]:["admin","manager","agent"]);const t=await portalCase(tx,u,id.parse(req.params.id));return caseFiles(tx,t.contactId)});
+   res.set("Cache-Control","private, no-store").json({files});
+  }catch(e){operationsFailure(res,e)}});
   app.get(path,isAuthenticated,auth,async(req,res)=>{try{
    const result=await db.transaction(async tx=>{
     const u=await operationsPrincipal(tx,bindWorkActor(req.user),merchant?["merchant"]:["admin","manager","agent"]);
@@ -56,19 +84,27 @@ export function registerOperationsService(app:Express){
     const replies=await tx.execute(sql`SELECT r.id,r.content,r.created_at AS "createdAt",CASE WHEN u.role='merchant' THEN 'Merchant' ELSE 'Support team' END AS author
      FROM crm_portal_replies r JOIN users u ON u.id=r.author_id WHERE r.ticket_id=${t.id} ORDER BY r.id`);
     // Explicit DTO: ticket_comments (including internal notes) is never read here.
-    return {id:t.id,subject:t.subject,description:t.description,status:t.status,replies:replies.rows};
+    const files=await caseFiles(tx,t.contactId);
+    const attached=(await tx.execute(sql`SELECT a.reply_id AS "replyId",a.document_id AS "documentId" FROM crm_service_reply_documents a JOIN crm_portal_replies r ON r.id=a.reply_id WHERE r.ticket_id=${t.id} ORDER BY a.document_id`)).rows;
+    return {id:t.id,subject:t.subject,description:t.description,status:t.status,replies:replies.rows.map(r=>({...r,files:attached.filter(a=>String(a.replyId)===String(r.id)).flatMap(a=>files.filter(f=>f.id===a.documentId))}))};
    });res.set("Cache-Control","private, no-store").json(result);
   }catch(e){operationsFailure(res,e)}});
   app.post(path,isAuthenticated,auth,async(req,res)=>{try{
-   const b=z.object({commandId:z.string().uuid(),content:z.string().trim().min(1).max(5000)}).strict().parse(req.body);
+   const b=z.object({commandId:z.string().uuid(),content:z.string().trim().min(1).max(5000),documentIds:z.array(id).max(5).default([])}).strict().parse(req.body);
    const result=await db.transaction(async tx=>{
     const u=await operationsPrincipal(tx,bindWorkActor(req.user),merchant?["merchant"]:["admin","manager","agent"]);
     const t=await portalCase(tx,u,id.parse(req.params.id));
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${u.id+":"+b.commandId},0))`);
     const prior=(await tx.execute(sql`SELECT id,ticket_id,content FROM crm_portal_replies WHERE author_id=${u.id} AND command_id=${b.commandId}::uuid`)).rows[0];
-    if(prior){if(prior.ticket_id!==t.id||prior.content!==b.content)throw new WorkCommandError("Reply ID was already used with different content.",409);return {id:prior.id,replayed:true};}
+    const documentIds=[...new Set(b.documentIds)].sort((a,b)=>a-b);
+    if(documentIds.length!==b.documentIds.length)throw new WorkCommandError("Choose each file once.",400);
+    if(prior){
+     const previousFiles=(await tx.execute(sql`SELECT document_id FROM crm_service_reply_documents WHERE reply_id=${prior.id} ORDER BY document_id`)).rows.map(r=>Number(r.document_id));
+     if(JSON.stringify(previousFiles)!==JSON.stringify(documentIds)||prior.ticket_id!==t.id||prior.content!==b.content)throw new WorkCommandError("Reply ID was already used with different content.",409);return {id:prior.id,replayed:true};}
     if(["completed","cancelled"].includes(t.authorityState))throw new WorkCommandError("This case is closed. Open a new support request.",409);
+    if((await caseFiles(tx,t.contactId,documentIds)).length!==documentIds.length)throw new WorkCommandError("A selected file is unavailable or is not approved for merchant access.",404);
     const row=(await tx.execute(sql`INSERT INTO crm_portal_replies(ticket_id,author_id,command_id,content,audience) VALUES(${t.id},${u.id},${b.commandId}::uuid,${b.content},'merchant') RETURNING id`)).rows[0];
+    for(const documentId of documentIds)await tx.execute(sql`INSERT INTO crm_service_reply_documents(reply_id,document_id) VALUES(${row.id},${documentId})`);
     await auditChange({userId:u.id,action:"portal_reply_recorded",entityType:"ticket",entityId:t.id,details:{replyId:row.id,providerEffects:false}},tx);return row;
    });res.status(201).json(result);
   }catch(e){operationsFailure(res,e)}});
