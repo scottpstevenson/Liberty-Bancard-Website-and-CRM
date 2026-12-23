@@ -56,7 +56,7 @@ async function inspect(tx:RecordsTx,actor:WorkActor,input:Input,id:number):Promi
   if(row.ghl_task_id)reason='Native-linked work requires its governed propagation controls';
   if(input.kind==='deal'&&row.pipeline!=='sales')reason='This ownership authority accepts sales opportunities only';
   if(input.kind==='task'||input.kind==='ticket'){
-   const links=await validateLinks(tx,{...row,contactId:row.contact_id,dealId:row.deal_id,ticketId:row.ticket_id,assignedTo:row.assigned_to},p,'production');
+   const links=await validateLinks(tx,{...row,contactId:row.contact_id,dealId:row.deal_id,ticketId:row.ticket_id,assignedTo:row.assigned_to},{...p,role:p.role??null},'production');
    if((links.contact&&links.contact.assignedTo!==recipient.email)||(links.dealOwner!==undefined&&links.dealOwner!==recipient.email))reason='Proposed staff does not own every linked record. Complete the contact/opportunity ownership handoff first; linked ownership is not rewritten here.';
    graph.push(links);
   }
