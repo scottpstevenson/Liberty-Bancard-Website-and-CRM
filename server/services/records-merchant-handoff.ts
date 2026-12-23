@@ -80,6 +80,7 @@ export async function classifyOpportunity(actor:WorkActor,id:number,input:{expec
  return recordsCommand(actor,input.commandId,'opportunity_type_reviewed',[id,input],async tx=>{
   const deal=await readDeal(tx,id);if(!deal||deal.archived_at||deal.record_class!=='production')throw new WorkCommandError('Opportunity unavailable',404);
   if(new Date(deal.updated_at).toISOString()!==input.expectedUpdatedAt)throw new WorkCommandError('Opportunity changed. Reload before classifying.',409);
+  if(deal.opportunity_type===input.type)throw new WorkCommandError('This classification is already recorded.',409);
   if(deal.opportunity_type&&deal.opportunity_type!==input.type)throw new WorkCommandError('Existing opportunity type requires a separate migration review',409);
   if(deal.opportunity_type===input.type)return {id,type:input.type,prior:snapshot(deal),reason:input.reason,contactId:deal.contact_id,companyId:deal.company_id,providerEffects:0};
   const partner=input.type==='partner_recruitment';

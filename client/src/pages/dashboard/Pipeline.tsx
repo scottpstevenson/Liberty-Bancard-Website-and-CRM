@@ -2625,7 +2625,7 @@ function PipelineWorkspace() {
               aria-label="Show unassigned deals only"
               data-testid="switch-unassigned-only"
             />
-            <Label className="text-sm cursor-pointer" onClick={() => setShowUnassignedOnly(v => !v)}>
+            <Label className="text-sm cursor-pointer" onClick={() => {if(!showUnassignedOnly)setRepEmailFilter("");setShowUnassignedOnly(v => !v)}}>
               Unassigned
             </Label>
           </div>
@@ -2988,7 +2988,7 @@ function PipelineWorkspace() {
         onApplyFilter={(filters) => {
           setSelectedDealIds(new Set());setShowArchived(filters.showArchived==="true");
           setVerticalFilter(String(filters.verticalFilter??""));setOfferPathFilter(String(filters.offerPathFilter??""));
-          setRepEmailFilter(user?.role==="agent"?"":String(filters.repEmailFilter??""));
+          setRepEmailFilter(user?.role==="agent"||filters.showUnassignedOnly===true?"":String(filters.repEmailFilter??""));
           setHideEmptyStages(filters.hideEmptyStages===true);setShowUnassignedOnly(filters.showUnassignedOnly===true);
           setViewMode(filters.viewMode==="list"?"list":"kanban");
         }}

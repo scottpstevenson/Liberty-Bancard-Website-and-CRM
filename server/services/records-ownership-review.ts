@@ -1,3 +1,4 @@
+import {commandWorkItems} from "./work-item-command";
 import {sql} from 'drizzle-orm';
 import {z} from 'zod';
 import {tasks,users} from '../../shared/schema';
@@ -35,23 +36,33 @@ export async function readOwnershipReviews(actor:WorkActor){
  return db.transaction(async tx=>{
   const p=await recordsActor(tx,actor);
   // Recheck task scope on every read, including after reassignment/revocation.
-  return recordRows(await tx.execute(sql`SELECT r.id,r.task_id AS "taskId",r.reason,r.state,r.version,r.requested_by AS "requestedBy",r.created_at AS "createdAt",
-   r.proposed_assignee AS "proposedAssignee",r.reviewer_id AS "reviewerId" FROM crm_work_ownership_reviews r JOIN tasks ON tasks.id=r.task_id
+  return recordRows(await tx.execute(sql`SELECT coalesce(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.email) AS "proposedName",
+   coalesce(nullif(trim(concat_ws(' ',v.first_name,v.last_name)),''),v.email) AS "reviewerName",r.decision_reason AS "decisionReason",r.id,r.task_id AS "taskId",r.reason,r.state,r.version,r.requested_by AS "requestedBy",r.created_at AS "createdAt",
+   r.proposed_assignee AS "proposedAssignee",r.reviewer_id AS "reviewerId" FROM crm_work_ownership_reviews r JOIN tasks ON tasks.id=r.task_id JOIN users u ON u.id=r.proposed_assignee JOIN users v ON v.id=r.reviewer_id
    WHERE ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York'})}
    AND ${p.role==='agent'?sql`r.requested_by=${p.id}`:sql`true`} ORDER BY r.created_at DESC LIMIT 100`));
  });
 }
-/** Resolve a review only after a separately authorized handoff. This is never an ownership/access bypass. */
-export async function decideOwnershipReview(actor:WorkActor,id:number,input:{commandId:string;expectedVersion:number;decision:'declined'|'resolved';reason:string}){
+/** Approve through the standard fenced task command, or resolve a separately completed handoff. Linked record ownership never changes here. */
+export async function decideOwnershipReview(actor:WorkActor,id:number,input:{commandId:string;expectedVersion:number;decision:'approved'|'declined'|'resolved';reason:string}){
  return recordsCommand(actor,input.commandId,'ownership_review_decided',[id,input],async tx=>{
   const r=recordRows(await tx.execute(sql`SELECT * FROM crm_work_ownership_reviews WHERE id=${id} FOR UPDATE`))[0];
   if(!r)throw new WorkCommandError('Review unavailable',404);
+  const reviewer=await recordsActor(tx,actor,true);
+  if(reviewer.role!=='admin'&&actor.id!==r.reviewer_id)throw new WorkCommandError('Review unavailable',404);
+  const visible=recordRows(await tx.execute(sql`SELECT id FROM tasks WHERE id=${r.task_id} AND ${taskReadPredicate({actor:reviewer,asOf:new Date(),timezone:'America/New_York'})}`));
+  if(!visible.length)throw new WorkCommandError('Task unavailable',404);
   if(r.state!=='pending'||r.version!==input.expectedVersion)throw new WorkCommandError('Review changed. Reload before deciding.',409);
+  if(input.decision==='approved'){
+    await commandWorkItems({kind:'task',actor,commandId:input.commandId,items:[{id:r.task_id,expectedFence:r.expected_fence}],
+      operation:'edit',updates:{assignedTo:r.proposed_assignee},context:{reviewId:id},
+      eligible:async(_tx,before)=>['open','in_progress'].includes(before.authorityState)},tx);
+  }
   const task=recordRows(await tx.execute(sql`SELECT canonical_assignee,assigned_to,authority_fence FROM tasks WHERE id=${r.task_id} AND deleted_at IS NULL FOR SHARE`))[0];
   const recipient=recordRows(await tx.execute(sql`SELECT email FROM users WHERE id=${r.proposed_assignee} AND account_state='active'`))[0];
-  if(input.decision==='resolved'&&(!task||!recipient||task.authority_fence<=r.expected_fence||
+  if(input.decision!=='declined'&&(!task||!recipient||task.authority_fence<=r.expected_fence||
     (task.canonical_assignee??task.assigned_to)!==recipient.email))throw new WorkCommandError('Complete the authorized handoff first; this review cannot transfer ownership.',409);
-  return recordRows(await tx.execute(sql`UPDATE crm_work_ownership_reviews SET state=${input.decision},decision_reason=${input.reason},decided_by=${actor.id},decided_at=now(),version=version+1 WHERE id=${id} RETURNING id,state,version`))[0];
+  return recordRows(await tx.execute(sql`UPDATE crm_work_ownership_reviews SET state=${input.decision==='approved'?'resolved':input.decision},decision_reason=${input.reason},decided_by=${actor.id},decided_at=now(),version=version+1 WHERE id=${id} RETURNING id,state,version`))[0];
  },true);
 }
 /** Queue labels and row totals use one authorized statement snapshot. Claims still use the fenced work command. */

@@ -202,6 +202,7 @@ const LiveChatDashboard = lazy(() => import("@/pages/dashboard/LiveChat"));
 const DocumentVault = lazy(() => import("@/pages/dashboard/DocumentVault"));
 // VirtualTerminal removed — feature decommissioned (#1473)
 const PartnerOrgs = lazy(() => import("@/pages/dashboard/PartnerOrgs"));
+const PartnerRecruitment = lazy(() => import("@/pages/dashboard/PartnerRecruitment"));
 const PartnerReferralPipeline = lazy(() => import("@/pages/dashboard/PartnerReferralPipeline"));
 const PartnerPortalAdmin = lazy(() => import("@/pages/dashboard/PartnerPortalAdmin"));
 const CoBrandedProposals = lazy(() => import("@/pages/dashboard/CoBrandedProposals"));
@@ -802,6 +803,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/referral-program">
           <ProtectedRoute component={ReferralProgram} />
+        </Route>
+        <Route path="/dashboard/partner-recruitment">
+          <ProtectedRoute component={PartnerRecruitment} allowedRoles={["admin","manager"]} />
         </Route>
         <Route path="/dashboard/partner-referral-pipeline">
           <ProtectedRoute component={PartnerReferralPipeline} allowedRoles={["admin", "manager"]} />

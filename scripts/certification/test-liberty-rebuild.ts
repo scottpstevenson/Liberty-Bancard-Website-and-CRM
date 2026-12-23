@@ -128,12 +128,18 @@ try{
   assert.equal((await one("SELECT canonical_assignee FROM tasks WHERE id=$1",[handoff.id])).canonical_assignee,h.email("manager"));
   assert.ok((await read("manager",reviewUrl)).body.some((r:any)=>r.id===review.body.id&&r.proposedName&&r.reviewerName));
   console.log("PASS ownership review, role denial, fenced assignment, duplicate approval and replay");
-  const [task]=await h.db.insert(tasks).values({title:"Staff test",status:"pending",source:"staff_test"} as never).returning();
+  const [task]=await h.db.insert(tasks).values({title:"Staff test",dueDate:new Date("2026-12-15T18:30:00Z"),status:"pending",source:"staff_test"} as never).returning();
   const taskUrl="/api/tasks/"+task.id;
   assert.equal((await read("admin",taskUrl)).status,404);
   const [request]=await h.db.insert(inboundRequests).values({idempotencyKey:randomUUID(),occurrenceKey:randomUUID(),requestFingerprint:"a".repeat(64),sourceCategory:"website_form",sourceType:"estimate_form",sourceClass:"sales_request",callerScope:"test:"+h.prefix,actorType:"system",manifestVersion:"test",manifestHash:"a".repeat(64)} as never).returning();
   await one("insert into intake_operations(source_kind,source_id,task_id,request_id,ready) values('forms',$1,$2,$3,true)",[request.id,task.id,request.id]);
   assert.equal((await read("admin",taskUrl)).status,200);
+  const clockUrl="/api/records/intake/forms/"+request.id+"/accountability";
+  const target=await read("manager",clockUrl);
+  assert.equal(target.status,200,JSON.stringify(target.body));
+  assert.equal(target.body.clock.responseDueAt,null);
+  assert.equal(target.body.clock.taskDueAt,task.dueDate?.toISOString()??null);
+  assert.equal((await read("agent",clockUrl)).status,404);
   assert.equal((await read("manager",taskUrl+"/evidence")).body.request.requestReceipt,request.id);
   assert.equal((await read("agent",taskUrl)).status,404);
   assert.equal((await read("agent",taskUrl+"/evidence")).status,404);
@@ -337,6 +343,20 @@ try{
   assert.equal((await read("agent","/api/sms-inbox/unread-count")).status,403);
   const search=await read("admin","/api/companies/search?limit=25");
   assert.equal(search.status,200);
+  const prospect=await one("insert into deals(name,pipeline,stage,record_class,opportunity_type) values('Harbor Partners','partner_recruitment','New','production','partner_recruitment') returning id");
+  const board="/api/records/recruitment";
+  assert.equal((await read("agent",board)).status,404);
+  const recruits=await read("manager",board);
+  assert.equal(recruits.status,200,JSON.stringify(recruits.body));
+  const selected=recruits.body.rows.find((r:any)=>r.id===prospect.id);
+  assert.ok(selected);
+  const move={commandId:randomUUID(),expectedStage:"New",stage:"Qualified",expectedUpdatedAt:new Date(selected.updatedAt).toISOString()};
+  const transition=await h.request("manager","POST",board+"/"+prospect.id,move);
+  assert.equal(transition.status,200,JSON.stringify(transition.body));
+  assert.equal((await h.request("manager","POST",board+"/"+prospect.id,{...move,commandId:randomUUID()})).status,409);
+  assert.equal((await read("manager",board+"?stage=Qualified")).body.rows[0].id,prospect.id);
+  assert.equal((await one("select count(*)::int n from deal_stage_effect_intents where deal_id=$1",[prospect.id])).n,0);
+  console.log("PASS partner recruitment scope, stage change, stale rejection and no merchant effects");
   const health=await read("admin","/api/communications/health");
   assert.equal(health.status,200,JSON.stringify(health.body));assert.equal(health.body.providerEffects,0);
   assert.equal((await read("manager","/api/communications/health")).status,403);
@@ -382,7 +402,7 @@ try{
         await b.waitFor(/Receipt printer/);
         await b.waitFor(/Your next milestone/);
       }else{
-        await b.waitFor(/Find a tool|No matching companies|[0-9]+ companies/);
+        await b.waitFor(/Find a tool|No matching companies|[0-9]+ (?:matching )?companies/);
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
         if(role==="admin"){
           await b.screenshot("records");
@@ -455,6 +475,21 @@ try{
             await b.navigate("/dashboard/companies/"+company.id);
             await b.waitFor(/Recent deals/);
             await b.screenshot("company-work");
+            const editStart=await one("select edit_version from companies where id=$1",[company.id]);
+            await b.click('[data-testid="edit-company-details"]');
+            await b.waitFor(/Edit company details/);
+            await b.screenshot("company-edit");
+            await b.click('[data-testid="cancel-company-details"]');
+            assert.equal((await one("select edit_version from companies where id=$1",[company.id])).edit_version,editStart.edit_version);
+            await b.click('[data-testid="edit-company-details"]');
+            await b.waitFor(/Edit company details/);
+            await b.set("#company-edit-dba","Harbor Studio");
+            await b.click('[data-testid="save-company-details"]');
+            for(let retry=0;retry<50&&await b.evaluate('!!document.getElementById("company-edit-dba")');retry++)await new Promise(resolve=>setTimeout(resolve,100));
+            assert.deepEqual(await one("select edit_version,dba from companies where id=$1",[company.id]),{edit_version:editStart.edit_version+1,dba:"Harbor Studio"});
+            assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
+            console.log("PASS company editor cancel, single save and record continuity");
+
             await b.click('[aria-label="Related work"] a[href*="pipeline"]');
             await b.waitFor(/Sales Pipeline/);
             assert.match(await b.evaluate("location.search"),/id=\d+/);
@@ -491,7 +526,7 @@ try{
             console.log("PASS browser cancellation and local restore");
           }
           await b.navigate("/dashboard/contacts-leads?tab=companies");
-          await b.waitFor(/No matching companies|[0-9]+ companies/);
+          await b.waitFor(/No matching companies|[0-9]+ (?:matching )?companies/);
           await b.click('[data-testid="link-sidebar-service"]');
           await b.waitFor(/RFIs/);
           await b.screenshot("service");

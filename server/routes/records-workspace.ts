@@ -1,3 +1,5 @@
+import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
+import { recruitmentStages } from "../../shared/partner-recruitment";
 import {readOpportunityHandoff,reviewMerchantHandoff,classifyOpportunity} from "../services/records-merchant-handoff";
 /** Coordinator integration: registerRecordsWorkspaceRoutes(app). No providers or background workers. */
 import type {Express,Request,Response} from 'express';
@@ -19,6 +21,8 @@ const wrap=(fn:(req:Request)=>Promise<unknown>)=>async(req:Request,res:Response)
 };
 const actor=(r:Request)=>bindWorkActor(r.user);
 export function registerRecordsWorkspaceRoutes(app:Express){
+ app.get('/api/records/recruitment',isDashboardUser,wrap(r=>recruitmentBoard(actor(r),z.coerce.number().int().min(1).max(100000).default(1).parse(r.query.page),z.enum(recruitmentStages).optional().parse(r.query.stage))));
+ app.post('/api/records/recruitment/:id',isDashboardUser,wrap(r=>advanceRecruit(actor(r),id(r.params.id),moveRecruit.parse(r.body))));
  app.get('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>readOpportunityHandoff(actor(r),id(r.params.id))));
  app.post('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>reviewMerchantHandoff(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),expectedVersion:z.number().int().nonnegative(),locationBusinessId:localId,agentDisposition:z.enum(['assigned','house_account','not_applicable']),evidenceRef:z.string().regex(/^(application|account):[1-9]\d*$/),commandId:z.string().uuid()}).strict().parse(r.body))));
  app.post('/api/records/opportunities/:id/type',isDashboardUser,wrap(r=>classifyOpportunity(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),type:z.enum(['merchant','partner_recruitment']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
@@ -56,5 +60,5 @@ export function registerRecordsWorkspaceRoutes(app:Express){
  app.get('/api/records/ownership-queue',isDashboardUser,wrap(r=>{const b=z.object({cohort:z.enum(['unassigned','claimable','awaiting_manager']).default('unassigned'),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);return readOwnershipQueue(actor(r),b.cohort,b.after);}));
  app.get('/api/records/ownership-reviews',isDashboardUser,wrap(r=>readOwnershipReviews(actor(r))));
  app.post('/api/records/ownership-reviews',isDashboardUser,wrap(r=>requestOwnershipReview(actor(r),ownershipReview.parse(r.body))));
- app.post('/api/records/ownership-reviews/:id/decision',isDashboardUser,wrap(r=>decideOwnershipReview(actor(r),id(r.params.id),z.object({commandId:z.string().uuid(),expectedVersion:localId,decision:z.enum(['declined','resolved']),reason:reviewReason}).strict().parse(r.body))));
+ app.post('/api/records/ownership-reviews/:id/decision',isDashboardUser,wrap(r=>decideOwnershipReview(actor(r),id(r.params.id),z.object({commandId:z.string().uuid(),expectedVersion:localId,decision:z.enum(['approved','declined','resolved']),reason:reviewReason}).strict().parse(r.body))));
 }

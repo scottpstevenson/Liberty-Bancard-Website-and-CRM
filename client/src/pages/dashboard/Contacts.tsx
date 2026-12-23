@@ -1485,7 +1485,7 @@ export default function Contacts() {
             onClick={() => setAssignedToMe(!assignedToMe)}
             data-testid="chip-assigned-to-me"
             disabled={!assignmentFilterSupported}
-            title={!assignmentFilterSupported ? "Assigned-to-me filtering is unavailable for this role" : undefined}
+            title={!assignmentFilterSupported ? "Your login has no assignment email" : undefined}
             aria-describedby={!assignmentFilterSupported ? "people-assignment-filter-support" : undefined}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
               assignedToMe
@@ -1785,7 +1785,7 @@ export default function Contacts() {
         <Button variant="outline" onClick={() => updatePeopleParam("blocked", "true")}
           data-testid="preset-people-blocked">Outreach blocked</Button>
         {!assignmentFilterSupported && <span id="people-assignment-filter-support"
-          className="text-sm text-muted-foreground self-center">Personal queues require a rep login.</span>}
+          className="text-sm text-muted-foreground self-center">Your login needs an assignment email to use this filter.</span>}
 
       </div>
 

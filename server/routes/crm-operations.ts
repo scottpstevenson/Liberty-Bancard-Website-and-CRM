@@ -1,3 +1,5 @@
+import {registerCrmOperationsExtension} from "./crm-operations-extension";
+import {registerRecordsWorkspaceRoutes} from "./records-workspace";
 import {registerCommunicationsWorkspace} from "./communications-workspace";
 import {registerDepartmentWork} from "./department-work";
 import {registerCollaboration} from "./collaboration";
@@ -62,6 +64,8 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
   registerLocalArchive(app);
   registerCollaboration(app);
   registerDepartmentWork(app);
+  registerCrmOperationsExtension(app);
+  registerRecordsWorkspaceRoutes(app);
   registerCommunicationsWorkspace(app);
   const preparationError=(res:any,error:unknown)=>{
     if(error instanceof z.ZodError)return res.status(400).json({message:error.issues[0].message});
