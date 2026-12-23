@@ -1456,3 +1456,44 @@ crm_attribution_touches,campaign,server/routes/finance-review.ts,Retain first an
 crm_attribution_touches,touched_at,server/routes/finance-review.ts,Retain first and influenced touches separately.
 crm_attribution_touches,created_by,server/routes/finance-review.ts,Retain first and influenced touches separately.
 crm_attribution_touches,created_at,server/routes/finance-review.ts,Retain first and influenced touches separately.
+crm_attribution_coverage,singleton,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_coverage,started_at,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,id,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,source_kind,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,source_id,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,stage,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,revision,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,deal_id,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,inquiry_id,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,occurred_at,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,recorded_at,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,time_basis,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,valid,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,details,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_attribution_occurrences,replaces_id,server/routes/attribution-occurrences.ts,Keep source event time distinct from observation time. Do not infer coverage before capture.
+crm_gmail_metadata_recovery,account_email,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,anchor_history_id,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,page_token,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,scanned,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,state,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,version,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,last_error,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_gmail_metadata_recovery,updated_at,server/services/communications/gmail-metadata-recovery.ts,Use the native account and confirmed cursor. Resumption never grants send access.
+crm_campaign_future_adoptions,revision_id,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,actor_id,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,command_id,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,content_hash,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,audience_hash,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,audience_bindings,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,expires_at,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,state,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,version,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,created_at,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_campaign_future_adoptions,rolled_back_at,server/services/communications/future-adoption.ts,Adoption holds exact audience bindings. Require separate release authority.
+crm_master_record_retention,kind,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,record_id,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,state,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,version,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,reason,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,changed_by,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
+crm_master_record_retention,changed_at,server/services/records-master-retention.ts,Local archive and restore only. Preserve associations and history. Do not resume scheduled work.
