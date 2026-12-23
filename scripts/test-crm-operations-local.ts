@@ -119,7 +119,7 @@ if(!process.argv.includes("--child")){
     partnerOrgId:req.headers["x-fixture-partner-org"]?Number(req.headers["x-fixture-partner-org"]):undefined,
     partnerOrgSessionVersion:1};next();
   });
-  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);registerDocumentsRoutes(app);(await import("../server/routes/deals")).registerDealsRoutes(app);
+  registerCrmOperationsExtension(app);(await import("../server/routes/analytics")).registerAnalyticsRoutes(app);registerCollaboration(app);registerTicketsTasksRoutes(app);registerDocumentsRoutes(app);(await import("../server/routes/deals")).registerDealsRoutes(app);
   const listener=app.listen(0,"127.0.0.1");await new Promise<void>(resolve=>listener.once("listening",resolve));
   const base=`http://127.0.0.1:${(listener.address() as any).port}`;
   const originalFetch=globalThis.fetch;let providerCalls=0;
@@ -319,6 +319,16 @@ if(!process.argv.includes("--child")){
    assert.equal((await request('a','GET',funnelPath(new Date().toISOString()))).status,403);
    await assert.rejects(()=>pool.query(`DELETE FROM crm_attribution_occurrences WHERE id=$1`,[applicationEvent.id]));
    console.log('PASS attribution capture, inquiry linking, explicit reviewed opportunity, application/boarding/live, unmatched coverage, distinct touch counts, bitemporal correction and pre-capture/role denial');
+   const {comparableMonthWindows,percentageChange}=await import('../shared/metric-contract');
+   const bounded=comparableMonthWindows(new Date('2026-03-31T12:00:00Z'));assert.equal(Date.parse(bounded.currentUntil)-Date.parse(bounded.currentFrom),Date.parse(bounded.previousUntil)-Date.parse(bounded.previousFrom));assert.equal(bounded.previousUntil,'2026-03-01T00:00:00.000Z');assert.equal(percentageChange(1,0).change,null);assert.equal(percentageChange(0,2).change,-100);
+   const comparisonBefore=await request('b','GET','/api/kpi/comparative');assert.equal(comparisonBefore.status,200,JSON.stringify(comparisonBefore.body));
+   const windows=comparisonBefore.body.windows;
+   await pool.query(`INSERT INTO deals(contact_id,owner,record_class,stage,created_at,closed_at,updated_at) VALUES($1,'b@example.test','production','Closed Won',$2,$2,$3)`,[c2,new Date(Date.parse(windows.currentFrom)+60000),windows.previousFrom]);
+   await pool.query(`INSERT INTO deals(contact_id,owner,record_class,created_at) VALUES($1,'b@example.test','production',$2)`,[c2,new Date(Date.parse(windows.previousFrom)+60000)]);
+   if(Date.parse(windows.previousUntil)+3600000<Date.parse(windows.currentFrom))await pool.query(`INSERT INTO deals(contact_id,owner,record_class,created_at) VALUES($1,'b@example.test','production',$2)`,[c2,new Date(Date.parse(windows.previousUntil)+3600000)]);
+   const comparisonAfter=(await request('b','GET','/api/kpi/comparative')).body;
+   assert.equal(comparisonAfter.newDeals.current,comparisonBefore.body.newDeals.current+1);assert.equal(comparisonAfter.newDeals.previous,comparisonBefore.body.newDeals.previous+1);assert.equal(comparisonAfter.closedWon.current,comparisonBefore.body.closedWon.current+1);assert.equal(comparisonAfter.closedWon.previous,comparisonBefore.body.closedWon.previous);
+   console.log('PASS LB21 comparable equal elapsed UTC periods, shorter-month clamp, unavailable zero denominator, closed_at event basis and actual role-scoped HTTP counts');
    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}
   const {previewAccountImpact,transferAndDeactivate}=await import("../server/services/account-impact");

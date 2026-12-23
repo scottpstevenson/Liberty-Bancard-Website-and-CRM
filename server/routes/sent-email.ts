@@ -1,3 +1,4 @@
+import {sentReportContract,sentReportCsv,sentReceiptWork} from "@shared/sent-report-contract";
 import {sentEmailPopulation,sentEmailSummary,sentEmailPageWithTotals} from "../services/communications/sent-population";
 import { traceDelivery, type TraceTarget } from "../services/mailforge-diagnostics";
 import type { Express, Request } from "express";
@@ -18,7 +19,7 @@ const filterSchema = z.object({
   before: z.string().max(250).optional(),
   campaignId:receiptIdSchema.optional(),sequenceId:receiptIdSchema.optional(),
   totals:z.enum(['true','false']).default('false'),
-  mode:z.enum(['list','summary','export']).default('list'),
+  mode:z.enum(['list','summary','export','work']).default('list'),
   from:z.string().datetime({offset:true}).optional(),until:z.string().datetime({offset:true}).optional(),
 }).strict();
 const cursorSchema = z.object({
@@ -143,7 +144,7 @@ export function registerSentEmailRoutes(app: Express) {
     const parsed = filterSchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ message: "Invalid sent email filters." });
     const { search, status, before, receipt,mode,from,until,totals,campaignId,sequenceId } = parsed.data;
-    if(totals==='true'&&(!from||!until||Date.parse(until)-Date.parse(from)>366*86400000))return res.status(400).json({message:'Dated totals require a period of at most 366 days.'});
+    if((totals==='true'||mode==='export'||mode==='work')&&(!from||!until||Date.parse(until)-Date.parse(from)>366*86400000))return res.status(400).json({message:'Dated totals require a period of at most 366 days.'});
     if(from&&until&&Date.parse(from)>=Date.parse(until))return res.status(400).json({message:'Invalid sent email period.'});
     const actor = req.user as SentEmailActor;
     const allowedOwner = restrictToOwner(actor, sql`receipt.owner`);
@@ -179,19 +180,25 @@ export function registerSentEmailRoutes(app: Express) {
       const filters=sql`WHERE TRUE ${scopeClause} ${allowedOwner} ${searchClause} ${statusClause} ${periodClause}
         ${receipt ? sql`AND receipt.source='sequence' AND receipt.id=${receipt}` : sql``}`;
       res.setHeader("Cache-Control", "private, no-store");
+      const definition=(asOf:string,sampleSize:number|null)=>sentReportContract({from,until,asOf,ownerScope:actor.role==='admin'?'all permitted senders':'current creator only',sampleSize,filters:Object.fromEntries(Object.entries({from,until,status,search,campaignId:campaignId?.toString(),sequenceId:sequenceId?.toString(),receipt:receipt?.toString()}).filter((e):e is [string,string]=>e[1]!==undefined))});
       if(mode==='summary'){
-        const summary=await db.execute(sql`SELECT ${sentEmailSummary} FROM (${population}) receipt ${filters}`);
-        return res.json({population:summary.rows[0],from:from??null,until:until??null,timeBasis:'sent_or_recorded_failure',delivery:'observed_or_unavailable'});
+        const summary=await db.execute(sql`SELECT statement_timestamp() AS "asOf",${sentEmailSummary} FROM (${population}) receipt ${filters}`);
+        const {asOf,...counts}=summary.rows[0] as any;return res.json({population:counts,contract:definition(new Date(asOf).toISOString(),counts.attempts),from:from??null,until:until??null,timeBasis:'sent_or_recorded_failure',delivery:'observed_or_unavailable'});
       }
       let allRows:Array<SentEmailRow & {sort_time:unknown;owner:unknown;queue_id:unknown}>;
-      let populationTotals:unknown;
-      if(totals==='true'){
-        const batch=await db.execute<{items:typeof allRows;population:unknown}>(sentEmailPageWithTotals(population,filters,beforeClause,PAGE_SIZE+1));
-        allRows=batch.rows[0].items;populationTotals=batch.rows[0].population;
+      let populationTotals:Record<string,number>|undefined;let observedAt=new Date().toISOString();
+      if(totals==='true'||mode==='work'||mode==='export'){
+        const batch=await db.execute<{items:typeof allRows;population:Record<string,number>;asOf:string}>(sentEmailPageWithTotals(population,filters,mode==='export'?sql``:beforeClause,mode==='export'?10001:PAGE_SIZE+1));
+        allRows=batch.rows[0].items;populationTotals=batch.rows[0].population;observedAt=new Date(batch.rows[0].asOf).toISOString();
       }else{
         const result=await db.execute<typeof allRows[number]>(sql`SELECT * FROM (${population}) receipt ${filters} ${beforeClause}
           ORDER BY receipt.sort_time DESC,receipt.source DESC,receipt.id DESC LIMIT ${PAGE_SIZE+1}`);
         allRows=result.rows;
+      }
+      if(mode==='export'){
+       if(allRows.length>10000)return res.status(409).json({message:'Export exceeds 10,000 attempts. Narrow the dated scope; no truncated export was produced.'});
+       res.set({'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="sent-receipts.csv"'});
+       return res.send(sentReportCsv(allRows,populationTotals!,definition(observedAt,populationTotals!.attempts)));
       }
       const rows = allRows.slice(0, PAGE_SIZE);
       const last = rows.at(-1);
@@ -199,7 +206,7 @@ export function registerSentEmailRoutes(app: Express) {
         ? Buffer.from(JSON.stringify({ time: last.sortTime, source: last.source, id: last.id })).toString("base64url")
         : null;
       res.setHeader("Cache-Control", "private, no-store");
-      res.json({ items: rows.map(({ sortTime,sort_time,owner,queue_id, ...row }) => row), nextPage,population:populationTotals });
+      res.json({ items: rows.map(({ sortTime,sort_time,owner,queue_id, ...row }) => row), nextPage,population:populationTotals,contract:definition(observedAt,populationTotals?.attempts??null),work:rows.map(sentReceiptWork) });
     } catch (error) {
       serverError(res, error);
     }
