@@ -1,6 +1,6 @@
 # Independent CRM acceptance review
 
-Reviewed application: **046cfe39330489e2d7af159b4b7c1d380343ce88**, integrating combined candidate **897e827**. All **68 findings +17 acceptance scenarios** are individually adjudicated: **76 locally satisfied /9 partial /0 pending**. Production and historical verification is recorded separately. All original27 rows remain in continued27/open27.csv/json. Prior results, defects and intermediate failures remain in Git history and archived QA artifacts.
+Reviewed application: **b704800268eee910b7ae3c9240034c2a44dae59c**, integrating combined candidate **5030ecd**. All **68 findings +17 acceptance scenarios** are individually adjudicated: **81 locally satisfied /4 partial /0 pending**. Production and historical verification is recorded separately. All original27 rows remain in continued27/open27.csv/json. Prior results, defects and intermediate failures remain in Git history and archived QA artifacts.
 
 ## Independently executed evidence
 
@@ -12,11 +12,15 @@ Reviewed application: **046cfe39330489e2d7af159b4b7c1d380343ce88**, integrating 
 
 ## Remaining local criteria
 
-**LB-UX-26,32,38,39,51,53,56; AC07,AC17** remain partial, each with its own evidence and remaining requirement in the CSV.
+**LB-UX-38,53,56; AC17** remain partial, each with its own evidence and remaining requirement in the CSV.
 
-Company/location masters now support safe Archive/Restore. A separate eligible Delete-to-Trash action remains absent, as explicitly required by38. Metadata field changes use up to200 explicit IDs; a frozen all-matching metadata edit remains outside that path. Existing contact/deal frozen recovery and Service checked-page bulk are separately credited.41 is locally satisfied: shared reviewed impact plus existing versioned relationship-unlink and work/account handoff authorities meet the contract; no added requirement puts every authority in one component.
+Company/location Archive/Restore passes its implemented contract. A distinct eligible Delete-to-Trash control remains absent under the original38 criterion; the requested Archive/Restore-only exception is separately recorded in continued27/acceptance-exceptions.json. No permanent deletion is introduced or requested by QA.
 
-Training needs content-owner approval and an actual new-staff walkthrough; no arbitrary timing target is imposed. Qualified future-campaign publication/release and its claim-time suppression still need the remaining connected independent proof. No blanket claim that adoption or canonical release is absent is retained. AC17 now includes a real analyst browser sequence; remaining Marketing release/Results, Operations Home-to-account/service handoff and Finance guided match/receipt/obligation steps must still be joined. Synthetic analysis and upload setup are explicit, and live provider underwriting is not an added local gate.
+39 now passes32 independent frozen-selection/failed-only/handoff/unlink checks. The exact ID population is retained, late matches are excluded, committed rows keep later edits, retries do not duplicate audits and current authority blocks invalid handoffs.41 remains satisfied through shared impact plus existing fenced authorities.
+
+26/51 now pass independent native accepted/uncertain/restart/expiry/suppression owners plus independently reviewed versioned actual Marketing browser evidence: one eligible/one excluded, held content/adoption, exact release, one worker acceptance, no replay duplicate and scoped Results. AC07 also passes our own two-recipient same-release case: one late DNC has zero attempts and a recorded reason while its qualified peer is accepted once.32 local guide implementation passes; human department approval/new-staff validation stays external, not an added local implementation gate.
+
+The independently rerun Finance source journey now covers Home→unmatched line→registered account match→immutable receipt→company period→native obligation evidence, original/correction/replay and actual authorization checks. Its ledger amounts are related payee-period totals, with currency/cash/earned/payable evidence explicitly unknown where unsupported. Actual source statement→Company→exact account/ticket browser also passes. Only the final joined Operations path and affected combined check remain for53/56/AC17; optional live-provider, human signoff or historical scope does not postpone those local decisions.
 
 ## Reproduce targeted checks
 

@@ -1,0 +1,22 @@
+Private records browser fixture output: /tmp/crm-records-browser-WSgjpx
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_1d27f70ddb9125ece95cd450731bc5d9_http_fixture_0a0bde2e46314b4b9d3e8a9807199426_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_records_browser_391f885aa1b745daa9a0e1ac95f99592
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+(node:94398) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '1def2ef4-99bd-4b56-b15f-fdd1ae5b7a89',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+[DealStage] Deal 2 → "Proposal Sent" (trigger: underwriting_manual_approve)
+READY {"base":"http://127.0.0.1:54131","manifest":"/tmp/crm-records-browser-WSgjpx/browser-fixture.json","taskIds":[1,2,3],"documentIds":[null,1,2],"requestIds":["3a000003-1111-4111-8111-111111111111","3a000018-1111-4111-8111-111111111111","3a000019-1111-4111-8111-111111111111"],"underwriting":{"dealId":1,"decisionId":1,"conditionId":1,"url":"http://127.0.0.1:54131/dashboard/underwriting","smokeDealId":2,"smokeDecisionId":2},"providerCalls":0}
+Closing task-owned Vite fixture
+Closing task-owned HTTP fixture
+Closed task-owned browser fixture
+Stopped only the task-owned fixture resources. Evidence: /tmp/crm-records-browser-WSgjpx
