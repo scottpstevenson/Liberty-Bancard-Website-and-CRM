@@ -2866,7 +2866,7 @@ function PipelineWorkspace() {
               ]}
               mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
                 <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
-                  title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
+                  data-testid={`mobile-open-deal-${deal.id}`} title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
                 <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
                   <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</dd></div>
