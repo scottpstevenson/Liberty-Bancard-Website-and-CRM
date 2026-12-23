@@ -31,6 +31,12 @@ const h=await stage3BHttpFixture(async app=>{
 let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
 const evidence:any[]=[];
 try{
+ if(process.argv.includes('--review-deletion')){
+  const target=new URL(process.env.DATABASE_URL!);
+  assert.equal(process.env.NODE_ENV,'test');assert.match(target.pathname,/^\/test_crm_[a-z0-9_]+$/);
+  assert.ok(['127.0.0.1','localhost'].includes(target.hostname));
+  process.env.LIBERTY_PERMANENT_DELETE='true';
+ }
  const one=async(q:string,args:unknown[]=[]) =>(await h.pool.query(q,args)).rows[0];
  const company=await one("INSERT INTO companies(legal_name,created_by_user_id,record_class) VALUES('Design Journey Company',$1,'production') RETURNING id",[h.userId('agent')]);
  const contact=await one("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Design','Journey','+15555550999',$1,'production') RETURNING id",[h.email('agent')]);
@@ -79,6 +85,27 @@ try{
  const wait=async(expression:string)=>{for(let n=0;n<160;n++){if(await browser!.evaluate(expression))return;await new Promise(r=>setTimeout(r,50))}throw new Error('Timed out '+expression+'\n'+(await browser!.text()).slice(-4000))};
  for(const width of [1440,375]){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  if(process.argv.includes('--review-deletion')){
+   const name="Review welcome packet "+width;
+   const {id}=await one("INSERT INTO tasks(title) VALUES($1) RETURNING id",[name]);
+   await one("INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) VALUES('task',$1,$2,'Duplicate entry')",[id,h.userId('admin')]);
+   await browser.navigate('/dashboard/trash?section=all');
+   await browser.waitFor(new RegExp(name));
+   const button=await browser.evaluate(`(()=>{const item=[...document.querySelectorAll("li")].find(e=>e.querySelector('h3')?.textContent===${JSON.stringify(name)});
+    const b=[...item.querySelectorAll('button')].find(e=>e.textContent==='Delete permanently');if(!b)return false;b.id='synthetic-delete';return true})()`);
+   assert.ok(button);await browser.click('#synthetic-delete');await browser.waitFor(/Type .* to confirm/);
+   const confirm='[role="dialog"] button.bg-destructive';
+   await wait(`!!document.querySelector('${confirm}')?.disabled`);
+   await browser.screenshot('permanent-review-'+width);
+   await browser.set('[role="dialog"] input',name);
+   await browser.evaluate(`(()=>{const el=document.querySelector('[role="dialog"] select');el.value='duplicate';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+   await wait(`document.querySelector('${confirm}')?.disabled===false`);
+   await browser.click(confirm);
+   await wait(`!document.querySelector('[role="dialog"]')`);
+   assert.equal(await one('SELECT id FROM tasks WHERE id=$1',[id]),undefined);
+   assert.ok(await one("SELECT 1 FROM crm_deletion_audit WHERE kind='task' AND record_key=$1 AND actor_id=$2",[String(id),h.userId('admin')]));
+   console.log("PASS exact-name permanent deletion in built staff Trash",width);
+  }
   await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design%20Journey');
   const actions=`[data-testid="company-actions-${company.id}"]`;
   await wait(`document.querySelectorAll('${actions} > button').length===2`);
