@@ -1,4 +1,4 @@
-import { useId, type ReactNode, type HTMLAttributes } from "react";
+import { useEffect,useId, type ReactNode, type HTMLAttributes } from "react";
 import { Link } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -377,6 +377,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   fullWidthMobile?: boolean;
 }) {
   const mobile = useIsMobile();
+  useEffect(()=>{if(!open||!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[open,dirty]);
   const requestOpenChange = (next: boolean) => {
     if (!next && saving) return;
     if (!next && dirty && !window.confirm("Discard unsaved changes?")) return;

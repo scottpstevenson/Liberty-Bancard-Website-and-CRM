@@ -207,6 +207,7 @@ function SessionsPanel({ userId, currentUserId }: { userId: string; currentUserI
 }
 
 export default function UserManagement() {
+  const [directorySearch,setDirectorySearch]=useState("");
   const [directoryView,setDirectoryView]=useState("active");
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -375,7 +376,8 @@ export default function UserManagement() {
             </div>
           ) : (
             <div className="space-y-4">
-              <label className="block">Accounts<select className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
+              <label className="block">Search accounts<Input value={directorySearch} onChange={e=>setDirectorySearch(e.target.value)} aria-label="Search user accounts" placeholder="Name, email or team"/></label>
+              <label className="block">Accounts<select aria-label="User account status" className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
               <Table data-testid="table-users">
                 <TableHeader>
                   <TableRow>
@@ -391,7 +393,7 @@ export default function UserManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users?.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
+                  {users?.filter(u=>{if(![u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(' ').toLowerCase().includes(directorySearch.toLowerCase()))return false;const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
                     <>
                       <TableRow
                         key={u.id}
@@ -399,22 +401,12 @@ export default function UserManagement() {
                         className={expandedSessionsUserId === u.id ? "bg-muted/30" : ""}
                       >
                         <TableCell data-testid={`text-name-${u.id}`}>
-                          {u.firstName || ""} {u.lastName || ""}<p className="text-xs text-muted-foreground">{u.team||"No team"} · Last active {u.lastActiveAt?formatRelativeTime(u.lastActiveAt):"Unavailable"}</p><UserOperationsActions user={u}/>
+                          {u.firstName || ""} {u.lastName || ""}<p className="text-xs text-muted-foreground">{u.team||"No team"} · Last active {u.lastActiveAt?formatRelativeTime(u.lastActiveAt):"Unavailable"}</p>
                         </TableCell>
                         <TableCell data-testid={`text-email-${u.id}`}>
                           {u.email || "-"}
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
-                            <Button size="sm" variant="outline" disabled={u.id === user?.id || lifecycleMutation.isPending}
-                              onClick={() => {
-                                if (window.confirm(u.accountState === "active"
-                                  ? "Deactivate this login and invalidate its sessions? Attribution and open assignments will be retained."
-                                  : "Reactivate this login? It will not enable any sends or restore old sessions.")) lifecycleMutation.mutate(u);
-                              }}>{u.accountState === "active" ? "Deactivate login" : "Reactivate login"}</Button>
-                            {["agent", "manager"].includes(u.role || "") && <Button size="sm" variant="outline"
-                              disabled={u.accountState !== "active" || inviteMutation.isPending}
-                              onClick={() => { if (window.confirm("Resend this account invitation if the existing service permits it?")) inviteMutation.mutate(u.id); }}>Resend invitation</Button>}
-                          </div>
+                          <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
+
                         </TableCell>
                         <TableCell data-testid={`cell-role-${u.id}`}>
                           <Select
@@ -465,7 +457,18 @@ export default function UserManagement() {
                         <TableCell data-testid={`text-joined-${u.id}`}>
                           {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-"}
                         </TableCell>
-                        <TableCell data-testid={`cell-actions-${u.id}`}>
+                        <TableCell data-testid={`cell-actions-${u.id}`}><UserOperationsActions user={u}/><details className="mt-2"><summary className="min-h-11 cursor-pointer text-sm">Login lifecycle</summary>                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
+                            <Button size="sm" variant="outline" disabled={u.id === user?.id || lifecycleMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(u.accountState === "active"
+                                  ? "Deactivate this login and invalidate its sessions? Attribution and open assignments will be retained."
+                                  : "Reactivate this login? It will not enable any sends or restore old sessions.")) lifecycleMutation.mutate(u);
+                              }}>{u.accountState === "active" ? "Deactivate login" : "Reactivate login"}</Button>
+                            {["agent", "manager"].includes(u.role || "") && <Button size="sm" variant="outline"
+                              disabled={u.accountState !== "active" || inviteMutation.isPending}
+                              onClick={() => { if (window.confirm("Resend this account invitation if the existing service permits it?")) inviteMutation.mutate(u.id); }}>Resend invitation</Button>}
+                          </div></details>
                           <div className="flex items-center gap-1">
                             {u.totpEnabled && u.id !== user?.id && (
                               <Button
@@ -509,10 +512,10 @@ export default function UserManagement() {
                       )}
                     </>
                   ))}
-                  {(!users || users.length === 0) && (
+                  {(!users || users.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??" ");return [u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(" ").toLowerCase().includes(directorySearch.toLowerCase())&&(directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test)}).length === 0) && (
                     <TableRow>
                       <TableCell colSpan={9} className="text-center text-muted-foreground" data-testid="text-no-users">
-                        No users found
+                        No accounts match this view. Change the account filter or search.
                       </TableCell>
                     </TableRow>
                   )}

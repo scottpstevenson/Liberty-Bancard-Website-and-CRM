@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import ScheduledDiscoveryPanel from "@/components/discovery/ScheduledDiscoveryPanel";
 import { PageHeadingLevel } from "@/components/ui/page-header";
 import { PageTitle } from "@/components/ui/page-header";
@@ -1509,7 +1510,7 @@ function EnrichmentQueuePanel() {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 // ─── MI-08: Businesses Tab ────────────────────────────────────────────────────
-function BusinessesTab({ userRole }: { userRole: string }) {
+export function BusinessesTab({ userRole }: { userRole: string }) {
   const inventoryActorId = useAuth().user?.id;
   // List context lives in the address (replace, not push) so Back from a business restores the same page.
   const initialList = new URLSearchParams(window.location.search);
@@ -1710,14 +1711,15 @@ function BusinessesTab({ userRole }: { userRole: string }) {
     ...(emailStatusFilter ? { emailStatus: emailStatusFilter } : {}),
   });
 
-  const { data, isLoading, isError, error } = useQuery<{ businesses: BusinessListItem[]; total: number }>({
+  const { data, isLoading, isError, error,refetch,dataUpdatedAt,isFetching } = useQuery<{ businesses: BusinessListItem[]; total: number }>({
     queryKey: ["/api/lead-ops/businesses", search, verticalFilter, emailStatusFilter, offset],
-    queryFn: async () => {
-      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include" });
+    queryFn: async ({signal}) => {
+      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include",signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]) });
       if (!r.ok) throw new Error(await r.text());
       return r.json();
     },
-    placeholderData: (prev) => prev,
+    placeholderData: undefined,
+    retry:false,
   });
 
   const businesses = data?.businesses ?? [];
@@ -1730,6 +1732,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
 
   return (
     <div className="space-y-4">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Business inventory" scope="Current business filters"/>
       {/* Detail panel removed — clicking a row navigates to /dashboard/lead-ops/business/:id */}
 
       {/* Filters */}
@@ -1777,7 +1780,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
       {isError && (
         <div className="text-sm text-destructive flex items-center gap-2">
           <XCircle className="h-4 w-4" />
-          {error instanceof Error ? error.message : "Failed to load businesses"}
+          Business inventory is unavailable. No empty result is assumed.
         </div>
       )}
 
@@ -1785,7 +1788,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
       <div className="md:hidden space-y-3">
         {isLoading
           ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-lg" />)
-          : businesses.length === 0
+          : isError ? <p role="alert">Business records unavailable.</p> : businesses.length === 0
             ? <p className="text-sm text-muted-foreground py-8 text-center">No businesses match your filters.</p>
             : businesses.map((b) => (
                 <MobileBusinessCard key={b.id} business={b} onTap={(biz) => navigateTo(`/dashboard/lead-ops/business/${biz.id}`)} />
@@ -1819,7 +1822,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
                         ))}
                       </TableRow>
                     ))
-                  : businesses.length === 0
+                  : isError ? <TableRow><TableCell colSpan={8}>Business records unavailable.</TableCell></TableRow> : businesses.length === 0
                     ? (
                       <TableRow>
                         <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">

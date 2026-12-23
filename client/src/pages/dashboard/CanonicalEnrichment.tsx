@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import { PageTitle } from "@/components/ui/page-header";
 import { SfpStaffEmailTest } from "@/components/dashboard/SfpStaffEmailTest";
 import { useState } from "react";
@@ -239,9 +240,11 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, error, refetch, isFetching } =
+  const { data, isLoading, isError, error, refetch, isFetching,dataUpdatedAt } =
     useQuery<CanonicalEnrichmentStatus>({
       queryKey: ["/api/canonical-enrichment/status"],
+      queryFn:async({signal})=>{const response=await fetch("/api/canonical-enrichment/status",{credentials:"include",signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});if(!response.ok)throw new Error("Enrichment status unavailable");return response.json()},
+      retry:false,
       // The global status read belongs to the status views; Backlog has its own reader.
       enabled: activeView !== "backlog",
       staleTime: Infinity,
@@ -603,6 +606,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         </Helmet>
       )}
       <div className={embedded ? "" : "mx-auto max-w-7xl"}>
+        {activeView!=="backlog"&&<ReadStatus query={{data,isLoading,isError,refetch,isFetching,dataUpdatedAt}} source="Enrichment status" scope="Selected canonical status view"/>}
         {viewState.issues.length > 0 && (
           <p role="status" className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="canonical-view-issue">
             {viewState.issues[0].reason}

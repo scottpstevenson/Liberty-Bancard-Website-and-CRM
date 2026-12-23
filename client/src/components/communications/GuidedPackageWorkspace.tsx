@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import {SentPopulationReport} from "./SentPopulationReport";
 import {FutureRevisionApproval} from "./FutureRevisionApproval";
 import {useEffect,useRef,type ComponentProps} from 'react';
@@ -40,6 +41,7 @@ export function GuidedPackageWorkspace(props:ComponentProps<typeof PackageConten
     <p className="text-xs text-muted-foreground">Existing journeys keep their original steps. A future revision creates a separate draft campaign and paused sequence.</p>
    </TabsContent>
    <TabsContent value="Audience" className="space-y-3">
+    <ReadStatus query={audience} source="Audience preview" scope={`Campaign ${id} exclusions and eligibility`}/>
     <p className="text-sm">Uses the existing campaign audience and exclusion service for campaign #{s.campaignId}. A preview does not enroll or send.</p>
     <Button variant="outline" className="min-h-11" disabled={preview.isPending} onClick={()=>preview.mutate()}>{preview.isPending?'Preparing preview…':'Refresh audience preview'}</Button>
     {preview.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(preview.error,'Audience preview unavailable.')}</p>}
