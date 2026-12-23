@@ -1,3 +1,4 @@
+import {StoredInboxScope} from '@/components/communications/StoredInboxScope';
 /**
  * CommsHub — Unified Communications Hub
  *
@@ -759,7 +760,7 @@ function ContactInbox() {
     items: InboxItem[];
     knownFilteredCount: number;
     totalIsExact: boolean;
-    resultScope: "all_sources_exhausted" | "partial_source_pages";
+    resultScope: "all_sources_exhausted" | "partial_source_pages" | "retained_local_messages";
     complete: boolean;
     hasMoreKnown: boolean;
     sourceStatus: Array<{ source: string; status: "ok" | "failed" | "not_configured"; fetched: number; truncated: boolean; errorCode?: string }>;
@@ -873,6 +874,7 @@ function ContactInbox() {
               </Badge>
             )}
           </div>
+          {lastPage?.resultScope==="retained_local_messages"&&<StoredInboxScope/>}
           <details className="liberty-inbox-sources text-sm">
           <summary className="cursor-pointer font-medium py-2">{inboxDegraded?"Some sources disconnected":"Inbox sources and help"}</summary>
           <p className="text-sm text-muted-foreground">
