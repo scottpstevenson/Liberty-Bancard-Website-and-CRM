@@ -177,6 +177,8 @@ const CONTEXT_DATA_KEYS = ["classification", "channel", "messageId", "eventId", 
 export function persistableWorkflowContext(ctx: WorkflowContext): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   for (const key of CONTEXT_DATA_KEYS) if (ctx.data && ctx.data[key] !== undefined && ctx.data[key] !== null) data[key] = ctx.data[key];
+  const evidence=ctx.data?.workflowTriggerEvidence;
+  if(evidence&&typeof evidence.event==='string'&&evidence.event.length<=100&&Number.isSafeInteger(evidence.definitionVersion)&&typeof evidence.observedAt==='string'&&Number.isFinite(Date.parse(evidence.observedAt)))data.workflowTriggerEvidence={event:evidence.event,definitionVersion:evidence.definitionVersion,observedAt:evidence.observedAt};
   return {
     entityType: ctx.entityType ?? null, entityId: ctx.entityId ?? null, contactId: ctx.contactId ?? null, dealId: ctx.dealId ?? null,
     occurrenceId: ctx.occurrenceId ?? null, data,
@@ -768,7 +770,7 @@ export async function triggerWorkflowsByEvent(
       if (actions.length === 0) continue;
 
       try {
-        const result = await executeWorkflowActions(wf.id, actions, ctx);
+        const result = await executeWorkflowActions(wf.id, actions, {...ctx,data:{...ctx.data,workflowTriggerEvidence:{event,definitionVersion:wf.version,observedAt:new Date().toISOString()}}});
         results.push({
           workflowId: wf.id,
           workflowName: wf.name,
