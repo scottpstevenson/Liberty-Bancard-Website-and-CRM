@@ -1,3 +1,4 @@
+import {SentPopulationReport} from './SentPopulationReport';
 import {FutureAudienceAdoption} from './FutureAudienceAdoption';
 import {useRef,useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
 interface Revision {adoptionState?:string;adoptionVersion?:number;adoptionExpiresAt?:string;id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
 function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promise<unknown>}){
+ const [showResults,setShowResults]=useState(false);
  const [confirm,setConfirm]=useState(false),intent=useRef<{payload:string;id:string}|null>(null);
  const path=`/api/campaigns/${revision.campaignId}/audience-preview`;
  const audience=useCrmQuery<{status:string;previewId?:number;result?:{eligibleCount:number;blockedCount:number}}>({queryKey:[path]});
@@ -29,6 +31,8 @@ function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promis
   <Button className="min-h-11" disabled={!confirm||!revision.setup||!revision.contentCurrent||audience.isError||preview.isPending||audience.data?.status!=='done'||approve.isPending} onClick={()=>approve.mutate()}>Record content approval</Button>
   {(approve.isError||preview.isError||audience.isError)&&<p role="alert" className="text-destructive">{getApiErrorMessage(approve.error??preview.error??audience.error,'Review unavailable. Refresh and retain the release hold.')}</p>}
   <FutureAudienceAdoption revision={revision} onSaved={onSaved}/>
+  <Button variant="outline" className="min-h-11" aria-expanded={showResults} onClick={()=>setShowResults(value=>!value)}>{showResults?"Hide":"Show"} this revision’s messages & results</Button>
+  {showResults&&<SentPopulationReport campaignId={revision.campaignId} sequenceId={revision.sequenceId}/>}
  </article>;
 }
 export function FutureRevisionApproval({packageKey}:{packageKey:string}){
