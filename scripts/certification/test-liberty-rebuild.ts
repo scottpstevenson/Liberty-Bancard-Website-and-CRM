@@ -483,9 +483,9 @@ try{
             await b.waitFor(new RegExp(label,"i"));
             await b.screenshot("home-"+name);
           }
-          if (process.argv.includes("--tools")) {
+          if (process.argv.includes("--tools")||process.argv.includes("--flows-only")) {
             const failures:string[]=[];
-            for (const area of nav) for (const item of area.items.slice(1)) {
+            if (process.argv.includes("--tools")) for (const area of nav) for (const item of area.items.slice(1)) {
               await b.navigate(item.href);
               let summary="";
               for(let retry=0;retry<24;retry++){
@@ -517,6 +517,8 @@ try{
             }
             assert.deepEqual(failures,[]);
             await b.navigate("/dashboard/companies/"+company.id);
+            await b.waitFor(/Related work/);
+            await b.click(".crm-related-work > summary");
             await b.waitFor(/Recent deals/);
             await b.screenshot("company-work");
             const editStart=await one("select edit_version from companies where id=$1",[company.id]);
