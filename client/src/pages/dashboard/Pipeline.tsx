@@ -1,3 +1,4 @@
+import {formatStaffAge} from "@/lib/staff-time";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {useUrlParam} from "@/hooks/use-url-param";
@@ -977,7 +978,7 @@ function SortableDealCard({
                 variant="outline"
                 className="text-[10px] no-default-hover-elevate no-default-active-elevate border-red-300 bg-red-50 text-red-700 dark:bg-red-900/20 dark:border-red-700 dark:text-red-300"
                 data-testid={`badge-past-golive-${deal.id}`}
-                title={`Expected go-live: ${new Date(egl).toLocaleDateString()} — ${diffDays}d overdue`}
+                title={`Expected go-live: ${formatBusinessDateTime(egl)} — ${diffDays}d overdue`}
               >
                 ⚠️ {diffDays}d past go-live
               </Badge>
@@ -1149,8 +1150,7 @@ function SortableDealCard({
               if (!deal.createdAt) return "N/A";
               const d = new Date(deal.createdAt);
               if (isNaN(d.getTime())) return "Unknown date";
-              const daysOld = Math.floor((Date.now() - d.getTime()) / 86400000);
-              return <>{d.toLocaleDateString()} <span className="text-muted-foreground/60" data-testid={`text-deal-age-${deal.id}`}>({daysOld}d old)</span></>;
+              return <>{formatBusinessDateTime(d)} <span className="text-muted-foreground/60" data-testid={`text-deal-age-${deal.id}`}>({formatStaffAge(d)} old)</span></>;
             })()}
           </div>
           {/* #376 — Last modified display */}
@@ -1412,7 +1412,7 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
                 <span>{entry.action.replace(/_/g, " ").replace(/^./, s => s.toUpperCase())}</span>
               </div>
               <span className="text-muted-foreground shrink-0">
-                {new Date(entry.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                {formatBusinessDateTime(entry.createdAt)}
               </span>
             </div>
             <div className="text-muted-foreground">
@@ -2766,8 +2766,8 @@ function PipelineWorkspace() {
                   priorityScore: d.priorityScore,
                   estVolume: d.totalVolume || "",
                   estProfit: d.estimatedGrossProfitMonthly || "",
-                  followUp: d.nextFollowUp ? new Date(d.nextFollowUp).toLocaleDateString() : "",
-                  createdAt: d.createdAt ? new Date(d.createdAt).toLocaleDateString() : "",
+                  followUp: d.nextFollowUp ? formatBusinessDateTime(d.nextFollowUp) : "",
+                  createdAt: d.createdAt ? formatBusinessDateTime(d.createdAt) : "",
                 };
               });
               exportToCSV(exportData, "deals", [
@@ -3186,8 +3186,8 @@ function PipelineWorkspace() {
                 {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
                 {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</span>},
                 {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
-                {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"},
-                {id:"updated",label:"Updated",render:deal=>deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"},
+                {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"},
+                {id:"updated",label:"Updated",render:deal=>deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"},
               ]}
               mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
                 <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
@@ -3196,8 +3196,8 @@ function PipelineWorkspace() {
                   <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Volume</dt><dd>{(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"}</dd></div>
                 </dl>
                 <div className="mt-3 flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<Button variant="outline" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore {retentionLabel(retentionStates[deal.id])}</Button>:<><Button variant="outline" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" data-testid={`mobile-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>
               </div>}
@@ -3364,7 +3364,7 @@ function PipelineWorkspace() {
                 <div>
                   <span className="text-muted-foreground">Created</span>
                   <div className="font-medium" data-testid="text-detail-created">
-                    {selectedDeal.createdAt ? new Date(selectedDeal.createdAt).toLocaleDateString() : "N/A"}
+                    {selectedDeal.createdAt ? formatBusinessDateTime(selectedDeal.createdAt) : "N/A"}
                   </div>
                 </div>
                 <div>
@@ -3612,7 +3612,7 @@ function PipelineWorkspace() {
                             </span>
                             {task.dueDate && (
                               <span className="text-xs text-muted-foreground ml-1.5">
-                                (due {new Date(task.dueDate).toLocaleDateString()})
+                                (due {formatBusinessDateTime(task.dueDate)})
                               </span>
                             )}
                           </div>
