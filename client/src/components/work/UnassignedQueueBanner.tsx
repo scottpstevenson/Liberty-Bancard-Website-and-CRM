@@ -27,8 +27,8 @@ export function UnassignedQueueBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium" data-testid={`text-unassigned-summary-${kind}`}>
           {summary.unassigned === 0
-            ? `No unassigned ${plural} in the ${summary.loaded} loaded.`
-            : `${summary.unassigned} unassigned ${summary.unassigned === 1 ? kind : plural} in the ${summary.loaded} loaded`}
+            ? `No unassigned ${plural} ${kind==="ticket"?"on this page":"in this view"}.`
+            : `${summary.unassigned} unassigned ${summary.unassigned === 1 ? kind : plural} ${kind==="ticket"?"on this page":"in this view"}`}
           {summary.unassigned > 0 && summary.unassignedOverdue > 0 && ` · ${summary.unassignedOverdue} ${overdueLabel}`}
         </p>
         {active ? (

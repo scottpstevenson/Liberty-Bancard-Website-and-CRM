@@ -576,7 +576,7 @@ export default function Tickets() {
       </div>}
       <PageHeader
       title={ticketCreation.uncertain.includes("create")?"Support Tickets · Intent unconfirmed":
-        `Support Tickets${tickets ? ` (${tickets.length} loaded)` : ""}`}
+        `Support Tickets${ticketsResult ? ` (${ticketsResult.total})` : ""}`}
         testId="text-tickets-title"
         actions={
           <>
@@ -732,13 +732,13 @@ export default function Tickets() {
 
       <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
        <Button size="sm" variant="outline" disabled={effectivePage<=1} onClick={()=>setPageParam(effectivePage-1)}>Previous</Button>
-       <span aria-live="polite">Page {effectivePage} · {ticketsResult?.total??"…"} matching tickets · Saved order covers the complete population</span>
+       <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total===1?"ticket":"tickets"}` : isError ? "Count unavailable" : "Loading…"} · Sort applies to all matches</span>
        <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPageParam(ticketsResult.next)}>Next</Button>
       </nav>
       {cohortActive && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="ticket-cohort-banner">
           <span data-testid="text-ticket-cohort">
-            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} tickets are loaded on this page. All loaded tickets match the selected filters.` : "Loading ticket totals…"}
+            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} shown on this page.` : "Loading ticket totals…"}
           </span>
           <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => navigateCohort(buildTicketCohortHref({ state: "all" }))} data-testid="button-clear-ticket-cohort">Show all tickets</Button>
         </div>
