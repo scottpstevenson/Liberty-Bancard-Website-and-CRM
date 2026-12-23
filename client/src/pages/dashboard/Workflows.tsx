@@ -94,7 +94,7 @@ export default function Workflows() {
   const [editClassification, setEditClassification] = useState("");
   const [editActions, setEditActions] = useState<ActionDef[]>([]);
 
-  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;credentials:string;credentialSource:string;configured:string}}>>({ queryKey: ["/api/workflows"] });
+  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;credentials:string;credentialSource:string;configured:string;blockedSteps?:Array<{step:number|null;action:string;state:string;fix:string;href:string|null}>}}>>({ queryKey: ["/api/workflows"] });
   // Run history is server-paged and searchable: one bounded page is read at a time, never the whole table.
   // Tab, search, status, page and the opened run are validated URL parameters (reload and Back/Forward keep them).
   const [activeTab, setActiveTab] = useUrlParam<string>("wf_tab", "workflows", raw => (["workflows", "runs"].includes(raw) ? raw : undefined));
@@ -459,6 +459,7 @@ export default function Workflows() {
                             </div>
                             <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Worker heartbeat: {wf.observation?.heartbeatAt?new Date(wf.observation.heartbeatAt).toLocaleString():"Not observed"}</p>
                             <p className="text-xs text-muted-foreground">Credentials: {wf.observation?.credentials??"unobserved"} · {wf.observation?.credentialSource}</p>
+                            {!!wf.observation?.blockedSteps?.length&&<ul className="mt-2 space-y-2 text-sm" aria-label="Blocked workflow step fixes">{wf.observation.blockedSteps.map((step,index)=><li key={index}><strong>{step.step?`Step ${step.step}`:step.action}</strong>: {step.fix}</li>)}</ul>}
                             <WorkflowOwner id={wf.id} version={wf.version}/>
                           </div>
                         </div>
