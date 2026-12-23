@@ -1,3 +1,5 @@
+import {nativeWorkFilters,matchesNativeWork,type NativeWorkFilters} from '@shared/native-mailbox-work';
+import {readNativeMessageWork} from './communications/native-message-work';
 import { mailboxReports } from "./mailforge-diagnostics";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
@@ -9,6 +11,7 @@ import { imapMessageMetadata, rfcMessageIds } from "./sfp-imap-message";
 import { createSalesImapClient, listSalesJunkPaths, SALES_INBOX_MESSAGE_ID, SALES_MESSAGE_HEADERS, salesImapConfig, salesInboxMessageId } from "./sfp-sales-imap-reader";
 import { classifyMailboxMessage } from "./website-email-contracts";
 
+type nativeWorkFiltersInput={filter:NativeWorkFilters;actorId:string};
 const PAGE_SIZE = 30;
 const MAX_BODY_BYTES = 512 * 1024;
 const mailboxId = /^(\d{1,20}):([1-9]\d{0,9})$/;
@@ -93,7 +96,7 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
   };
 }
 
-export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all") {
+export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all",work:nativeWorkFiltersInput = {filter:nativeWorkFilters.parse({}),actorId:''}) {
   const cursor = before ? splitMessageId(before) : null;
   if (cursor && Boolean(cursor.path) !== (folder === "junk")) throw new SalesInboxError(400, "Invalid Sales mailbox cursor.");
   return readMailbox(folder, cursor?.path ?? null, async (client, validity, highWater, account, path) => {
@@ -122,11 +125,14 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
         AND e.metadata->'sfp'->>'salesMessageId' IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
         GROUP BY 1 HAVING count(*)=1`);
       const matched = new Set(rows.map(row=>row.id));
+      const contexts=await readNativeMessageWork('sales',account,ids);
       for (const message of messages.sort((a,b)=>b.uid-a.uid)) {
         const { messageId, references, ...row } = mailboxMessage(message, validity, path, reports);
         const kind = row.delivery ? row.kind : salesKind(row.kind, warm.has(message.uid), matched.has(row.id));
         if (category !== "all" && category !== kind && !(category === "inbox" && (kind === "prospect" || kind === "other"))) continue;
-        items.push({ ...row, kind });
+        const item={...row,kind,context:contexts.get(row.id)??null};
+        if(!matchesNativeWork(item,work.filter,work.actorId))continue;
+        items.push(item);
         if (items.length === PAGE_SIZE) return {account, items, nextPage: message.uid === uids.at(-1) ? null : row.id};
       }
     }

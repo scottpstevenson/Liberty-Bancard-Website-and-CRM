@@ -1,3 +1,4 @@
+import {NativeMailboxWorkFilters,NativeMessageRecordContext,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
 import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Mail, RefreshCw, Reply, Search, Send } from "lucide-react";
@@ -65,7 +66,7 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
     </Button>
     {detail.isPending && <CrmDataState state="loading" message="Opening message…" />}
     {detail.isError && <CrmDataState state="unavailable" message={errorMessage(detail.error, "Gmail could not load this message.")} onRetry={() => void detail.refetch()} />}
-    {detail.data && !detail.isError && <article>
+    {detail.data && !detail.isError && <article><NativeMessageRecordContext context={detail.data.context}/>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="min-w-0 max-w-full flex-1 break-words text-xl font-semibold text-foreground">{detail.data.subject || "(No subject)"}</h2>
         <Button asChild size="sm" variant="outline">
@@ -109,14 +110,15 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
 }
 
 export default function ScottGmail() {
+  const work=useNativeMailboxWorkFilters('gmail');
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useUrlParam("gmailMessage", "", parseId);
   const page = useCrmInfiniteQuery<ScottGmailPage, Error, import("@tanstack/react-query").InfiniteData<ScottGmailPage>, readonly unknown[], string | null>({
-    queryKey: [SCOTT_GMAIL_PATH, "list", query],
+    queryKey: [SCOTT_GMAIL_PATH, "list", query,work.value],
     initialPageParam: null,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ q: query });
+      const params = new URLSearchParams({ q: query,...work.params });
       if (pageParam) params.set("page", pageParam);
       return (await apiRequest("GET", SCOTT_GMAIL_PATH + "?" + params, undefined, undefined, signal)).json();
     },
@@ -129,6 +131,7 @@ export default function ScottGmail() {
       secondaryActions={<Button asChild size="sm" variant="outline"><a href={SCOTT_GMAIL_URL} target="_blank" rel="noopener noreferrer">
         Open Gmail <ArrowUpRight className="ml-1.5 size-4" aria-hidden="true" />
       </a></Button>} />
+    <NativeMailboxWorkFilters value={work.value} onChange={value=>{setSelected("");work.set(value);}}/>
     <div className="grid overflow-hidden rounded-xl border bg-card md:min-h-[39rem] md:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
       <section aria-label="Gmail messages" className={cn("min-w-0 md:border-r", selected && "hidden md:block")}>
         <div className="space-y-3 border-b px-3 py-3">

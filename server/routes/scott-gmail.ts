@@ -1,3 +1,5 @@
+import {nativeWorkFilters,matchesNativeWork} from '@shared/native-mailbox-work';
+import {readNativeMessageWork} from '../services/communications/native-message-work';
 import type { Express, Request, RequestHandler, Response } from "express";
 import type { gmail_v1 } from "googleapis";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -18,6 +20,7 @@ import { getSendLogByKey, markSendFailed, markSendSent } from "../services/outbo
 import { storage } from "../storage";
 
 const listQuery = z.object({
+  ...nativeWorkFilters.shape,
   q: z.string().trim().max(500).default(""),
   page: z.string().min(1).max(512).optional(),
 }).strict();
@@ -156,7 +159,9 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
       }));
       items.push(...batch.filter(item => item !== null));
     }
-    return res.json({ items, nextPage: result.data.nextPageToken ?? null } satisfies ScottGmailPage);
+    const contexts=await readNativeMessageWork('gmail',SCOTT_GMAIL_ADDRESS,items.map(item=>item.id));
+    const scoped=items.map(item=>({...item,context:contexts.get(item.id)??null})).filter(item=>matchesNativeWork(item,parsed.data,(req.user as any).id));
+    return res.json({ items:scoped, nextPage: result.data.nextPageToken ?? null } satisfies ScottGmailPage);
   }));
 
   app.get(SCOTT_GMAIL_PATH + "/:id", admin, ownerOnly(async (req, res, gmail) => {
@@ -165,6 +170,7 @@ export function registerScottGmailRoutes(app: Express, dependencies: Dependencie
     const { data: message } = await gmail.users.messages.get({ userId: "me", id: id.data, format: "full" });
     const threadId = GMAIL_MESSAGE_ID.test(message.threadId ?? "") ? message.threadId : id.data;
     return res.json({
+      context:(await readNativeMessageWork('gmail',SCOTT_GMAIL_ADDRESS,[id.data])).get(id.data)??null,
       ...summarize({ ...message, id: id.data }),
       ...messageContent(message),
       replyTo: canThread(message) ? replyEnvelope(message)?.to ?? null : null,
