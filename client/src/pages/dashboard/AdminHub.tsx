@@ -55,6 +55,7 @@ const AREA_LINKS: Record<typeof adminAreas[number], Array<{ label: string; href:
   "release-readiness": [
     { label: "System Readiness", href: "/dashboard/system-health?tab=readiness" },
     { label: "Go-Live Controls", href: "/dashboard/activation" },
+    { label: "Setup wizard", href: "/dashboard/setup-wizard" },
   ],
 };
 

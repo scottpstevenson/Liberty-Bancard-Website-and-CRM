@@ -65,7 +65,7 @@ function FileIcon({ mimeType }: { mimeType: string | null | undefined }) {
   return <File className="h-5 w-5 text-muted-foreground" />;
 }
 
-type DocumentWithContact = Document & { contactName?: string; companyName?: string };
+type DocumentWithContact = Document & { contactName?: string; companyName?: string;contactRecordClass?:string;contactArchivedAt?:string|null };
 
 export default function DocumentVault() {
   const [, setLocation] = useLocation();
@@ -73,6 +73,7 @@ export default function DocumentVault() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
+  const [recordScope,setRecordScope]=useState<"production"|"all">("production");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deleteTarget, setDeleteTarget] = useState<Document | null>(null);
@@ -89,9 +90,9 @@ export default function DocumentVault() {
   const actorIdentity=useCrmActorIdentity();
   useEffect(()=>{setSelectedIds(new Set());setDeleteTarget(null);setShowBulkDeleteConfirm(false);setBulkDeleteResult(null);},[actorIdentity]);
   const { data: docs = [], isLoading: docsLoading,isError:docsError,error:docsReadError,refetch:retryDocuments } = useQuery<Document[]>({
-    queryKey: ["/api/merchant-documents", categoryFilter, statusFilter],
+    queryKey: ["/api/merchant-documents", categoryFilter, statusFilter,recordScope],
     queryFn: async ({signal}) => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({recordScope});
       if (categoryFilter !== "all") params.set("category", categoryFilter);
       if (statusFilter !== "all") params.set("status", statusFilter);
       const res = await fetch(`/api/merchant-documents?${params}`, { credentials: "include",signal });
@@ -363,6 +364,7 @@ export default function DocumentVault() {
         <p>No shared snapshot clock or contact-class completeness receipt is supplied, so counts are not guaranteed to share one point in time.</p>
       </ProvenanceNote>
       {contactsError&&<CrmDataState state="unavailable" message="Contact-name directory unavailable; document records remain independently readable." onRetry={()=>void retryContactNames()}/>}
+      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Production identities only. Unreviewed, unlinked, test and archived contact documents are excluded.':'All authorized document history, including unreviewed and test identities.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[200px]">
@@ -473,6 +475,7 @@ export default function DocumentVault() {
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm truncate" data-testid={`text-doc-filename-${doc.id}`}>
                         {doc.fileName}
+                        {recordScope==='all'&&<span className="block text-xs text-muted-foreground">Identity: {doc.contactRecordClass??'unknown'}{doc.contactArchivedAt?' · Contact archived':''}</span>}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-1">
                         {doc.companyName && (

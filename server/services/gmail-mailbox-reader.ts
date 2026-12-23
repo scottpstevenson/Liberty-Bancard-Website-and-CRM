@@ -234,7 +234,7 @@ export async function applyMailboxMessage(account: string, meta: MessageMeta, no
 // ── Poll ─────────────────────────────────────────────────────────────────────
 
 /** Shared native receipt application for incremental history and metadata recovery. */
-export async function applyReaderMetadata(account:string,msg:{data:any},id:string,now:Date){
+export async function applyReaderMetadata(account:string,msg:Awaited<ReturnType<ReaderGmail["users"]["messages"]["get"]>>,id:string,now:Date){
  const labelIds=msg.data.labelIds??[];
  const meta:MessageMeta={providerMessageId:id,threadId:msg.data.threadId??null,labelIds,
   receivedAt:msg.data.internalDate?new Date(Number(msg.data.internalDate)):null,

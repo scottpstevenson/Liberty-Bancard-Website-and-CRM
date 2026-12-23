@@ -1,3 +1,5 @@
+import {migrationPlan,previewCompanyMigration,applyCompanyMigration,rollbackCompanyMigration,readCompanyHierarchy,changeCompanyHierarchy,hierarchyChange} from '../services/records-company-migration';
+import {readCompanyFacets} from '../services/company-workspace-facets';
 import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
 import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
 import { recruitmentStages } from "../../shared/partner-recruitment";
@@ -35,7 +37,13 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);
   return readCompanyDirectory(actor(r),q.q,q.after);
  }));
+ app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>previewCompanyMigration(actor(r),migrationPlan.parse(r.body))));
+ app.post('/api/records/company-migration/apply',isDashboardUser,wrap(r=>applyCompanyMigration(actor(r),migrationPlan.extend({fingerprint:z.string().length(64),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).parse(r.body))));
+ app.post('/api/records/company-migration/rollback',isDashboardUser,wrap(r=>rollbackCompanyMigration(actor(r),z.object({migrationCommandId:z.string().uuid(),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).strict().parse(r.body))));
+ app.get('/api/records/companies/:id/hierarchy',isDashboardUser,wrap(r=>readCompanyHierarchy(actor(r),id(r.params.id))));
+ app.post('/api/records/company-hierarchy',isDashboardUser,wrap(r=>changeCompanyHierarchy(actor(r),hierarchyChange.parse(r.body))));
  app.get('/api/records/business-inventory',isDashboardUser,wrap(r=>searchCompanyInventory(actor(r),z.string().trim().max(100).parse(r.query.q??''))));
+ app.get('/api/records/companies/:id/facets',isDashboardUser,wrap(r=>readCompanyFacets(actor(r),id(r.params.id))));
  app.get('/api/records/companies/:id/identity',isDashboardUser,wrap(r=>readCompanyIdentity(actor(r),id(r.params.id))));
  app.post('/api/records/company-identity/proposals',isDashboardUser,wrap(r=>proposeCompanyIdentity(actor(r),z.object({companyId:localId,businessId:localId,
   sourceKind:z.string().trim().min(1).max(80),sourceId:z.string().trim().min(1).max(200),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));

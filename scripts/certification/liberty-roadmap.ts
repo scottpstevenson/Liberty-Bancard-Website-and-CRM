@@ -10,6 +10,7 @@ import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import os from "node:os";
 import pg from "pg";
 import {parse} from "csv-parse/sync";
+import {libertyNavigation} from "../../client/src/lib/liberty-navigation";
 import {launchLocalPostgres16,buildLocalRehearsalEnvironment} from "../local-rehearsal-core";
 import {launchSfp2060DisposableRedis} from "../sfp2060-disposable-redis";
 
@@ -71,7 +72,7 @@ async function run(script:string,env:NodeJS.ProcessEnv,args:string[]=[]){
  if(!script.endsWith("migrate.ts"))assert(assertions.length,script+" emitted no checks");
  if(args.includes("--all-screens")){
   assert.equal(assertions.filter(s=>s.startsWith("DEVICE ")).length,104);
-  assert.equal(output.split("\n").filter(s=>s.startsWith("TOOL ")).length,80);
+  assert.equal(output.split("\n").filter(s=>s.startsWith("TOOL ")).length,libertyNavigation("admin").reduce((total,area)=>total+area.items.length-1,0));
   for(const role of ["admin","manager","agent","merchant","partner"])assert(assertions.includes("PASS browser "+role),role);
  }
 }

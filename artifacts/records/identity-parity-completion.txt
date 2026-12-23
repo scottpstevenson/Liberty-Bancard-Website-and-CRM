@@ -1,0 +1,33 @@
+PASS isolated schema and 0412–0419 applied twice
+PASS AC11 exact human proposals eligible despite duplicate DBAs
+PASS AC11 dry run creates no links
+PASS AC11 competing proposals stay in manual conflict queue
+{"event":"db:transaction_query","connectionId":"23f9af71-17e3-47dc-9c4a-774f2f602c31","backendId":52505,"backendIdSource":"protocol","protocolBackendId":52505,"checkoutId":"cdcda6ce-99a7-4172-8f44-c3f67df95fa3","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"36f9c99903e0dbf0","queryKind":"query","executionMs":0.3181250000000091,"sqlState":"P0001","transactionOpen":true,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T18:07:38.328Z"}
+PASS AC11 interrupted migration rolls back every link
+PASS AC11 interrupted migration retains pending review
+PASS AC11 atomic migration creates both reviewed links
+PASS AC11 response-loss retry returns original receipt
+PASS AC11 retry preserves stable active link count
+PASS AC11 exact rollback archives batch links
+PASS AC11 rollback retry is replay safe
+PASS AC11 rollback preserves newer company edits
+PASS AC11 rollback preserves newer business edits
+PASS AC11 no shared-email contact merge or rewrite
+PASS AC11 preserves exact multiple MID identities, limits and timestamps
+PASS AC11 rollback rejects intervening link changes
+PASS AC11 hierarchy response-loss retry creates one edge
+PASS AC11 explicit parent edge visible
+PASS AC11 company cycle is blocked
+PASS AC11 stale hierarchy confirmation is blocked
+PASS AC11 parent unlink is local archive and retains history
+PASS LB01 document default uses exact production identity IDs
+PASS LB01 history retains excluded and unlinked documents
+PASS LB01 application default excludes unknown, unlinked and archived identities
+PASS LB01 application exclusion count includes every non-production identity
+PASS LB01 application badge matches production list
+PASS LB01 excluded applications remain reviewable
+PASS LB01 pipeline excludes linked non-production and archived identities
+PASS LB01 actual pipeline report matches list identity population
+PASS No provider calls
+PASS 31 completion checks
+Synthetic fixture and logs retained at /tmp/lb-records-bve7dfe_

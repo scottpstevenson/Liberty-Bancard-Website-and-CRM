@@ -1,0 +1,25 @@
+PASS isolated schema and 0412–0419 applied twice
+PASS AC11 exact human proposals eligible despite duplicate DBAs
+PASS AC11 dry run creates no links
+PASS AC11 competing proposals stay in manual conflict queue
+{"event":"db:transaction_query","connectionId":"fee17c0c-8864-495a-bf5b-c925cf46d3fd","backendId":51986,"backendIdSource":"protocol","protocolBackendId":51986,"checkoutId":"cf8dcf20-7dd9-41b6-a940-c106ac5de560","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"36f9c99903e0dbf0","queryKind":"query","executionMs":0.2924160000000029,"sqlState":"P0001","transactionOpen":true,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T18:06:49.898Z"}
+PASS AC11 interrupted migration rolls back every link
+PASS AC11 interrupted migration retains pending review
+PASS AC11 atomic migration creates both reviewed links
+PASS AC11 response-loss retry returns original receipt
+PASS AC11 retry preserves stable active link count
+PASS AC11 exact rollback archives batch links
+PASS AC11 rollback retry is replay safe
+PASS AC11 rollback preserves newer company edits
+PASS AC11 rollback preserves newer business edits
+PASS AC11 no shared-email contact merge or rewrite
+PASS AC11 preserves exact multiple MID identities, limits and timestamps
+PASS AC11 rollback rejects intervening link changes
+PASS AC11 hierarchy response-loss retry creates one edge
+PASS AC11 explicit parent edge visible
+PASS AC11 company cycle is blocked
+PASS AC11 stale hierarchy confirmation is blocked
+PASS AC11 parent unlink is local archive and retains history
+PASS No provider calls
+PASS 23 completion checks
+Synthetic fixture and logs retained at /tmp/lb-records-vs1h1fsn

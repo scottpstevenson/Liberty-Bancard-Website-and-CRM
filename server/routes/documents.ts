@@ -1,3 +1,4 @@
+import {readOperationalDocuments} from '../services/records-identity-scope';
 import {db} from "../db";
 import {eq} from "drizzle-orm";
 import {contacts,merchantProfiles} from "@shared/schema";
@@ -191,23 +192,14 @@ export function registerDocumentsRoutes(app: Express) {
       if (!['admin', 'manager'].includes(user?.role)) {
         return res.status(403).json({ message: "Admin/Manager only" });
       }
-      const allDocs = await storage.getDocuments();
-      const category = req.query.category as string | undefined;
-      const contactId = req.query.contactId ? parseId(req.query.contactId as string) : undefined;
-      const status = req.query.status as string | undefined;
-
-      let docs = allDocs;
-      if (category && category !== "all") {
-        docs = docs.filter(d => d.category === category);
-      }
-      if (contactId) {
-        docs = docs.filter(d => d.contactId === contactId);
-      }
-      if (status && status !== "all") {
-        docs = docs.filter(d => (d.status || 'pending') === status);
-      }
+      const recordScope=z.enum(['production','all']).default('production').parse(req.query.recordScope);
+      const contactId=req.query.contactId?z.coerce.number().int().positive().parse(req.query.contactId):undefined;
+      const docs=await readOperationalDocuments(user,{recordScope,contactId,
+        category:z.string().max(100).optional().parse(req.query.category),status:z.string().max(100).optional().parse(req.query.status)});
+      res.set('Cache-Control','private, no-store');
       res.json(docs);
     } catch (err: any) {
+      if(err instanceof z.ZodError)return res.status(400).json({message:'Choose a valid record scope or filter'});
       serverError(res, err);
     }
   });
@@ -812,8 +804,10 @@ export function registerDocumentsRoutes(app: Express) {
 
   // === LEGACY DOCUMENTS (restricted to admin/manager — no per-role filtering applied) ===
   app.get("/api/documents", requireRole("admin", "manager"), async (req, res) => {
-    const documents = await storage.getDocuments();
-    res.json(documents);
+    try {
+      const recordScope=z.enum(['production','all']).default('production').parse(req.query.recordScope);
+      res.set('Cache-Control','private, no-store').json(await readOperationalDocuments(req.user as any,{recordScope}));
+    } catch(error) { if(error instanceof z.ZodError)return res.status(400).json({message:'Choose production or all record scope'});serverError(res,error); }
   });
 
   app.post("/api/documents", requireRole("admin", "manager"), async (req, res) => {
