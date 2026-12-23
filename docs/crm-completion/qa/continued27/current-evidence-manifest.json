@@ -1,6 +1,6 @@
 {
-  "application": "be687e215bb5c35197292849a9747155e439c607",
-  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero. Latest be687e2 includes independently rerun operations,communications,read-budget,Q01\u2013Q11,native/full Sales recovery,49 canonical checks and focused actual ColdLeads/Delivery browser. The coarse design-tail cold sample had completed before sampling and is not used as a timeout assertion. The stronger refresh check in that helper is not yet rerun; focused real header/body fixtures supply the accepted timeout evidence. Delivery QA minimum corrected from9s to7.5s for its existing8s budget; earlier failure preserved.",
+  "application": "72c5cb71330deb6259e4126c54712392d570cb75",
+  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero. Latest be687e2 includes independently rerun operations,communications,read-budget,Q01\u2013Q11,native/full Sales recovery,49 canonical checks and focused actual ColdLeads/Delivery browser. The coarse design-tail cold sample had completed before sampling and is not used as a timeout assertion. The stronger refresh check in that helper is not yet rerun; focused real header/body fixtures supply the accepted timeout evidence. Delivery QA minimum corrected from9s to7.5s for its existing8s budget; earlier failure preserved. AC01 current HTTP rerun passes at72c5cb7. Current later design-tail failed a redundant CDP delay assertion; no fault was established (both reads completed200). Failure archived under unestablished-cdp-delay72; earlier passing fault/disclosure proofs retained. This failure does not revoke accepted actual server header/body results.",
   "files": [
     {
       "path": "communications-current.log",
@@ -24,7 +24,7 @@
     },
     {
       "path": "design-tail/result.json",
-      "sha256": "d64b4890d93a60bac56c5e8966c24c0bea53d6404be177198e40135d5e2d30fe"
+      "sha256": "5a6d8812388082f7d177bf593266e15d36826a33eb18412bd4b7c736de488a3b"
     },
     {
       "path": "recovery/test-communications-followup.ts.log",
@@ -69,7 +69,19 @@
     {
       "path": "canonical/test-canonical-release-authority.ts.log",
       "sha256": "7379be6a08a8028d23ecfeb7714616f7800c32d3e970e4f9a3ab2ac973ba4fdd"
+    },
+    {
+      "path": "timeline/test-timeline-work.ts.log",
+      "sha256": "0440bc5ec27174e6f94c6bd4ad1f34fcacbf13552f6eb50aec9dec475e617371"
+    },
+    {
+      "path": "unestablished-cdp-delay72/result.json",
+      "sha256": "5a6d8812388082f7d177bf593266e15d36826a33eb18412bd4b7c736de488a3b"
+    },
+    {
+      "path": "unestablished-cdp-delay72/test-crm-design-tail.ts.log",
+      "sha256": "303070c265c6d1916d4b1c20f6526c715ead325fb13e04ac38eb114681b75daa"
     }
   ],
-  "underlying_combined_application": "8292999"
+  "underlying_combined_application": "e784be0"
 }

@@ -1,0 +1,16 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_d28b2ba29226264f87313effb4f7b08f_http_fixture_e8948da5024542d8a8e36854f8644d00_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_de864403bdf9478fa91e40b6119d31b6
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:77852) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '74e12395-3896-42c6-b034-f605d78e0292',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+[BackgroundProfile] not selected — MerchantApplicationOutboxWorker not started
+PASS duplicate Gmail + CRM receipts, two same-subject timeline events, one review task, retry, role denial

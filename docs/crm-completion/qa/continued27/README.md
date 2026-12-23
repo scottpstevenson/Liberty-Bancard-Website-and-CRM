@@ -11,3 +11,5 @@ Initial document-class leakage, SQL name-order failure, missing Pipeline display
 No production data, providers, live browser profiles, shared dependencies, product code or other branch was changed. See the parent README for commands and current limitations.
 
 Latest delta closes06/21/23 with actual header/body timeout/retry browser evidence, governed report/list populations and ordinary fault disclosure. Full Sales history and49 canonical release checks pass. Resource-blocked attempts and the corrected Delivery8s-budget assertion are retained. See current-evidence-manifest.json for boundaries.
+
+At72c5cb7 all85 totals are75 locally satisfied/10 partial/0 pending after independent AC01 timeline/work HTTP. The ambiguous CDP-delay probe was removed with its failure preserved; server-side header/body timeouts remain authoritative. Records0442 and analyst browser fixture897e827 are next, not yet credited.

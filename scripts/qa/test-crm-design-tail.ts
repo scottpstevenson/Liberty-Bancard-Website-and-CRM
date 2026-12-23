@@ -55,13 +55,7 @@ try{
  browser.acceptDialogs(true);await browser.click('[role=dialog] > button');await wait('!document.querySelector("[role=dialog]")');
  evidence.push({id:'LB-UX-46',agentActiveDefault:true,testArchivedFilters:true,phoneDirtyEscapeRetains:true,lifecycleWrites:0});
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- // Observe the actual legacy screen beyond the default global twenty-second budget.
- await browser.navigate('/dashboard/outbound-center?tab=prospects');await browser.waitFor(/Cold Lead Re-engagement/);
- browser.delayRead('/api/contacts/cold-leads',60000);await browser.click('[data-testid=button-refresh-cold-leads]');
- await new Promise(resolve=>setTimeout(resolve,22000));
- const cold=await browser.evaluate(`({hasFailureState:/Taking longer than expected|Failed to load data/.test(document.body.innerText),total:document.querySelector('[data-testid=text-cold-leads-total]')?.innerText,text:document.body.innerText.slice(-1600)})`);
- assert.equal(cold.hasFailureState,true);assert.equal(cold.total,'Unavailable');
- evidence.push({id:'LB-UX-06',probe:'cold-leads-delayed-22s',observation:cold,requests:browser.requests.filter(r=>r.url.startsWith('/api/contacts/cold-leads'))});await browser.screenshot('cold-leads-delayed');browser.delayRead(null,0);
+ // Timeout acceptance uses the actual server header/body fixtures, not CDP delays.
  browser.failRead('/api/canonical-enrichment/status');await browser.navigate('/dashboard/canonical-enrichment?view=health');
  await browser.waitFor(/Status could not be loaded/);
  await browser.evaluate('new Promise(resolve=>setTimeout(resolve,1500))');

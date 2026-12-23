@@ -2,7 +2,7 @@
   {
     "ID": "LB-UX-01",
     "criterion": "Define production/test/demo/synthetic/unreviewed/archived rules; use one scoped query contract in People, intake, pipeline, applications, documents and reports; flag existing candidates for human review; preserve originals and association history.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/routes/documents.ts;server/storage/documents.ts",
     "independent_facts": "Fresh real HTTP classification probe passes after c26207a. Independently executed 31 records checks compare exact production/test/demo/synthetic/unknown/archived document, application and Pipeline/report IDs and retain excluded history.",
@@ -13,7 +13,7 @@
   {
     "ID": "LB-UX-03",
     "criterion": "Every task has a typed source reference; known contact/company/deal associations appear in Related and their record timelines; unknown match enters a review queue; Yamisko intake task can be reached from intake, contact and Work; no duplicate creation on retries.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/task-evidence.ts;server/routes/crm-operations.ts",
     "independent_facts": "Independently executed 105 records checks plus current Q03 and department HTTP journey: exact typed task request, recorded company membership IDs, source return retaining Work filters, actual manual queue for missing/competing requests, connected company projection and replay without duplicate review/task.",
@@ -24,7 +24,7 @@
   {
     "ID": "LB-UX-06",
     "criterion": "Every data panel reaches data/empty/error state; agreed timeout shows retry, source, last success and scope; stale data labeled; failure never becomes numeric zero; verify Business inventory, Enrichment, Audience, Delivery and Operations reports.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/pages/dashboard/OperationsReport.tsx",
     "independent_facts": "Earlier independent five named panel 503/stale/retry/timeout matrices passed. Current actual registered ColdLeads and Delivery landing browser runs additionally pass delayed headers and partial JSON body stalls, native ERR_ABORTED, no false zero and retry. Cold timings10915/10774ms; Delivery8727/9987ms. Focused bounded custom-read/cancel/late-body tests pass.",
@@ -35,7 +35,7 @@
   {
     "ID": "LB-UX-08",
     "criterion": "Support legal entity, DBA, parent company, location, contact roles and verified links; candidate matching uses reviewed rules; domain-only and free-email matches never silently merge; migration provides dry run, conflicts, audit and rollback mapping.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/records-company-workspace.ts;server/routes/records-workspace.ts",
     "independent_facts": "Fresh 31-case records execution passes reviewed batch dry run, competing proposals, interrupted second insert rollback, durable rerun, later company/business edits preserved, exact multiple MID rows unchanged, changed-link rollback refusal, parent edge/CAS/cycle/archive and role denial.",
@@ -46,7 +46,7 @@
   {
     "ID": "LB-UX-09",
     "criterion": "Persistent identity/owner header; overview, activity, contacts, opportunities, marketing, documents, merchant accounts and service tabs; related-record drawer; show unlinked records awaiting review and explicit count scope.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/pages/dashboard/CompanyDetail.tsx",
     "independent_facts": "Fresh actual registered Company facets test passes seven projections, exact totals, hidden sibling/role denial and restricted count handling; current source serves shared tabs/read-only drawer and independently rendered company in five journeys.",
@@ -57,7 +57,7 @@
   {
     "ID": "LB-UX-12",
     "criterion": "Filters for assigned to me/team, unassigned, needs reply, unread, channel, mailbox and company; assignment and internal notes; thread detail includes company/contact/deal and last reply; do not merge native email threads across mailboxes.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/components/communications/ConversationSourceFilters.tsx;server/routes/inbox.ts",
     "independent_facts": "Current native HTTP recovery fixture and independent native context SQL probe pass: failed/pending/unsent outbound retains inbound timestamp and Needs reply; sent same-thread positive control clears it. Account/source/thread isolation, me/team/unassigned/company filters, linked Contact/Company/Deal and durable internal work remain supported.",
@@ -68,7 +68,7 @@
   {
     "ID": "LB-UX-16",
     "criterion": "Sequence rows show configured state, content revision, enrolled history, eligible now, paused/held, next action and actual last send; summary counts use same filters; Missing optional GHL reference does not imply required runtime failure.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/communications/sequence-readiness.ts;server/services/communications/sequence-facts.ts",
     "independent_facts": "Current 26 communications groups pass exact live census, configured/history/paused/delayed/unknown states and bounded coverage. Fresh full-chain warm policy observes one eligible and one newly suppressed member with zero receipt/provider-observation/counter writes; actual runtime flag/trigger classification inspected.",
@@ -79,7 +79,7 @@
   {
     "ID": "LB-UX-18",
     "criterion": "Show received, needs usable file, ready for analysis, in review, reviewed and proposal-ready states; retained file and owner visible; create/open existing analyst review from intake; no duplicate review on retry; avoid automatic analysis of unusable files.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/routes/statement-review.ts;server/services/task-evidence.ts",
     "independent_facts": "105 independently executed records checks include retained encrypted synthetic bytes, actual registered create/replay/start/analyzed/reviewed/draft-complete routes, analyst owner, stale update denial, server-derived savings provenance, exact proposal-ready document identity and mismatched-document rejection. Department HTTP also drops a committed review-create response and retries the same review.",
@@ -90,7 +90,7 @@
   {
     "ID": "LB-UX-21",
     "criterion": "Metrics carry name, object, inclusion/exclusion, owner scope, event date, timezone, source and as-of; card links retain those filters; total rows reconcile; sample size shown for rates; unavailable differs from zero.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "shared/metric-contract.ts;server/services/department-report.ts;server/routes/finance-review.ts",
     "independent_facts": "Current independently executed operations HTTP tests reconcile production Service report and full visible queue IDs/totals, exact breakdown sums and resolution sample; Pipeline report/list totals and denominator agree. Governed metric definitions now cover Pipeline, Support, Tasks and Finance with explicit source/date/timezone/scope/as-of/snapshot. Current26 communications groups retain exact source/card/work/CSV parity.",
@@ -101,7 +101,7 @@
   {
     "ID": "LB-UX-23",
     "criterion": "Business status and resolution first; technical codes, raw IDs, provider payloads and repair tools in permissioned Details/Admin; preserve underlying facts and restrictions; remove duplicate navigation layers.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/pages/dashboard/CompanyDetail.tsx;client/src/components/communications/CommunicationSyncHealth.tsx",
     "independent_facts": "Current actual ordinary OutreachCommand fault displays business-first unavailable text, source/scope/last-success and collapsed Technical details; raw503 fixture body is absent from visible text. Enrichment fault is sanitized. Prior actual role disclosure proof and source keep technical details absent for agent, collapsed for manager/admin; finance provenance/admin repair retain their authorized restrictions.",
@@ -112,7 +112,7 @@
   {
     "ID": "LB-UX-24",
     "criterion": "Show Draft/Published/Paused separately from Healthy/Stale/Failed/Unknown runtime; workflow owner and last success; per-record path with trigger, revision, actions and outcome; blocked step has reason and resolution; replay is explicit and idempotent.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/communications/workflow-observation.ts;server/routes/workflows.ts",
     "independent_facts": "Fresh operations registered handlers pass active staff owner CAS, actual worker heartbeat evidence, distinct configured/runtime/unknown states, current run definition evidence, stale replay preview refusal, one local effect/retained receipt on replay, and provider-action exclusion. Current trigger executor records event, definition version and observation instant in bounded persistable context; operations execution passed its retained definition/replay assertions.",
@@ -123,7 +123,7 @@
   {
     "ID": "LB-UX-26",
     "criterion": "Reuse the existing Create Campaign dialog, content workspace, package editor, audience preview and exact-recipient release service. Provide Overview, Audience, Content, Sequence, Messages and Results in one UI; version steps immutably for existing enrollments and publish a new revision for future recipients; preview reasons for exclusion; saving and content publication never start delivery; use the existing dispatch engine.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "server/services/communications/revision-review.ts;client/src/components/communications/GuidedPackageWorkspace.tsx",
     "independent_facts": "Fresh full-chain actual HTTP creates immutable future pair, reviews frozen recipient, adopts held audience, replays once, denies foreign principal, prepares and reports independent-affiliation qualification refusal, rejects late suppression and rolls back without changing original enrollment or sending.",
@@ -134,7 +134,7 @@
   {
     "ID": "LB-UX-27",
     "criterion": "Link source/campaign to inquiry, reviewed opportunity, application, boarding, live merchant and reconciled residual; preserve first touch and influenced touch separately; show unmatched events and coverage; do not sum duplicate opportunities.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/routes/finance-review.ts",
     "independent_facts": "Fresh operations suite with migration0441 executes immutable inquiry/reviewed opportunity/application/boarding/live occurrence capture, unmatched coverage, first/influenced distinct touches, historical knowledge-time correction/retraction, original retention and pre-capture/role denial. Finance journey independently proves exact cents, duplicate import and adjustment lineage.",
@@ -145,7 +145,7 @@
   {
     "ID": "LB-UX-30",
     "criterion": "Integration cards show purpose, owner, connection, read/write direction, last success, errors and resolution; optional unused IDs labeled Not used; default user view active humans, test/retired filters separate; no security changes in UX rollout.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/pages/dashboard/SettingsIntegrations.tsx",
     "independent_facts": "Fresh processor and non-processor render checks plus current Settings/native health callers verify purpose, team owner, direction, configured-vs-connected, observed/unavailable freshness/success, safe errors/recovery and unused-ID wording across GHL/sender/Proxycurl/ZeroBounce/Gmail/SMTP; existing user state and invitation authority retained.",
@@ -156,7 +156,7 @@
   {
     "ID": "LB-UX-32",
     "criterion": "Five short guides: handle inquiry, work company, send/log reply, move opportunity, onboard merchant; contextual links in each screen; owner and review date; clean article excerpts; new staff complete role task walkthrough.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "client/src/components/crm/WorkflowHelp.tsx",
     "independent_facts": "Five role-aware workflow guides and contextual help exist with owner/review metadata; prior browser guide capture retained.",
@@ -167,7 +167,7 @@
   {
     "ID": "LB-UX-34",
     "criterion": "Server filtering/sorting/paging for large lists; configurable columns and density; counts match current filters; page selection differs clearly from all matching; bulk preview shows eligible/ineligible counts; per-row errors and audit; retain list context on back navigation.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/pipeline-processing-population.ts;server/services/revenue-read-authority.ts;client/src/pages/dashboard/Pipeline.tsx",
     "independent_facts": "Fresh independent actual HTTP probe executes all six saved fields in both directions, exact name/numeric compound pages, 30-day idle/decline and 29-day unknown exclusion, role/revoked-owner counts and empty-offset totals. Independent operations suite additionally passes 507-row boundary and complete cohorts.",
@@ -178,7 +178,7 @@
   {
     "ID": "LB-UX-35",
     "criterion": "In non-production, run employee, manager, merchant and partner scenarios; check keyboard order, named controls, focus return, status announcements, zoom/narrow layout, search leaks, deep links and concurrent edits; resolve blockers before release.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/components/crm/CompanyRecordEditor.tsx;scripts/qa/department-browser-journeys.ts",
     "independent_facts": "Current source browser proves long legal identity/content, inline required-field aria-invalid, saved status role, twenty native Tabs contained at 430px and landscape editor reflow. Independent Sales browser proves real concurrent edit alert, retained draft and opener focus. Earlier inspected five-role phone/touch/search-revocation evidence remains separately bounded.",
@@ -189,7 +189,7 @@
   {
     "ID": "LB-UX-38",
     "criterion": "Companies, contacts, locations, opportunities, tasks, tickets, requests and campaign/sequence drafts expose Edit and Actions in lists and detail headers; Delete opens a named-record impact preview and moves eligible records to Trash; Archive remains a distinct option; linked records are not silently deleted; retained applications, documents and financial records explain restrictions and offer the appropriate close, void or archive action.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "client/src/components/crm/RecoveryActions.tsx;server/routes/operations-recovery.ts",
     "independent_facts": "105 records checks and 21 mounted component assertions add supported metadata editors, document archive preserving bytes/review, safe campaign/sequence retention and restore without activation, native-linked restrictions and accountable request closure.",
@@ -200,7 +200,7 @@
   {
     "ID": "LB-UX-39",
     "criterion": "Select rows or all matching a frozen filter snapshot; bulk edit supported fields, reassign, archive and move to Trash; preview matched/eligible/blocked counts and downstream effects; show row-level reasons and results; retry only failed items without duplicating completed changes; preserve audit history; destructive action requires explicit confirmation.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "server/routes/operations-recovery.ts;server/routes/crm-operations.ts",
     "independent_facts": "Actual metadata preview/confirm handles up to 200 exact selected IDs, individual blocked reasons, atomic mixed-selection refusal, stale fingerprint, response-loss replay and one audit/receipt. Existing contact/deal frozen-filter recovery remains tested separately. Current Service page-selection bulk review also passes exact eligible/blocked counts, atomic mixed refusal, private masking, dependency drift and idempotent command/audit; UI explicitly states no all-matching operation.",
@@ -211,7 +211,7 @@
   {
     "ID": "LB-UX-41",
     "criterion": "Shared preview identifies selected object, field changes, linked records, owner handoffs, current enrollments and source systems affected; let staff reassign work or unlink associations without deleting their target; explain blocked actions in plain language; enforce edit/delete/bulk/restore/purge permissions separately; stop future scheduled work for a deleted target without sending anything or erasing past messages; use version checks and atomic or clearly reported partial changes.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "client/src/components/crm/RecoveryActions.tsx;server/services/operations-recovery.ts",
     "independent_facts": "Actual reviewed local change drawer/HTTP owner names selected IDs, before/after fields, retained owner and dependency counts; metadata is atomic with stale checks. Document/analyst links survive retention, campaign scheduled work is refused and restore does not reactivate delivery.",
@@ -222,7 +222,7 @@
   {
     "ID": "LB-UX-46",
     "criterion": "Users and Agents share search, status filter, Add action and one table pattern; Edit plus Actions in consistent right column; detailed fields in labeled side drawer; role/access changes explicit; Deactivate and Delete distinct; default active users with archived/test filters; empty agent view includes Add agent and explains profile versus login.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/pages/dashboard/AgentManagement.tsx",
     "independent_facts": "Independent actual source browser waits for settled server directory response: Users active default, test and retired filters, exact retired-row presence and active-row absence; User dirty-discard refusal retains drawer. Agents active default, archived/test filters and phone dirty Escape retain profile. Zero lifecycle writes or external effects. Shared DirectoryTableTools and explicit profile/login empty state independently inspected.",
@@ -233,7 +233,7 @@
   {
     "ID": "LB-UX-48",
     "criterion": "Map Gmail, Sales mailbox, GHL, site chat, forms and call sources; verify the actual Sales read protocol; persist verified inbound events durably before acknowledgment; transactional outbox, deduplicated local effects, checkpoints, retries and dead-letter review; reconcile missed events; preserve native thread/account IDs; distinguish form activity and internal comments from customer messages; test duplicate, delayed, out-of-order and uncertain-send outcomes.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "server/services/communications/gmail-metadata-recovery.ts;server/services/gmail-mailbox-reader.ts",
     "independent_facts": "Existing actual native SQL/canonical/GHL/site/form and warm uncertain-send proofs retained. New independent Gmail native recovery uses metadata-only fake transport, injected page-two outage, separate Node-process resume at durable token, exact old/concurrent native ID set and incremental cursor200->210. No provider effects or scan-granted readiness. Sales protocol mapping remains IMAP.",
@@ -244,7 +244,7 @@
   {
     "ID": "LB-UX-51",
     "criterion": "Single flow: goal/vertical/offer, audience/exclusions, sender/channel, content/variant, cadence/timezone, stop rules, preview, save, publish revision, release; reuse existing backend and SFP paired editor; active/history-bearing content remains immutable; new revision targets future enrollment; show effective runtime state and eligible-now counts; no scripts or provider-native workflow editing required for supported email campaign setup.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "server/services/communications/revision-review.ts;client/src/components/communications/GuidedPackageWorkspace.tsx",
     "independent_facts": "Fresh full-chain actual HTTP creates immutable future pair, reviews frozen recipient, adopts held audience, replays once, denies foreign principal, prepares and reports independent-affiliation qualification refusal, rejects late suppression and rolls back without changing original enrollment or sending.",
@@ -255,7 +255,7 @@
   {
     "ID": "LB-UX-52",
     "criterion": "One page shows each provider account, direction, permissions, cursor/watch expiry, last successful read/write, lag, failures, excluded records and queued repairs; explicitly separate record sync, campaign release and send status; compare authoritative versions before updates; detect feedback loops and provider drift; do not export raw registry contacts merely to clear a pending-sync count.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/components/communications/CommunicationSyncHealth.tsx;server/services/communications/gmail-metadata-recovery.ts",
     "independent_facts": "Versioned source health/review/current-field conflict/loop-safe local projection proofs retained; new independent paginated metadata recovery survives separate-process restart and exact catch-up, clears both reader and mirrored account error while preserving readiness holds. Current UI exposes native scan separately from send/release and reports unobserved fields explicitly.",
@@ -266,18 +266,18 @@
   {
     "ID": "LB-UX-53",
     "criterion": "Map critical scenarios AC01\u2013AC17 to test fixtures and actual code paths; UI and MCP writes produce the same validation, events, audit and counts; test sync recovery, permission revocation, conflict, campaign revision, suppression, uncertain-send retry and restore; compare migration dry-run and rollback; record pass/fail evidence with build and fixture IDs before rollout.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "scripts/qa/test-crm-department-journeys.ts;scripts/qa/test-crm-critical-scenarios.ts",
     "independent_facts": "All85 and original27 retained. Current full-chain Q01\u2013Q11, own recovery/uncertain-send restart,49 canonical release checks,26 communications groups and operations registered HTTP tests pass. Actual ColdLeads/Delivery header and partial-body browser reads abort and recover. Current ordinary fault disclosure passes. Earlier five canonical editor paths and named-panel fault matrix retain precise source snapshots.",
-    "remaining": "AC01 new timeline/work feature is incoming and not yet rerun. AC07 qualified campaign claim and full AC17 department business journeys remain bounded. Production cutover/post-commit rollback are separate external checks.",
+    "remaining": "AC07 qualified campaign claim and full AC17 department business journeys remain bounded. Current AC01 actual timeline/work route now independently passes; provider callbacks/historical identity and deployment cutover remain separate external checks.",
     "validation": "See current independent-review.csv and continued27 evidence manifest; earlier failing snapshots retained in Git.",
     "production_boundary": "Historical named records/live inbox/provider parity and deployment cutover not performed."
   },
   {
     "ID": "LB-UX-54",
     "criterion": "Inventory every route, sidebar entry and tab; mark Keep/Merge/Remove/Redirect with canonical object/query/editor and owner. One create/edit flow per object. Provider, vertical, status and role use authorized filters/projections of shared components. Preserve old deep links with context. AC13 proves each core journey reaches the same canonical workspace and editor without parallel stores or engines.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "LOCAL_SATISFIED",
     "source_owners": "client/src/lib/company-return.ts;client/src/components/crm/CompanyRecordEditor.tsx",
     "independent_facts": "Actual current browser reaches same Company ID/editor from filtered directory, Work search, Sales search, Contact relationship and opportunity handoff. Each declined-discard keeps draft; accepted cancel changes no version/audit; one save increments exactly once; Back restores exact original path/query after facet navigation.",
@@ -288,7 +288,7 @@
   {
     "ID": "LB-UX-56",
     "criterion": "Use revision6 prototype and screen-contract as authoritative: 12 canonical employee destinations, one company detail, shared editors, full-width campaign editor, five Home presets including Marketing, audience exclusion visibility, source-linked report drill-through and all primary UI states. AC17 walks all five role journeys in the actual application. Reuse current services and retire/redirect duplicate routes.",
-    "reviewed_sha": "be687e215bb5c35197292849a9747155e439c607",
+    "reviewed_sha": "72c5cb71330deb6259e4126c54712392d570cb75",
     "disposition": "PARTIAL_RUNTIME",
     "source_owners": "client/src/components/crm/DepartmentHome.tsx;client/src/components/crm/ExecutiveMovement.tsx;client/src/components/crm/FinanceExceptions.tsx",
     "independent_facts": "Five distinct staff sessions execute real protected HTTP journeys; current Sales source browser retains displayed identity, real draft/conflict/focus and narrow layout. Prior Finance Home exact period/line/focus and Executive exact interval/report/Company passed. Five canonical shared-editor entry paths now pass.",

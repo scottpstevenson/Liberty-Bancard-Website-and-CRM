@@ -1,11 +1,11 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_c8fd2c90f128177021fe0ad3ad30a7f2_http_fixture_c011aaba663f4ed6a3e85ef993699efb_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_9a3df283f7e545c6a898b26b123fdc78
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a0f573f989d390cfc0877450531f68a9_http_fixture_4deec4256dda478b8702205043849ce5_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_d373e3b81cc84a8aaede61bcd91c1cd4
 [CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
 [CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
-(node:74832) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:78319) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '55414fb4-fc55-4169-95f0-0eaf897cbec4',
+  correlationId: '7dc9337f-e07f-4610-ba8f-9ea94b497941',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -13,4 +13,21 @@ Operational diagnostic {
   method: 'N/A',
   status: 0
 }
-PASS settled staff filtering, dirty discard, read-gap observations and zero writes/external effects
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+false !== true
+
+    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-design-tail.ts:63:9) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.2
