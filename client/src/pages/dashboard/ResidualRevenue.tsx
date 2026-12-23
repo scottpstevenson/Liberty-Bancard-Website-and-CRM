@@ -1,4 +1,5 @@
 import {useReviewTarget} from "@/hooks/use-review-target";
+import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef } from "react";
 import { useSearch, useLocation } from "wouter";
 import { selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
@@ -733,6 +734,8 @@ export default function ResidualRevenue() {
 
   return (
     <div className="space-y-6" data-testid="page-residual-revenue">
+      <FinanceReviewPanel/>
+
       {view.issues.length>0 && <p role="status" className="border rounded p-3 text-sm">{view.issues[0].reason}</p>}
       {membership.isError && <CrmDataState state="unavailable" message="Financial parent/member/MID scope unavailable. A selected group cannot be treated as empty or exported." onRetry={()=>void membership.refetch()}/>}
       {groupFilterParentId && membership.isLoading && <CrmDataState state="loading" message="Reading exact group/MID scope…"/>}

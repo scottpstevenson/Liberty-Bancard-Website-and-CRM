@@ -300,7 +300,11 @@ export function registerAdminRoutes(app: Express) {
         accountVersion: users.accountVersion,
         createdAt: users.createdAt,
       }).from(users).orderBy(desc(users.createdAt));
-      res.json(allUsers);
+      const directory=await pool.query(`SELECT u.id,d.team,coalesce(d.is_test,false) AS "isTest",
+        (SELECT max(last_active_at) FROM user_sessions s WHERE s.user_id=u.id) AS "lastActiveAt"
+        FROM users u LEFT JOIN crm_staff_directory d ON d.user_id=u.id`);
+      const meta=new Map(directory.rows.map(row=>[row.id,row]));
+      res.set("Cache-Control","private, no-store").json(allUsers.map(row=>({...row,...meta.get(row.id)})));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -746,6 +750,7 @@ export function registerAdminRoutes(app: Express) {
         firstName:z.string().trim().min(1).max(120), lastName:z.string().trim().min(1).max(120),
         email:z.string().email().max(254), phone:z.string().max(50), territory:z.string().max(250),
         status:z.enum(["active","inactive","pending"]), role:z.enum(["sales_rep","manager","iso_agent"]),
+        managerId:z.number().int().positive().nullable(),
         hireDate:z.string().datetime().transform(value=>new Date(value)), notes:z.string().max(5000),
         commissionSplitPercent:z.number().int().min(0).max(100), vestingMonths:z.number().int().min(0).max(120),
       }).partial().strict().safeParse(changes);
@@ -755,6 +760,11 @@ export function registerAdminRoutes(app: Express) {
         if (!before) return null;
         if ((before.updatedAt?.toISOString() ?? null)!==expectedUpdatedAt) return "stale" as const;
         if (before.userId && patch.data.email !== undefined && patch.data.email !== before.email) return "linked" as const;
+        if(patch.data.managerId!==undefined&&patch.data.managerId!==null){
+          if(patch.data.managerId===before.id) return "manager" as const;
+          const manager=await tx.select({id:agents.id}).from(agents).where(and(eq(agents.id,patch.data.managerId),eq(agents.status,"active"),eq(agents.role,"manager"))).for("share");
+          if(!manager.length)return "manager" as const;
+        }
         const updatedAt=new Date(Math.max(Date.now(),(before.updatedAt?.getTime()??0)+1));
         const [after]=await tx.update(agents).set({...patch.data,updatedAt}).where(eq(agents.id,id.data)).returning();
         const snapshot=(row:typeof before)=>Object.fromEntries(Object.keys(patch.data).map(key=>
@@ -763,6 +773,7 @@ export function registerAdminRoutes(app: Express) {
           beforeState:snapshot(before),afterState:snapshot(after)});
         return after;
       });
+      if(updated==="manager") return res.status(409).json({message:"Choose another active manager agent profile."});
       if (updated==="linked") return res.status(409).json({message:"The linked login sets this rep’s email. Review the login before changing it."});
       if (updated==="stale") return res.status(409).json({message:"Another user changed this agent. Reload and review the latest values."});
       if (!updated) return res.status(404).json({ message: "Not found" });

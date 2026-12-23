@@ -6,7 +6,7 @@ import {requireRole,isDashboardUser} from "../replit_integrations/auth";
 import {serverError} from "../utils/server-error";
 
 const query=z.object({
-  kind:z.enum(["all","contact","deal"]).default("all"),
+  kind:z.enum(["all","contact","deal"]).default("all"),state:z.enum(["archive","trash"]).default("archive"),
   q:z.string().trim().max(200).default(""),by:z.string().trim().max(254).default(""),
   from:z.iso.date().optional(),to:z.iso.date().optional(),
   offset:z.coerce.number().int().nonnegative().max(2147483647).default(0)
@@ -17,7 +17,7 @@ export function registerLocalArchive(app:Express){
   app.get("/api/local-archive",requireRole("admin","manager"),async(req,res)=>{
     const parsed=query.safeParse(req.query);
     if(!parsed.success)return res.status(400).json({message:"Choose a valid date or search."});
-    const {kind,q,by,from,to,offset}=parsed.data;
+    const {kind,q,by,from,to,offset,state}=parsed.data;
     if(from&&to&&from>to)return res.status(400).json({message:"Start date must precede end date."});
     try{
       const page=await pool.query(`WITH archived AS (
@@ -28,14 +28,14 @@ export function registerLocalArchive(app:Express){
           d.archived_at,d.owner,d.record_class,NULL,d.updated_at FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.archived_at IS NOT NULL
       ) SELECT a.kind,a.id,a.label,a.owner,a.archived_at AS "archivedAt",a.record_class AS "recordClass",
         a.version,a.updated_at AT TIME ZONE 'UTC' AS "updatedAt",coalesce(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.email) AS "archivedBy"
-        FROM archived a LEFT JOIN LATERAL (
+        FROM archived a LEFT JOIN crm_recovery_state rs ON rs.kind=a.kind AND rs.record_id=a.id LEFT JOIN LATERAL (
           SELECT user_id FROM audit_logs WHERE entity_type=a.kind AND entity_id=a.id AND action=a.kind||'_archived'
           ORDER BY created_at DESC,id DESC LIMIT 1
         ) actor ON TRUE LEFT JOIN users u ON u.id=actor.user_id
-        WHERE ($1='all' OR a.kind=$1) AND strpos(lower(concat_ws(' ',a.label,a.owner,a.id)),lower($2))>0
+        WHERE coalesce(rs.state,'archive')=$7 AND ($1='all' OR a.kind=$1) AND strpos(lower(concat_ws(' ',a.label,a.owner,a.id)),lower($2))>0
           AND strpos(lower(concat_ws(' ',u.first_name,u.last_name,u.email)),lower($3))>0
           AND ($4::date IS NULL OR a.archived_at>=$4::date) AND ($5::date IS NULL OR a.archived_at<$5::date+1)
-        ORDER BY a.archived_at DESC,a.kind,a.id DESC LIMIT 26 OFFSET $6`,[kind,q,by,from??null,to??null,offset]);
+        ORDER BY a.archived_at DESC,a.kind,a.id DESC LIMIT 26 OFFSET $6`,[kind,q,by,from??null,to??null,offset,state]);
       return res.set("Cache-Control","no-store").json({rows:page.rows.slice(0,25),hasNext:page.rows.length>25});
     }catch(error){serverError(res,error)}
   });

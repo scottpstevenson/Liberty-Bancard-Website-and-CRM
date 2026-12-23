@@ -12,8 +12,8 @@ type Command = { actorId: string; userId: string; expectedVersion: number;
 
 /** All membership-reducing commands use this same serialization point. Nothing
  * here deletes a user, changes attribution, releases work or sends mail. */
-export async function commandAccount(input: Command) {
-  return db.transaction(async tx => {
+export async function commandAccount(input: Command, existingTx?: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
+  const execute = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('liberty-effective-admin-membership',0))`);
     const locked = await tx.select().from(users).where(inArray(users.id,
       [...new Set([input.actorId, input.userId])].sort())).orderBy(asc(users.id)).for("update");
@@ -65,5 +65,6 @@ export async function commandAccount(input: Command) {
         sessionsInvalidated: invalidated.length, authContinuationsRevoked: true, externalEffectsReleased: false },
     }, tx);
     return { user: publicUser(after), changed: true, sessionsInvalidated: invalidated.length };
-  });
+  };
+  return existingTx ? execute(existingTx) : db.transaction(execute);
 }

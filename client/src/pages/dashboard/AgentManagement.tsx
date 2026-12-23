@@ -1,3 +1,4 @@
+import {AgentImpact} from "@/components/crm/AgentImpact";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -38,6 +39,7 @@ const agentFormSchema = z.object({
   role: z.string().min(1, "Required"),
   commissionSplitPercent: z.coerce.number<string | number>().min(0).max(100),
   territory: z.string().optional(),
+  managerId:z.coerce.number<string|number>().int().positive().nullable().optional(),
   status: z.string().min(1, "Required"),
   hireDate: z.string().optional(),
   vestingMonths: z.coerce.number<string | number>().min(0).max(120).optional(),
@@ -315,7 +317,7 @@ export default function AgentManagement() {
       firstName: agent.firstName, lastName: agent.lastName, email: agent.email,
       phone: agent.phone || "", role: agent.role || "sales_rep",
       commissionSplitPercent: agent.commissionSplitPercent ?? 60,
-      territory: agent.territory || "", status: agent.status || "active",
+      managerId:agent.managerId??null,territory: agent.territory || "", status: agent.status || "active",
       hireDate: agent.hireDate ? new Date(agent.hireDate).toISOString().split("T")[0] : "",
       vestingMonths: agent.vestingMonths ?? 3,
       notes: agent.notes || "",
@@ -579,6 +581,7 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="territory" render={({ field }) => (
                           <FormItem><FormLabel>Territory</FormLabel><FormControl><Input {...field} data-testid="input-territory" /></FormControl><FormMessage /></FormItem>
                         )} />
+                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager agent ID</FormLabel><FormControl><Input type="number" min={1} value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}/></FormControl><FormMessage/></FormItem>}/>
                         <FormField control={form.control} name="status" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Status</FormLabel>
@@ -674,7 +677,7 @@ export default function AgentManagement() {
                                   </TooltipProvider>
                                 )}
                               </div>
-                              <div className="text-xs text-muted-foreground">{agent.email}</div>
+                              <div className="text-xs text-muted-foreground">{agent.email}</div><AgentImpact id={agent.id}/>
                             </div>
                           </TableCell>
                           <TableCell>

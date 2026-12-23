@@ -11,11 +11,11 @@ export const dealSelection=z.object({
   commandId:z.string().uuid(),
   items:z.array(z.object({id:z.number().int().positive().max(2147483647),updatedAt:z.string().datetime().nullable()}).strict()).min(1).max(500),
 }).strict();
-export async function changeLocalDeals(actor:WorkActor,operation:"archive"|"restore",body:z.infer<typeof dealSelection>){
+export async function changeLocalDeals(actor:WorkActor,operation:"archive"|"restore",body:z.infer<typeof dealSelection>,existingTx?:Parameters<Parameters<typeof db.transaction>[0]>[0]){
   const items=[...body.items].sort((a,b)=>a.id-b.id);
   const ids=items.map(item=>item.id);
   if(new Set(ids).size!==ids.length) throw new WorkCommandError("Duplicate deals in selection.",400);
-  return db.transaction(async tx=>{
+  const execute=async (tx:Parameters<Parameters<typeof db.transaction>[0]>[0])=>{
     const [principal]=await tx.select(workPrincipalFields).from(users).where(eq(users.id,actor.id)).for("share");
     if(!principal || principal.accountState!=="active" || principal.authEpoch!==actor.authEpoch ||
         principal.accountVersion!==actor.accountVersion || !["agent","manager","admin"].includes(principal.role??""))
@@ -38,5 +38,6 @@ export async function changeLocalDeals(actor:WorkActor,operation:"archive"|"rest
     await tx.execute(sql`INSERT INTO crm_deal_changes(actor_id,command_id,operation,selection)
       VALUES (${actor.id},${body.commandId}::uuid,${operation},${JSON.stringify(items)}::jsonb)`);
     return {...receipt,replayed:false};
-  });
+  };
+  return existingTx?execute(existingTx):db.transaction(execute);
 }

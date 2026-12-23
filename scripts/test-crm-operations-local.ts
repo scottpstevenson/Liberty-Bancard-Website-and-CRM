@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {spawn} from "node:child_process";
+import {readFile} from "node:fs/promises";
+import pg from "pg";
+import {launchLocalPostgres16,buildLocalRehearsalEnvironment} from "./local-rehearsal-core";
+if(!process.argv.includes("--child")){
+ const cluster=await launchLocalPostgres16();
+ try{
+  const client=new pg.Client({host:cluster.socket.realpath,port:cluster.port,database:"postgres"});await client.connect();
+  const name="test_operations_"+randomUUID().replaceAll("-","");await client.query(`CREATE DATABASE "${name}"`);await client.end();
+  const url=`postgresql:///${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
+  const env={...buildLocalRehearsalEnvironment(),DATABASE_URL:url,TEST_DATABASE_URL:url,EMAIL_TRANSPORT_FAILFAST:"true",SMS_TRANSPORT_FAILFAST:"true",BACKGROUND_JOB_PROFILE:"off",SESSION_SECRET:randomUUID(),APP_URL:"http://127.0.0.1:1"};
+  const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",import.meta.filename,"--child"],{env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
+  if(code)process.exitCode=code;
+ }finally{await cluster.stop()}
+}else{
+ const {getTableConfig,PgDialect}=await import("drizzle-orm/pg-core");
+ const {SQL}=await import("drizzle-orm");
+ const schema=await import("../shared/schema");
+ const {db,pool}=await import("../server/db");
+ const tables=["users","userSessions","authActions","contacts","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const dialect=new PgDialect();
+ try{
+  // Real production column types/defaults, without unrelated baseline indexes/FKs.
+  // New operations migrations below run unchanged with all their constraints.
+  for(const name of tables){
+   const c=getTableConfig(schema[name] as any);
+   const fields=c.columns.map(col=>{
+    let def="";
+    if(col.default!==undefined){const d=col.default;def=" DEFAULT "+(d instanceof SQL?dialect.sqlToQuery(d).sql:typeof d==="string"?"'"+d.replaceAll("'","''")+"'":typeof d==="object"?"'"+JSON.stringify(d)+"'":String(d));}
+    return `"${col.name}" ${col.getSQLType()}${col.primary?" PRIMARY KEY":""}${col.notNull?" NOT NULL":""}${def}`;
+   });
+   for(const pk of c.primaryKeys)fields.push(`PRIMARY KEY (${pk.columns.map(col=>'"'+col.name+'"').join(',')})`);
+   await pool.query(`CREATE TABLE "${c.name}" (${fields.join(',')})`);
+  }
+  await pool.query(`CREATE UNIQUE INDEX task_command_fixture ON task_authority_events(task_id,event_key); CREATE UNIQUE INDEX ticket_command_fixture ON ticket_authority_events(ticket_id,event_key);
+   CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
+   CREATE TABLE staff_test_records(source_kind text,source_id text);`);
+  await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
+  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  await pool.query(`INSERT INTO users(id,email,role,first_name,last_name,password_hash) VALUES
+   ('admin','admin@example.test','admin','Admin','Fixture','not-a-login'),('backup','backup@example.test','admin','Backup','Fixture','not-a-login'),
+   ('a','a@example.test','agent','A','Fixture',null),('b','b@example.test','agent','B','Fixture',null),('m1','m1@example.test','merchant','M1','Fixture',null),('m2','m2@example.test','merchant','M2','Fixture',null)`);
+  const admin={id:"admin",authEpoch:0,accountVersion:1},a={id:"a",authEpoch:0,accountVersion:1},b={id:"b",authEpoch:0,accountVersion:1};
+  const c1=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,assigned_to,record_class) VALUES('One','Fixture','one@example.test','2025550101','a@example.test','production') RETURNING id`)).rows[0].id);
+  const c2=Number((await pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,assigned_to,record_class) VALUES('Two','Fixture','two@example.test','2025550102','b@example.test','production') RETURNING id`)).rows[0].id);
+  const d1=Number((await pool.query(`INSERT INTO deals(contact_id,owner,record_class) VALUES($1,'a@example.test','production') RETURNING id`,[c1])).rows[0].id);
+  const d2=Number((await pool.query(`INSERT INTO deals(contact_id,owner,record_class) VALUES($1,'b@example.test','production') RETURNING id`,[c2])).rows[0].id);
+  await pool.query(`INSERT INTO merchant_mids(contact_id,deal_id,mid) VALUES($1,$2,'MID1')`,[c1,d1]);
+  const {reviewFinanceBatch,readFinanceReview}=await import("../server/services/finance-review");
+  const batch={id:randomUUID(),source:"processor fixture",period:"2026-12",currency:"USD",lines:[{sourceKey:"line1",revision:1,mid:"MID1",amountCents:"101"},{sourceKey:"unknown",revision:1,mid:"UNKNOWN",amountCents:"99"}]};
+  const first=await reviewFinanceBatch(admin,batch);assert.equal(first.results.length,2);
+  await reviewFinanceBatch(admin,{...batch,id:randomUUID()});
+  let f=await readFinanceReview(admin,"2026-12");assert.equal(f.rows.length,2);assert.deepEqual(f.reconciled,[{currency:"USD",amountCents:"101"}]);assert.deepEqual(f.quarantined,[{currency:"USD",amountCents:"99"}]);
+  await assert.rejects(()=>reviewFinanceBatch(a,batch),/access changed/);
+  const original=Number(first.results[0].id);
+  await reviewFinanceBatch(admin,{...batch,id:randomUUID(),lines:[{sourceKey:"line1",revision:2,mid:"MID1",amountCents:"-23",replacesId:original}]});
+  f=await readFinanceReview(admin,"2026-12");assert.deepEqual(f.reconciled,[{currency:"USD",amountCents:"-23"}]);assert.equal(f.rows.length,3);assert.equal(f.rows.filter(r=>r.superseded).length,1);
+  await assert.rejects(()=>reviewFinanceBatch(admin,{...batch,id:randomUUID(),lines:[{...batch.lines[0],amountCents:"500"}]}),/different values/);
+  console.log("PASS AC15 exact cents, repeated source revision, correction lineage, unknown MID, finance role denial");
+  const {readDepartmentReport}=await import("../server/services/department-report");
+  const start=new Date(Date.now()-10).toISOString();
+  await pool.query(`UPDATE deals SET stage='Closed Won' WHERE id=$1`,[d1]);await pool.query(`UPDATE deals SET stage='New Lead' WHERE id=$1`,[d1]);await pool.query(`UPDATE deals SET owner='b@example.test' WHERE id=$1`,[d1]);
+  const coverage=(await pool.query(`SELECT started_at FROM crm_movement_coverage`)).rows[0].started_at.toISOString();
+  const query={from:coverage,to:new Date(Date.now()+1000).toISOString(),timezone:"America/New_York" as const,stage:"",pipeline:"",owner:""};
+  const report=await readDepartmentReport(admin,query);assert.equal(report.closing,2);assert.equal(report.reconciles,true);
+  const scoped=await readDepartmentReport(a,query);assert.deepEqual(scoped.closingIds,[]);
+  const other=await readDepartmentReport(b,query);assert.deepEqual(other.closingIds,[d1,d2]);assert.equal(other.reconciles,true);
+  await assert.rejects(()=>readDepartmentReport(admin,{...query,from:"2020-01-01T00:00:00Z"}),/History before/);
+  console.log("PASS AC14 recorded history, reopen, owner change, exact authorized IDs, pre-coverage denial");
+  await pool.query(`UPDATE deals SET owner='a@example.test' WHERE id=$1`,[d1]);
+  const {freezeRecoverySelection,commitRecoverySelection}=await import("../server/services/operations-recovery");
+  const selection=await freezeRecoverySelection(admin,{kind:"contact",operation:"trash",ids:[c1],filterSnapshot:{q:"One"}});
+  await pool.query(`INSERT INTO sequence_enrollments(contact_id,status) VALUES($1,'active')`,[c1]);
+  await assert.rejects(()=>commitRecoverySelection(admin,{selectionId:selection.id,fingerprint:selection.fingerprint,commandId:randomUUID(),confirmed:true}),/dependency changed/);
+  const fresh=await freezeRecoverySelection(admin,{kind:"contact",operation:"trash",ids:[c1],filterSnapshot:{q:"One"}});
+  const cmd={selectionId:fresh.id,fingerprint:fresh.fingerprint,commandId:randomUUID(),confirmed:true};
+  const done=await commitRecoverySelection(admin,cmd);assert.equal(done.changed,1);assert.equal((await commitRecoverySelection(admin,cmd)).replayed,true);
+  assert.equal((await pool.query(`SELECT state FROM crm_recovery_state WHERE record_id=$1`,[c1])).rows[0].state,"trash");
+  assert.equal((await pool.query(`SELECT status FROM sequence_enrollments WHERE contact_id=$1`,[c1])).rows[0].status,"paused");
+  const restore=await freezeRecoverySelection(admin,{kind:"contact",operation:"restore",ids:[c1],filterSnapshot:{}});
+  await commitRecoverySelection(admin,{selectionId:restore.id,fingerprint:restore.fingerprint,commandId:randomUUID(),confirmed:true});
+  assert.equal((await pool.query(`SELECT status FROM sequence_enrollments WHERE contact_id=$1`,[c1])).rows[0].status,"paused");
+  await assert.rejects(()=>freezeRecoverySelection(a,{kind:"deal",operation:"trash",ids:[d2],filterSnapshot:{}}),/access changed/);
+  const all=await freezeRecoverySelection(admin,{kind:"contact",operation:"archive",ids:[],allMatching:true,filterSnapshot:{owner:"a@example.test"}});assert.equal(all.matched,1);assert.equal(all.results[0].id,c1);
+  console.log("PASS AC04/10/41 stale dependency rejection, distinct Trash, replay, restore retains history, no enrollment resume");
+  const {default:express}=await import("express");
+  const {registerCrmOperationsExtension}=await import("../server/routes/crm-operations-extension");
+  const {registerCollaboration}=await import("../server/routes/collaboration");
+  const {registerTicketsTasksRoutes}=await import("../server/routes/tickets-tasks");
+  const app=express();app.use(express.json());
+  // Only authentication identity is supplied by this fixture. All production
+  // role middleware, live DB principal checks, handlers and commands run unchanged.
+  app.use(async(req,res,next)=>{
+   const key=String(req.headers["x-fixture-user"]??"");
+   const user=(await pool.query(`SELECT id,email,role,auth_epoch AS "authEpoch",account_version AS "accountVersion",account_state AS "accountState" FROM users WHERE id=$1`,[key])).rows[0];
+   req.user=user;(req as any).isAuthenticated=()=>!!user;(req as any).session={
+    partnerOrgUserId:req.headers["x-fixture-partner-user"]?Number(req.headers["x-fixture-partner-user"]):undefined,
+    partnerOrgId:req.headers["x-fixture-partner-org"]?Number(req.headers["x-fixture-partner-org"]):undefined,
+    partnerOrgSessionVersion:1};next();
+  });
+  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);
+  const listener=app.listen(0,"127.0.0.1");await new Promise<void>(resolve=>listener.once("listening",resolve));
+  const base=`http://127.0.0.1:${(listener.address() as any).port}`;
+  const originalFetch=globalThis.fetch;let providerCalls=0;
+  globalThis.fetch=(async(input:any,init:any)=>{if(!String(input).startsWith(base+"/")){providerCalls++;throw new Error("PROVIDER_DENIED");}return originalFetch(input,init)}) as typeof fetch;
+  async function request(user:string,method:string,path:string,body?:unknown,headers:Record<string,string>={}){const res=await fetch(base+path,{method,headers:{"Content-Type":"application/json","X-Fixture-User":user,"X-Operations-Actor":user,"X-Operations-Version":"1",...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,body:await res.json()};}
+  try{
+   for(const [sourceKey,source,touchedAt]of [["touch-1","search","2026-12-01T00:00:00Z"],["touch-2","referral","2026-12-02T00:00:00Z"]])assert.equal((await request("admin","POST","/api/attribution/touches",{dealId:d1,sourceKey,source,campaign:"fixture",touchedAt})).status,200);
+   const attribution=await request("admin","GET","/api/attribution/revenue?period=2026-12");assert.equal(attribution.status,200,JSON.stringify(attribution.body));assert.deepEqual(attribution.body.attributedAmounts,[{currency:"USD",amountCents:"-23"}]);assert.deepEqual(attribution.body.unattributedAmounts,[{currency:"USD",amountCents:"99"}]);assert.equal(attribution.body.lines.find((l:any)=>l.attributed).influencedTouches.length,1);
+   console.log("PASS AC09/15 two touches, independent influenced attribution, unmatched amount, no duplicated opportunity revenue");
+   const p1=Number((await pool.query(`INSERT INTO merchant_profiles(user_id,contact_id) VALUES('m1',$1) RETURNING id`,[c1])).rows[0].id);
+   await pool.query(`INSERT INTO merchant_profiles(user_id,contact_id) VALUES('m2',$1)`,[c2]);
+   const ticket=Number((await pool.query(`INSERT INTO tickets(contact_id,subject,description,producer,issue_key,authority_fence,canonical_assignee) VALUES($1,'Portal fixture','Merchant-safe request','merchant_portal',$2,0,'a@example.test') RETURNING id`,[c1,`portal:${p1}:${c1}:fixture`])).rows[0].id);
+   await pool.query(`INSERT INTO ticket_comments(ticket_id,content,is_internal) VALUES($1,'PRIVATE INTERNAL NOTE',true)`,[ticket]);
+   await pool.query(`INSERT INTO crm_merchant_milestones(profile_id,milestone,contact_name,updated_by) VALUES($1,'Equipment dispatch','Fixture contact','admin')`,[p1]);
+   const home=await request("m1","GET","/api/merchant-portal/service-home");assert.equal(home.status,200);assert.equal(home.body.milestone.milestone,"Equipment dispatch");
+   const path=`/api/merchant-portal/tickets/${ticket}/replies`;
+   assert.equal((await request("m2","GET",path)).status,404);assert.equal((await request("m2","POST",path,{commandId:randomUUID(),content:"Forged"})).status,404);
+   const reply={commandId:randomUUID(),content:"Please confirm the milestone."};assert.equal((await request("m1","POST",path,reply)).status,201);assert.equal((await request("m1","POST",path,reply)).body.replayed,true);
+   const thread=await request("m1","GET",path);assert.equal(thread.status,200);assert.equal(thread.body.replies.length,1);assert.equal(JSON.stringify(thread.body).includes("PRIVATE INTERNAL NOTE"),false);
+   const escalation=await request("admin","POST",`/api/operations/tickets/${ticket}/escalate`,{expectedFence:0});assert.equal(escalation.status,200,JSON.stringify(escalation.body));assert.equal((await request("admin","POST",`/api/operations/tickets/${ticket}/escalate`,{expectedFence:0})).body.taskId,escalation.body.taskId);
+   assert.equal((await pool.query(`SELECT count(*)::int n FROM tasks WHERE ticket_id=$1`,[ticket])).rows[0].n,1);
+   assert.equal((await request("admin","PUT",`/api/operations/tickets/${ticket}/next-action`,{expectedVersion:0,nextAction:"Confirm delivery",waitingOnMerchant:true})).status,200);
+   const queue=await request("admin","GET","/api/tickets?scope=production&view=waiting");assert.equal(queue.status,200,JSON.stringify(queue.body));assert.equal(queue.body.total,1);assert.equal(queue.body.data[0].nextAction,"Confirm delivery");assert.equal(queue.body.data[0].ownerName,"A Fixture");
+   console.log("PASS AC05 merchant isolation, copied-link denial, internal-note exclusion, idempotent reply, one escalation task, server waiting queue");
+   const o1=Number((await pool.query(`INSERT INTO partner_organizations(name,slug,status) VALUES('One','org-one','active') RETURNING id`)).rows[0].id);
+   const o2=Number((await pool.query(`INSERT INTO partner_organizations(name,slug,status) VALUES('Two','org-two','active') RETURNING id`)).rows[0].id);
+   const pu=Number((await pool.query(`INSERT INTO partner_org_users(partner_org_id,email,first_name,password_hash,status,session_version) VALUES($1,'partner@example.test','Partner','unused','active',1) RETURNING id`,[o1])).rows[0].id);
+   await pool.query(`UPDATE deals SET partner_org_id=$1 WHERE id=$2`,[o1,d1]);await pool.query(`UPDATE deals SET partner_org_id=$1 WHERE id=$2`,[o2,d2]);
+   const staffWs=await request("admin","GET",`/api/operations/partners/${o1}/workspace`);assert.equal(staffWs.status,200,JSON.stringify(staffWs.body));
+   const ws=await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o1)});assert.equal(ws.status,200,JSON.stringify(ws.body));assert.deepEqual(ws.body.deals.map((d:any)=>d.id),[d1]);
+   assert.equal((await request("","GET","/api/partner-org/workspace",undefined,{"X-Fixture-Partner-User":String(pu),"X-Fixture-Partner-Org":String(o2)})).status,404);
+   assert.equal((await request("b","GET",`/api/operations/partners/${o1}/workspace`)).status,403);
+   console.log("PASS AC05 two partner organizations, exact membership, cross-organization and staff-workspace denial");
+   assert.equal((await request("b","GET",`/api/collaborations?kind=deal&recordId=${d1}`)).status,404);
+   const share=await request("a","POST","/api/collaborations",{action:"share",actorId:"a",accountVersion:1,commandId:randomUUID(),kind:"deal",recordId:d1,ownerId:"a",memberId:"b",days:7,task:"Review the agreed summary"});assert.equal(share.status,200,JSON.stringify(share.body));
+   const grantId=share.body.grantId,taskId=share.body.taskId;
+   for(const action of ["accept","complete"])assert.equal((await request("b","POST","/api/collaborations",{action,actorId:"b",accountVersion:1,commandId:randomUUID(),grantId,taskId})).status,200);
+   const full=await readDepartmentReport(b,query);assert.equal(full.closingIds.includes(d1),false,"summary share never grants full reporting access");
+   assert.equal((await request("a","POST","/api/collaborations",{action:"revoke",actorId:"a",accountVersion:1,commandId:randomUUID(),grantId})).status,200);
+   assert.equal((await request("b","GET",`/api/collaborations?grantId=${grantId}`)).status,404);
+   assert.equal((await pool.query(`SELECT owner FROM deals WHERE id=$1`,[d1])).rows[0].owner,"a@example.test");
+   console.log("PASS DOC05/11 private summary share, delegated acceptance/completion, revocation, owner and full-record scope unchanged");
+   const reportRequest=await request("b","POST","/api/department-reports/requests",{definition:query,cadence:"weekly"});assert.equal(reportRequest.status,201,JSON.stringify(reportRequest.body));
+   const exportBefore=await fetch(base+reportRequest.body.downloadUrl,{headers:{"X-Fixture-User":"b"}});assert.equal(exportBefore.status,200);assert.ok((await exportBefore.text()).includes(String(d2)));
+   await pool.query(`UPDATE users SET account_version=account_version+1 WHERE id='b'`);
+   assert.equal((await request("b","GET",reportRequest.body.downloadUrl)).status,404);
+   await pool.query(`UPDATE users SET account_version=1 WHERE id='b'`);
+   assert.equal((await request("admin","POST","/api/department-reports/requests",{definition:query,cadence:"once"},{"X-Operations-Actor":"b"})).status,409);
+   const beforeProfile=await request("admin","PATCH","/api/operations/users/backup/profile",{expectedVersion:1,firstName:"Backup",lastName:"Updated",email:"new-backup@example.test",team:"Operations",isTest:false});assert.equal(beforeProfile.status,200,JSON.stringify(beforeProfile.body));
+   assert.equal((await pool.query(`SELECT auth_epoch FROM users WHERE id='backup'`)).rows[0].auth_epoch,1);
+   const {commandAccount}=await import("../server/services/account-lifecycle");
+   await pool.query(`UPDATE users SET password_hash=null WHERE id='admin'`);
+   await assert.rejects(()=>commandAccount({actorId:"admin",userId:"backup",expectedVersion:2,action:"deactivate"}),/At least one other active administrator/);
+   await pool.query(`UPDATE users SET password_hash='fixture-not-login' WHERE id='admin'`);
+   const agentId=Number((await pool.query(`INSERT INTO agents(first_name,last_name,email,user_id,status) VALUES('B','Fixture','b@example.test','b','active') RETURNING id`)).rows[0].id);
+   const {resolveWorkAssignee}=await import("../server/services/work-item-command");
+   await db.transaction(tx=>resolveWorkAssignee("b",tx));
+   await pool.query(`UPDATE agents SET status='inactive' WHERE id=$1`,[agentId]);
+   await assert.rejects(()=>db.transaction(tx=>resolveWorkAssignee("b",tx)),/inactive/);
+   const agentImpact=await request("admin","GET",`/api/operations/agents/${agentId}/impact`);assert.equal(agentImpact.status,200,JSON.stringify(agentImpact.body));assert.equal(agentImpact.body.purgeAllowed,false);
+   await pool.query(`UPDATE agents SET status='active' WHERE id=$1`,[agentId]);
+   console.log("PASS LB36/37 profile edit, email epoch fence, last effective admin, inactive agent routing denial, retained dependency impact");
+   console.log("PASS AC16 saved export definition, exact scoped IDs, execution/download version revocation");
+   assert.equal(providerCalls,0);
+  }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}
+  const {previewAccountImpact,transferAndDeactivate}=await import("../server/services/account-impact");
+  await pool.query(`INSERT INTO tasks(title,contact_id,deal_id,assigned_to,canonical_assignee,authority_state) VALUES('Fixture task',$1,$2,'a@example.test','a@example.test','open')`,[c1,d1]);
+  const beforeDeactivation=await freezeRecoverySelection(admin,{kind:"contact",operation:"archive",ids:[c1],filterSnapshot:{}});
+  const impact=await previewAccountImpact(admin,"a");assert.equal(impact.contacts.length,1);assert.equal(impact.tasks.length,2);
+  const handoff={userId:"a",replacementId:"b",expectedVersion:1,fingerprint:impact.fingerprint,commandId:randomUUID()};
+  await pool.query(`CREATE FUNCTION fixture_fail_handoff() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='user_work_handoff' THEN RAISE EXCEPTION 'fixture_audit_denied'; END IF; RETURN NEW; END $$;
+   CREATE TRIGGER fixture_fail_handoff BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION fixture_fail_handoff()`);
+  await assert.rejects(()=>transferAndDeactivate(admin,handoff));
+  assert.equal((await pool.query(`SELECT assigned_to FROM contacts WHERE id=$1`,[c1])).rows[0].assigned_to,"a@example.test");
+  assert.equal((await pool.query(`SELECT account_state FROM users WHERE id='a'`)).rows[0].account_state,"active");
+  await pool.query(`DROP TRIGGER fixture_fail_handoff ON audit_logs; DROP FUNCTION fixture_fail_handoff()`);
+  const transferred=await transferAndDeactivate(admin,handoff);assert.equal(transferred.providerEffects,false);
+  assert.equal((await pool.query(`SELECT assigned_to FROM contacts WHERE id=$1`,[c1])).rows[0].assigned_to,"b@example.test");
+  assert.equal((await pool.query(`SELECT canonical_assignee FROM tasks WHERE contact_id=$1`,[c1])).rows[0].canonical_assignee,"b@example.test");
+  assert.equal((await pool.query(`SELECT account_state FROM users WHERE id='a'`)).rows[0].account_state,"deactivated");
+  assert.equal((await transferAndDeactivate(admin,handoff)).replayed,true);
+  await assert.rejects(()=>commitRecoverySelection(admin,{selectionId:beforeDeactivation.id,fingerprint:beforeDeactivation.fingerprint,commandId:randomUUID(),confirmed:true}),/dependency changed/);
+  await assert.rejects(()=>readDepartmentReport(a,query),/access changed/);
+  console.log("PASS AC10 atomic user handoff/deactivation through work authority, replay, stale principal rejection");
+  console.log("CRM operations focused database checks passed; zero provider fetch calls; application auth login and browser review remain integration checks.");
+ }finally{await pool.end()}
+}

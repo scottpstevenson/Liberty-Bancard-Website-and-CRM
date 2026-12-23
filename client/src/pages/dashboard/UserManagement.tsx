@@ -1,3 +1,4 @@
+import {UserOperationsActions} from "@/components/crm/UserOperationsActions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -28,6 +29,7 @@ interface AdminUser {
   createdAt: string | null;
   accountState: "active" | "deactivated";
   accountVersion: number;
+  team?:string|null;isTest?:boolean;lastActiveAt?:string|null;
 }
 
 interface MfaSettings {
@@ -205,6 +207,7 @@ function SessionsPanel({ userId, currentUserId }: { userId: string; currentUserI
 }
 
 export default function UserManagement() {
+  const [directoryView,setDirectoryView]=useState("active");
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -353,7 +356,7 @@ export default function UserManagement() {
           <CardTitle data-testid="text-user-management-title">User Management</CardTitle>
         </CardHeader>
         <CardContent>
-          <details className="mb-4 space-y-3 rounded-lg border p-4">
+          <details open className="mb-4 space-y-3 rounded-lg border p-4">
             <summary className="cursor-pointer text-base font-semibold text-accent">Invite a sales rep</summary>
             <p className="text-sm">This creates a staff login. Manage the rep’s commercial profile and commission split under Agents.</p>
             <p className="text-sm text-muted-foreground">Provisioning or resending may send an account invitation when SMTP is configured. This does not activate outreach.</p>
@@ -372,6 +375,7 @@ export default function UserManagement() {
             </div>
           ) : (
             <div className="space-y-4">
+              <label className="block">Accounts<select className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
               <Table data-testid="table-users">
                 <TableHeader>
                   <TableRow>
@@ -387,7 +391,7 @@ export default function UserManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users?.map((u) => (
+                  {users?.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
                     <>
                       <TableRow
                         key={u.id}
@@ -395,7 +399,7 @@ export default function UserManagement() {
                         className={expandedSessionsUserId === u.id ? "bg-muted/30" : ""}
                       >
                         <TableCell data-testid={`text-name-${u.id}`}>
-                          {u.firstName || ""} {u.lastName || ""}
+                          {u.firstName || ""} {u.lastName || ""}<p className="text-xs text-muted-foreground">{u.team||"No team"} · Last active {u.lastActiveAt?formatRelativeTime(u.lastActiveAt):"Unavailable"}</p><UserOperationsActions user={u}/>
                         </TableCell>
                         <TableCell data-testid={`text-email-${u.id}`}>
                           {u.email || "-"}
