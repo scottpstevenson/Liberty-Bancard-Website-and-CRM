@@ -229,7 +229,8 @@ try{
   check(await overflow()<=1,"Campaigns release fits a phone viewport");
   await b.screenshot("campaign-release-phone");
   await b.navigate("/dashboard/intake?tab=forms&intakeQueue=overdue");
-  await b.waitFor(/Intake Center/);
+  await b.waitFor(/Submissions/);
+  check(await b.evaluate("location.pathname + location.search") === "/dashboard/intake?tab=forms&intakeQueue=overdue","Submissions retains the overdue form filters");
   check(await overflow()<=1,"Intake priorities fit a phone viewport");
   await b.navigate("/dashboard/comms-hub?view=sales&salesFolder=junk");
   await b.waitFor(/Sales inbox/);
@@ -253,6 +254,7 @@ try{
     status.value = "waiting";
     status.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
+  await until(async()=>await b!.evaluate(`document.querySelector('article details button[type="submit"]')?.disabled===false`),"reply changes enable Save follow-up");
   await b.click('article details button[type="submit"]');
   await b.waitFor(/Follow-up saved/);
   const [salesWork] = (await h.pool.query(`SELECT owner_id,status FROM inbox_items WHERE source_namespace='audit:local' AND source_item_id='email:9999029'`)).rows;
