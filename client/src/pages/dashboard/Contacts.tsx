@@ -1984,6 +1984,10 @@ export default function Contacts() {
                   ),
                 },
                 {
+                  header:"Lifecycle",
+                  cell:(contact:any)=><span className="whitespace-nowrap capitalize">{contact.lifecycleState?String(contact.lifecycleState).toLowerCase().replaceAll('_',' '):'Needs lifecycle review'}</span>,
+                },
+                {
                   header: "Last Updated",
                   hideOnMobile: true,
                   cell: (contact: any) => {
@@ -2018,6 +2022,10 @@ export default function Contacts() {
                   },
                 },
                 {
+                  header:"Last touch · communications",
+                  cell:(contact:any)=>contact.lastCommunicationAt?<time dateTime={contact.lastCommunicationAt}>{new Date(contact.lastCommunicationAt).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'})} ET</time>:<span className="text-muted-foreground text-xs">No communication recorded</span>,
+                },
+                {
                   header: "Assigned Rep",
                   hideOnMobile: true,
                   cell: (contact: any) => isManagerOrAdmin && agentsList ? (
@@ -2034,6 +2042,7 @@ export default function Contacts() {
                       className="text-xs border border-border rounded px-1.5 py-0.5 bg-background text-foreground max-w-[120px]"
                     >
                       <option value="">Unassigned</option>
+                      {contact.assignedTo&&!agentsList.some(a=>a.email===contact.assignedTo)&&<option value={contact.assignedTo}>{contact.assignedToName||"Owner name unavailable"} · Current assignment</option>}
                       {agentsList.map(a => (
                         <option key={a.id} value={a.email}>
                           {a.firstName && a.lastName ? `${a.firstName} ${a.lastName}` : a.email.split("@")[0]}
@@ -2046,7 +2055,7 @@ export default function Contacts() {
                       data-testid={`text-assigned-rep-${contact.id}`}
                     >
                       <UserCheck className="h-3 w-3 shrink-0" />
-                      {contact.assignedTo === user?.email ? "Me" : contact.assignedTo.split("@")[0]}
+                      {contact.assignedToName??(contact.assignedTo===user?.email?"You":"Owner name unavailable")}
                     </span>
                   ) : <span className="text-muted-foreground/40 text-xs">—</span>,
                 },
