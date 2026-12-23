@@ -647,6 +647,7 @@
 .liberty-top .liberty-utilities>summary,.liberty-dock{display:none}
 .liberty-utility-items{display:flex;align-items:center;gap:4px}
 .liberty-utilities,.liberty-create{position:relative}
+.liberty-create:not([open])>div{display:none}
 .liberty-top summary{list-style:none;cursor:pointer}
 .liberty-top summary::-webkit-details-marker{display:none}
 .liberty-top .liberty-create summary{display:flex;justify-content:center;align-items:center;min-height:44px}
@@ -800,8 +801,7 @@
 }
 @media(max-width:600px){
   /* Keep the active destination readable. The workspace drawer retains the full path. */
-  .liberty-top [data-testid=shell-breadcrumb] li:not(:last-child){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .liberty-top [data-testid=shell-breadcrumb] li:not(:last-child):focus-within{position:static;width:auto;height:auto;clip-path:none}
+  .liberty-top [data-testid=shell-breadcrumb] li:not(:last-child){display:none}
 }
 @media(max-width:639px){
   [data-testid=tasks-page][data-filter-panel=closed] :is([data-testid^=select-filter-],.work-saved-views,[data-testid=button-ai-generate-tasks],[data-testid=work-ai-capability-reason]){display:none}
