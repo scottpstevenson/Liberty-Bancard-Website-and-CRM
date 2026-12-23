@@ -1983,13 +1983,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const limit = Math.max(1,Math.min(Number.parseInt(String(req.query.limit),10)||50,200));
 
       const { getContactCommunicationEvents } = await import("../services/communication-events");
-      const events = await getContactCommunicationEvents(contactId, limit);
+      const events = await getContactCommunicationEvents(contactId, limit, (req.user as any).id);
 
       const {timelineWork}=await import("../services/communications/timeline-work");
       const work=["admin","manager"].includes((req.user as any)?.role)
         ? await timelineWork(contactId,events.map(e=>e.id)) : new Map();
       res.setHeader("Cache-Control","private, no-store");
-      res.json({ events:events.map(e=>({...e,review:work.get(e.id)})), total: events.length, contactId });
+      res.json({ events:events.map(e=>({...e,visibility:e.provider==='gmail'||(e.metadata as any)?.visibility==='Restricted'?'Restricted':'Team',review:work.get(e.id)})), total: events.length, contactId });
     } catch (err: any) {
       serverError(res, err);
     }

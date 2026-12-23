@@ -1,3 +1,4 @@
+import {assertInboxVisibility,communicationVisibility} from '../services/communications/message-visibility';
 import {readStoredInbox} from '../services/communications/stored-inbox';
 import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {z} from 'zod';
@@ -248,6 +249,12 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
   };
   app.get('/api/inbox/items',isDashboardUser,storedRead());
   app.get('/api/inbox/count',isDashboardUser,storedRead(true));
+
+  // Apply to detail and every item action before any body/provider access.
+  app.use('/api/inbox/items/:id',isDashboardUser,async(req,res,next)=>{
+    try{await assertInboxVisibility(db,String(req.params.id),(req.user as any).id);next();}
+    catch(error){if(error instanceof WorkCommandError)return void res.status(error.status).json({message:'Message unavailable'});next(error);}
+  });
 
   // A thread read uses the same immutable source/object authority as classify;
   // it never accepts caller-supplied content or fetches a provider.
@@ -844,7 +851,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       if (!await authorizeContactAccess(req, res, contactId)) return;
 
       const { getContactCommunicationEvents } = await import("../services/communication-events");
-      const events = await getContactCommunicationEvents(contactId, 100);
+      const events = await getContactCommunicationEvents(contactId, 100, (req.user as any).id);
 
       // Also pull live-chat messages if any sessions are linked to this contact
       const chatRows = await db.execute(sql`
@@ -868,12 +875,14 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           subject: null,
           status: "received",
           createdAt: r.msg_at,
+          visibility: "Team",
           metadata: { sessionId: r.session_id, chatStatus: r.status, senderName: r.sender_name },
         }));
 
       // Normalize comm events
       const normalized = events.map(e => ({
         id: `comm-${e.id}`,
+        visibility: communicationVisibility(e),
         direction: e.direction,
         channel: e.channel,
         provider: e.provider,

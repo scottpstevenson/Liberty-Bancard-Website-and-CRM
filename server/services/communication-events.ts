@@ -1,3 +1,4 @@
+import {communicationVisibilityPredicate} from './communications/message-visibility';
 /**
  * communication-events.ts
  *
@@ -16,7 +17,7 @@ import { createHash } from "node:crypto";
 import { db, pool } from "../db";
 import { communicationEvents, type InsertCommunicationEvent } from "@shared/schema";
 import { storage } from "../storage";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { communicationContactLockKey } from "./communication-contact-lock";
 
 export type { InsertCommunicationEvent };
@@ -123,13 +124,14 @@ export async function recordCommunicationEvent(
  */
 export async function getContactCommunicationEvents(
   contactId: number,
-  limit = 50
+  limit = 50,
+  actorId = ""
 ): Promise<Array<typeof communicationEvents.$inferSelect>> {
   const { eq, desc } = await import("drizzle-orm");
   return db
     .select()
     .from(communicationEvents)
-    .where(eq(communicationEvents.contactId, contactId))
+    .where(and(eq(communicationEvents.contactId, contactId),communicationVisibilityPredicate(sql`communication_events`,actorId)))
     .orderBy(desc(communicationEvents.createdAt))
     .limit(limit);
 }

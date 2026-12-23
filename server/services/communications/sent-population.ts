@@ -1,9 +1,10 @@
+import {sentVisibilityFacts} from './message-visibility';
 import {sql} from 'drizzle-orm';
 /** Shared SQL population for the dated sent list, totals and cursor export.
  * Native (source,id) is an attempt identity; observations never replace it. */
-export function sentEmailPopulation(actor:{role:'admin'|'manager'}){
+export function sentEmailPopulation(actor:{role:'admin'|'manager';id?:string}){
  return sql`
-        SELECT receipt.id, receipt.source, receipt."contactId", receipt.recipient, receipt.sender,
+        SELECT CASE WHEN visibility.restricted THEN 'Restricted' ELSE 'Team' END AS visibility,receipt.id, receipt.source, receipt."contactId", receipt.recipient, receipt.sender,
           receipt.subject, receipt.status, receipt.rejection,
           to_char(receipt."sentAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sentAt", receipt."deliveredAt",
           least(receipt."openedAt", open_signal.observed_at) AS "openedAt",
@@ -82,10 +83,12 @@ export function sentEmailPopulation(actor:{role:'admin'|'manager'}){
                 AND x.value->>'occurrenceId'=e.occurrence_id::text) r ON true
           ` : sql``}
         ) receipt
+        CROSS JOIN LATERAL (${sentVisibilityFacts(sql`receipt.source`,sql`receipt.id`,actor.id??'')}) visibility
         LEFT JOIN email_engagement_signals open_signal ON open_signal.source=receipt.source
           AND open_signal.message_id=receipt.id AND open_signal.signal='open'
         LEFT JOIN email_engagement_signals click_signal ON click_signal.source=receipt.source
           AND click_signal.message_id=receipt.id AND click_signal.signal='click'
+        WHERE visibility.allowed
 `;
 }
 export const sentEmailSummary=sql`count(*)::int AS attempts,count(DISTINCT lower(recipient))::int AS recipients,
