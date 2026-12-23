@@ -1,3 +1,4 @@
+import {RecordSectionNavigation} from "@/components/crm/RecordSectionNavigation";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {companyOrigin} from "@/lib/company-return";
@@ -2694,10 +2695,7 @@ function ContactDetailRecord() {
         initialVertical={contact.vertical ?? undefined}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
       />
-      <details className="crm-record-area-menu rounded-lg border bg-card">
-        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium">Record area: {areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area"}</summary>
-        <div className="border-t p-2"><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></div>
-      </details>
+      <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}
