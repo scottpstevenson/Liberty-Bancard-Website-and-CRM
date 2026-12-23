@@ -62,6 +62,14 @@ Independently confirmed the reported hook signature mismatch and WorkCommandErro
 
 Confirmed raw owner emails/IDs and typed manager/association/assignee inputs in the listed records surfaces. Pipeline and recovery reads now resolve recorded staff names without changing owner identity; ambiguous/missing names are labelled unavailable. Payout ledger rows resolve payee names by stable user ID. Partner workspace returns named companies/opportunities and a management-scoped bounded partner-person search. Partner/company association, manager and task assignment use named selectors; the existing assignee picker resolves previously saved selections instead of displaying the raw value.
 
-Before: a real Pipeline HTTP assertion found no owner name. After: ten real HTTP checks passed for Pipeline/recovery/payee names, named partner choices and agent picker denial; seven mounted selector checks passed for names and stable submitted identities. Seventeen changed modules transpiled without syntax diagnostics. Names are display projections, never an ownership join or new access grant.
+Before: a real Pipeline HTTP assertion found no owner name. After: ten real HTTP checks passed for Pipeline/recovery/payee names, named partner choices and agent picker denial; seven mounted selector checks passed for names and stable submitted identities. Fifteen changed modules transpiled without syntax diagnostics. Names are display projections, never an ownership join or new access grant.
 
 Status: the listed records surfaces are implemented and focused checks passed. This is not a claim that every owner label elsewhere in the CRM has been audited.
+
+## 37 — Company header
+
+Confirmed two field-edit entry points. The company page retains one Edit details control and separate named Archive/Restore/Delete to Trash actions through the existing shared approval dialog. Header facts show the recorded owner, the latest authorized opportunity's lifecycle stage (explicitly qualified), and the earliest visible open task or opportunity-review next step. Archived/trashed masters direct staff to recovery before editing. No aggregate company lifecycle is invented from a single opportunity.
+
+Before: rendering the actual Company component found two Edit entries instead of one. After: eight component presentation assertions passed for the one editor and named header facts/actions; twenty-four master Trash UI/role assertions passed unchanged. These are presentation fixtures, not visual built-app screenshots or permission evidence.
+
+Status: implemented; focused checks passed. Final styled browser review remains centralized.
