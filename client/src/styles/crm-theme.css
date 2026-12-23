@@ -819,3 +819,63 @@
   [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(6){grid-column:3}
   [data-testid=tasks-table] tr[data-testid^=row-task-] td:last-child{grid-column:2/-1}
 }
+
+
+/* Rebuild shared layout contract: one local navigation row, readable work at
+   phone/landscape sizes, and an explicit, keyboard-scrollable table boundary. */
+.crm-theme {
+  --crm-navy: 223 85% 18%;
+  --crm-blue: 222 77% 47%;
+  --crm-row-height: 48px;
+  --crm-gutter: 24px;
+}
+.crm-theme:not(.dark) { --primary: var(--crm-navy); }
+.dark .crm-theme { --primary: 210 40% 98%; }
+.crm-page { min-width: 0; }
+.crm-page > header { scroll-margin-top: 12px; }
+.crm-table-scroll { scrollbar-gutter: stable; overscroll-behavior-inline: contain; }
+.crm-table-scroll .crm-data-table :is(td,th) { height: var(--crm-row-height); padding: 2px 12px; }
+.crm-table-scroll[data-density="comfortable"] { --crm-row-height: 60px; }
+.crm-table-scroll .crm-data-table td { max-width: 32rem; overflow-wrap: anywhere; }
+.crm-table-scroll[data-pin-identity="true"] .crm-data-table :is(th,td):first-child {
+  position: sticky; left: 0; z-index: 1; background: hsl(var(--card));
+  box-shadow: 1px 0 hsl(var(--border));
+}
+.crm-table-scroll[data-pin-identity="true"] .crm-data-table thead th:first-child { z-index: 3; }
+.crm-table-scroll .crm-data-table [data-column="actions"] {
+  position: sticky; right: 0; background: hsl(var(--card)); text-align: right;
+  box-shadow: -1px 0 hsl(var(--border)); white-space: nowrap;
+}
+.crm-table-scroll > nav { position: sticky; left: 0; flex-wrap: wrap; gap: 8px; background: hsl(var(--card)); }
+.crm-detail-drawer { max-height: 100dvh; }
+.crm-detail-drawer:has(.crm-detail-footer) { overflow: hidden; }
+.crm-detail-drawer:has(.crm-detail-footer) .crm-detail-body { overflow-y: auto; overscroll-behavior: contain; }
+.crm-detail-footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.crm-workflow-help summary { min-height: 44px; }
+.crm-workflow-help summary:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.liberty-home-secondary > summary { border-radius: inherit; }
+.liberty-home-secondary[open] > summary { margin-bottom: 12px; border-bottom: 1px solid hsl(var(--border)); }
+/* Size to the actual flex viewport, including the mobile dock and account notices. */
+.crm-theme main .crm-inbox-workspace { flex: 1 1 0%; height: auto !important; min-height: 0 !important; }
+.crm-theme main .crm-inbox-container { min-height: 0; }
+@media (max-width: 767px) {
+  .crm-theme { --crm-gutter: 12px; }
+  .crm-table-scroll .crm-data-table td { min-width: 120px; }
+  .crm-table-scroll .crm-data-table [data-column="actions"] { min-width: 96px; }
+  .crm-detail-footer > * { flex: 1; }
+}
+@media (max-height: 540px) {
+  /* A software keyboard or a short landscape window must not trap the composer
+     below an unscrollable panel. Allow the workspace to scroll in this case. */
+  .crm-theme main:has(.crm-inbox-workspace) { overflow-y: auto; }
+  .crm-theme main .crm-inbox-workspace { flex: 0 0 auto; min-height: 440px !important; }
+  .liberty-dock { padding-block: 0; }
+  .liberty-dock :is(a,button) { min-height: 44px; flex-direction: row; gap: 5px; }
+  .liberty-rail [data-sidebar="footer"] { max-height: 24dvh; }
+}
+
+.crm-table-scroll[data-pin-identity="true"][data-selectable="true"] .crm-data-table :is(th,td):first-child { min-width: 44px; width: 44px; }
+.crm-table-scroll[data-pin-identity="true"][data-selectable="true"] .crm-data-table :is(th,td):nth-child(2) {
+  position: sticky; left: 44px; z-index: 1; background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border));
+}
+.crm-table-scroll[data-pin-identity="true"][data-selectable="true"] .crm-data-table thead th:nth-child(2) { z-index: 3; }

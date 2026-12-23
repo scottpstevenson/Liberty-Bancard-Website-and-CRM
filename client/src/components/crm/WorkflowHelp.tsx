@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogClose } from "@/components/ui/dialog";
 import { activeDestination, libertyNavigation } from "@/lib/liberty-navigation";
 
-const guides = [
+export const workflowGuides = [
   {area:"Work",title:"Handle an inquiry",steps:[
     ["Submissions","Check the original request, time received and attachments. Compare the email and business with existing records before creating a contact."],
     ["Tasks","Open the linked task. Check its source, confirm the owner and set a due date. Ask a manager to route an unassigned request."],
@@ -35,13 +35,14 @@ export function WorkflowHelp({role,openTour}:{role:string;openTour:()=>void}) {
   const links=new Map(libertyNavigation(role).flatMap(section=>section.items.map(item=>[item.label,item.href] as const)));
   return <Dialog>
     <DialogTrigger asChild><Button size="icon" variant="ghost" aria-label="Workflow guides and tour" title="Workflow guides and tour" data-testid="button-tour-help"><HelpCircle className="h-4 w-4"/></Button></DialogTrigger>
-    <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+    <DialogContent className="crm-workflow-help max-h-[85dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader><DialogTitle>Workflow guides</DialogTitle>
-        <DialogDescription>Choose a step to open its workspace. You can return to these guides from Help.</DialogDescription>
+        <DialogDescription>Guidance for this workflow, with links limited to your available workspaces. Confirm your team’s policy before taking an action.</DialogDescription>
       </DialogHeader>
       <div className="divide-y">
-        {guides.map(guide=><details key={guide.area} open={guide.area===current.area} className="py-2">
+        {workflowGuides.filter(guide=>guide.steps.some(([label])=>links.has(label))).map(guide=><details key={guide.area} open={guide.area===current.area} className="py-2">
           <summary className="cursor-pointer py-2 font-semibold">{guide.title}</summary>
+          <p className="mb-3 text-xs text-muted-foreground">Version 1 · Updated December 23, 2026 · Content review pending with {guide.area==="Merchants"?"Operations":guide.area==="Inbox"?"Customer service":"Sales operations"}.</p>
           <ol className="list-decimal space-y-3 pl-5 text-sm">{guide.steps.map(([label,copy],i)=>links.has(label)?
             <li key={i}><DialogClose asChild><Link href={links.get(label)!} className="inline-flex items-center gap-1 font-medium text-primary underline">{label}<ArrowUpRight size={14}/></Link></DialogClose>
               <p className="mt-1 text-muted-foreground">{copy}</p></li>:null)}</ol>

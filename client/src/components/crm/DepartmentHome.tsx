@@ -2,11 +2,12 @@ import {useEffect,useState} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
 import {buildAppointmentWindowHref,reportDrilldowns} from "@/lib/crm-destination-state";
 import { Link, useLocation, useSearch } from "wouter";
-import { ArrowUpRight, CalendarDays, CircleCheck, Clock, Play, ChevronRight } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CircleCheck, Play, ChevronRight } from "lucide-react";
 import { libertyNavigation } from "@/lib/liberty-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useTour } from "@/components/tour/TourContext";
 import { useCrmQuery } from "@/hooks/use-crm-query";
+import { PageTitle } from "@/components/ui/page-header";
 import { WorkspaceTabs } from "./LibertyNavigation";
 
 const journeys:Record<string,string[]> = {
@@ -25,13 +26,13 @@ export function DepartmentHome({role}:{role:string}){
   const {openTour}=useTour();
   const search=useSearch();
   const [path,navigate]=useLocation();
-  const current=department(search);
+  const current=["admin","manager"].includes(role)?department(search):"Sales";
   const now=new Date();
   const hour=now.getHours();
   const greeting=hour<12?"Good morning":hour<18?"Good afternoon":"Good evening";
   return <div className="liberty-home-heading">
     <div className="flex items-center justify-between flex-wrap gap-3">
-      <div><h1 data-testid="text-overview-greeting">{greeting}{user?.firstName?", "+user.firstName:""}</h1>
+      <div><PageTitle data-testid="text-overview-greeting">{greeting}{user?.firstName?", "+user.firstName:""}</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">{now.toLocaleDateString("en-US",{dateStyle:"full"})} · {current} workspace</p>
       </div>
       <div className="flex gap-2 items-center">
@@ -69,28 +70,22 @@ function Upcoming(){
   if(!upcoming.data?.configured)return <p>Sales calendar disconnected</p>;
   return events.length?events.map(item=><Link key={item.id} className="liberty-step" href={href}><CalendarDays size={16}/><span className="min-w-0 break-words">{item.contactName||item.title}<small>{new Date(item.startTime).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</small></span><ArrowUpRight size={16}/></Link>):<p>No sales appointments in the next seven days.</p>;
 }
-type Notice={id:number;title:string;createdAt:string};
-export function PriorityWorkspace({role,stages}:{role:string;stages?:Record<string,number>}){
-  const current=department(useSearch());
+export function PriorityWorkspace({role}:{role:string;stages?:Record<string,number>}){
+  const search=useSearch();
+  const current=["admin","manager"].includes(role)?department(search):"Sales";
   const links=libertyNavigation(role).flatMap(a=>a.items.map(item=>({...item,area:a.name})));
   const work=useCrmQuery<Priority[]>({queryKey:["/api/home/priorities"],refetchInterval:60000});
-  const activity=useCrmQuery<{data:Notice[]}>({queryKey:["/api/notifications?limit=3"],refetchInterval:60000});
-  const stagesList=Object.entries(stages??{}).filter(([,n])=>Number.isFinite(n)&&n>0);
-  const max=Math.max(1,...stagesList.map(([,n])=>n));
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.length?<p>No open tasks assigned to you.</p>:
           <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
-            <tbody>{work.data.map(row=><tr key={row.id}>
+            <tbody>{work.data.slice(0,5).map(row=><tr key={row.id}>
               <td><Link href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}</Link></td>
               <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}</td>
               <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?new Date(row.dueDate).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"No date"}</span></td>
             </tr>)}</tbody></table></div>}
-      </section>
-      <section><header><h2>Pipeline by stage</h2><Link href="/dashboard/pipeline">Pipeline <ArrowUpRight size={15}/></Link></header>
-        {stagesList.length?stagesList.map(([name,value])=><div className="liberty-stage" key={name}><span>{name}</span><meter min="0" max={max} value={value} aria-label={name}/><strong>{value}</strong></div>):<p>{stages?"No open deals in this view.":"Stage counts unavailable."}</p>}
       </section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
@@ -100,11 +95,6 @@ export function PriorityWorkspace({role,stages}:{role:string;stages?:Record<stri
           return item?<Link className="liberty-step" key={label} href={current==="Sales"?reportDrilldowns.pipeline:item.href}><ChevronRight size={16}/><span>{current==="Sales"?"Review open opportunities":label}<small>{current==="Sales"?"Pipeline and next actions":item.area}</small></span><ArrowUpRight size={16}/></Link>:null;
         })}
         {current==="Sales"&&<Upcoming/>}
-      </section>
-      <section><header><h2>Recent activity</h2><Link href="/dashboard/notifications">All activity <ArrowUpRight size={15}/></Link></header>
-        {activity.isError?<button className="p-4 text-sm" onClick={()=>activity.refetch()}>Activity unavailable · Retry</button>:
-        activity.isLoading?<p>Loading activity…</p>:!activity.data?.data.length?<p>No recent notifications.</p>:activity.data.data.map(event=>
-          <Link className="liberty-step" key={event.id} href="/dashboard/notifications"><Clock size={15}/><span>{event.title}<small>{new Date(event.createdAt).toLocaleString()}</small></span></Link>)}
       </section>
     </div>
   </div>;
