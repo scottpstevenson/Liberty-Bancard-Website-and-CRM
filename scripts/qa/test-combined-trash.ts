@@ -11,6 +11,10 @@ try{
  await run("WITH added AS (INSERT INTO tasks(title) SELECT $1||' Task '||i FROM generate_series(1,28) i RETURNING id) INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) SELECT 'task',id,$2,'Duplicate record' FROM added",[q,id]);
  const read=(role:string,search:string)=>h.request(role,'GET','/api/operations/trash?q='+encodeURIComponent(q)+search);
  assert.equal((await read('agent','')).status,403);
+ assert.equal((await read('admin','&from=2099-01-01')).body.rows?.length,0);
+ assert.equal((await read('admin','&until=1999-12-31')).body.rows?.length,0);
+ assert.equal((await read('admin','&from=2026-02-29')).status,400);
+ assert.equal((await read('admin','&from=2026-12-31&until=2026-12-30')).status,400);
  const first=await read('admin',''),next=await read('admin','&offset=25');
  assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.rows.length,25);
  assert.equal(next.body.rows.length,4);assert.ok(first.body.hasNext&&!next.body.hasNext);

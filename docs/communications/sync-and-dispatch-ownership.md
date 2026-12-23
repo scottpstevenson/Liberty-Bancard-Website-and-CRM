@@ -1,0 +1,18 @@
+# Sync cursors and dispatch ownership — LB-UX-47
+
+These are distinct read and execution authorities. A mailbox connection, successful sync, content approval, audience preview or eligible-now observation does not authorize a send.
+
+| Source | Durable cursor and recovery owner | Meaning and limits |
+|---|---|---|
+| Scott Gmail | `gmail-mailbox-reader.ts`, `gmail_mailbox_reader_state`; recovery in `gmail-metadata-recovery.ts` and `crm_gmail_metadata_recovery` | Leased history cursor advances after durable processing. An expired history cursor enters `needs_resync`. Explicit metadata recovery captures an anchor before scanning, saves each completed page and catches up from that anchor. A page failure preserves progress; an expired page token restarts the scan without inventing history completeness. Native mailbox access remains Scott-only. |
+| Sales IMAP | `sfp-sales-imap-reader.ts`; account-specific `system_settings` state and mirrored communication-account checkpoint | Read-only native metadata; folder plus UIDVALIDITY plus UID identifies a message. A new UIDVALIDITY cannot reuse an old UID identity. Default coverage is recent 14-day history until explicitly requested full metadata recovery completes. Leases fence stale workers. Sent-folder evidence proves observed acceptance, not delivery. |
+| GoHighLevel | Signed receipt ingestion, `ghl_provider_event_receipts`, native-capture triggers, communication receipts/outbox/reviews | Provider event identity and retained payload hash fence replay. Unsupported events and conflicting payloads retain the upstream receipt and open a local review; they do not abort the upstream write. Account health is updated by bounded background aggregation, not one hot account write per receipt. |
+| CRM Inbox | `stored-inbox-sync.ts`, `crm_inbox_backfill_progress`, `inbox_items` | Native canonical/audit/site observations project locally. Bounded catch-up is separate from GET. Source/query filters run before keyset pagination. A complete stored page does not prove complete provider history. Search covers retained messages; no live GHL discovery occurs on each list read. |
+
+`communications/upkeep-worker.ts` coordinates bounded local recovery/projection work. Receipt application and checkpoint advancement remain transactional and replay-safe. Failed local effects can be retried through their governed recovery command. An uncertain provider acceptance remains held for reconciliation; recovery never blindly resends it. Archive/restore of reviews and drafts is local and does not remove provider copies.
+
+`campaign-engine.ts` and `sequence-worker.ts` remain the execution owners. Guided future revisions use immutable paired content, exact audience review, held adoption, recipient preparation, then the existing `sfp-canonical-release.ts` authority. Release expiry, revocation, current principal, recipient suppression, reply-stop, sender readiness, capacity and outbound pause are still checked by execution. A read-side eligible count is neither a claim nor a capacity reservation. Missing, stale or partial observations cannot open execution.
+
+Source last-sync labels use durable native checkpoints. Browser fetch time only proves that the UI requested data; it must not be displayed as source freshness. A missing checkpoint is shown as not observed.
+
+Local verification uses disposable synthetic databases and fake or denied provider transports. No external history, credential validity, production migration behavior or live delivery is certified by these local checks. Final migration registration/phasing, combined build and real built-app role walkthrough remain coordinator-owned. Provider and continuation gates remain unchanged.

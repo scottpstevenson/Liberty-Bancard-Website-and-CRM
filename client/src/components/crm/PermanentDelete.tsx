@@ -41,7 +41,9 @@ export function PermanentDelete({kind,id,onChanged}:{kind:string;id:number|strin
  {failed&&<div role="alert">Couldn’t verify the change. Refresh Trash before trying again. <Button onClick={review}>Retry</Button></div>}
  {preview&&<>
  {kind==="user"&&<p>The login and personal profile will be removed. Past activity stays attributed to the deleted account.</p>}
- {preview.links.length>0&&<section><h3 className="font-semibold">Linked records</h3><ul>{preview.links.map(l=><li key={l.table+l.column}>{l.table.replaceAll("_"," ")} · {l.count} {l.examples.length>0&&"("+l.examples.join(", ")+")"}</li>)}</ul></section>}
+ {preview.links.length>0&&<section><h3 className="font-semibold">Linked records</h3><ul>{preview.links.map(l=><li key={l.table+l.column} className="py-2"><details><summary className="cursor-pointer capitalize">{l.table.replaceAll("_"," ")} · {l.count} ({l.column.replaceAll("_"," ")})</summary>
+ <ul className="max-h-48 overflow-auto pl-4">{l.examples.map((name,i)=><li key={i}>{name}</li>)}</ul>
+ {l.count>l.examples.length&&<p>{l.count-l.examples.length} additional links have no displayed identifier. Review the full list in the source before proceeding.</p>}</details></li>)}</ul></section>}
  {preview.blockers.length?<ul role="alert">{preview.blockers.map(b=><li key={b}>{b}</li>)}</ul>:<>
  <label>Reason<select className="block w-full rounded-md border bg-background p-3" value={reason} onChange={e=>setReason(e.target.value)}><option value="">Select a reason</option><option value="duplicate">Duplicate</option><option value="entered_in_error">Entered by mistake</option><option value="approved_request">Approved deletion request</option></select></label>
  <label>Type <strong>{preview.name}</strong> to confirm<Input autoComplete="off" value={typed} onChange={e=>setTyped(e.target.value)}/></label>

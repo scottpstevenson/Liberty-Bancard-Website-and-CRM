@@ -42,7 +42,7 @@ try{
  const sequence=await one("INSERT INTO follow_up_sequences(name,status) VALUES('Synthetic paused sequence','paused') RETURNING id");
  await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,deal_id,status) VALUES($1,$2,$3,'paused') RETURNING id",[sequence.id,contact.id,deal.id]);
  await h.pool.query('UPDATE users SET tour_completed_at=NOW()');
- if(!httpOnly)browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,output,{realInput:true});
+ if(!httpOnly)browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,output,{reviewCapture:true,realInput:true});
  if(browser)await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
 
  const headers={'X-Operations-Actor':h.userId('admin'),'X-Operations-Version':'1'};

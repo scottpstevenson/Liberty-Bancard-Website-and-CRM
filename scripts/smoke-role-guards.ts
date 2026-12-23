@@ -22,7 +22,7 @@ import { assertDisposableTestInfrastructure } from "./test-infrastructure-guard"
 await assertDisposableTestInfrastructure({operation:"Role-guard mutation smoke",requireRedis:true});
 const { db } = await import("../server/db");
 import { users } from "../shared/models/auth";
-import { campaignSteps, campaigns, contacts, documents, followUpSequences, sequenceSteps, partnerOrganizations, partnerOrgUsers, partners } from "../shared/schema";
+import { campaignSteps, campaigns, contacts, documents, merchantProfiles, followUpSequences, sequenceSteps, partnerOrganizations, partnerOrgUsers, partners } from "../shared/schema";
 import { eq, sql as drizzleSql } from "drizzle-orm";
 import { PARTNER_INTRODUCTION_PERMISSION, PARTNER_LEAD_SOURCE_INTERESTS } from "../shared/partner-public-content";
 
@@ -1066,7 +1066,7 @@ async function run(): Promise<void> {
     const [afterManagerArchive] = await db.select().from(contacts).where(eq(contacts.id, archiveContactFixture.id));
     const managerRestore = await mutate(managerAuth, "POST", `/api/contacts/${archiveContactFixture.id}/restore`);
     const [afterManagerRestore] = await db.select().from(contacts).where(eq(contacts.id, archiveContactFixture.id));
-    if (agentArchive.status !== 403 || agentRestore.status !== 403 || afterAgentAttempts.archivedAt !== null ||
+    if (![403,404].includes(agentArchive.status) || ![403,404].includes(agentRestore.status) || afterAgentAttempts.archivedAt !== null || afterAgentAttempts.lifecycleVersion !== archiveContactFixture.lifecycleVersion ||
         managerArchive.status !== 200 || afterManagerArchive.archivedAt === null ||
         managerRestore.status !== 200 || afterManagerRestore.archivedAt !== null) {
       console.log(`✗ contact archive/restore role behavior: agent=${agentArchive.status}/${agentRestore.status}, manager=${managerArchive.status}/${managerRestore.status}`);
@@ -1241,17 +1241,17 @@ async function run(): Promise<void> {
   let testContactId: number | null = null;
   let testDocId: number | null = null;
   try {
-    // canAccessContactDocs grants agent access when user.email === contact.email
-    // (contacts table has no assignedTo column). Pre-clean any stale test record to avoid unique index.
+    // Agent document authority follows assignedTo, independent of the contact mailbox.
     await db.execute(
       drizzleSql`DELETE FROM contacts WHERE email = ${AGENT_EMAIL} AND archived_at IS NULL`
     ).catch(() => {});
 
-    // 1. Create test contact whose email = AGENT_EMAIL so the agent passes the email-match gate.
+    // 1. Use normalized owner identity and a distinct contact mailbox.
     const [testContact] = await db.insert(contacts).values({
       firstName: "SmokeOwnership",
       lastName: "AgentOwned",
-      email: AGENT_EMAIL,
+      email: `smoke-doc-${randomUUID()}@example.test`,
+      assignedTo: `  ${AGENT_EMAIL.toUpperCase()}  `,
       phone: "+10000000099",
       status: "active",
       leadSource: "test",
@@ -1280,7 +1280,7 @@ async function run(): Promise<void> {
       { headers: { cookie: merchantCookie } }
     ).then(r => r.status);
 
-    // 4. Agent WITH policy permission (email matches contact.email) must get 200
+    // 4. The assigned agent must get 200 despite case/whitespace differences.
     const agentStatus = await fetch(
       `${BASE_URL}/api/merchant-documents/${testDocId}/access-token`,
       { headers: { cookie: agentCookie } }
@@ -1293,7 +1293,9 @@ async function run(): Promise<void> {
     ).then(r => r.status);
 
     const merchantOk = merchantStatus === 403;
-    const agentOk = [200, 302].includes(agentStatus);
+    await db.update(contacts).set({assignedTo:"another-agent@example.test"}).where(eq(contacts.id,testContactId));
+    const wrongOwnerStatus=await fetch(`${BASE_URL}/api/merchant-documents/${testDocId}/access-token`,{headers:{cookie:agentCookie}}).then(r=>r.status);
+    const agentOk = [200, 302].includes(agentStatus) && wrongOwnerStatus===403;
     const adminOk = [200, 302].includes(adminStatus);
 
     if (merchantOk && agentOk && adminOk) {
@@ -1302,7 +1304,7 @@ async function run(): Promise<void> {
     } else {
       ownershipTestError = [
         !merchantOk ? `merchant→${merchantStatus} (expected 403)` : null,
-        !agentOk ? `agent→${agentStatus} (expected 200, agent has assignedTo permission)` : null,
+        !agentOk ? `agent→${agentStatus} (expected 200, agent requires normalized assignedTo permission and wrong-owner denial)` : null,
         !adminOk ? `admin→${adminStatus} (expected 200 or 302)` : null,
       ].filter(Boolean).join(", ");
       console.log(`✗ doc access-token (real doc ${testDocId}): ${ownershipTestError}`);
@@ -1323,12 +1325,12 @@ async function run(): Promise<void> {
   }
 
   // ── Wave 12: Merchant positive ownership path ────────────────────────────
-  // A merchant who IS the assigned owner of a contact's document must get 200.
-  // (contact.email === merchant.email is the ownership signal in canAccessContactDocs)
+  // A merchant needs exactly one explicit profile link and an approved merchant document.
   console.log("\n── Wave 12: Merchant positive ownership path (real doc, own contact) ──");
   let merchantOwnerTestPassed = false;
   let merchantOwnerDoc: number | null = null;
   let merchantOwnerContact: number | null = null;
+  let merchantProfileId: number | null = null;
   try {
     await db.execute(
       drizzleSql`DELETE FROM contacts WHERE email = ${MERCHANT_EMAIL} AND archived_at IS NULL`
@@ -1344,6 +1346,11 @@ async function run(): Promise<void> {
       sourceCategory: "test",
     } as any).returning({ id: contacts.id });
     merchantOwnerContact = ownContact.id;
+    const [merchantUser]=await db.select({id:users.id}).from(users).where(eq(users.email,MERCHANT_EMAIL));
+    const existingProfiles=await db.select({id:merchantProfiles.id}).from(merchantProfiles).where(eq(merchantProfiles.userId,merchantUser.id));
+    if(existingProfiles.length)throw new Error("Synthetic merchant must have no existing profile links before this fixture");
+    const [profile]=await db.insert(merchantProfiles).values({userId:merchantUser.id,contactId:merchantOwnerContact}).returning({id:merchantProfiles.id});
+    merchantProfileId=profile.id;
 
     const [ownDoc] = await db.insert(documents).values({
       contactId: merchantOwnerContact,
@@ -1364,17 +1371,23 @@ async function run(): Promise<void> {
       { headers: { cookie: merchantCookie } }
     ).then(r => r.status);
 
-    if ([200, 302].includes(merchantOwnerStatus)) {
+    await db.update(documents).set({status:"pending"}).where(eq(documents.id,merchantOwnerDoc));
+    const pendingStatus=await fetch(`${BASE_URL}/api/merchant-documents/${merchantOwnerDoc}/access-token`,{headers:{cookie:merchantCookie}}).then(r=>r.status);
+    await db.update(documents).set({status:"approved"}).where(eq(documents.id,merchantOwnerDoc));
+    await db.update(merchantProfiles).set({contactId:null}).where(eq(merchantProfiles.id,merchantProfileId));
+    const unlinkedStatus=await fetch(`${BASE_URL}/api/merchant-documents/${merchantOwnerDoc}/access-token`,{headers:{cookie:merchantCookie}}).then(r=>r.status);
+    if ([200, 302].includes(merchantOwnerStatus) && pendingStatus===403 && unlinkedStatus===403) {
       console.log(`✓ Merchant positive ownership: merchant→${merchantOwnerStatus} (200/302✓ — own contact)`);
       merchantOwnerTestPassed = true;
     } else {
-      console.log(`✗ Merchant positive ownership: merchant→${merchantOwnerStatus} (expected 200/302 for own contact)`);
+      console.log(`✗ Merchant positive ownership: merchant→${merchantOwnerStatus}, pending→${pendingStatus}, unlinked→${unlinkedStatus} (expected 200/403/403)`);
       failures++;
     }
   } catch (err) {
     console.log(`✗ Merchant positive ownership threw: ${err instanceof Error ? err.message : String(err)}`);
     failures++;
   } finally {
+    if (merchantProfileId !== null) await db.delete(merchantProfiles).where(eq(merchantProfiles.id,merchantProfileId)).catch(() => {});
     if (merchantOwnerDoc !== null) await db.delete(documents).where(eq(documents.id, merchantOwnerDoc)).catch(() => {});
     if (merchantOwnerContact !== null) await db.delete(contacts).where(eq(contacts.id, merchantOwnerContact)).catch(() => {});
   }

@@ -49,7 +49,7 @@ export function registerDocumentsRoutes(app: Express) {
       return profiles.length===1&&profiles[0].contactId===contactId;
     }
     if (role === "partner") return !!user.partnerOrgId && user.partnerOrgId===contact.partnerOrgId;
-    return role==="agent" && !!user.email?.trim() && contact.assignedTo===user.email;
+    return role==="agent" && !!user.email?.trim() && contact.assignedTo?.trim().toLowerCase()===user.email.trim().toLowerCase();
   }
 
   // Document-level permission check — called AFTER canAccessContactDocs passes.

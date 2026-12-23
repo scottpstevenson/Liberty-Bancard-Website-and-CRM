@@ -643,7 +643,7 @@ export async function updateContactLocalFirst(
     await auditChange({
       userId: auditCtx?.userId ?? null, actorType: (auditCtx?.actorType as any) ?? "system",
       actorId: auditCtx?.actorId ?? null, action: "contact_updated", entityType: "contact",
-      entityId: contactId, before: null, after: safeUpdates as Record<string, unknown>,
+      entityId: contactId, before:Object.fromEntries(changedKeys.map(key=>[key,(before as any)[key]])), after: safeUpdates as Record<string, unknown>,
     }, tx);
     return local;
   };

@@ -8,12 +8,14 @@ import {taskReadPredicate} from "../services/task-read-authority";
 import {operationsFailure} from "./department-report";
 import {db} from "../db";
 
-const query=z.object({kind:z.enum(["all","contact","deal","company","location","task","ticket","rfi","request","campaign","sequence","user"]).default("all"),q:z.string().trim().max(200).default(""),offset:z.coerce.number().int().min(0).max(1000000).default(0)}).strict();
+import {BUSINESS_TIMEZONE} from "@shared/business-time";
+const day=z.string().date().refine(value=>!value.startsWith("0000")).optional();
+const query=z.object({from:day,until:day,kind:z.enum(["all","contact","deal","company","location","task","ticket","rfi","request","campaign","sequence","user"]).default("all"),q:z.string().trim().max(200).default(""),offset:z.coerce.number().int().min(0).max(1000000).default(0)}).strict().refine(({from,until})=>!from||!until||from<=until,"Check the date range");
 // Staff only. Agents keep the more restrictive, actor-scoped Work Trash authority.
 export function registerCombinedTrash(app:Express){
  app.get("/api/operations/trash",requireRole("admin","manager"),async(req,res)=>{
   try{
-   const {kind,q,offset}=query.parse(req.query);
+   const {kind,q,offset,from,until}=query.parse(req.query);
    const actor=bindWorkActor(req.user);
    const rows=await db.transaction(async tx=>{
     const user=await operationsPrincipal(tx,actor,["admin","manager"]);
@@ -38,6 +40,8 @@ export function registerCombinedTrash(app:Express){
      SELECT r.kind,r.id,r.label,r.fence,r.removed_at AS "deletedAt",coalesce(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.email,'Former user') AS "deletedBy"
      FROM removed r LEFT JOIN users u ON u.id=r.actor
      WHERE (${kind}='all' OR r.kind=${kind}) AND strpos(lower(concat_ws(' ',r.label,r.kind,r.id,u.first_name,u.last_name,u.email)),lower(${q}))>0
+       AND ${from?sql`r.removed_at >= (${from}::date::timestamp AT TIME ZONE ${BUSINESS_TIMEZONE})`:sql`true`}
+       AND ${until?sql`r.removed_at < ((${until}::date + 1)::timestamp AT TIME ZONE ${BUSINESS_TIMEZONE})`:sql`true`}
      ORDER BY removed_at DESC,r.kind,r.id LIMIT 26 OFFSET ${offset}`)).rows;
    });
    res.set("Cache-Control","private, no-store").json({rows:rows.slice(0,25),hasNext:rows.length>25});

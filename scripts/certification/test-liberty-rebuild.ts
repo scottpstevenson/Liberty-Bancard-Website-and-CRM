@@ -22,6 +22,8 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/admin")).registerAdminRoutes(app);
   (await import("../../server/routes/contacts")).registerContactsRoutes(app);
   (await import("../../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../../server/routes/portfolio")).registerPortfolioRoutes(app);
+  (await import("../../server/routes/documents")).registerDocumentsRoutes(app);
   (await import("../../server/routes/crm-directory")).registerDirectory(app);
   (await import("../../server/routes/campaigns")).registerCampaignsRoutes(app);
   (await import("../../server/routes/search")).registerSearchRoutes(app);
@@ -33,6 +35,7 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/notifications")).registerNotificationsRoutes(app);
   (await import("../../server/routes/training")).registerTrainingRoutes(app);
   (await import("../../server/routes/inbox")).registerInboxRoutes(app);
+  await (await import("../qa/communications-mailbox-fixture")).registerCommunicationsMailboxFixture(app);
   (await import("../../server/routes/residuals")).registerResidualsRoutes(app);
   (await import("../../server/routes/statement-review")).registerStatementReviewRoutes(app);
   (await import("../../server/routes/toolkit")).registerToolkitRoutes(app);
@@ -510,7 +513,7 @@ try{
     await one("update contacts set first_name='Lee',last_name='Morgan',company_name='Harbor View Studio',email='lee@harbor.example.test' where id=$1",[contact.id]);
     const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
     for(const role of process.argv.includes("--portals-only")?["merchant","partner"]:["admin","manager","agent","merchant","partner"]){
-      const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{realInput:true,startupTimeoutMs:30000});
+      const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{reviewCapture:true,realInput:true,startupTimeoutMs:30000});
       await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:role==="admin"?"light":"dark"}]});
       await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
       await b.navigate(role==="partner"?"/partner-portal":role==="merchant"?"/dashboard/merchant-portal":"/dashboard/contacts-leads?tab=companies");

@@ -6,9 +6,9 @@ import { isAuthenticated, isDashboardUser } from "../replit_integrations/auth";
 import { authorizeContactAccess, authorizeLiveChatAccess } from "../services/crm-object-access";
 import { z } from "zod";
 import { randomUUID } from "crypto";
-import { contacts } from "@shared/schema";
+import { contacts,liveChats } from "@shared/schema";
 import type { LiveChat } from "@shared/schema";
-import { and, eq, ilike, or } from "drizzle-orm";
+import { and, eq, ilike, isNull, or, sql, desc } from "drizzle-orm";
 import { createContactLocalFirst } from "../services/contact-writer";
 import { sendCriticalEmailNotification } from "../services/digest-service";
 import { serverError } from "../utils/server-error";
@@ -314,19 +314,15 @@ export function registerLiveChatRoutes(app: Express) {
     try {
       const status = req.query.status as string | undefined;
       let chats: LiveChat[];
-      if (status === "active") {
-        chats = await storage.getActiveLiveChats();
-      } else {
-        chats = await storage.getAllLiveChats({ limit: 100 });
-      }
-      if ((req.user as AuthUser)?.role === "agent") {
-        const agentEmail = (req.user as AuthUser)?.email;
-        const visible = await Promise.all(chats.map(async (chat) => {
-          if (!chat.contactId) return false;
-          const contact = await storage.getContact(chat.contactId);
-          return !!contact && (!contact.assignedTo || contact.assignedTo === agentEmail);
-        }));
-        chats = chats.filter((_chat, index) => visible[index]);
+      const viewer=req.user as AuthUser;
+      if(viewer.role==='agent'){
+        if(!viewer.email?.trim())return res.json([]);
+        const scoped=db.select({chat:liveChats}).from(liveChats).innerJoin(contacts,eq(contacts.id,liveChats.contactId))
+          .where(and(sql`lower(trim(${contacts.assignedTo}))=lower(trim(${viewer.email}))`,isNull(contacts.archivedAt),eq(contacts.recordClass,'production'),status?eq(liveChats.status,status):undefined))
+          .orderBy(desc(liveChats.lastMessageAt));
+        chats=(status==='active'?await scoped:await scoped.limit(100)).map(row=>row.chat);
+      }else{
+        chats=status==='active'?await storage.getActiveLiveChats():await storage.getAllLiveChats({limit:100});
       }
       res.json(chats);
     } catch (err: unknown) {

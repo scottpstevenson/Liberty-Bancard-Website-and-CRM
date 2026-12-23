@@ -40,6 +40,7 @@ try{
  const linked=await post({kind:"ticket",id:ticket.id});
  assert.ok(linked.body.links.some((x:any)=>x.table==="tasks"&&x.count===1),JSON.stringify(linked.body));
  assert.ok(linked.body.blockers.length);
+ assert.match(linked.body.links.find((x:any)=>x.table==="tasks").examples[0],/^Child · #\d+$/);
  const {id:noteTask}=await one("INSERT INTO tasks(title) VALUES('Record with note') RETURNING id");
  await one("INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) VALUES('task',$1,$2,'Duplicate entry')",[noteTask,h.userId('admin')]);
  await one("INSERT INTO notes(entity_type,entity_id,content) VALUES('task',$1,'Retain this note')",[noteTask]);

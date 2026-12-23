@@ -445,7 +445,15 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   }
 
   async bulkAssignTasks(taskIds: number[], assignedTo: string): Promise<void> {
-    await db.update(tasks).set({ assignedTo,canonicalAssignee:assignedTo,authorityFence:sql`${tasks.authorityFence}+1` }).where(and(inArray(tasks.id, taskIds),isNull(tasks.deletedAt),sql`crm_work_is_active('task',${tasks.id})`));
+    const ids=[...new Set(taskIds.filter(id=>Number.isInteger(id)&&id>0&&id<=2147483647))];
+    if(!ids.length)return;
+    const rows=await db.select({id:tasks.id,authorityFence:tasks.authorityFence}).from(tasks)
+      .where(and(inArray(tasks.id,ids),isNull(tasks.deletedAt),sql`crm_work_is_active('task',${tasks.id})`));
+    if(!rows.length)return;
+    const {commandWorkItems}=await import('../services/work-item-command');
+    const {randomUUID}=await import('node:crypto');
+    await commandWorkItems({kind:'task',producer:'legacy_bulk_assignment',commandId:randomUUID(),
+      items:rows.map(row=>({id:row.id,expectedFence:row.authorityFence})),updates:{assignedTo}});
   }
 
   async getTaskByGhlTaskId(ghlTaskId: string) {

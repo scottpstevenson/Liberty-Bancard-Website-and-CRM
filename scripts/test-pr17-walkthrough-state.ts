@@ -11,3 +11,4 @@ assert.equal(walkthroughState(new JSDOM('<main><details><summary>Mailbox status 
 console.log('PASS capture guard rejects page and mailbox failures, including collapsed failed summaries; valid empty/loading states remain distinct');
 
 assert.ok(vm.runInNewContext(walkthroughExpression(),{document:new JSDOM('<main><p>Read failed</p></main>').window.document}).errors.length,'the actual serialized Chrome expression must execute without test-runtime helpers');
+assert.ok(walkthroughState(new JSDOM('<main aria-hidden="true"></main><div role="dialog"><p role="alert">Could not load linked records</p></div>').window.document).errors.length,'a portaled dialog must also block capture');

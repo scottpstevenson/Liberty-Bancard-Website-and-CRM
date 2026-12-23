@@ -1,3 +1,4 @@
+import {walkthroughExpression} from "./walkthrough-state";
 import {existsSync} from "node:fs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -8,7 +9,7 @@ import path from "node:path";
 /** Private Chromium with real persisted session cookies. No credential logs,
  * public proxy, application auth bypass or external browser requests. */
 export async function privateStage3Browser(base:string,cookie:string,originalFetch:typeof fetch,
-  screenshotDirectory=".local/tasks/stage3-b-browser",options:{realInput?:boolean;zoom?:number;singleProcess?:boolean;startupTimeoutMs?:number}={}) {
+  screenshotDirectory=".local/tasks/stage3-b-browser",options:{reviewCapture?:boolean;realInput?:boolean;zoom?:number;singleProcess?:boolean;startupTimeoutMs?:number}={}) {
   const profile=await mkdtemp(path.join(tmpdir(),"stage3-b-browser-"));
   if(options.zoom){
     await mkdir(path.join(profile,"Default"),{recursive:true});
@@ -36,6 +37,7 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
   const requests:Array<{url:string;method:string;documentId?:string;status?:number;failed?:string}>=[];
   // Consumers may clear the public request array between role phases. Keep the
   // actual row, not a reusable array index, for late response events.
+  const inFlight=new Set<string>();
   const requestRows=new Map<string,(typeof requests)[number]>();
   const readFaults:Array<{path:string;status:number}>=[];
   let serial=0,failPath:string|null=null,failExact=false,delayPath:string|null=null,delayMs=0,acceptDialog=false,closing=false;
@@ -90,12 +92,13 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
         const url=new URL(m.params.request.url);
         // No bodies, headers, credentials, cookies or auth response values.
         const row={url:url.pathname+url.search,method:m.params.request.method,documentId:m.params.loaderId};
-        requestRows.set(m.params.requestId,row);requests.push(row);
+        inFlight.add(m.params.requestId);requestRows.set(m.params.requestId,row);requests.push(row);
       }
       if(m.method==="Network.responseReceived"){
         const row=requestRows.get(m.params.requestId);
         if(row)row.status=m.params.response.status;
       }
+      if(m.method==="Network.loadingFinished"||m.method==="Network.loadingFailed")inFlight.delete(m.params.requestId);
       if(m.method==="Network.loadingFailed"){
         const row=requestRows.get(m.params.requestId);
         if(row)row.failed=m.params.errorText;
@@ -141,6 +144,24 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
     const text=()=>evaluate("document.body?.innerText ?? ''");
     const screenshot=async(name:string)=>{
       assert.match(name,/^[a-z0-9-]+$/i);
+      if(options.reviewCapture){
+        const deadline=Date.now()+15000;
+        let stableSince=0;
+        for(;;){
+          const state=await evaluate(`(()=>{const audit=${walkthroughExpression()};
+            const moving=document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime));
+            return {...audit,moving,ready:document.readyState==='complete'&&document.fonts.status==='loaded'&&document.styleSheets.length>0};
+          })()`);
+          if(!state.ready||state.moving||state.loading||inFlight.size)stableSince=0;
+          else if(!stableSince)stableSince=Date.now();
+          else if(Date.now()-stableSince>=350){
+            assert.deepEqual(state.errors,[],name+": visible read failure");
+            break;
+          }
+          assert.ok(Date.now()<deadline,name+": unsettled capture "+JSON.stringify({...state,pending:inFlight.size}));
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+      }
       await mkdir(screenshotDirectory,{recursive:true});
       const image=await call("Page.captureScreenshot",{format:"jpeg",quality:75});
       await writeFile(`${screenshotDirectory}/${name}.jpg`,Buffer.from(image.data,"base64"));
