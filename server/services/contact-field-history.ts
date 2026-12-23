@@ -1,6 +1,7 @@
+import {contactProfileFields} from '../../shared/contact-profile-fields';
 import {sql} from 'drizzle-orm';import {db} from '../db';
 import {recordsActor,recordRows} from './records-command';import {WorkCommandError,type WorkActor} from './work-item-command';
-const fields=new Set(['firstName','lastName','email','phone','companyName','vertical','monthlyVolume','currentProvider','preferredChannel','referralSource','city','state','postalCode','website','notes','tags','assignedTo','status','lifecycleState']);
+const fields=new Set<string>([...contactProfileFields.map(field=>field.key),'postalCode','tags','assignedTo','status','lifecycleState']);
 export async function readContactFieldHistory(actor:WorkActor,id:number,before=0){
  return db.transaction(async tx=>{
   const p=await recordsActor(tx,actor);
