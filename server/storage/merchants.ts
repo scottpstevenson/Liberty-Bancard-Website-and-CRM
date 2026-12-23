@@ -249,6 +249,7 @@ import { coerceDateFields } from "../utils/date-coerce";
 
 
   async updateAgent(id: number, updates: Partial<InsertAgent>) {
+    if(updates.commissionSplitPercent!==undefined)throw new Error("Commission split changes require the second administrator approval command");
     const [updated] = await db.update(agents).set({ ...updates, updatedAt: new Date() }).where(eq(agents.id, id)).returning();
     return updated;
   }

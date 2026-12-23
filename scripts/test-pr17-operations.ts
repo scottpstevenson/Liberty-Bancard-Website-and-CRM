@@ -5,6 +5,7 @@ import {applyCertificationProviderDenyBoundary} from './certification-provider-d
 applyCertificationProviderDenyBoundary({fatal:true});
 assert.equal(process.env.BACKGROUND_JOB_PROFILE,'off');
 const h=await stage3BHttpFixture(async app=>{
+ if(process.env.PR17_CASE==='37')(await import('../server/routes/admin')).registerAdminRoutes(app);
  (await import('../server/routes/imports')).registerImportsRoutes(app);
  (await import('../server/routes/partner-orgs')).registerPartnerOrgsRoutes(app);
  (await import('../server/routes/lead-ops')).registerLeadOpsRoutes(app);
@@ -17,6 +18,53 @@ const h=await stage3BHttpFixture(async app=>{
 const sql=async(q:string,v:unknown[]=[]) =>(await h.pool.query(q,v)).rows;
 try{
  const selected=process.env.PR17_CASE??'7';
+ if(selected==='37'){
+  await h.pool.query(await (await import('node:fs/promises')).readFile(new URL('../migrations/0464_agent_split_second_approval.sql',import.meta.url),'utf8'));
+  const a=(await sql(`INSERT INTO agents(first_name,last_name,email,commission_split_percent) VALUES('Synthetic','Split','split-test@example.test',50) RETURNING id,updated_at`))[0];
+  const direct=await h.request('admin','PATCH',`/api/agents/${a.id}`,{commissionSplitPercent:34,expectedUpdatedAt:a.updated_at.toISOString()},true);
+  assert.equal(direct.status,409,'direct split PATCH must require a separate administrator approval');
+  assert.equal((await sql('SELECT commission_split_percent FROM agents WHERE id=$1',[a.id]))[0].commission_split_percent,50);
+  const payout=(await sql(`INSERT INTO agent_payouts(agent_user_id,period_month,gross_residual,agent_share,status) VALUES($1,'2026-12','100.00','50.00','approved') RETURNING *`,[h.userId('agent')]))[0];
+  const residual=(await sql(`INSERT INTO merchant_residuals(agent_id,month,revenue,agent_commission) VALUES($1,'2026-12','100.00','50.00') RETURNING *`,[a.id]))[0];
+  const path=`/api/agents/${a.id}/split-approvals`;
+  const propose=()=>h.request('admin','POST',path,{proposedPercent:34,expectedUpdatedAt:a.updated_at.toISOString()},true);
+  assert.equal((await h.request('manager','POST',path,{proposedPercent:34,expectedUpdatedAt:a.updated_at.toISOString()},true)).status,403);
+  const request=await propose();assert.equal(request.status,201,JSON.stringify(request.body));
+  assert.equal((await h.request('admin','POST',`${path}/${request.body.id}/approve`,{},true)).status,403,'self approval denied');
+  assert.equal((await h.request('manager','POST',`${path}/${request.body.id}/approve`,{},true)).status,403);
+  await assert.rejects(()=>sql('UPDATE agents SET commission_split_percent=34 WHERE id=$1',[a.id]),/second administrator approval/,'raw storage bypass fails closed');
+  const {storage}=await import('../server/storage');await assert.rejects(()=>storage.updateAgent(a.id,{commissionSplitPercent:34}),/second administrator approval/);
+  // Change only the isolated fixture account into a distinct administrator.
+  await sql("UPDATE users SET role='admin' WHERE id=$1",[h.userId('manager')]);
+  assert.equal((await h.request('manager','POST',`/api/agents/${a.id+999}/split-approvals/${request.body.id}/approve`,{},true)).status,404);
+  assert.equal((await h.request('manager','POST',`${path}/${request.body.id}/approve`,{proposedPercent:99},true)).status,400);
+  assert.equal((await h.request('agent','GET',path)).status,403);
+  const approve=()=>h.request('manager','POST',`${path}/${request.body.id}/approve`,{},true);
+  const results=await Promise.all([approve(),approve()]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409],JSON.stringify(results));
+  assert.equal((await sql('SELECT commission_split_percent FROM agents WHERE id=$1',[a.id]))[0].commission_split_percent,34);
+  const receipt=(await sql('SELECT * FROM agent_split_approvals WHERE id=$1',[request.body.id]))[0];assert.equal(receipt.requested_by,h.userId('admin'));assert.equal(receipt.approved_by,h.userId('manager'));assert.ok(receipt.consumed_at);
+  assert.deepEqual((await sql('SELECT * FROM agent_payouts WHERE id=$1',[payout.id]))[0],payout);
+  assert.deepEqual((await sql('SELECT * FROM merchant_residuals WHERE id=$1',[residual.id]))[0],residual);
+  const audits=await sql("SELECT * FROM audit_logs WHERE entity_type='agent' AND entity_id=$1 AND action='agent.split.approve'",[a.id]);assert.equal(audits.length,1);
+  assert.equal((await propose()).status,409,'stale request version denied');
+  const current=(await sql('SELECT updated_at FROM agents WHERE id=$1',[a.id]))[0].updated_at.toISOString();
+  const next=await h.request('admin','POST',path,{proposedPercent:40,expectedUpdatedAt:current},true);assert.equal(next.status,201);
+  await h.request('admin','PATCH',`/api/agents/${a.id}`,{territory:'Changed during review',expectedUpdatedAt:current},true);
+  assert.equal((await h.request('manager','POST',`${path}/${next.body.id}/approve`,{},true)).status,409,'intervening profile edit invalidates approval');
+  const microVersion=(await sql('SELECT updated_at FROM agents WHERE id=$1',[a.id]))[0].updated_at.toISOString();
+  const micro=await h.request('admin','POST',path,{proposedPercent:40,expectedUpdatedAt:microVersion},true);assert.equal(micro.status,201);
+  await sql("UPDATE agents SET updated_at=updated_at+interval '1 microsecond' WHERE id=$1",[a.id]);
+  assert.equal((await h.request('manager','POST',`${path}/${micro.body.id}/approve`,{},true)).status,409,'database fence retains sub-millisecond precision');
+  const fresh=(await sql('SELECT updated_at FROM agents WHERE id=$1',[a.id]))[0].updated_at.toISOString();
+  const expired=await h.request('admin','POST',path,{proposedPercent:40,expectedUpdatedAt:fresh},true);assert.equal(expired.status,201);
+  await sql("UPDATE agent_split_approvals SET expires_at=now()-interval '1 minute' WHERE id=$1",[expired.body.id]);
+  assert.equal((await h.request('manager','POST',`${path}/${expired.body.id}/approve`,{},true)).status,409);
+  const disabled=await h.request('admin','POST',path,{proposedPercent:40,expectedUpdatedAt:fresh},true);assert.equal(disabled.status,201);
+  await sql("UPDATE users SET account_state='deactivated',account_version=account_version+1 WHERE id=$1",[h.userId('admin')]);
+  assert.equal((await h.request('manager','POST',`${path}/${disabled.body.id}/approve`,{},true)).status,409);
+  assert.equal((await sql('SELECT commission_split_percent FROM agents WHERE id=$1',[a.id]))[0].commission_split_percent,34);
+
+ }
  if(selected==='7'){
   await sql(`INSERT INTO sunbiz_entities(entity_name,vertical,score,enrichment_status) SELECT 'Synthetic corpus '||i,CASE WHEN i%2=0 THEN 'Retail' ELSE 'Other' END,'warm','pending' FROM generate_series(1,100000)i`);
   const {storage}=await import('../server/storage');let scans=0;const original=storage.getSunbizAggregateStats.bind(storage);storage.getSunbizAggregateStats=async()=>{scans++;return original()};
