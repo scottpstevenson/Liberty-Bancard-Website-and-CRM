@@ -1,3 +1,4 @@
+import {formatBusinessDateTime} from "@shared/business-time";
 import {ReviewCompanyLinks} from "@/components/crm/ReviewCompanyLinks";
 import { EMPTY_CALC_INPUTS, type CalcInputs } from "@shared/public-cost-calculator";
 import { PageTitle } from "@/components/ui/page-header";
@@ -352,7 +353,7 @@ function StatementOperationsPanel() {
                       )}
                     </div>
                     <div className="text-[9px] text-muted-foreground mt-0.5">
-                      {new Date(r.createdAt).toLocaleDateString()}
+                      {formatBusinessDateTime(r.createdAt)}
                     </div>
                   </button>
                 ))}
@@ -1128,7 +1129,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             Savings Proposal: {proposal.merchantName}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Generated {new Date(proposal.generatedAt).toLocaleDateString()} at {new Date(proposal.generatedAt).toLocaleTimeString()}
+            Generated {formatBusinessDateTime(proposal.generatedAt)} at {new Date(proposal.generatedAt).toLocaleTimeString()}
           </p>
         </div>
         <div className="flex items-center gap-2">
