@@ -445,7 +445,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   }
 
   async bulkAssignTasks(taskIds: number[], assignedTo: string): Promise<void> {
-    await db.update(tasks).set({ assignedTo }).where(inArray(tasks.id, taskIds));
+    await db.update(tasks).set({ assignedTo,canonicalAssignee:assignedTo,authorityFence:sql`${tasks.authorityFence}+1` }).where(and(inArray(tasks.id, taskIds),isNull(tasks.deletedAt),sql`crm_work_is_active('task',${tasks.id})`));
   }
 
   async getTaskByGhlTaskId(ghlTaskId: string) {
