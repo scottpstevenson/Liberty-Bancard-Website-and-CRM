@@ -77,9 +77,10 @@ const check=(value:unknown,message:string)=>{assert.ok(value,message);checks++;}
 const app=fs.readFileSync("client/src/App.tsx","utf8");
 const patterns=[...new Set([...app.matchAll(/path="(\/dashboard[^"]*)"/g)].map(m=>m[1]))].sort();
 assert.deepEqual(crmRoutes.map(r=>r.pattern).sort(),patterns);checks++;
-assert.deepEqual(crmRoutes.find(r=>r.pattern==="/dashboard/trash")?.wrapperRoles,["admin","manager"]);checks++;
-check(crmRoutes.length===151 && new Set(crmRoutes.map(r=>r.id)).size===151,"complete single-owner registry");
-assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[26,25,40,60]);checks++;
+assert.deepEqual(crmRoutes.find(r=>r.pattern==="/dashboard/trash")?.wrapperRoles,["admin","manager","agent"]);checks++;
+check(crmRoutes.length===152 && new Set(crmRoutes.map(r=>r.id)).size===152,"complete single-owner registry");
+assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[26,25,41,60]);checks++;
+assert.equal(crmRoutes.find(r=>r.pattern==="/dashboard/shared")?.guard,"ProtectedRoute: admin/manager/agent");checks++;
 for(const r of crmRoutes) {
   check(r.sourceDeclarations.length>0 && r.outcomes.forbidden && r.futureTarget && r.guard,`contracts ${r.id}`);
 }

@@ -9155,7 +9155,10 @@
     "childCapabilities": {},
     "entityParameters": [],
     "queryPolicy": {
-      "allowed": ["section", "state"],
+      "allowed": [
+        "section",
+        "state"
+      ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
       "unknown": "not authority; adopted codecs strip unregistered keys"
@@ -9173,7 +9176,7 @@
     "id": "R-151",
     "pattern": "/dashboard/shared",
     "currentTarget": "SharedWork",
-    "guard": "ProtectedRoute: admin/manager",
+    "guard": "ProtectedRoute: admin/manager/agent",
     "owner": "C3",
     "workspace": "C3 / Work / Shared with me",
     "sourceDeclarations": [
@@ -9208,6 +9211,56 @@
     },
     "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
     "futureTarget": "/dashboard/shared",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
+  },
+  {
+    "id": "R-152",
+    "pattern": "/dashboard/partner-recruitment",
+    "currentTarget": "PartnerRecruitment",
+    "guard": "ProtectedRoute: admin/manager",
+    "owner": "C4",
+    "workspace": "C4 / Merchant Operations / partner administration",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/partner-recruitment\">\n          <ProtectedRoute component={PartnerRecruitment} allowedRoles={[\"admin\",\"manager\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C4 / Merchant Operations / partner administration",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "PartnerRecruitment",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/PartnerRecruitment.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/partner-recruitment",
     "status": "current render retained; future target is NOT activated by this registry",
     "outcomes": {
       "invalid": "reason + permitted fallback; no name lookup",
