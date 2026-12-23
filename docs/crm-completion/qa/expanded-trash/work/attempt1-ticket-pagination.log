@@ -1,0 +1,51 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_7881dbd478d05f4ec8596c9e78452242_http_fixture_0b44719119cd4c19afb56f403e8ffa63_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_3062c635195e46db83f628eba1a65a11
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:5753) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '6616ea99-c493-4550-8bb1-17ab57d375ff',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:transaction_query","connectionId":"93dbcede-ea5a-4077-9384-5e7f7d1ebaef","backendId":5763,"backendIdSource":"protocol","protocolBackendId":5763,"checkoutId":"9feff6a8-e264-45b5-8865-2ade17819201","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"ad18a88c1c471abb","queryKind":"query","executionMs":0.3032090000001517,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:51:54.672Z"}
+{"event":"db:connection_release","connectionId":"93dbcede-ea5a-4077-9384-5e7f7d1ebaef","backendId":5763,"backendIdSource":"protocol","protocolBackendId":5763,"checkoutId":"9feff6a8-e264-45b5-8865-2ade17819201","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.016083999999864318,"executionMs":0.3032090000001517,"checkoutDurationMs":0.49829100000033577,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"ad18a88c1c471abb","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:51:54.672Z"}
+{"event":"db:transaction_query","connectionId":"60276cfc-41cd-4b35-bbbd-f09bd6ea7dba","backendId":5772,"backendIdSource":"protocol","protocolBackendId":5772,"checkoutId":"c8234770-425a-4781-a4dd-2fe65fe89555","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"b74806d9e623bd5f","queryKind":"query","executionMs":1.1930830000001151,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:51:54.674Z"}
+{"event":"db:connection_release","connectionId":"60276cfc-41cd-4b35-bbbd-f09bd6ea7dba","backendId":5772,"backendIdSource":"protocol","protocolBackendId":5772,"checkoutId":"c8234770-425a-4781-a4dd-2fe65fe89555","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.006750000000010914,"executionMs":1.1930830000001151,"checkoutDurationMs":1.3022499999997308,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"b74806d9e623bd5f","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:51:54.674Z"}
+{"event":"db:transaction_query","connectionId":"8b1914a2-b46e-4e1b-a501-9cefb755503c","backendId":5774,"backendIdSource":"protocol","protocolBackendId":5774,"checkoutId":"4e9409fa-824a-49c8-ad2a-5f8a110ff6d1","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"ddf6c48bf3790f4c","queryKind":"query","executionMs":1.3953750000000582,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:51:54.814Z"}
+{"event":"db:connection_release","connectionId":"8b1914a2-b46e-4e1b-a501-9cefb755503c","backendId":5774,"backendIdSource":"protocol","protocolBackendId":5774,"checkoutId":"4e9409fa-824a-49c8-ad2a-5f8a110ff6d1","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.03283300000020972,"executionMs":1.3953750000000582,"checkoutDurationMs":1.4958750000000691,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"ddf6c48bf3790f4c","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T19:51:54.814Z"}
+{"event":"db:transaction_query","connectionId":"df52aa0e-3f98-4dbd-9e92-89ba38ad97dc","backendId":5771,"backendIdSource":"protocol","protocolBackendId":5771,"checkoutId":"ea99048e-175e-48ae-8442-98e708fcc0e9","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"995349652ae1cb92","queryKind":"query","executionMs":0.2141670000000886,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:51:54.814Z"}
+{"event":"db:connection_release","connectionId":"df52aa0e-3f98-4dbd-9e92-89ba38ad97dc","backendId":5771,"backendIdSource":"protocol","protocolBackendId":5771,"checkoutId":"ea99048e-175e-48ae-8442-98e708fcc0e9","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.014166999999815744,"executionMs":0.2141670000000886,"checkoutDurationMs":0.3170000000000073,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"995349652ae1cb92","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:51:54.814Z"}
+{"event":"db:transaction_query","connectionId":"f115b5ad-32cc-4850-a9bc-9ddf946443da","backendId":5773,"backendIdSource":"protocol","protocolBackendId":5773,"checkoutId":"7b049067-578a-469f-b007-cdfe9bb4a630","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"64559601635b86f6","queryKind":"query","executionMs":1.1922910000002958,"sqlState":"55000","transactionOpen":false,"failure":{"causes":[{"sqlState":"55000","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:51:54.816Z"}
+{"event":"db:connection_release","connectionId":"f115b5ad-32cc-4850-a9bc-9ddf946443da","backendId":5773,"backendIdSource":"protocol","protocolBackendId":5773,"checkoutId":"7b049067-578a-469f-b007-cdfe9bb4a630","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.03079200000001947,"executionMs":1.1922910000002958,"checkoutDurationMs":1.2568340000002536,"transactionOpen":false,"sqlState":"55000","lastQuery":{"queryHash":"64559601635b86f6","queryKind":"query","phase":null},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T19:51:54.816Z"}
+[
+  {
+    "id": "WT-task",
+    "verdict": "PASS",
+    "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
+  },
+  {
+    "id": "WT-ticket",
+    "verdict": "FAIL",
+    "evidence": "TypeError: (intermediate value).body.some is not a function\n    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:44:68)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async check (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:17:101)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:31:53)"
+  },
+  {
+    "id": "WT-rfi",
+    "verdict": "PASS",
+    "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
+  },
+  {
+    "id": "WT-LINKS-BULK",
+    "verdict": "FAIL",
+    "evidence": "AssertionError [ERR_ASSERTION]: {\"fingerprint\":\"c1d456318c4b272207a10769449e627627ab8a7f123db9d16c4f49d7accc0a41\",\"eligible\":0,\"blocked\":1,\"results\":[{\"id\":2,\"label\":\"Reviewed separately\",\"eligible\":false,\"reason\":\"Linked case is in Trash. Restore that case first.\"}],\"policy\":\"Local Trash only. Status, owner, deadlines, evidence and remote records are retained. No cascade. All selected rows must remain eligible.\"}\n\n1 !== 0\n\n    at move (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:21:195)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:70:3)\n    at async check (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:17:101)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:61:2)"
+  },
+  {
+    "id": "WT-EGRESS",
+    "verdict": "PASS",
+    "evidence": "Zero provider and blocked external attempts, including native-linked Task round-trip."
+  }
+]
