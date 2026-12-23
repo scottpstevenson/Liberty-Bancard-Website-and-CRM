@@ -13,7 +13,7 @@ const observation=z.object({
   providerEventId:z.string().min(1).max(512),providerMessageId:z.string().min(1).max(512),
   nativeThreadId:z.string().min(1).max(512).nullable(),occurredAt:z.string().datetime({offset:true}),
   direction:z.enum(['inbound','outbound']),kind:z.enum(['message','form_activity','internal_note','delivery']),
-  participants:z.array(z.string().max(254)).max(100),rfcMessageId:z.string().max(998).nullable().optional(),
+  participants:z.array(z.string().max(254)).max(100),canonicalEventId:z.number().int().positive().optional(),rfcMessageId:z.string().max(998).nullable().optional(),
   intentId:z.string().max(200).nullable().optional(),delivery:z.enum(['accepted','delivered','failed','bounced','replied','uncertain']).optional(),
 }).strict();
 export type RecoveryActor={id:string;authEpoch:number;accountVersion?:number};
@@ -116,13 +116,12 @@ export class CommunicationRecoveryStore {
   }
   /** Apply local effects and mark completion in ONE transaction. The adapter
    * must use tx for every effect and must never call a provider here. */
-  async projectOne(project:(tx:PoolClient,event:z.infer<typeof observation>,receiptId:string)=>Promise<void>,now=new Date()){
-    return this.transaction(async tx=>{
+  private async projectInTx(tx:PoolClient,project:(tx:PoolClient,event:z.infer<typeof observation>,receiptId:string)=>Promise<void>,now:Date,scope?:{source:Source;accountId:string}){
       const {rows:[job]}=await tx.query(`SELECT o.receipt_id,r.payload FROM crm_communication_outbox o
         JOIN crm_communication_receipts r ON r.id=o.receipt_id
         JOIN crm_communication_accounts a ON a.source=r.source AND a.account_id=r.account_id
-        WHERE o.state IN ('pending','failed') AND o.next_attempt_at<=$1 AND a.state='active'
-        ORDER BY o.next_attempt_at,o.receipt_id FOR UPDATE OF o SKIP LOCKED LIMIT 1`,[now]);
+        WHERE o.state IN ('pending','failed') AND o.next_attempt_at<=$1 AND a.state='active' AND ($2::text IS NULL OR (r.source=$2 AND r.account_id=$3))
+        ORDER BY o.next_attempt_at,o.receipt_id FOR UPDATE OF o SKIP LOCKED LIMIT 1`,[now,scope?.source??null,scope?.accountId??null]);
       if(!job)return {status:'idle' as const};
       await tx.query('SAVEPOINT local_effect');
       try{
@@ -135,6 +134,35 @@ export class CommunicationRecoveryStore {
           last_error='LOCAL_PROJECTION_FAILED',next_attempt_at=$2::timestamptz+interval '1 minute'*power(2,LEAST(attempts,8)) WHERE receipt_id=$1`,[job.receipt_id,now]);
         return {status:'failed' as const,receiptId:job.receipt_id};
       }
+  }
+  async projectOne(project:(tx:PoolClient,event:z.infer<typeof observation>,receiptId:string)=>Promise<void>=async(tx,_event,id)=>{await tx.query('SELECT crm_project_local_receipt($1)',[id]);},now=new Date()){
+    return this.transaction(tx=>this.projectInTx(tx,project,now));
+  }
+  async processLocal(actor:RecoveryActor,raw:unknown){
+    const input=z.object({commandId:z.string().uuid(),source:z.enum(['gmail','sales','ghl','site_chat','form','call']),accountId:z.string().min(1).max(254),expectedVersion:z.number().int().positive(),limit:z.number().int().min(1).max(25)}).strict().parse(raw);
+    return this.authorizedCommand(actor,input,async(tx)=>{
+      const receipts=[];
+      for(let i=0;i<input.limit;i++){
+        const result=await this.projectInTx(tx,async(client,_event,id)=>{await client.query('SELECT crm_project_local_receipt($1)',[id]);},new Date(),input);
+        if(result.status==='idle')break;receipts.push(result);
+      }
+      return {receipts,providerEffects:0};
+    });
+  }
+  /** Shared local command fence for recovery, task and reviewed field owners. */
+  async authorizedCommand<T extends Record<string,unknown>>(actor:RecoveryActor,input:{commandId:string;source:Source;accountId:string;expectedVersion:number},effect:(tx:PoolClient)=>Promise<T>):Promise<T&{replayed:boolean}>{
+    const digest=hash(input);
+    return this.transaction(async tx=>{
+      const user=await this.actor(tx,actor);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`communication-command:${actor.id}:${input.commandId}`]);
+      const account=await this.account(tx,user,input.source,input.accountId,true);
+      const {rows:[prior]}=await tx.query('SELECT payload_hash,result FROM crm_communication_commands WHERE actor_id=$1 AND command_id=$2',[actor.id,input.commandId]);
+      if(prior){if(prior.payload_hash!==digest)throw new CommunicationError(409,'COMMAND_PAYLOAD_CONFLICT');return {...prior.result,replayed:true};}
+      if(account.version!==input.expectedVersion)throw new CommunicationError(409,'SOURCE_VERSION_CONFLICT');
+      const result=await effect(tx);
+      await tx.query('INSERT INTO crm_communication_commands(actor_id,command_id,payload_hash,result) VALUES($1,$2,$3,$4)',[actor.id,input.commandId,digest,result]);
+      await tx.query(`INSERT INTO crm_communication_audit(actor_id,command_id,action,source,account_id,after_state) VALUES($1,$2,'local_domain_command',$3,$4,$5)`,[actor.id,input.commandId,input.source,input.accountId,result]);
+      return {...result,replayed:false};
     });
   }
   /** Cursor advances only after every receipt through that checkpoint applied.
