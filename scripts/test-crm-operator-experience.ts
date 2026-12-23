@@ -30,12 +30,13 @@ requireText("server/storage/contacts.ts", "ownerEmail");
 requireText("server/storage/deals.ts", "ownerEmail");
 requireText("server/routes/contacts.ts", "parseStrictPagination");
 requireText("server/routes/deals.ts", "parseStrictPagination");
-requireText("server/routes/crm-operations.ts", "db.select().from(tickets).where(eq(tickets.contactId, contactId))");
+requireText("server/routes/crm-operations.ts", "db.select().from(tickets).where(and(eq(tickets.contactId, contactId),sql`crm_work_is_active('ticket',${tickets.id})`))");
 assert.match(source("server/routes/crm-operations.ts"), /db\.select\(\{\.\.\.getTableColumns\(tasks\),effectiveState:taskStateSql\}\)\.from\(tasks\)\.where\(and\(eq\(tasks.contactId,contactId\),/,
   "contact task read keeps the exact contact scope while returning derived effective state");
 requireText("server/routes/crm-operations.ts", 'taskReadPredicate({actor:req.user as any,asOf,timezone:"UTC"})');
 requireText("server/routes/inbox.ts", "authorizeInboxItemAccess");
-requireText("server/routes/inbox.ts", 'resultScope: complete ? "all_sources_exhausted" : "partial_source_pages"');
+requireText("server/routes/inbox.ts", "readStoredInbox(pool,bindWorkActor(req.user)");
+requireText("server/services/communications/stored-inbox.ts", "resultScope:'retained_local_messages'");
 requireText("server/routes/inbox-ownership.ts", "authorizeInboxItemAccess");
 requireText("server/routes/notifications.ts", "authorizeContactAccess(req, res, Number(resolvedId))");
 requireText("server/routes/notifications.ts", "authorizeDealAccess(req, res, Number(resolvedId))");
@@ -47,7 +48,7 @@ requireText("server/routes/chargebacks.ts", "authorizeContactAccess(req, res, co
 requireText("server/routes/chargebacks.ts", "authorizeChargebackTarget(req, res, cb)");
 requireText("server/routes/live-chat.ts", "authorizeLiveChatAccess(req, res, chat, { exactAssignment: true })");
 requireText("server/routes/live-chat.ts", "const pattern = `%${q}%`");
-requireText("server/routes/live-chat.ts", "or(eq(contacts.assignedTo, agentEmail), isNull(contacts.assignedTo))");
+requireText("server/routes/live-chat.ts", "revenuePredicateSql(req.user as AuthUser,\"contact\",{recordClass:\"production\"})");
 requireText("server/routes/outreach-queue.ts", "queryCr04ReadyProjection");
 requireText("server/routes/daily-briefing.ts", "queryCr04ReadyProjection");
 requireText("server/routes/queue-metrics.ts", "requireQueueManagerReady");

@@ -1,3 +1,4 @@
+import {revenuePredicateSql} from "../services/revenue-read-authority";
 import type { Express } from "express";
 import { storage } from "../storage";
 import { db } from "../db";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { randomUUID } from "crypto";
 import { contacts } from "@shared/schema";
 import type { LiveChat } from "@shared/schema";
-import { and, eq, ilike, isNull, or } from "drizzle-orm";
+import { and, eq, ilike, or } from "drizzle-orm";
 import { createContactLocalFirst } from "../services/contact-writer";
 import { sendCriticalEmailNotification } from "../services/digest-service";
 import { serverError } from "../utils/server-error";
@@ -436,11 +437,8 @@ export function registerLiveChatRoutes(app: Express) {
     try {
       const q = (req.query.q as string || "").toLowerCase().trim();
       if (!q || q.length < 2) return res.json([]);
-      const agentEmail = (req.user as AuthUser)?.role === "agent" ? (req.user as AuthUser)?.email : undefined;
       const pattern = `%${q}%`;
-      const ownership = agentEmail
-        ? or(eq(contacts.assignedTo, agentEmail), isNull(contacts.assignedTo))
-        : undefined;
+      const ownership = revenuePredicateSql(req.user as AuthUser,"contact",{recordClass:"production"});
       const matches = await db
         .select({
           id: contacts.id,
