@@ -440,9 +440,11 @@ try{
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),0);
       }else if(role==="merchant"){
         await b.waitFor(/Merchant Portal/);
+        await b.waitFor(/Your next milestone/i);
+        await b.screenshot("merchant-home");
         await b.click('[data-testid="tab-support"]');
         await b.waitFor(/Receipt printer/);
-        await b.waitFor(/Your next milestone/);
+        await b.waitFor(/Your next milestone/i);
       }else{
         await b.waitFor(/Find a tool|No matching companies|[0-9]+ (?:matching )?companies/);
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
@@ -521,7 +523,18 @@ try{
             await b.click('[data-testid="edit-company-details"]');
             await b.waitFor(/Edit company details/);
             await b.screenshot("company-edit");
+            await b.call("Emulation.setDeviceMetricsOverride",{width:640,height:400,deviceScaleFactor:2,mobile:false});
+            await new Promise(resolve=>setTimeout(resolve,250));
+            assert.ok(await b.evaluate('(()=>{const el=document.querySelector("[role=dialog]");return !!el&&el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().width<=innerWidth})()'));
+            await b.screenshot("company-editor-reflow");
+            for(let i=0;i<12;i++){
+              for(const type of ["keyDown","keyUp"])await b.call("Input.dispatchKeyEvent",{type,key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+              assert.ok(await b.evaluate('!!document.activeElement?.closest("[role=dialog]")'),"Keyboard focus left the editor");
+            }
+            await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
             await b.click('[data-testid="cancel-company-details"]');
+            await new Promise(resolve=>setTimeout(resolve,430));
+            assert.ok(await b.evaluate('document.activeElement?.getAttribute("data-testid")==="edit-company-details"'),"Editor focus return");
             assert.equal((await one("select edit_version from companies where id=$1",[company.id])).edit_version,editStart.edit_version);
             await b.click('[data-testid="edit-company-details"]');
             await b.waitFor(/Edit company details/);
@@ -582,7 +595,7 @@ try{
       if(role==="merchant"||role==="partner"){
         await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
         await new Promise(resolve=>setTimeout(resolve,500));
-        await b.waitFor(role==="merchant"?/Your next milestone/:/Welcome back, Jordan Parker|Sample Partners/);
+        await b.waitFor(role==="merchant"?/Your next milestone/i:/Welcome back, Jordan Parker|Sample Partners/);
         assert.ok(!await b.evaluate('document.body.innerText.includes("This view is not in the mobile app")'));
         await b.screenshot(role+"-phone");
         assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),role+" portal horizontal overflow");

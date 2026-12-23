@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {apiRequest,queryClient} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
@@ -11,6 +11,7 @@ type Fields={ [K in keyof typeof labels]:string|null };
 export type EditableCompany=Fields&{id:number;editVersion:number};
 const form=(company:EditableCompany)=>Object.fromEntries(Object.keys(labels).map(k=>[k,company[k as keyof Fields]??''])) as Record<keyof Fields,string>;
 export function CompanyRecordEditor({company}:{company:EditableCompany}){
+ const opener=useRef<HTMLButtonElement>(null);
  const [open,setOpen]=useState(false),[draft,setDraft]=useState(()=>form(company)),[baseline,setBaseline]=useState(()=>form(company)),[version,setVersion]=useState(company.editVersion),[latest,setLatest]=useState<EditableCompany|null>(null),[problem,setProblem]=useState('');
  const dirty=JSON.stringify(draft)!==JSON.stringify(baseline);
  useEffect(()=>{if(!open||!dirty)return;const before=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[open,dirty]);
@@ -18,8 +19,8 @@ export function CompanyRecordEditor({company}:{company:EditableCompany}){
  const save=useMutation({mutationFn:async()=>{const res=await apiRequest('PUT',`/api/companies/${company.id}`,{...draft,expectedVersion:version});return res.json();},
   onSuccess:()=>{setOpen(false);setLatest(null);setProblem('');void queryClient.invalidateQueries({queryKey:[`/api/companies/${company.id}`]});void queryClient.invalidateQueries({queryKey:['/api/records/companies']});},
   onError:async(e:Error)=>{setProblem(e.message);try{const res=await apiRequest('GET',`/api/companies/${company.id}`);const current=await res.json();if(current.editVersion!==version)setLatest(current);}catch{/* Retain draft; never turn a failed current read into an empty record. */}}});
- return <><Button data-testid="edit-company-details" variant="outline" onClick={()=>{setDraft(form(company));setBaseline(form(company));setVersion(company.editVersion);setProblem('');setLatest(null);setOpen(true);}}>Edit details</Button>
- <Dialog open={open} onOpenChange={value=>value?setOpen(true):close()}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Edit company details</DialogTitle><DialogDescription>Changes apply to this relationship workspace. Review the saved version before reapplying concurrent edits.</DialogDescription></DialogHeader>
+ return <><Button ref={opener} data-testid="edit-company-details" variant="outline" onClick={()=>{setDraft(form(company));setBaseline(form(company));setVersion(company.editVersion);setProblem('');setLatest(null);setOpen(true);}}>Edit details</Button>
+ <Dialog open={open} onOpenChange={value=>value?setOpen(true):close()}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();opener.current?.focus()}} className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Edit company details</DialogTitle><DialogDescription>Changes apply to this relationship workspace. Review the saved version before reapplying concurrent edits.</DialogDescription></DialogHeader>
  <form onSubmit={e=>{e.preventDefault();if(dirty&&!latest)save.mutate();}} className="space-y-4">
  <fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2"><legend className="font-medium mb-3">Identity and relationship properties</legend>
  {(Object.keys(labels) as (keyof Fields)[]).map(key=><div key={key} className={key==='notes'?'sm:col-span-2':''}><Label htmlFor={`company-edit-${key}`}>{labels[key]}</Label>{key==='notes'?<Textarea id={`company-edit-${key}`} value={draft[key]} maxLength={4000} onChange={e=>setDraft(v=>({...v,[key]:e.target.value}))}/>:<Input id={`company-edit-${key}`} value={draft[key]} required={key==='legalName'} maxLength={key==='address'?500:250} onChange={e=>setDraft(v=>({...v,[key]:e.target.value}))}/>}</div>)}
