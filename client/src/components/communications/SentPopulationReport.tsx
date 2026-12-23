@@ -1,3 +1,4 @@
+import {Link} from "wouter";
 import {ReadStatus} from "@/components/ui/data-state";
 import type {MetricContract} from '@shared/metric-contract';
 import {useState} from 'react';
@@ -40,7 +41,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    <p className="text-xs text-muted-foreground">Totals and the latest page share one database snapshot and these exact filters. Dates use acceptance or recorded failure time. Delivery is observed or unavailable. Export reads the full matching population in one statement (up to 10,000 attempts); larger scopes require narrowing. Export includes definition and population records.</p>
    {!rows.length&&<CrmDataState state="empty" message="No sent receipts in this population."/>}
    {current?.contract&&<details><summary>Metric definition and scope</summary><p className="text-xs">{current.contract.name} · {current.contract.object} · {current.contract.ownerScope} · {current.contract.timezone} · As of {current.contract.asOf} · n={current.contract.sampleSize}</p><p className="text-xs">{current.contract.eventDate}. Included: {current.contract.inclusion.join('; ')}. Excluded: {current.contract.exclusion.join('; ')}. Source: {current.contract.source.join(', ')}.</p></details>}
-   {mode==='work'&&<ul className="divide-y rounded border">{pages.flatMap(p=>p.work??[]).map(w=><li className="p-2 text-sm" key={w.attemptKey}>{w.attemptKey} · {w.state.replaceAll('_',' ')} {w.replyWorkRef?<a className="underline" href={w.replyWorkRef}>Open linked reply work</a>:<span>· Native reply work link unavailable</span>}</li>)}</ul>}
+   {mode==='work'&&<ul className="divide-y rounded border">{pages.flatMap(p=>p.work??[]).map(w=><li className="p-2 text-sm" key={w.attemptKey}>{w.attemptKey} · {w.state.replaceAll('_',' ')} {w.replyWorkRef?<Link className="underline" href={w.replyWorkRef}>Open linked reply work</Link>:<span>· Native reply work link unavailable</span>}</li>)}</ul>}
    <ul className="max-h-80 divide-y overflow-auto rounded-md border">{rows.map(r=><li className="p-3 text-sm" key={`${r.source}:${r.id}`}><strong>{r.subject||'(No subject)'}</strong><p>{r.recipient??'Recipient unavailable'} · {r.source}:{r.id} · {r.status}</p></li>)}</ul>
    <div className="flex flex-wrap gap-2">{query.hasNextPage&&<Button variant="outline" className="min-h-11" disabled={query.isFetchingNextPage} onClick={()=>void query.fetchNextPage()}>Load more matching receipts</Button>}<Button variant="outline" className="min-h-11" disabled={!current?.items.length||exporting} onClick={()=>void downloadPage()}>Export all matching receipts</Button></div>
   {exportError&&<p role="alert">{exportError}</p>}</>}
