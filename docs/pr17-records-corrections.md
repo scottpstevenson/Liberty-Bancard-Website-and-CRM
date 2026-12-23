@@ -45,3 +45,11 @@ Confirmed account handoff overwrote `created_by_user_id`. Migration 0449 adds a 
 Before: the real reviewed account-handoff test changed creator to the replacement. After: eight HTTP/PostgreSQL checks passed for handoff, original creator, current steward, new-steward sharing authority and immutable creator refusal. Historical creator values already overwritten before this correction cannot be reconstructed safely from code alone; migration preserves the recorded baseline rather than inventing attribution.
 
 Status: implemented; focused checks passed. Historical attribution reconciliation remains a separately reviewed data task.
+
+## 27 — Records bulk transaction/read bound
+
+Confirmed an extra independent database transaction per row. Bulk attempts now use one transaction and isolated row savepoints through the same existing authorities. A failed row rolls back to its savepoint; successful rows and their receipts commit together at attempt completion. The returned policy states this boundary. Durable command identities and failed-only review remain unchanged. Receipt reconciliation/reload uses bounded batch reads instead of one receipt read per row.
+
+Before: the real PostgreSQL regression observed three top-level transactions for two rows instead of one. After: all thirty-three frozen bulk/handoff/unlink checks passed, including injected SQL failure, partial results, nested retry, completed-row preservation and simultaneous attempts auditing once. Scope is records bulk only; the other read owners in item 27 remain assigned elsewhere.
+
+Status: implemented; focused checks passed. The supported population remains explicitly capped at 200; this does not claim the separately requested background-job extension.

@@ -20,7 +20,10 @@ try{
  const late=await contact('FrozenContactLate');
  await c.query(`UPDATE contacts SET notes='Intervening second-row note' WHERE id=$1`,[second.id]);
  const confirm={runId:frozen.runId,fingerprint:frozen.fingerprint,commandId:randomUUID(),confirmed:true};
- const applied=await executeBulkRecordPlan(actor,confirm);eq([applied.succeeded,applied.failed],[1,1],'Per-record apply reports one committed and one stale failed row');
+ const {db}=await import("../server/db");const transact=db.transaction.bind(db);let transactions=0;
+ (db as any).transaction=(...args:any[])=>{transactions++;return (transact as any)(...args)};
+ const applied=await executeBulkRecordPlan(actor,confirm);
+ (db as any).transaction=transact;eq(transactions,1,"Bulk attempt uses one database transaction with isolated row savepoints");eq([applied.succeeded,applied.failed],[1,1],'Per-record apply reports one committed and one stale failed row');
  eq((await one('SELECT notes FROM contacts WHERE id=$1',[late.id])).notes,null,'Late filter match is never added to frozen selection');
  eq(await executeBulkRecordPlan(actor,confirm),applied,'Lost apply response replays exact attempt receipt');
  await c.query(`UPDATE contacts SET notes='Newer edit after first success' WHERE id=$1`,[first.id]);

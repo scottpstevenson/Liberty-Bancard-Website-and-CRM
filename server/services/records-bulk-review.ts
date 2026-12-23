@@ -15,7 +15,7 @@ export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','tick
 type Input=z.infer<typeof bulkRecordPlan>;
 type Item={id:number;rowCommandId:string;authorityCommandId:string;preview:any;fingerprint:string};
 type Run={runId:string;kind:Input['kind'];action:Input['action'];input:Input;items:Item[];accountVersion:number;authEpoch:number;expiresAt:string;selectionKind:string;parentRunId?:string;excludedSucceeded:number[]};
-const policy='Frozen IDs for 30 minutes. Each eligible row commits independently through its existing authority. Results identify successes and failures; retry review excludes completed rows and never reruns the filter. No external sync, sends, implicit child reassignment or target deletion.';
+const policy='Frozen IDs for 30 minutes. Each eligible row uses its existing authority in an isolated savepoint; successful rows commit together when the attempt finishes. Results identify successes and failures; retry review excludes completed rows and never reruns the filter. No external sync, sends, implicit child reassignment or target deletion.';
 function validate(input:Input){
  if(input.kind==='contact'&&input.filterSnapshot.pipeline)throw new WorkCommandError('Pipeline is not a contact filter',400);
  if(!input.allMatching&&(input.filterSnapshot.q||input.filterSnapshot.owner||input.filterSnapshot.pipeline))throw new WorkCommandError('Explicit rows and filter matching must be reviewed separately',400);
@@ -86,7 +86,11 @@ async function readRun(tx:RecordsTx,actor:WorkActor,id:string){
  if(Date.parse(run.expiresAt)<Date.now())throw new WorkCommandError('Frozen review expired. Start a new selection; no filter was rerun.',409);
  return run;
 }
-async function completed(tx:RecordsTx,actor:WorkActor,item:Item){return recordRows(await tx.execute(sql`SELECT receipt FROM crm_records_commands WHERE actor_id=${actor.id} AND command_id=${item.rowCommandId}::uuid AND kind='bulk_record_row'`))[0]?.receipt;}
+async function completedBatch(tx:RecordsTx,actor:WorkActor,items:Item[]){
+ if(!items.length)return new Map<string,any>();
+ const rows=recordRows(await tx.execute(sql`SELECT command_id,receipt FROM crm_records_commands WHERE actor_id=${actor.id} AND kind='bulk_record_row' AND command_id IN (${sql.join(items.map(i=>sql`${i.rowCommandId}::uuid`),sql`,`)})`));
+ return new Map<string,any>(rows.map(r=>[r.command_id,r.receipt]));
+}
 export async function freezeBulkRecordPlan(actor:WorkActor,input:Input){
  validate(input);
  const run=await recordsCommand(actor,input.commandId,'bulk_record_plan',input,async(tx,p)=>{
@@ -101,14 +105,15 @@ export async function freezeBulkRecordPlan(actor:WorkActor,input:Input){
 export async function reviewFailedBulkRows(actor:WorkActor,parentId:string,commandId:string){
  const run=await recordsCommand(actor,commandId,'bulk_record_plan',{parentId,commandId},async(tx,p)=>{
   const parent=await readRun(tx,actor,parentId),items:Item[]=[],excludedSucceeded=[...parent.excludedSucceeded];
-  for(const item of parent.items){if(await completed(tx,actor,item)){excludedSucceeded.push(item.id);continue}const view=await inspect(tx,actor,parent.input,item.id);items.push({...item,preview:view.preview,fingerprint:view.fingerprint})}
+  const done=await completedBatch(tx,actor,parent.items);
+  for(const item of parent.items){if(done.has(item.rowCommandId)){excludedSucceeded.push(item.id);continue}const view=await inspect(tx,actor,parent.input,item.id);items.push({...item,preview:view.preview,fingerprint:view.fingerprint})}
   if(!items.length)throw new WorkCommandError('Every frozen row already completed. No failed rows remain.',409);
   return {...parent,runId:commandId,parentRunId:parentId,items,accountVersion:p.accountVersion!,expiresAt:new Date(Date.now()+1800000).toISOString(),selectionKind:'failed_only',excludedSucceeded:[...new Set(excludedSucceeded)]};
  },true);
  return publicRun(run);
 }
-async function commitRow(actor:WorkActor,run:Run,item:Item){
- return recordsCommand(actor,item.rowCommandId,'bulk_record_row',{root:run.input.commandId,kind:run.kind,action:run.action,id:item.id,newOwner:run.input.newOwner,companyId:run.input.companyId,patch:run.input.patch},async tx=>{
+async function commitRow(actor:WorkActor,run:Run,item:Item,parent:RecordsTx){
+ return parent.transaction(rowTx=>recordsCommand(actor,item.rowCommandId,'bulk_record_row',{root:run.input.commandId,kind:run.kind,action:run.action,id:item.id,newOwner:run.input.newOwner,companyId:run.input.companyId,patch:run.input.patch},async tx=>{
   const view=await inspect(tx,actor,run.input,item.id);
   if(!view.preview.eligible||view.fingerprint!==item.fingerprint)throw new WorkCommandError(view.preview.reason??'Record, dependency or recipient changed. Review this failed row again.',409);
   const b=run.input,commandId=item.authorityCommandId;
@@ -118,26 +123,29 @@ async function commitRow(actor:WorkActor,run:Run,item:Item){
   else if(b.kind==='deal')await changeDealOwners(actor,{commandId,expectedActorId:actor.id,expectedAccountVersion:actor.accountVersion!,owner:view.recipient.email,items:[{id:item.id,owner:view.row.owner,updatedAt:view.row.authority_updated_at?new Date(view.row.authority_updated_at).toISOString():null}]},tx);
   else await commandWorkItems({kind:b.kind,actor,commandId,items:[{id:item.id,expectedFence:view.row.authority_fence}],operation:'edit',updates:{assignedTo:view.recipient.id},context:{via:'shared_impact_handoff',runId:run.runId}},tx);
   return {id:item.id,label:item.preview.label,status:'succeeded',action:b.action,providerEffects:false,targetRecordsRetained:true};
- },true);
+ },true,rowTx));
 }
 export async function executeBulkRecordPlan(actor:WorkActor,b:{runId:string;fingerprint:string;commandId:string;confirmed:boolean}){
  return recordsCommand(actor,b.commandId,'bulk_record_attempt',b,async tx=>{
   const run=await readRun(tx,actor,b.runId);if(!b.confirmed||recordsHash(run)!==b.fingerprint)throw new WorkCommandError('Confirm the exact frozen impact preview',409);
-  const results=[];
+  const results=[];const prior=await completedBatch(tx,actor,run.items);
   for(const item of run.items){
-   if(await completed(tx,actor,item)){results.push({id:item.id,label:item.preview.label,status:'succeeded',replayed:true});continue}
+   if(prior.has(item.rowCommandId)){results.push({id:item.id,label:item.preview.label,status:'succeeded',replayed:true});continue}
    if(!item.preview.eligible){results.push({id:item.id,label:item.preview.label,status:'failed',reason:item.preview.reason});continue}
-   try{results.push(await commitRow(actor,run,item))}
-   catch(error){const saved=await completed(tx,actor,item);results.push(saved?{...saved,replayed:true}:{id:item.id,label:item.preview.label,status:'failed',reason:error instanceof WorkCommandError?error.message:'Local authority could not commit this row. Review failed rows before retrying.'})}
+   try{results.push(await commitRow(actor,run,item,tx))}
+   catch(error){results.push({id:item.id,label:item.preview.label,status:'failed',reason:error instanceof WorkCommandError?error.message:'Local authority could not commit this row. Review failed rows before retrying.'})}
   }
-  return {runId:run.runId,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length,providerEffects:false,mode:'per_record',policy:'Each successful row is committed and retained. Failed-only review never reruns the filter or re-applies a completed row.'};
+  const final=await completedBatch(tx,actor,run.items);
+  for(const [i,item] of run.items.entries()){const saved=final.get(item.rowCommandId);if(saved&&results[i].status!=='succeeded')results[i]={...saved,replayed:true}}
+  return {runId:run.runId,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length,providerEffects:false,mode:'per_record',policy:'Successful rows commit together when this attempt finishes; failed rows roll back to their savepoints. Failed-only review never reruns the filter or re-applies a completed row.'};
  },true);
 }
 
 export async function readBulkRecordPlan(actor:WorkActor,id:string){
  return db.transaction(async tx=>{
   const run=await readRun(tx,actor,id),latest=recordRows(await tx.execute(sql`SELECT receipt FROM crm_records_commands WHERE actor_id=${actor.id} AND kind='bulk_record_attempt' AND receipt->>'runId'=${id} ORDER BY created_at DESC LIMIT 1`))[0]?.receipt;
-  const results=[];for(const item of run.items){const done=await completed(tx,actor,item);results.push(done??latest?.results?.find((r:any)=>r.id===item.id)??{id:item.id,label:item.preview.label,status:item.preview.eligible?'pending':'failed',reason:item.preview.reason})}
+  const completed=await completedBatch(tx,actor,run.items);
+  const results=[];for(const item of run.items){const done=completed.get(item.rowCommandId);results.push(done??latest?.results?.find((r:any)=>r.id===item.id)??{id:item.id,label:item.preview.label,status:item.preview.eligible?'pending':'failed',reason:item.preview.reason})}
   return {...publicRun(run),execution:latest?{...latest,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length}:null};
  });
 }
