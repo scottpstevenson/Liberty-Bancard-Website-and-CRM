@@ -79,6 +79,20 @@ try{
  const wait=async(expression:string)=>{for(let n=0;n<160;n++){if(await browser!.evaluate(expression))return;await new Promise(r=>setTimeout(r,50))}throw new Error('Timed out '+expression+'\n'+(await browser!.text()).slice(-4000))};
  for(const width of [1440,375]){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design%20Journey');
+  const actions=`[data-testid="company-actions-${company.id}"]`;
+  await wait(`document.querySelectorAll('${actions} > button').length===2`);
+  await activate(actions+' > button:first-child');
+  await wait('!!document.getElementById("local-change-field")');
+  await press('Escape');
+  await wait('!document.getElementById("local-change-field")');
+  await activate(actions+' > button:nth-child(2)');
+  await wait('!!document.getElementById("master-retention-reason")');
+  await browser.screenshot('company-trash-preview-'+width);
+  await press('Escape');
+  await wait('!document.getElementById("master-retention-reason")');
+  assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
+  console.log('PASS company list edit, Delete to Trash and cancel',width);
   await browser.navigate('/dashboard/contacts/'+contact.id);await wait(`!!document.querySelector('[data-testid="button-trash-contact-${contact.id}"]')`);
   await activate(`[data-testid="button-trash-contact-${contact.id}"]`);await wait(`document.querySelector('[data-testid="recovery-impact-dialog"]')?.innerText.includes('Design Journey')`);
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
