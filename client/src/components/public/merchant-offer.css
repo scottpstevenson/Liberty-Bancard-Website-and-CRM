@@ -1,0 +1,41 @@
+.merchant-offer{background:linear-gradient(112deg,#eef5fc,#f7f9fc 65%,#e2edf8);color:#081e50;border-bottom:1px solid #d5dfed}
+.merchant-shell,.merchant-ledger{width:min(1176px,92%);margin:auto}
+.merchant-shell{display:grid;grid-template-columns:1.18fr 1fr;gap:clamp(32px,5vw,80px);padding:54px 0;align-items:start}
+.merchant-label{font-size:12px;letter-spacing:.15em;text-transform:uppercase;font-weight:750;display:flex;align-items:center;gap:12px}
+.merchant-label:before{content:"";width:34px;height:3px;background:#c41d39}
+.merchant-message h1{font-size:clamp(42px,4.15vw,62px);letter-spacing:-.039em;line-height:1.06;font-weight:700;margin:20px 0;text-wrap:balance}
+.merchant-intro{font-size:19px;line-height:1.52;color:#354962;max-width:54ch}
+.merchant-terms,.merchant-message figcaption{font-size:14px;line-height:1.48;color:#425875;margin-top:12px}
+.merchant-message figure{margin:26px 0 0}
+.merchant-message img{display:block;width:100%;border-radius:18px;object-fit:cover}
+.merchant-panel{background:white;color:#091f4a;border:1px solid #d6e1ec;box-shadow:0 14px 42px #0d2b5410;border-radius:21px;padding:clamp(20px,2.2vw,34px);scroll-margin-top:110px;min-width:0}
+.merchant-panel .public-card{border:none;box-shadow:none;padding:0;background:white;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.merchant-panel form>*{grid-column:1/-1;margin:0;min-width:0}
+.merchant-panel form>div:has(input[name="businessName"],input[name="name"],input[name="phone"],input[name="email"]){grid-column:auto}
+.merchant-panel h2{font-size:26px;letter-spacing:-.025em;line-height:1.19;font-weight:700}
+.merchant-panel input,.merchant-panel select{font-size:16px;min-height:46px;background:white;color:#15233d;border-color:#b9c7d9;border-radius:8px}
+.merchant-panel label{font-size:14px;color:#233a58}
+.merchant-panel .public-form-action,.merchant-jump{border-radius:10px;background:#092566;color:#fff;min-height:50px;font-weight:650;font-size:16px}
+.merchant-jump{display:none}
+.merchant-phone{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;min-height:40px;font-size:14px;font-weight:650}
+.merchant-ledger{border-top:1px solid #c6d5e6;padding:42px 0}
+.merchant-ledger h2{font-weight:700;font-size:clamp(27px,3vw,40px);line-height:1.2}
+.merchant-ledger dl{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin:24px 0}
+.merchant-ledger dt{font-weight:700;font-size:18px;margin-bottom:6px}
+.merchant-ledger dd{color:#40516a;line-height:1.55}
+.merchant-ledger a,.merchant-phone:hover{text-decoration:underline;text-underline-offset:4px;font-weight:650}
+@media(max-width:900px){
+.merchant-shell,.merchant-ledger{width:min(92%,600px)}
+.merchant-shell{display:block;padding:28px 0 38px}
+.merchant-message h1{font-size:clamp(34px,7.8vw,44px);margin:12px 0;line-height:1.09;text-wrap:pretty}
+.merchant-intro{font-size:16px;line-height:1.48}
+.merchant-terms{font-size:13px;margin-top:8px}
+.merchant-jump{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:16px}
+.merchant-message figure{margin:16px 0}
+.merchant-message img{height:clamp(135px,40vw,230px);border-radius:12px}
+.merchant-message figcaption{font-size:12px;margin-top:4px}
+.merchant-panel{padding:20px 16px;border-radius:15px}
+.merchant-panel h2{font-size:23px}
+.merchant-ledger dl{grid-template-columns:1fr;gap:18px}
+}
+@media(max-width:560px){.merchant-panel .public-card{grid-template-columns:1fr}}

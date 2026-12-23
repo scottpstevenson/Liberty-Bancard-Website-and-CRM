@@ -100,7 +100,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
     >
       <div>
         <FormHeading id={`${prefix}-heading`} className="public-h3" data-testid="inquiry-form-heading">{restaurant ? "Get a free statement review" : quote ? "Request a processing quote" : "Send us a short inquiry"}</FormHeading>
-        <p className="public-body public-secondary mt-1">{restaurant ? "No upload needed. We’ll email you to arrange the review." : quote ? "We’ll talk through pricing and options." : "No statement, bank detail or application is needed to start a conversation."}</p>
+        <p className="public-body public-secondary mt-1">{restaurant ? "No upload needed. We’ll email you to arrange the review." : quote ? "Start with your business details. No statement needed." : "No statement, bank detail or application is needed to start a conversation."}</p>
       </div>
 
       <InquiryPersonFields prefix={prefix} value={person} onChange={setPerson} errors={errors} hidePhone={restaurant} showTextConsent={!quote} />

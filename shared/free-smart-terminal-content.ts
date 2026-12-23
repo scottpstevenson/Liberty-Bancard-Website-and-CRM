@@ -28,12 +28,12 @@ export const FST_SERVICE_DESCRIPTION = claimText("equipment.options.summary", "s
 
 export const FST_HERO = {
   badge: "LIBERTY BANCARD EQUIPMENT PROGRAM",
-  heading: "Equipment options. For qualified merchants.",
-  sub: `${claimText("equipment.options.summary")} Start with an eligibility check so you understand the processing costs and equipment terms before you decide.`,
-  primaryCta: "Discuss my setup",
+  heading: "Do you qualify for free terminal placement?",
+  sub: `Accept tap, chip and mobile wallet payments at your counter. Check which terminal fits your business and what processing would cost.`,
+  primaryCta: "Check eligibility",
   secondaryCta: "Book a review call",
   /** Shown beside the primary action, at readable size. Matches the approved footer disclosure's account requirement. */
-  offerNote: "Approved processing account required. Processing fees and equipment program terms apply.",
+  offerNote: "Requires approval and active Liberty processing. Fees, minimums and equipment return terms apply.",
   disclaimer: `${claimText("equipment.agreement.summary")} Not a guaranteed offer.`,
 } as const;
 
