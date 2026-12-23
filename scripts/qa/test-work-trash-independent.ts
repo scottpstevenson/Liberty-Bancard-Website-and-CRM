@@ -75,6 +75,6 @@ try{
  });
  await check('WT-EGRESS',async()=>{assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);return 'Zero provider and blocked external attempts, including native-linked Task round-trip.'});
 }finally{
- writeFileSync('docs/crm-completion/qa/expanded-trash/work/runtime-results.json',JSON.stringify({sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),privateExtraMigrations:['0443','0444','0446'],results,externalCalls:h.externalCalls()},null,2)+'\n');console.log(JSON.stringify(results,null,2));await h.close();
+ writeFileSync('docs/crm-completion/qa/expanded-trash/work/runtime-results.json',JSON.stringify({sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),requiredSchemaMigrations:['0443','0444','0446'],results,externalCalls:h.externalCalls()},null,2)+'\n');console.log(JSON.stringify(results,null,2));await h.close();
 }
 if(results.some(r=>r.verdict!=='PASS'))process.exitCode=1;

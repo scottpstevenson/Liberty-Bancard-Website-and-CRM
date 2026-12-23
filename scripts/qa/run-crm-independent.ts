@@ -17,11 +17,13 @@ const operationsJourney=process.argv.includes('--operations-journey');
 const trashBaseline=process.argv.includes('--trash-baseline');
 const requestMaster=process.argv.includes('--request-master');
 const workTrash=process.argv.includes('--work-trash');
+const draftTrash=process.argv.includes('--draft-trash');
+const contactTrash=process.argv.includes('--contact-trash');
 const cold=process.argv.includes('--adopted-cold');
 const pairedSuppression=process.argv.includes('--paired-suppression');
 const coldCase=process.argv.find(arg=>arg.startsWith('--case='))?.slice(7)??'positive';
 if(!['positive','uncertain','expiry','suppression'].includes(coldCase))throw Error('UNKNOWN_LOCAL_COLD_CASE');
-const output='docs/crm-completion/qa'+(workTrash?'/expanded-trash/work':requestMaster?'/expanded-trash/request-master':trashBaseline?'/expanded-trash/baseline':operationsJourney?'/continued27/operations-journey':cold?'/continued27/adopted-cold/'+(pairedSuppression?'paired-suppression':coldCase):timeline?'/continued27/timeline':canonical?'/continued27/canonical':designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
+const output='docs/crm-completion/qa'+(contactTrash?'/expanded-trash/contacts':draftTrash?'/expanded-trash/drafts':workTrash?'/expanded-trash/work':requestMaster?'/expanded-trash/request-master':trashBaseline?'/expanded-trash/baseline':operationsJourney?'/continued27/operations-journey':cold?'/continued27/adopted-cold/'+(pairedSuppression?'paired-suppression':coldCase):timeline?'/continued27/timeline':canonical?'/continued27/canonical':designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -64,9 +66,18 @@ try{
   if(journeys&&process.argv.includes('--browser'))env.CRM_QA_JOURNEY_BROWSER='1';
   if(journeys&&process.argv.includes('--sales-browser'))Object.assign(env,{CRM_QA_JOURNEY_BROWSER:'1',CRM_QA_BROWSER_DEPARTMENT:'Sales'});
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  if(workTrash){const target=new pg.Client({connectionString:url});await target.connect();try{for(const file of ['0443_master_record_trash.sql','0444_work_local_trash.sql','0446_intake_trash.sql'])await target.query(readFileSync(new URL('../../migrations/'+file,import.meta.url),'utf8'));}finally{await target.end();}}
-  if(requestMaster){const target=new pg.Client({connectionString:url});await target.connect();try{for(const file of ['0443_master_record_trash.sql','0446_intake_trash.sql'])await target.query(readFileSync(new URL('../../migrations/'+file,import.meta.url),'utf8'));}finally{await target.end();}}
+  if(workTrash||requestMaster){
+    const target=new pg.Client({connectionString:url});await target.connect();
+    try{
+      // Older intermediate candidates left these unregistered. Apply only a
+      // missing private schema feature; final registered migrations run above.
+      const checks=[['0443_master_record_trash.sql',"SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='crm_master_record_retention' AND column_name='restore_state') present"],
+        ...(workTrash?[['0444_work_local_trash.sql',"SELECT to_regclass('crm_work_trash') IS NOT NULL present"]]:[]),
+        ['0446_intake_trash.sql',"SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='crm_intake_accountability' AND column_name='trashed_at') present"]];
+      for(const [file,query] of checks)if(!(await target.query(query)).rows[0].present)await target.query(readFileSync(new URL('../../migrations/'+file,import.meta.url),'utf8'));
+    }finally{await target.end();}
+  }
   if(cold){const target=new pg.Client({connectionString:url});await target.connect();try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));}finally{await target.end();}}
-  const code=await run(workTrash?'scripts/qa/test-work-trash-independent.ts':requestMaster?'scripts/qa/test-request-master-trash.ts':trashBaseline?'scripts/qa/test-expanded-trash-baseline.ts':operationsJourney?'scripts/test-crm-operations-journey.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':timeline?'scripts/qa/test-timeline-work.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
+  const code=await run(contactTrash?'scripts/qa/test-contact-trash-current.ts':draftTrash?'scripts/qa/test-draft-trash-independent.ts':workTrash?'scripts/qa/test-work-trash-independent.ts':requestMaster?'scripts/qa/test-request-master-trash.ts':trashBaseline?'scripts/qa/test-expanded-trash-baseline.ts':operationsJourney?'scripts/test-crm-operations-journey.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':timeline?'scripts/qa/test-timeline-work.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

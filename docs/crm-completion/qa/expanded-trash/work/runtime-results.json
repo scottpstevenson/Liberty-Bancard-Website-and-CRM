@@ -1,10 +1,5 @@
 {
-  "sha": "4a0282446704dadc8bdf6d83f15555e099d33222",
-  "privateExtraMigrations": [
-    "0443",
-    "0444",
-    "0446"
-  ],
+  "sha": "c200583114be40bd8f27cc11ced90bd72ebbacc3",
   "results": [
     {
       "id": "WT-task",
@@ -13,8 +8,8 @@
     },
     {
       "id": "WT-ticket",
-      "verdict": "FAIL",
-      "evidence": "TypeError: (intermediate value).body.some is not a function\n    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:44:68)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async check (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:17:101)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:31:53)"
+      "verdict": "PASS",
+      "evidence": "Actual manager Trash, current owning agent restore; unrelated agent hidden/blocked, nonstaff/CSRF/actor denial, retained native identity/status/owner/deadline/content, default and exact read exclusion, source/child SQL guards and replay."
     },
     {
       "id": "WT-rfi",
@@ -23,8 +18,8 @@
     },
     {
       "id": "WT-LINKS-BULK",
-      "verdict": "FAIL",
-      "evidence": "AssertionError [ERR_ASSERTION]: {\"fingerprint\":\"c1d456318c4b272207a10769449e627627ab8a7f123db9d16c4f49d7accc0a41\",\"eligible\":0,\"blocked\":1,\"results\":[{\"id\":2,\"label\":\"Reviewed separately\",\"eligible\":false,\"reason\":\"Linked case is in Trash. Restore that case first.\"}],\"policy\":\"Local Trash only. Status, owner, deadlines, evidence and remote records are retained. No cascade. All selected rows must remain eligible.\"}\n\n1 !== 0\n\n    at move (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:21:195)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:70:3)\n    at async check (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:17:101)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-work-trash-independent.ts:61:2)"
+      "verdict": "PASS",
+      "evidence": "Linked Task blocks case Trash without cascade; stale mixed selection atomic; agent bulk denied; explicit parent-first recovery retains internal comments."
     },
     {
       "id": "WT-EGRESS",
@@ -32,5 +27,11 @@
       "evidence": "Zero provider and blocked external attempts, including native-linked Task round-trip."
     }
   ],
-  "externalCalls": 0
+  "externalCalls": 0,
+  "requiredSchemaMigrations": [
+    "0443",
+    "0444",
+    "0446"
+  ],
+  "migrationApplication": "All registered in current candidate; runner fallback applied none"
 }
