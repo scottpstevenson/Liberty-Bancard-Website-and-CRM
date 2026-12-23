@@ -1,0 +1,29 @@
+(node:89806) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a29300685696171c9d4a8e86a1cb22bc_http_fixture_d26ee9560f8745a2ba04df93bb0848b6_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_operations_e960fc44565f4e979913aa5dd4b119aa
+[CanonicalURL] Resolved: http://127.0.0.1:1 (source: APP_URL)
+(node:89822) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '9fbcda4e-026f-4db6-91ae-a6e885469d06',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:transaction_query","connectionId":"66d2523f-46fa-43bf-9741-dd45fd400a57","backendId":89842,"backendIdSource":"protocol","protocolBackendId":89842,"checkoutId":"caaef049-59c7-4764-b52b-548a9af6cdc6","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"242bf83aa2f79d78","queryKind":"query","executionMs":0.7992079999999078,"sqlState":"42P01","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P01","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":0,"waiting":0},"ts":"2026-12-23T19:16:42.451Z"}
+{"event":"db:connection_release","connectionId":"66d2523f-46fa-43bf-9741-dd45fd400a57","backendId":89842,"backendIdSource":"protocol","protocolBackendId":89842,"checkoutId":"caaef049-59c7-4764-b52b-548a9af6cdc6","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.013832999999976892,"executionMs":0.7992079999999078,"checkoutDurationMs":1.2039169999998194,"transactionOpen":false,"sqlState":"42P01","lastQuery":{"queryHash":"242bf83aa2f79d78","queryKind":"query","phase":null},"pool":{"total":2,"idle":0,"waiting":0},"ts":"2026-12-23T19:16:42.451Z"}
+{"event":"db:transaction_query","connectionId":"599bcbfd-0724-488d-809a-5d21f1683306","backendId":89852,"backendIdSource":"protocol","protocolBackendId":89852,"checkoutId":"b975b8b5-e172-48b9-bcc7-8f52b0ce45b0","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"242bf83aa2f79d78","queryKind":"query","executionMs":1.4201669999997648,"sqlState":"42P01","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P01","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":5,"idle":2,"waiting":0},"ts":"2026-12-23T19:16:43.668Z"}
+{"event":"db:connection_release","connectionId":"599bcbfd-0724-488d-809a-5d21f1683306","backendId":89852,"backendIdSource":"protocol","protocolBackendId":89852,"checkoutId":"b975b8b5-e172-48b9-bcc7-8f52b0ce45b0","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.028334000000086235,"executionMs":1.4201669999997648,"checkoutDurationMs":1.8568340000001626,"transactionOpen":false,"sqlState":"42P01","lastQuery":{"queryHash":"242bf83aa2f79d78","queryKind":"query","phase":null},"pool":{"total":5,"idle":2,"waiting":0},"ts":"2026-12-23T19:16:43.668Z"}
+Internal server error {
+  correlationId: '807655f4-6f82-45f3-a91f-8eab41e59a84',
+  errorClass: 'Error',
+  reasonCode: 'internal_error',
+  route: '/api/home/attention',
+  method: 'GET',
+  status: 500
+}
+PASS AC17 actual-session bounded source UI: Finance Home → unmatched source/account match → immutable import receipt → exact company period → native period obligation evidence, no-obligation/unknown currency/cash states, original/correction lineage, same-observation replay, role/CSRF/stale denial; zero provider calls and no allocation/payment write

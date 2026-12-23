@@ -73,11 +73,14 @@ try{
  const updated=await storage.getContact(c.id);assert.ok(updated);
  const score=readiness.computeDataReadinessScore(updated!);assert.ok(score.score>=60,JSON.stringify(score));
  await h.db.update(schema.contacts).set({dataReadinessScore:score.score,readinessModelVersion:readiness.READINESS_MODEL_VERSION,readinessUpdatedAt:new Date()}).where(eq(schema.contacts.id,c.id));
+ const companion=process.env.CRM_COLD_SUPPRESSION_COMPANION==='1'?await(await import('./cold-suppression-companion')).coldSuppressionCompanion(h,actor):null;
+ if(companion)assert.equal(observations.scenario,'suppression');
+ const audienceSize=companion?2:1;
  const engine=await import('../../server/services/campaign-engine');
  const previewId=await engine.startCampaignPreviewAsync(future.campaignId,actor.id);
  const preview=await one('SELECT * FROM campaign_previews WHERE id=$1',[previewId]);
- observations.nativePreview=preview;assert.equal(preview.status,'done');assert.equal(preview.eligible_count,1,JSON.stringify(preview));
- const members=await q('SELECT * FROM campaign_preview_members WHERE preview_id=$1',[previewId]);assert.equal(members.length,1);assert.equal(members[0].contact_id,c.id);
+ observations.nativePreview=preview;assert.equal(preview.status,'done');assert.equal(preview.eligible_count,audienceSize,JSON.stringify(preview));
+ const members=await q('SELECT * FROM campaign_preview_members WHERE preview_id=$1',[previewId]);assert.equal(members.length,audienceSize);assert.ok(members.some(m=>m.contact_id===c.id));
  const previewDecision=await one('SELECT decision,input_snapshot FROM cr04_channel_decisions WHERE id=$1',[members[0].cr04_decision_id]);assert.equal(previewDecision.decision,'qualified');assert.equal(previewDecision.input_snapshot.qualificationBoundary,'preview');
  const notQueued=await engine.queueFrozenCampaignPreviewMembers(future.campaignId,previewId,actor.id);assert.equal(notQueued.queued,0);assert.equal(notQueued.queueRunId,null);assert.equal((await one('SELECT consumed_at FROM campaign_previews WHERE id=$1',[previewId])).consumed_at,null);
 
@@ -88,7 +91,7 @@ try{
  const base={revisionId:future.revisionId,expectedContentHash:contentHash,expectedVersion:1};
  const review=await h.request('admin','POST','/api/communications/future-revisions/review',{revisionId:future.revisionId,expectedContentHash:contentHash,expectedCampaignRevision:1,previewId,commandId:randomUUID(),confirm:'APPROVE CONTENT ONLY'});assert.equal(review.status,200,JSON.stringify(review.body));
  const adopted=await h.request('admin','POST','/api/communications/future-revisions/adoption',{...base,expectedVersion:0,operation:'adopt',commandId:randomUUID(),confirm:'ADOPT EXACT AUDIENCE HELD'});assert.equal(adopted.status,200,JSON.stringify(adopted.body));
- const prepared=await h.request('admin','POST','/api/communications/future-revisions/prepare',{...base,offset:0,limit:1});assert.equal(prepared.status,200,JSON.stringify(prepared.body));observations.prepared=prepared.body;
+ const prepared=await h.request('admin','POST','/api/communications/future-revisions/prepare',{...base,offset:0,limit:audienceSize});assert.equal(prepared.status,200,JSON.stringify(prepared.body));observations.prepared=prepared.body;
  const membership=prepared.body.results[0];assert.equal(membership.preparationState,'ready_held',JSON.stringify(membership));assert.ok(membership.enrollmentId);
  const account='sales@meetlibertybancard.com';
  await q("INSERT INTO sending_identities(label,domain,email_address,is_active,warmup_status,daily_limit,sent_today) VALUES('Local provider','meetlibertybancard.com',$1,true,'warm',20,0)",[account]);
@@ -102,7 +105,7 @@ try{
  const coordinator=(await import('../../server/services/outbound-queue-coordinator')).outboundQueueCoordinator;
  await coordinator.approveRelease(['sequences'],actor.id);
  const forged=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expiresInHours:1,rfcMessageId:'<untrusted@payload.test>'});assert.equal(forged.status,400,'untrusted payload cannot supply receipt identity');
- const releasePreview=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expiresInHours:1});assert.equal(releasePreview.status,200,JSON.stringify(releasePreview.body));assert.equal(releasePreview.body.size,1);
+ const releasePreview=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expiresInHours:1});assert.equal(releasePreview.status,200,JSON.stringify(releasePreview.body));assert.equal(releasePreview.body.size,audienceSize);
  const released=await h.request('admin','POST','/api/communications/future-revisions/release-exact',{...base,expiresInHours:1,snapshotHash:releasePreview.body.snapshotHash,commandId:randomUUID(),confirm:'RELEASE EXACT AUDIENCE'});assert.equal(released.status,200,JSON.stringify(released.body));
  observations.release=released.body.release;
  local=await (await import('../../server/services/communications/local-mail-provider')).openLocalMailProvider(account);
@@ -120,10 +123,17 @@ try{
   const result=await h.request('admin','GET','/api/inbox/sent-email?'+params);assert.equal(result.status,200,JSON.stringify(result.body));return result.body;
  };
  if(scenario==='expiry'||scenario==='suppression'){
-  assert.equal(local.read().accepted.length,0);assert.equal(observations.attempts.length,0,JSON.stringify(observations));
+  assert.equal(local.read().accepted.length,companion?1:0);assert.equal(observations.attempts.length,0,JSON.stringify(observations));
+  if(companion){
+   assert.equal(local.read().accepted[0].to,companion.email);
+   const peer=prepared.body.results.find((r:any)=>r.contactId===companion.id);assert.ok(peer?.enrollmentId);
+   observations.companion=await one('SELECT contact_id,current_step,status FROM sequence_enrollments WHERE id=$1',[peer.enrollmentId]);assert.equal(observations.companion.current_step,1);
+   assert.ok(observations.audit.some((a:any)=>a.action==='sequence_enrollment_blocked_contactability'&&a.details?.reason==='Contact is marked Do Not Contact'));
+   observations.pairedSuppression={blockedContact:c.id,eligibleContact:companion.id,blockedAttempts:0,acceptedPeer:1,reasonRecorded:true};
+  }
   if(scenario==='expiry'){assert.equal(observations.expiry.unsentReturnedToHeld,1);assert.equal(observations.membership.status,'paused');assert.equal(observations.membership.metadata.outboundAuthorized,false);assert.equal(observations.membership.metadata.canonicalRelease,undefined);}
-  assert.equal((await report()).population.accepted,0);observations.verdict='PASS_NO_PROVIDER_AFTER_'+scenario.toUpperCase();
-  console.log('PASS adopted cold '+scenario+': real released recipient is refused before any fake provider attempt');
+  assert.equal((await report()).population.accepted,companion?1:0);observations.verdict=companion?'PASS_PAIRED_SUPPRESSION_WITH_ELIGIBLE_PEER':'PASS_NO_PROVIDER_AFTER_'+scenario.toUpperCase();
+  console.log(companion?'PASS paired suppression: blocked recipient has zero attempts and a recorded DNC reason; the second qualified released recipient is accepted once.':'PASS adopted cold '+scenario+': real released recipient is refused before any fake provider attempt');
  }else{
   assert.equal(local.read().accepted.length,1,JSON.stringify(observations));
   const accepted=local.read().accepted[0],rfc=(await import('../../server/services/website-email-contracts')).deriveRfcMessageId(observations.attempts[0].idempotency_key);
