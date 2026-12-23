@@ -278,37 +278,30 @@ try {
   check(true, "browser Back and the in-page Back control both return to the originating Pipeline");
 
   });
-  // ── 3b. Breakpoint transition (CRM-05): the record address survives narrowing, the explicit choice and widening ─────────
+  // Employee CRM uses one responsive record view; narrowing preserves the record and context.
   await section("breakpoint-continuity", async () => {
-  const noticeUp = "!!document.querySelector('[data-testid=\"mobile-destination-notice\"]')";
-  const recordUp = "!!document.querySelector('[data-testid=\"text-contact-name\"]')";
-  const here = "location.pathname+location.search";
-  const wanted = recordHref(c1);
-  await admin.evaluate("localStorage.removeItem('prefer_desktop')");
-  await setWidth(admin, 1280);
-  await admin.navigate(wanted);
-  await until(admin, recordUp, "record at desktop width without the desktop preference");
-  await setWidth(admin, 390);
-  await until(admin, noticeUp, "narrowing an open record shows the choice instead of replacing the page");
-  check(await admin.evaluate(here) === wanted, `narrowing the window keeps the exact record address (${await admin.evaluate(here)})`);
-  check(String(await admin.evaluate("document.querySelector('[data-testid=\"link-mobile-record\"]')?.getAttribute('href') ?? ''")).startsWith(`/mobile/contacts/${c1}`),
-    "the notice offers the same contact on mobile knowingly, not the mobile home page");
-  await setWidth(admin, 1280);
-  await until(admin, recordUp, "widening again restores the record");
-  check(await admin.evaluate(here) === wanted, "widening the window shows the same record at the same address (area and section kept)");
-  await setWidth(admin, 390);
-  await until(admin, noticeUp, "choice shown again at phone width");
-  await admin.click('[data-testid="button-open-desktop-layout"]');
-  await until(admin, recordUp, "desktop layout opened from the choice");
-  check(await admin.evaluate(here) === wanted && await admin.evaluate("localStorage.getItem('prefer_desktop')") === "true",
-    "choosing the desktop layout opens the same record at the same address and remembers the choice");
-  await admin.evaluate("localStorage.removeItem('prefer_desktop')");
-  await admin.navigate(`/dashboard/contacts/${c1}`);
-  await until(admin, "location.pathname==='/mobile/contacts/" + c1 + "'", "a phone-width link without a record area opens the same contact on mobile", 200);
-  check(true, "a phone-width link to a contact with no record area opens that same contact in the mobile app (not the mobile home page)");
-  await admin.evaluate("localStorage.setItem('prefer_desktop','true')");
-  await setWidth(admin, 1280);
-
+    const recordUp = "!!document.querySelector('[data-testid=\"text-contact-name\"]')";
+    const here = "location.pathname+location.search";
+    const wanted = recordHref(c1);
+    await admin.evaluate("localStorage.removeItem('prefer_desktop')");
+    await setWidth(admin, 1280);
+    await admin.navigate(wanted);
+    await until(admin, recordUp, "record loaded without a desktop preference");
+    for (const width of [390, 1280, 320]) {
+      await setWidth(admin, width);
+      await until(admin, recordUp, "same responsive record at " + width);
+      check(await admin.evaluate(here) === wanted, "resizing preserves record, area and section at " + width);
+      check(!await admin.evaluate("!!document.querySelector('[data-testid=\"mobile-destination-notice\"]')"),
+        "employee record remains usable without a legacy layout choice at " + width);
+    }
+    await admin.navigate(`/dashboard/contacts/${c1}`);
+    await until(admin, recordUp, "bare contact link loads the same responsive record");
+    check(await admin.evaluate("location.pathname") === `/dashboard/contacts/${c1}`,
+      "phone contact link preserves its contact route");
+    check(await admin.evaluate("localStorage.getItem('prefer_desktop')") === null,
+      "responsive employee records do not require a saved desktop preference");
+    await admin.evaluate("localStorage.setItem('prefer_desktop','true')");
+    await setWidth(admin, 1280);
   });
   // ── 4. Late response: a slow earlier record never replaces the record now on screen ────────────────────────────────────
   await section("late-response", async () => {
