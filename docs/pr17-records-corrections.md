@@ -17,3 +17,9 @@ Status: implemented and focused checks passed. Full shared-editor consolidation 
 Confirmed a hard delete that removed provenance before deleting the contact. Replaced it with a locked, labelled-contact check and the existing audited local archive command; retries retain the contact, messages and source history. The wizard button/toasts now say Archive. Before: the behavioral assertion found no archived receipt. After: eight real HTTP/PostgreSQL assertions passed, including retained restricted message history, repeated cleanup and role/untagged-contact denial. An initial fixture setup used an unsupported classification; that setup was corrected before the failing product regression was established.
 
 Status: implemented; focused checks passed.
+
+## 17 — Collaboration list and focus
+
+Confirmed that each action cleared the list and a ten-second timer refetched it. Replaced manual data/polling state with the actor-scoped query cache. Same-scope rows remain mounted during refresh; an authorization denial hides them. Action completion restores the focused control or its named grant heading. Reopen/focus refetch remains enabled. Before: the mounted action regression lost the task while its refresh was held. After: four behavioral checks passed for retained rows, pending focus, refreshed task state and returned focus.
+
+Status: implemented; focused checks passed.
