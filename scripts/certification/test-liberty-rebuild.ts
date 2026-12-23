@@ -93,6 +93,18 @@ try{
   assert.equal((await bind(false,beforeBind.body.review)).status,409);
   assert.equal((await bind(false,(await bind(true)).body.review)).status,200);
   const linkedAgent=await one("select updated_at from agents where id=$1",[agent.id]);
+  const ownersUrl="/api/records/deal-owners";
+  const chosenDeals=(await h.pool.query("insert into deals(pipeline,owner,record_class) values ('sales',$1,'production'),('sales',$1,'production') returning id,owner,updated_at as \"updatedAt\"",[h.email("other")])).rows;
+  const assignPayload={commandId:randomUUID(),items:chosenDeals,owner:h.email("agent"),expectedActorId:h.userId("manager"),expectedAccountVersion:1};
+  const assign=(data:unknown)=>h.request("manager","POST",ownersUrl,data);
+  const staleSelection=[chosenDeals[0],{...chosenDeals[1],owner:null}];
+  assert.equal((await assign({...assignPayload,items:staleSelection})).status,409);
+  assert.equal((await one("select owner from deals where id=$1",[chosenDeals[0].id])).owner,h.email("other"));
+  const moved=await assign(assignPayload);
+  assert.equal(moved.status,200,JSON.stringify(moved.body));assert.equal(moved.body.changed,2);
+  assert.deepEqual((await assign(assignPayload)).body,moved.body);
+  assert.equal((await one("select count(*)::int as n from audit_logs where action='deal_updated' and entity_id=any($1)",[chosenDeals.map(d=>d.id)])).n,2);
+  console.log("PASS atomic deal reassignment, stale selection rollback and idempotent receipt");
   assert.equal((await h.request("manager","PATCH","/api/agents/"+agent.id,{expectedUpdatedAt:new Date(linkedAgent.updated_at).toISOString(),email:h.email("other")})).status,409);
   await one("update users set agent_id='conflict' where id=$1",[h.userId("agent")]);
   assert.ok((await read("manager","/api/agents/readiness")).body.find((r:any)=>r.agentId===agent.id).reasons.includes("login_conflict"));

@@ -2915,12 +2915,18 @@ function PipelineWorkspace() {
                              toast({ title: "Cannot assign agent", description: "This agent has no ownership email.", variant: "destructive" });
                              return;
                            }
-                          await Promise.all(
-                            Array.from(selectedDealIds).map(id =>
-                               apiRequest("PUT", `/api/deals/${id}`, { owner: agent.email })
-                            )
-                          );
-                          queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+                          const chosen=(deals??[]).filter(r=>selectedDealIds.has(r.id));
+                          if(chosen.length!==selectedDealIds.size||chosen.length>500||chosen.some(r=>r.archivedAt)){
+                            toast({title:"Select up to 500 visible active deals.",variant:"destructive"});return;
+                          }
+                          if(!window.confirm("Assign "+chosen.length+" deals to "+agent.email+"? Existing deal shares end when ownership changes. Contact and task owners stay the same."))return;
+                          try{
+                            const items=chosen.map(r=>({id:r.id,owner:r.owner??null,updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null}));
+                            const result=await(await apiRequest("POST","/api/records/deal-owners",{commandId:crypto.randomUUID(),expectedActorId:user?.id,expectedAccountVersion:user?.accountVersion,owner:agent.email,items})).json();
+                            setSelectedDealIds(new Set());
+                            toast({title:result.changed+" deals reassigned",description:result.unchanged+" already assigned"});
+                          }catch(error){toast({title:"Review deal ownership",description:error instanceof Error?error.message:"Could not confirm changes.",variant:"destructive"});}
+                          finally{await queryClient.invalidateQueries({predicate:q=>/^\/api\/(deals|home|collaborations|pipeline-owner-options|search)/.test(String(q.queryKey[0]))})}
                         }}
                       >
                         {agent.firstName} {agent.lastName}

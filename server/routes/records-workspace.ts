@@ -1,3 +1,4 @@
+import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
 import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
 import { recruitmentStages } from "../../shared/partner-recruitment";
 import {readOpportunityHandoff,reviewMerchantHandoff,classifyOpportunity} from "../services/records-merchant-handoff";
@@ -21,6 +22,10 @@ const wrap=(fn:(req:Request)=>Promise<unknown>)=>async(req:Request,res:Response)
 };
 const actor=(r:Request)=>bindWorkActor(r.user);
 export function registerRecordsWorkspaceRoutes(app:Express){
+ app.post('/api/records/deal-owners',isDashboardUser,wrap(r=>{
+  const b=ownerSelection.parse(r.body);
+  return changeDealOwners(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
+ }));
  app.get('/api/records/recruitment',isDashboardUser,wrap(r=>recruitmentBoard(actor(r),z.coerce.number().int().min(1).max(100000).default(1).parse(r.query.page),z.enum(recruitmentStages).optional().parse(r.query.stage))));
  app.post('/api/records/recruitment/:id',isDashboardUser,wrap(r=>advanceRecruit(actor(r),id(r.params.id),moveRecruit.parse(r.body))));
  app.get('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>readOpportunityHandoff(actor(r),id(r.params.id))));
