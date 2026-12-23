@@ -41,6 +41,7 @@ import { WEBSITE_EMAIL_DISCLOSURES, disclosureForSurface } from "../shared/websi
 import { MimeError, buildGmailMime, encodeHeaderValue, encodeQuotedPrintable, htmlToPlainText } from "../server/services/gmail-mime";
 import { NON_COLD_GMAIL_SENDER_CATEGORY, resolvePolicy } from "../server/services/sender-policy";
 import { decideCr06PromotionalLifecycle } from "../server/services/cr06-promotional-lifecycle-decision";
+import {isProcessorBoardingWorkerSelected} from '../server/services/background-profile';
 
 let checks = 0;
 function check(name: string, fn: () => void): void {
@@ -575,8 +576,16 @@ check("only production selects the reply worker and the website send lane still 
   const sharedProfile = config.match(/^\[userenv\.shared\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   const productionProfile = config.match(/^\[userenv\.production\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   assert.ok(sharedProfile);
-  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|website-email|canonical-sequences|deal-stage-effects)(?:,|$)/);
-  assert.equal(productionProfile, `${sharedProfile},website-email,canonical-sequences,deal-stage-effects`);
+  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|website-email|canonical-sequences|deal-stage-effects|processor-boarding)(?:,|$)/);
+  assert.equal(productionProfile, `${sharedProfile},website-email,canonical-sequences,deal-stage-effects,processor-boarding`);
+  // Processor boarding is a separate reviewed capability, not permission to
+  // select it in shared/dev or to widen the website lane's closed defaults.
+  const previous=process.env.BACKGROUND_JOB_PROFILE;
+  try{
+    for(const [profile,selected] of [['off',false],[sharedProfile,false],['selective:website-email',false],['selective:processor-boarding',true]] as const){
+      process.env.BACKGROUND_JOB_PROFILE=profile;assert.equal(isProcessorBoardingWorkerSelected(),selected,profile);
+    }
+  }finally{if(previous===undefined)delete process.env.BACKGROUND_JOB_PROFILE;else process.env.BACKGROUND_JOB_PROFILE=previous;}
   assert.match(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /status text NOT NULL DEFAULT 'closed'/);
   assert.match(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /daily_limit integer NOT NULL DEFAULT 0/);
   assert.doesNotMatch(readFileSync("migrations/0382_website_email_lifecycle.sql", "utf8"), /INSERT INTO\s+website_lifecycle_config_revisions/i, "the migration seeds no open revision");
