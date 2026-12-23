@@ -1,6 +1,6 @@
 {
-  "sha": "1e56e2781418d110e46a82908b8f5d7d33aa945c",
-  "fixture": "stage3b-765bfe53-bcd4-4ebb-8bd7-eef38035551b",
+  "sha": "afe9829b693955e2243081859a8ef8e22a03e08c",
+  "fixture": "stage3b-d7e68bf5-a0de-4067-82a1-1599a84c4f13",
   "results": [
     {
       "id": "Q01-private-scope",
@@ -25,7 +25,7 @@
     {
       "id": "Q05-mcp-capability-boundary",
       "verdict": "PASS",
-      "evidence": "Observed two read tools and opt-in local inbox edit; SDK/client and full UI/MCP mutation parity still unverified."
+      "evidence": "SDK-negotiated per-user session exposes three read tools and the existing opt-in inbox edit. Company writes require separate record/field grants; full UI/MCP acceptance is tested separately."
     },
     {
       "id": "Q07-company-stale-edit",
@@ -45,12 +45,12 @@
     {
       "id": "Q10-finance-import-correction",
       "verdict": "PASS",
-      "evidence": "Registered finance HTTP import preserves originals; repeated source/period revision adds no obligations; correction totals 35 cents; unknown MID 99 cents quarantined; rep denied."
+      "evidence": "Registered finance HTTP import preserves originals; repeat adds no obligations; USD correction 35 cents; separate CAD -250 cents; unknown MID USD 99 cents quarantined; rep denied."
     },
     {
       "id": "Q11-report-current-scope-revocation",
       "verdict": "PASS",
-      "evidence": "Report current authorized IDs differ correctly between two reps, movement reconciles, in-app weekly request declares scheduler disabled, account-version change denies execution/read and download."
+      "evidence": "Report authorized IDs differ between reps; movement reconciles; in-app weekly request reports worker offline in this workers-off fixture; account-version change denies execution/read and download."
     },
     {
       "id": "Q06-provider-effects",

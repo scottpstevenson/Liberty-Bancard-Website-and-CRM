@@ -8,4 +8,3 @@
 [DB Migrate] Phase 3 index 'tasks_sla_stalling_active_unique' applied successfully. SLA worker will use conflict-safe ON CONFLICT path.
 [DB Migrate] Test schema complete; optional Knowledge content/embedding bootstrap not invoked.
 [migrate] Done.
-{"event":"db:connection_release","connectionId":"5b8e6d9c-e354-4568-ab46-7a2635685733","backendId":22931,"backendIdSource":"protocol","protocolBackendId":22931,"checkoutId":"83e7914f-4578-45fd-b87a-6bce13b31209","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":79.22470799999996,"executionMs":20.123833999999533,"checkoutDurationMs":3589.6494999999995,"transactionOpen":false,"sqlState":null,"lastQuery":{"queryHash":"511a43a78b68d9fa","queryKind":"advisory_lock","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T17:09:51.988Z"}

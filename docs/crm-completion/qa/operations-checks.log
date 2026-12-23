@@ -1,0 +1,18 @@
+(node:31994) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS AC15 exact cents, repeated source revision, correction lineage, unknown MID, finance role denial
+PASS AC14 recorded history, reopen, owner change, exact authorized IDs, pre-coverage denial
+PASS recovery duplicate preview/confirmation parity, deal enrollment conflict and pause, legacy restore marker cleanup
+PASS AC04/10/41 stale dependency rejection, distinct Trash, replay, restore retains history, no enrollment resume
+[CanonicalURL] Resolved: http://127.0.0.1:1 (source: APP_URL)
+PASS AC09/15 two touches, independent influenced attribution, unmatched amount, no duplicated opportunity revenue
+PASS LB28 approved service files, other merchant/internal file denial, copied token denial and permission recheck after withdrawal
+PASS AC05 merchant isolation, copied-link denial, internal-note exclusion, idempotent reply, one escalation task, server waiting queue
+PASS LB29 private summary defaults, explicit sharing/revocation, stale version conflicts, no application notes and stale partner session denial
+PASS AC05 two partner organizations, exact membership, cross-organization and staff-workspace denial
+PASS DOC05/11 private summary share, delegated acceptance/completion, revocation, owner and full-record scope unchanged
+PASS LB36/37 profile edit, email epoch fence, last effective admin, inactive agent routing denial, retained dependency impact
+PASS AC16 saved export definition, exact scoped IDs, execution/download version revocation
+{"event":"db:transaction_query","connectionId":"29811117-85f3-42a0-83b0-cc17fdb19a4b","backendId":31999,"backendIdSource":"protocol","protocolBackendId":31999,"checkoutId":"1f126b77-2a29-4f2a-a756-093a75aaff38","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"3e710a0b5445e963","queryKind":"query","executionMs":0.8957500000005894,"sqlState":"P0001","transactionOpen":true,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T17:27:13.407Z"}
+PASS AC10 atomic user handoff/deactivation through work authority, replay, stale principal rejection
+CRM operations focused database checks passed; zero provider fetch calls; application auth login and browser review remain integration checks.

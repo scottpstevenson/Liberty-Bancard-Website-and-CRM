@@ -1,0 +1,597 @@
+{
+  "LB-UX-01": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Q01/Q03; records/operations classification predicates; merged71 production/test exact task and company checks",
+    "local_remaining": "Cross-surface classification ID parity for applications/documents/reports is not fully exercised.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical candidate provenance requires authorized production read."
+  },
+  "LB-UX-02": {
+    "local_verdict": "PASS",
+    "evidence": "22 communications checks and UnifiedConversationQueue source-specific empty/error/stale/denied/pending; 375px Inbox capture and merged68 live local browser",
+    "local_remaining": "None for local source-state contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live mailbox freshness and actual messages remain unmeasured."
+  },
+  "LB-UX-03": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Q03 exact ready intake operation and staff scope; merged71 source evidence; strict task-return contract",
+    "local_remaining": "Every contact/company/deal timeline and ambiguous-match journey not fully exercised.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Named Yamisko task/source requires authorized historical read."
+  },
+  "LB-UX-04": {
+    "local_verdict": "PASS",
+    "evidence": "Q08 actual request/approval/replay/rep denial; records-ownership-review queue snapshot; merged71 actual handler assertions",
+    "local_remaining": "None for local ownership review and queue contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No production handoff executed."
+  },
+  "LB-UX-05": {
+    "local_verdict": "PASS",
+    "evidence": "records-intake-accountability versioned clocks/owner/escalation; responseClock fixtures and merged71 preserved intake deadlines",
+    "local_remaining": "None for local saved accountability contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Business first-response targets and historical coverage require operational validation."
+  },
+  "LB-UX-06": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Queue read-state tests and OperationsReport schema; source status/last success displayed; merged68 unavailable fixtures",
+    "local_remaining": "Not all Business/Enrichment/Audience/Delivery panels received independent timed-out/stale browser faults.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual provider availability not measured."
+  },
+  "LB-UX-07": {
+    "local_verdict": "PASS",
+    "evidence": "Company directory/search scoped before totals; merged71 search beyond 500 and pending/test company cases; current directory caller",
+    "local_remaining": "None for implemented local Companies directory/search scope.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production inventory completeness unverified."
+  },
+  "LB-UX-08": {
+    "local_verdict": "PARTIAL",
+    "evidence": "records-company-workspace evidence/snapshot conflict and reversible link; no domain auto-merge; reviewed relationships",
+    "local_remaining": "Parent hierarchy and interrupted full migration dry-run/rollback preserving newer edits not fully certified.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical DBA/MID relationships require human provenance review."
+  },
+  "LB-UX-09": {
+    "local_verdict": "PARTIAL",
+    "evidence": "CompanyDetail visible versioned editor, related work and identity relationships; company-work capture",
+    "local_remaining": "All specified company facets and full related-record drawer contexts remain incomplete/unverified.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical association completeness unverified."
+  },
+  "LB-UX-10": {
+    "local_verdict": "PASS",
+    "evidence": "65 mounted saved-view assertions; current SavedFilterBar atomic presentation/filters, role-safe grants, rename/pin/duplicate; views68 store evidence",
+    "local_remaining": "None for supported personal/named-share local view lifecycle.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Existing production saved views may need obsolete-column review."
+  },
+  "LB-UX-11": {
+    "local_verdict": "PASS",
+    "evidence": "Q07 company 7->8 race one conflict/one audit; real browser cancel/save, keyboard containment/focus return; SDK UI parity",
+    "local_remaining": "None for tested shared company editor contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No production edits performed."
+  },
+  "LB-UX-12": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Unified native-account queue, internal work command and merged71 owner/second rep/revocation HTTP checks",
+    "local_remaining": "All-source team/unassigned/company/needs-reply filtering and complete native record context remain incomplete.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real mailbox mapping/history unverified."
+  },
+  "LB-UX-13": {
+    "local_verdict": "PASS",
+    "evidence": "22 communications checks use native SQL trigger transactions and existing writers, exact identity links, ambiguous repair, durable projection preview",
+    "local_remaining": "None for local durable identity/projection contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical cross-source backfill and real native callbacks need reconciliation."
+  },
+  "LB-UX-14": {
+    "local_verdict": "PASS",
+    "evidence": "Q01/Q02/Q03; SDK scoped fields/counts and revocation; operations merchant files/copied token/internal-note and partner-org isolation",
+    "local_remaining": "None for exercised local visibility/revocation boundaries.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual production grants, caches and protected files not inspected."
+  },
+  "LB-UX-15": {
+    "local_verdict": "PASS",
+    "evidence": "Adopted sent SQL shared by list/totals/export; 22 communication checks two attempts/recipient, late bounce/reply, seed dedup/date/manager scope",
+    "local_remaining": "None for local dated sent-population reconciliation.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Provider-delivery evidence and historical lineage completeness unverified."
+  },
+  "LB-UX-16": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Sequence-facts independent memberships and transport accepted counts; eligibleNow stays null and tests refuse inferred readiness",
+    "local_remaining": "Actual eligible-now and per-sequence hold reasons remain unavailable.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live sending readiness not tested."
+  },
+  "LB-UX-17": {
+    "local_verdict": "PASS",
+    "evidence": "Single exact intake drawer tests preserve source through tab/back/forward; accountability, retained file/source links and delivery distinctions",
+    "local_remaining": "None for supported local intake drawer/source contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original receipt answers and classifications need authorized historical review."
+  },
+  "LB-UX-18": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Statement create validates exact contact/deal/file bytes and idempotent command; IntakeStatementReview uses existing review",
+    "local_remaining": "Complete analyst progression with a retained synthetic uploaded file and response-loss UI retry is not independently covered.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original statement usability and analyst outcomes unverified."
+  },
+  "LB-UX-19": {
+    "local_verdict": "PASS",
+    "evidence": "Merged71 real local onboarding identity/checklist/replay/changed business/reopened-sales retirement; reviewed handoff guards",
+    "local_remaining": "None for local reviewed merchant handoff and reopening policy.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Eleve #2611/#2619 and actual MIDs require historical review."
+  },
+  "LB-UX-20": {
+    "local_verdict": "PASS",
+    "evidence": "Merged71 registered partner recruitment transition/scope/stale denial with zero merchant effects; separate merchant pipeline policies",
+    "local_remaining": "None for local distinct opportunity pipeline contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Existing production opportunity-type assignments unverified."
+  },
+  "LB-UX-21": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Q10/Q11 and operations movement/finance; shared dated sent totals; exact scoped IDs, rate denominator availability and definitions",
+    "local_remaining": "Uniform metric/date/timezone/source/as-of contract is not proven for every existing report; current tested populations reconcile.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical source coverage and event provenance remain unverified."
+  },
+  "LB-UX-22": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Five department Home queries Q04 and merged68 preset navigation; My priorities exact owner and unavailable calendar states",
+    "local_remaining": "Personal task priorities and department queue are verified; complete overdue reply/hot inbound/blocked handoff priority coverage is not established.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Employee usability timing and real work distribution unmeasured."
+  },
+  "LB-UX-23": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Current ProvenanceNote/Details and connected shell; menus58 and desktop/mobile captures retain business-first local work states",
+    "local_remaining": "Inspected disclosure patterns work; every normal-work screen has not been checked for permissioned diagnostics and duplicate technical navigation.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Operational usability validation remains outstanding."
+  },
+  "LB-UX-24": {
+    "local_verdict": "PARTIAL",
+    "evidence": "SQL workflow observations distinguish configured/published/paused from unknown/failed and recorded success",
+    "local_remaining": "Workflow heartbeat/credential/owner evidence and per-record explicit idempotent replay remain incomplete.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual workflow executions not observed."
+  },
+  "LB-UX-25": {
+    "local_verdict": "PASS",
+    "evidence": "Operations registered service queue owner/waiting/next action, one escalation task, resolve/reply audit; ServiceTicketActions",
+    "local_remaining": "None for tested local service workflow and queue scope.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live service inventory/SLA performance unmeasured."
+  },
+  "LB-UX-26": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Guided six views, retained package editor, audience preview, independent immutable future revision/content approval checks",
+    "local_remaining": "Future revision remains releaseEligible=false; complete future adoption/release and campaign-specific UI result journey not delivered.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No live campaign/provider execution authorized."
+  },
+  "LB-UX-27": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Operations exact finance correction, two touches/influenced separation, unmatched amounts and single opportunity lineage",
+    "local_remaining": "Local first/influenced revenue contract passes; complete inquiry-to-boarding/live-merchant occurrence funnel is not implemented as historical event-time reconstruction.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Current checkpoints are not a historical event-time conversion funnel; real attribution coverage unverified."
+  },
+  "LB-UX-28": {
+    "local_verdict": "PASS",
+    "evidence": "Merchant milestone/equipment/tracking/contact summary and phone capture; operations file approval/token/withdrawal and portal reply tests",
+    "local_remaining": "None for exercised local merchant home/service/file isolation contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real merchant/equipment/tracking data and delivery unverified."
+  },
+  "LB-UX-29": {
+    "local_verdict": "PASS",
+    "evidence": "PartnerOrganizationWorkspace and partner-phone capture; operations exact org membership, explicit summary sharing/revoke, no notes, stale session denial",
+    "local_remaining": "None for exercised local partner workspace/privacy contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production agreements/commissions/organization relationships unverified."
+  },
+  "LB-UX-30": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Current integration cards/sync facts; user profile/lifecycle and active/test controls inspected; menus58 role results",
+    "local_remaining": "All provider-card purpose/owner/read-write/error coverage and account-status UI states not exhaustively tested.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live integrations and login state unverified."
+  },
+  "LB-UX-31": {
+    "local_verdict": "PASS",
+    "evidence": "Q10 and operations finance preserve originals, exact cents/corrections/quarantine; scoped finance review and observation labels Q10 separates CAD and USD totals without conversion.",
+    "local_remaining": "None for supported local finance reconciliation/read-scope contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual currencies/periods/financial obligations and earnings unverified."
+  },
+  "LB-UX-32": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Five contextual versioned workflow guides, role-limited destinations and browser guide capture",
+    "local_remaining": "Content review remains explicitly pending; new employee completion timing absent.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Department content-owner approval and staff training validation required."
+  },
+  "LB-UX-33": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Merged71 quick/advanced search beyond 500 records and exact owner denial; SDK scoped search count; current canonical previews/links",
+    "local_remaining": "Current quick search covers company/contact/deal/ticket/task/prospect/shared types; dedicated location/conversation/MID results and their keyboard previews are missing.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production search inventory relevance/completeness unverified."
+  },
+  "LB-UX-34": {
+    "local_verdict": "PARTIAL",
+    "evidence": "65 mounted presentation checks verify saved columns/order/loaded-row sorting and existing selection/version freeze; keyset exports are bounded.",
+    "local_remaining": "Saved presentation sorts are explicitly local to loaded rows; full server-side arbitrary saved-sort population parity is not implemented.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production scale/performance and inventory cardinalities unmeasured."
+  },
+  "LB-UX-35": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Real browser five-role logs reviewed; editor keyboard/focus return/reflow assertions, phone captures and HTTP/cache-revoke traces",
+    "local_remaining": "Touch support trace pending; no full assistive-technology or complete role-by-workflow accessibility matrix.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production walkthrough not authorized/performed."
+  },
+  "LB-UX-36": {
+    "local_verdict": "PASS",
+    "evidence": "Operations profile/email epoch/last admin and atomic graph transfer/deactivate rollback/replay; Q session scoping",
+    "local_remaining": "None for tested local user impact/edit/deactivation contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No real account or owner migration executed."
+  },
+  "LB-UX-37": {
+    "local_verdict": "PASS",
+    "evidence": "Agent expected timestamp, login binding/readiness; operations inactive-routing denial/retained obligation impact and purge refusal",
+    "local_remaining": "None for supported local profile/login/dependency policy.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real commission balances and historical roster assignments unverified."
+  },
+  "LB-UX-38": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Contact/deal recovery, company editor, task/ticket actions, retained restrictions and portal changes",
+    "local_remaining": "Consistent named impact/Edit/Actions across every location/request/campaign-draft surface not fully implemented/certified.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production retained record dependencies unverified."
+  },
+  "LB-UX-39": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Operations frozen filtered selection/graph fingerprint, stale-dependency rejection, atomic archive/trash/restore and idempotent receipts",
+    "local_remaining": "Contact/deal freeze/archive/trash/restore is verified; supported bulk field editing and equivalent object-wide reassignment/retry flows are not all covered.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production volume and account churn unmeasured."
+  },
+  "LB-UX-40": {
+    "local_verdict": "PASS",
+    "evidence": "Operations distinct archive/trash, restore duplicate conflict, no enrollment resume, legacy marker cleanup, purge disabled by standing policy",
+    "local_remaining": "None for authorized local recoverability scope; permanent deletion intentionally excluded.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production retention/recovery inventory and historical conflicts unverified."
+  },
+  "LB-UX-41": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Operations shared preview/fingerprint/version, account handoff atomic rollback, archive/restore history and enrollment pause; browser cancel/restore",
+    "local_remaining": "Contact/deal recovery and account impact pass; one shared dependency-aware change UI and all entity/scheduled-target effects are not fully covered.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live provider originals remain untouched; production dependency graph unverified."
+  },
+  "LB-UX-42": {
+    "local_verdict": "PASS",
+    "evidence": "13 workspace shell and local-tab ownership, eight viewport capture inventory, menus58 roles and reviewed desktop/375px capture geometry",
+    "local_remaining": "None for inspected local shell/navigation/reflow contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Full product usability evaluation not measured."
+  },
+  "LB-UX-43": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Sticky/pinned configurable density tables and chosen columns implemented; saved presentation tests and realistic long-label captures reviewed",
+    "local_remaining": "Eight useful rows/default row height with populated inventory across desktop reference not independently measured.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production record volume and name distribution unverified."
+  },
+  "LB-UX-44": {
+    "local_verdict": "PASS",
+    "evidence": "Company versioned Edit, related-work disclosure and intake single source drawer; reviewed company-work/editor captures",
+    "local_remaining": "None for inspected local record/intake hierarchy.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real-data information hierarchy requires user validation."
+  },
+  "LB-UX-45": {
+    "local_verdict": "PARTIAL",
+    "evidence": "375px Inbox capture and native source-specific status/retry/draft; desktop Inbox capture",
+    "local_remaining": "Incoming reply while two tabs resolve, composer/focus retention and full thread/context sizing not fully traced.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real mailbox latency/delivery unverified."
+  },
+  "LB-UX-46": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Shared visible account/profile impact/actions, named bindings and menus58 role visibility",
+    "local_remaining": "Every empty/test/archived account/profile state and mobile drawer keyboard lifecycle not exhaustively covered.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Existing account lifecycle states unverified."
+  },
+  "LB-UX-47": {
+    "local_verdict": "PASS",
+    "evidence": "Field routing and ID owners inspected; current native source/service/cursor/release paths traced before review; no replacement dispatch engine",
+    "local_remaining": "None for local implementation/service ownership mapping.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production multi-writer reconciliation remains deployment work."
+  },
+  "LB-UX-48": {
+    "local_verdict": "PARTIAL",
+    "evidence": "22 communications checks actual Gmail/canonical/GHL/site/form transaction triggers; native checkpoint mirror and local projector",
+    "local_remaining": "Full missed native-provider callback/cursor expiry/backfill/restart acceptance not executed; automatic bounded projector has no worker caller.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual account/cursor/watch recovery needs authorized non-production provider exercise before production cutover."
+  },
+  "LB-UX-49": {
+    "local_verdict": "PASS",
+    "evidence": "Maintained SDK 1.32.3 actual client protocol 2025-11-25; Q05; UI/MCP 7->8 one winner, proposal scope/replay/receipt rollback/session/CSRF/origin/grant/object/account revoke",
+    "local_remaining": "None for supported individual-session local company/inbox MCP contract; service-principal flow not claimed or required by the individual-or-service criterion.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real external client connection/configuration not enabled; deployment is existing tenant boundary."
+  },
+  "LB-UX-50": {
+    "local_verdict": "PARTIAL",
+    "evidence": "SQL receipt capture plus processLocal->nativeProjection->upkeep; versioned apply/undo/newer touch/protected opt-out tests",
+    "local_remaining": "Routine background processing has no worker caller; upkeep is admin-triggered locally rather than automatic.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Operational allowlist/policy enablement and provider rollout remain unverified."
+  },
+  "LB-UX-51": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Guided setup stores goal/offer and fixed sender/channel/timezone/stop policy; future review binds audience/content/version and sends zero",
+    "local_remaining": "Future approval is content-only held; no end-to-end future exact-recipient adoption/release flow.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No live campaign execution authorized."
+  },
+  "LB-UX-52": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Native checkpoint mirror in reader transactions, SQL source receipt/account capture, health/review/actions and stale-field resolution tests",
+    "local_remaining": "Complete watch expiry/lag/permissions/provider drift/feedback-loop reconciliation across sources is not certified.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual provider state/lag/cutover requires provider exercise."
+  },
+  "LB-UX-53": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Fresh full chain has 25 registered rebuild migrations; 11 independent groups, SDK, communications, operations and evidence/capture audit",
+    "local_remaining": "AC02/03/07/08/11/12/13/14/16/17 remaining local matrices prevent complete all-AC signoff.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical named records/live inbox/provider parity and deployment cutover not performed."
+  },
+  "LB-UX-54": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Canonical 13 navigation/legacy context, same company ID/editor, saved-view intake back/forward assertions",
+    "local_remaining": "All five dirty-editor entry paths and filter restoration are not independently traced.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical legacy deep-link inventory unverified."
+  },
+  "LB-UX-55": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Ledger/current-scope reconstruction; operations and Q11 revocation; native in-app period generation/DST/replay/pause in merged71, startup timer wired",
+    "local_remaining": "Four-role scheduled summary/export population parity and complete month/late-correction matrix not fully exercised.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Pre-install historical reconstruction unavailable by explicit coverage policy; production summaries unobserved."
+  },
+  "LB-UX-56": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Five department queries/presets, 13 mapped destinations, six-view campaign, actual role browser logs/captures",
+    "local_remaining": "Complete connected campaign release and every role journey/state remain open; touch evidence pending.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No production parity claim."
+  },
+  "DOC-01": {
+    "local_verdict": "PASS",
+    "evidence": "Q03 ready operation exact task/source; strict typed return link and merged71 evidence; intake drawer back/forward tests",
+    "local_remaining": "None for reproduced synthetic booking/task/source mechanism.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original 7141/693AFF94 not read."
+  },
+  "DOC-02": {
+    "local_verdict": "PASS",
+    "evidence": "Q03 linked/unlinked staff test exact admin/manager access and unrelated role denial; merged71 scope fixtures",
+    "local_remaining": "None for reproduced synthetic authorized exact-review mechanism.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original 7147/5ABFF2E6 existence/provenance not read."
+  },
+  "DOC-03": {
+    "local_verdict": "PASS",
+    "evidence": "Merged71 synthetic reviewed company/owner/evidence/agent disposition, prepare replay and reopened onboarding retirement",
+    "local_remaining": "None for reproduced local incomplete-win handoff safeguards.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original MIN CHEN identity/handoff owner not verified."
+  },
+  "DOC-04": {
+    "local_verdict": "PASS",
+    "evidence": "Production classification/owner predicates and exact task scope; merged71 scoped reads and role filters; no reclassification performed",
+    "local_remaining": "None for reproduced local classification/filter-access policy.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Liberty QA Geo origin must be independently authorized and reviewed."
+  },
+  "DOC-05": {
+    "local_verdict": "PASS",
+    "evidence": "Q01/Q02 and inspected share57 browser/HTTP traces create private deal, grant/delegate/accept/complete/revoke and deny saved/open session",
+    "local_remaining": "None for local explicit limited-sharing journey.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Existing real reps/manager not changed or tested."
+  },
+  "DOC-06": {
+    "local_verdict": "PASS",
+    "evidence": "alerts59 43 fake-SMTP checks, actual general/equipment writer retains frozen submitted name/company and protected field safe summary",
+    "local_remaining": "None for local content/idempotent interception contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original EABECB47 and actual inbox receipt/delivery timing not remeasured."
+  },
+  "DOC-07": {
+    "local_verdict": "PASS",
+    "evidence": "Q03 and merged71 exact linked staff-test task/evidence; source drawer continuity with strict request ID",
+    "local_remaining": "None for synthetic scoped inquiry/task round-trip mechanism.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original 7161/EABECB47 not read."
+  },
+  "DOC-08": {
+    "local_verdict": "PARTIAL",
+    "evidence": "alerts59 43 assertions include every implemented producer, fake SMTP once, retries/unknown hold/escaping; Scott-only authorized recipient",
+    "local_remaining": "All requested qualification/owner/deadline fields per every route not exhaustively source-to-envelope compared.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Every-route actual inbox receipt, <=60s arrival and fallback monitoring require authorized provider pass."
+  },
+  "DOC-09": {
+    "local_verdict": "PASS",
+    "evidence": "Merged71 owner options test deduplicates whitespace/case, includes legacy non-agent owners, exact rep scope and blank/null unassigned; current Pipeline list/board filters",
+    "local_remaining": "None for synthetic owner-option and unassigned-population defect.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original Scott two-deal population not read."
+  },
+  "DOC-10": {
+    "local_verdict": "PASS",
+    "evidence": "Q08 actual ownership request/approval/denial/replay; named scoped record/staff pickers and queue cohorts",
+    "local_remaining": "None for supported local task handoff mechanism.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Original task 7161 state and linked-owner context not read."
+  },
+  "DOC-11": {
+    "local_verdict": "PASS",
+    "evidence": "Q02 whole deal/contact snapshots unchanged; operations limited summary grants, manager revocation and file/full-record denial",
+    "local_remaining": "None for local collaboration-versus-assignment policy.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Existing compensation/underwriting records unmodified/unverified."
+  },
+  "DOC-12": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Merged71 provision/login binding/readiness/stale rejection; operations user/agent impacts and named active staff lookup",
+    "local_remaining": "Complete pending/expired invitation activation/disabled/rebound actual login matrix not exercised locally.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual invitation email and activation not sent/performed."
+  },
+  "AC01": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Q09 native identity replay plus native SQL canonical/Gmail association and independent same-subject native IDs in communications tests",
+    "local_remaining": "Canonical native identity convergence is verified; the combined dual-provider callback-to-one-timeline-and-one-task journey is not executed end-to-end.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual dual-provider callbacks and historical native ID reconciliation unmeasured."
+  },
+  "AC02": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Current draft/feed/selection code and source-specific failure browser states inspected",
+    "local_remaining": "Two tabs plus intervening incoming reply/read/resolve/focus/draft/send-once scenario not executed as one trace.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live mailbox timing unmeasured."
+  },
+  "AC03": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Communications rollback/restart/checkpoint CAS, native SQL receipt and checkpoint mirror tests pass",
+    "local_remaining": "Actual reader expired-cursor/full backfill/lost callback/restart/stale badge scenario not fully exercised.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Native provider account/cursor recovery remains unmeasured."
+  },
+  "AC04": {
+    "local_verdict": "PASS",
+    "evidence": "SDK actual Client UI/MCP version7 race exactly one8/one conflict/one audit, validation/denial, retained proposal and browser safe diff",
+    "local_remaining": "None for local versioned shared-service mutation contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real client production scopes/configuration not enabled."
+  },
+  "AC05": {
+    "local_verdict": "PASS",
+    "evidence": "Q roles/share revoke; SDK record/field/count/session scope; operations two merchants/orgs, file/token/withdrawal/internal notes and session revoke",
+    "local_remaining": "None for exercised local privacy contracts.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real production document caches/grants/tenant deployment not inspected."
+  },
+  "AC06": {
+    "local_verdict": "PASS",
+    "evidence": "Communications active v1 remains byte-for-byte while draft paused v2 approved against actual preview/hash/setup; no provider calls",
+    "local_remaining": "None for pinned v1/independent content approval/publish-zero contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Live adoption/release is separate and was not exercised."
+  },
+  "AC07": {
+    "local_verdict": "PENDING",
+    "evidence": "Existing release owner remains authoritative; guided previews expose suppression reasons",
+    "local_remaining": "No suppression-after-preview immediately-before-claim provider-boundary fixture executed.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "No live dispatch permitted."
+  },
+  "AC08": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Uncertain-send review/dead letter and fake SMTP post-dispatch unknown outcome hold; retries never send blindly in those fixtures",
+    "local_remaining": "Campaign provider-accepted lost-response/restart/reconcile scenario not fully executed.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Actual provider evidence unobserved."
+  },
+  "AC09": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Adopted sent SQL list/totals/export exact population tests two attempts/one recipient, late bounce/reply, date scope, seed replay and manager owner",
+    "local_remaining": "Shared sent list/totals/export population passes; exact source/card/work population parity is not executed across every requested surface.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical send lineage and provider delivery/reply observations unverified."
+  },
+  "AC10": {
+    "local_verdict": "PASS",
+    "evidence": "Operations atomic user handoff/deactivation audit-failure rollback/replay, frozen stale archive dependency, distinct Trash/restore duplicate conflict/history/pause",
+    "local_remaining": "None for tested local account/recovery conflict contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real account obligations and production rollback not exercised."
+  },
+  "AC11": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Reviewed identity conflict/archive preserving later edits, local full-chain migrations and source scopes inspected",
+    "local_remaining": "Interrupted full identity migration with multiple DBA/MID sets and rollback ID/balance/link comparisons not fully rehearsed.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical company/MID ambiguity requires review."
+  },
+  "AC12": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Real editor cancel/save/12 Tab containment/focus return/640x400 reflow; 65 saved-view assertions; 375px captures reviewed",
+    "local_remaining": "Touch trace and complete long-label/validation/announcements/zoom matrix across target screens pending.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Assistive-technology employee walkthrough not performed."
+  },
+  "AC13": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Same company ID/editor/save/cancel observed; intake source survives tab/back/forward and saved view presentation persists",
+    "local_remaining": "All five entry paths with dirty editor/nondefault filters and one-save/return-state trace missing.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Historical link inventory not replayed."
+  },
+  "AC14": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Operations recorded ledger/reopen/owner change scoped IDs/pre-coverage denial; reducer deduplicates event IDs",
+    "local_remaining": "Month boundary/correction/duplicate/late event equation matrix not independently exercised in full.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Pre-capture history explicitly unavailable."
+  },
+  "AC15": {
+    "local_verdict": "PASS",
+    "evidence": "Q10 plus operations duplicate source revisions, negative-cent correction, original superseded row retained, unknown MID quarantined and role denial Independent Q10 also verifies separate CAD -250-cent and USD 35-cent reconciled totals.",
+    "local_remaining": "None for local exact source/period/currency import/revision contract.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Real currency/source/MID reconciliation not validated."
+  },
+  "AC16": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Q11 and operations saved export scope/version revocation; merged71 in-app weekly/DST/replay/pause; source timer wired",
+    "local_remaining": "Four-role scheduled-summary/view/export ID parity including actual execution/download needs full trace.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production schedule execution and real populations unobserved."
+  },
+  "AC17": {
+    "local_verdict": "PARTIAL",
+    "evidence": "Merged68 actual five-role browser traces and 13 destinations/eight viewport geometry; Q role checks and capture review",
+    "local_remaining": "Complete five department end-to-end journeys/suppression/evidence plus touch matrix not fully traced.",
+    "production_historical_verdict": "NOT_PERFORMED",
+    "production_historical_remaining": "Production parity not established."
+  }
+}
