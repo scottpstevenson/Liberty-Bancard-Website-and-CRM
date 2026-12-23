@@ -17,6 +17,7 @@ interface ReviewCohorts {
     contactCount: number; dealsExcludedFromProductionReads: number;
     sample: Array<{ contactId: number; createdAt: string | null; archived: boolean }>;
   }>;
+  likelyTestRecords:Section<{contactCount:number;sample:Array<{contactId:number;name:string;recordClass:string;reason:string}>}>;
   directoryDomainBusinesses: Section<{
     businessCount: number;
     sample: Array<{ businessId: number; websiteDomain: string; sourceLinkCount: number; sourceTypes: string[];
@@ -71,6 +72,10 @@ export function RecordClassReviewPanel() {
                   <p className="text-xs text-muted-foreground">Applications with no linked contact stay visible and are not treated as test records.</p>
                 </>
               )}
+            </section>
+            <section aria-labelledby="rc-likely-test" className="space-y-2">
+              <h3 id="rc-likely-test" className="font-medium">Possible test records · human review required</h3>
+              {!data.likelyTestRecords?.available?<Unavailable reason="The suggestion list could not be completed."/>:<><p>{data.likelyTestRecords.contactCount} suggested records. A name is a review signal, not proof. No record is reclassified or excluded automatically by this list.</p><ul>{data.likelyTestRecords.sample.map(r=><li key={r.contactId}><Link className="underline" href={`/dashboard/contacts/${r.contactId}`}>{r.name||'Recorded contact'}</Link> · {classLabel(r.recordClass)}<p>{r.reason}</p></li>)}</ul></>}
             </section>
             <section aria-labelledby="rc-qa" className="space-y-2">
               <h3 id="rc-qa" className="font-medium">Production contacts that match the legacy QA signature</h3>
