@@ -265,13 +265,14 @@ async function cleanup(): Promise<void> {
     await db.delete(followUpSequences).where(inArray(followUpSequences.id, testSequenceIds));
   }
   if (testDealIds.length) {
-    await db.delete(deals).where(inArray(deals.id, testDealIds));
+    // Movement history references the deals until the isolated database is dropped.
+    await db.update(deals).set({archivedAt:new Date()}).where(inArray(deals.id, testDealIds));
   }
   if (testContactIds.length) {
     // Delete child rows that FK-reference contacts before deleting contacts
     await db.delete(ghlActivityLog).where(inArray(ghlActivityLog.contactId, testContactIds));
     await db.delete(syncConflicts).where(inArray(syncConflicts.contactId, testContactIds));
-    await db.delete(contacts).where(inArray(contacts.id, testContactIds));
+    await db.update(contacts).set({archivedAt:new Date()}).where(inArray(contacts.id, testContactIds));
   }
 }
 
@@ -897,7 +898,7 @@ async function runPartB(): Promise<void> {
     await setDefaultSequenceId(origDefaultSeqId);
     await setVerticalSequenceMap(origVerticalMap);
     await cleanup();
-    console.log("\n  [Cleanup] Test fixtures deleted, DB settings restored");
+    console.log("\n  [Cleanup] Test records retired, DB settings restored");
   }
 }
 
