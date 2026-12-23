@@ -18,7 +18,8 @@ export function useCrmQuery<T = unknown, E = Error, D = T>(
   const fn = options.queryFn;
   const enabled = options.enabled;
   const queryFn: QueryFunction<T, QueryKey> = context => {
-    const unscoped = {...context, queryKey: originalKey};
+    const signal=AbortSignal.any([context.signal,AbortSignal.timeout(10000)]);
+    const unscoped = {...context,signal,queryKey: originalKey};
     if (typeof fn === "function") return fn(unscoped);
     return getQueryFn<T>({on401:"throw"})(unscoped);
   };
