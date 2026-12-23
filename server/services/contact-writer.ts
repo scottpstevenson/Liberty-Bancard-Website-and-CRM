@@ -114,8 +114,7 @@ export interface ContactWriterHookPolicy {
   suppressProviderProjection: true;
   /** Optional caller-owned database authority check, evaluated inside the
    * contact/source-event transaction immediately before any mutation. */
-  beforeLockCheck?: (tx:any) => Promise<void>;
-    authorityCheck?: (tx: any, before:Contact) => Promise<boolean>;
+  authorityCheck?: (tx: any) => Promise<boolean>;
 }
 
 export interface ActorCtx {

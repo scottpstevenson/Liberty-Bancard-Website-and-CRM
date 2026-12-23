@@ -53,3 +53,7 @@ Confirmed an extra independent database transaction per row. Bulk attempts now u
 Before: the real PostgreSQL regression observed three top-level transactions for two rows instead of one. After: all thirty-three frozen bulk/handoff/unlink checks passed, including injected SQL failure, partial results, nested retry, completed-row preservation and simultaneous attempts auditing once. Scope is records bulk only; the other read owners in item 27 remain assigned elsewhere.
 
 Status: implemented; focused checks passed. The supported population remains explicitly capped at 200; this does not claim the separately requested background-job extension.
+
+## Integration type corrections
+
+Independently confirmed the reported hook signature mismatch and WorkCommandError status union. Restored the existing create-hook's one-argument authority callback; the update compare-and-set callback retains its required contact argument. Partner-org admin refusal now uses its own typed 403 error instead of passing 403 to a 400/404/409-only work error. Re-executed all fourteen real HTTP organization archive checks, including the required 403 manager refusal; passed. Central semantic TypeScript remains coordinator-owned.

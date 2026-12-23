@@ -4,9 +4,10 @@ import {recordsActor,recordsCommand,recordRows,recordsHash,type RecordsTx} from 
 import {auditChange} from './audit-change';
 import {WorkCommandError,type WorkActor} from './work-item-command';
 type Action='archive'|'restore';
+class PartnerOrgPermissionError extends Error {readonly status=403;constructor(){super('Admin only.')}}
 const policy='Local archive retains organization, members, referrals, proposals and financial history. Portal access stops; old sessions remain invalid after restore. No provider copies, commissions, messages or linked records are deleted or sent.';
 async function inspect(tx:RecordsTx,actor:WorkActor,id:number,action:Action){
- const p=await recordsActor(tx,actor,true);if(p.role!=='admin')throw new WorkCommandError('Admin only.',403);
+ const p=await recordsActor(tx,actor,true);if(p.role!=='admin')throw new PartnerOrgPermissionError();
  const root=recordRows(await tx.execute(sql`SELECT * FROM partner_organizations WHERE id=${id} FOR UPDATE`))[0];if(!root)throw new WorkCommandError('Organization unavailable.',404);
  const graph:unknown[]=[],dependencies:Array<{kind:string;id:number;label:string;status:string}>=[];
  for(const table of ['partner_org_users','contacts','deals','co_branded_proposals','agent_payouts']){
@@ -21,7 +22,7 @@ async function inspect(tx:RecordsTx,actor:WorkActor,id:number,action:Action){
 export function previewPartnerOrgRetention(actor:WorkActor,id:number,action:Action){return db.transaction(tx=>inspect(tx,actor,id,action))}
 export function changePartnerOrgRetention(actor:WorkActor,id:number,b:{action:Action;reason:string;fingerprint:string;commandId:string;confirmed:true}){
  return recordsCommand(actor,b.commandId,'partner_org_retention',{id,...b},async(tx,p)=>{
-  if(p.role!=='admin')throw new WorkCommandError('Admin only.',403);
+  if(p.role!=='admin')throw new PartnerOrgPermissionError();
   const view=await inspect(tx,actor,id,b.action);if(view.blocked||view.fingerprint!==b.fingerprint)throw new WorkCommandError('Organization or linked records changed. Review the current impact before confirming.',409);
   await tx.execute(sql`UPDATE partner_organizations SET status=${view.after},archived_at=${b.action==='archive'?sql`clock_timestamp()`:sql`NULL`},archive_prior_status=${b.action==='archive'?view.before:null},archive_version=archive_version+1,updated_at=clock_timestamp() WHERE id=${id}`);
   await auditChange({userId:actor.id,action:'partner_org_'+b.action,entityType:'partner_organization',entityId:id,before:{status:view.before},after:{status:view.after},details:{reason:b.reason,commandId:b.commandId,providerEffects:false,linkedRecordsRetained:true}},tx);
