@@ -254,6 +254,6 @@ const boardStagesAll = [...openStages, "Closed Won", "Closed Lost", "Nurture / N
 eq(focusedBoardStages({ stages: boardStagesAll, showAll: true, onlyStages: openStages, countFor: () => 0 }).visible, openStages, "the cohort shows exactly the open stages, whatever 'show all' says");
 eq(focusedBoardStages({ stages: boardStagesAll, showAll: false, onlyStages: openStages, pinnedStage: "Closed Won", countFor: () => 0 }).visible, ["Closed Won"], "an explicit stage pin still wins");
 ok(pipeline.includes('data-testid="pipeline-active-cohort"') && pipeline.includes("OPEN_SALES_LEAD_STAGES"), "the Pipeline names the open-stage cohort and uses the schema's open stages");
-ok(read("server/services/revenue-read-authority.ts").includes('d_qa.id = d.contact_id AND ${syntheticQaIdentitySql("d_qa")}'), "the Active Pipeline count excludes the same QA fixtures as the Pipeline list");
+ok(/d_qa\.id\s*=\s*d\.contact_id AND \(d_qa\.record_class<>'production' OR d_qa\.archived_at IS NOT NULL OR \$\{syntheticQaIdentitySql\("d_qa"\)\}\)/.test(read("server/services/revenue-read-authority.ts")), "Active Pipeline excludes QA fixtures plus non-production and archived linked roots like the list");
 
 console.log(`phase6 today pipeline reports: ${checks} checks passed`);
