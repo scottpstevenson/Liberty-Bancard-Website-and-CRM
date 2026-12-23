@@ -1,0 +1,27 @@
+[Adopted cold real-worker fake-provider probe] disposable Redis namespace confirmed: ci_sfp2060_aa6445f1c9eaebb4f4230654968ded38_
+[Adopted cold real-worker fake-provider probe] disposable database confirmed: test_crm_qa_14cede621c864335b829d6c0605e025c
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_aa6445f1c9eaebb4f4230654968ded38_http_fixture_01377a81a30a4701b5a8a2c54dcf460a_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_14cede621c864335b829d6c0605e025c
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:88036) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: 'eeb21e7d-1cfb-4593-83a0-0a36aef6a883',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+[Readiness] Failed to enqueue recalculation for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[LeadScoringTrigger] Queue unavailable — deferred scoring for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[ContactWriter] Lead scoring enqueued for contact 1: deferred
+[OutboundControlService] Seeded control row: state=paused epoch=1
+[Coordinator] Global-outbound holds transitioned to release_pending for 19 keys
+[Coordinator] Staged release approved: 1 release_pending holds cleared by stage3b-dc9bc4da-b13a-483b-af46-4b3867cf8d93-admin
+[SequenceWorker] EXPLAIN due-work query: Index Scan ✓
+Index Scan using seq_enrollments_status_next_action_idx on sequence_enrollments  (cost=0.14..8.19 rows=1 width=4)
+  Index Cond: ((next_action_at IS NOT NULL) AND (next_action_at <= now()))
+{"event":"sequence_worker_run_complete","duration_ms":5,"enrollments_processed":0,"enrollments_due_total":0,"errors":0,"ran_at":"2026-12-23T19:13:31.197Z"}
+PASS adopted cold expiry: real released recipient is refused before any fake provider attempt

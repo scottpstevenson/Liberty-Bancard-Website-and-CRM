@@ -1,0 +1,42 @@
+{
+  "scenario": "positive",
+  "provider": "durable local SMTP only",
+  "steps": [],
+  "nativePreview": {
+    "id": 1,
+    "campaign_id": 2,
+    "status": "done",
+    "eligible_count": 0,
+    "total_in_verticals": 1,
+    "blocked_count": 1,
+    "block_reasons": {
+      "SOURCE_EVIDENCE_MISSING": 1
+    },
+    "sample_contacts": [],
+    "target_verticals": [],
+    "targeting_hash": "7096a3ee55aa0513",
+    "requested_by": "stage3b-e0054ba2-0912-427b-81b3-dd4ea2fc36fe-admin",
+    "created_at": "2026-12-23T18:57:11.613Z",
+    "completed_at": "2026-12-23T18:57:11.671Z",
+    "expires_at": "2026-12-23T19:57:11.671Z",
+    "consumed_at": null,
+    "readiness_threshold": null,
+    "readiness_model_version": 1,
+    "readiness_breakdown": {
+      "queueable": 0,
+      "alreadyQueued": 0,
+      "readinessThreshold": null,
+      "excludedByReadiness": 0,
+      "readinessSubReasons": {
+        "null_score": 0,
+        "stale_score": 0,
+        "below_threshold": 0
+      },
+      "blockedByContactability": 1,
+      "readinessModelVersionUsed": 1
+    },
+    "cr04_cohort_run_id": null,
+    "cr04_policy_version": 1,
+    "cr04_dependency_fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
