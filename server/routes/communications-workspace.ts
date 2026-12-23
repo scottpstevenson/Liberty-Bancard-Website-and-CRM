@@ -1,3 +1,4 @@
+import {registerDraftTrashRoutes} from './draft-trash';
 import {requestSalesMetadataRecovery} from '../services/communications/sales-recovery-command';
 import {commandFutureAdoption,prepareFutureAudience,futureAudienceRelease} from '../services/communications/future-adoption';
 import {CanonicalReleaseError} from '../services/sfp-canonical-release';
@@ -23,6 +24,7 @@ function fail(res:Response,error:unknown){
 /** Coordinator registers once after the existing dashboard session/CSRF fences.
  * Native metadata recovery reads only; other mutations are local. No route invokes dispatch. */
 export function registerCommunicationsWorkspace(app:Express){
+  registerDraftTrashRoutes(app);
   const store=new CommunicationRecoveryStore(pool);
   const admin=[isDashboardUser,requireRole('admin')];
   app.get('/api/communications/health',...admin,async(req,res)=>{
