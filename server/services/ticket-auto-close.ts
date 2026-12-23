@@ -1,4 +1,4 @@
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt,sql } from "drizzle-orm";
 import { db } from "../db";
 import { tickets } from "@shared/schema";
 import { commandWorkItems, WorkCommandError } from "./work-item-command";
@@ -24,7 +24,7 @@ export async function autoCloseResolvedTicket(candidate: typeof tickets.$inferSe
  * inside each command. No notifications, native operations or worker startup. */
 export async function autoCloseResolvedTickets() {
   const cutoff = new Date(Date.now()-7*24*60*60_000);
-  const candidates = await db.select().from(tickets).where(and(eq(tickets.status,"Resolved"),
+  const candidates = await db.select().from(tickets).where(and(sql`crm_work_is_active('ticket',${tickets.id})`,eq(tickets.status,"Resolved"),
     eq(tickets.authorityState,"completed"),lt(tickets.updatedAt,cutoff),lt(tickets.resolvedAt,cutoff)))
     .orderBy(asc(tickets.id)).limit(500);
   let closed=0,reviewRequired=0,failed=0;

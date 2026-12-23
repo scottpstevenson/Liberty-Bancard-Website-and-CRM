@@ -151,7 +151,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   async getTicketsForActor(email: string, params?: PaginationParams) {
     const { limit, offset } = normalizePagination(params);
     if (!email?.trim()) return {data:[],total:0,limit,offset};
-    const scope = and(isNull(contacts.archivedAt),eq(contacts.assignedTo, email));
+    const scope = and(sql`crm_work_is_active('ticket',${tickets.id})`,isNull(contacts.archivedAt),eq(contacts.assignedTo, email));
     const [totalResult] = await db.select({ count: count() }).from(tickets)
       .innerJoin(contacts, eq(tickets.contactId, contacts.id)).where(scope);
     const data = await db.select({ ticket: tickets }).from(tickets)
@@ -176,14 +176,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${identityKey}))`);
       if (authority.commandKey) {
         const [replay] = await tx.select().from(tickets).where(eq(tickets.commandKey, authority.commandKey)).for("update");
-        if (replay) return replay;
+        if(replay){if(!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${replay.id}) active`)).rows[0].active)throw new Error('Original ticket is in local Trash. Restore it before continuing.');return replay;}
       }
       const [active] = await tx.select().from(tickets).where(and(
         eq(tickets.producer, producer), eq(tickets.issueKey, issueKey),
         eq(tickets.subjectType, subjectType), eq(tickets.subjectId, subjectId),
         inArray(tickets.authorityState, ["open", "in_progress"]),
       )).limit(1).for("update");
-      if (active) return active;
+      if(active){if(!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${active.id}) active`)).rows[0].active)throw new Error('Original ticket is in local Trash. Restore it before continuing.');return active;}
       const [generationRow] = await tx.select({
         generation: sql<number>`coalesce(max(${tickets.generation}), -1) + 1`,
       }).from(tickets).where(and(
@@ -216,7 +216,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   ) {
     return db.transaction(async tx => {
       const [current] = await tx.select().from(tickets).where(eq(tickets.id, id));
-      if (!current || current.authorityFence !== input.expectedFence) return null;
+      if (!current || current.authorityFence !== input.expectedFence || !(await tx.execute(sql`SELECT crm_work_is_active('ticket',${id}) active`)).rows[0].active) return null;
       const terminal = input.toState === "completed" || input.toState === "cancelled";
       const [updated] = await tx.update(tickets).set({
         authorityState: input.toState, authorityFence: input.expectedFence + 1,
@@ -263,14 +263,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${identityKey}))`);
       if (authority.commandKey) {
         const [replay] = await tx.select().from(tasks).where(eq(tasks.commandKey, authority.commandKey));
-        if (replay) return replay;
+        if(replay){if(!(await tx.execute(sql`SELECT crm_work_is_active('task',${replay.id}) active`)).rows[0].active)throw new Error('Original task is in local Trash. Restore it before continuing.');return replay;}
       }
       const [active] = await tx.select().from(tasks).where(and(
         eq(tasks.producer, producer), eq(tasks.issueKey, issueKey),
         eq(tasks.subjectType, subjectType), eq(tasks.subjectId, subjectId),
         inArray(tasks.authorityState, ["open", "in_progress"]), isNull(tasks.deletedAt),
       )).limit(1);
-      if (active) return active;
+      if(active){if(!(await tx.execute(sql`SELECT crm_work_is_active('task',${active.id}) active`)).rows[0].active)throw new Error('Original task is in local Trash. Restore it before continuing.');return active;}
       const [generationRow] = await tx.select({
         generation: sql<number>`coalesce(max(${tasks.generation}), -1) + 1`,
       }).from(tasks).where(and(
@@ -317,7 +317,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   ) {
     return db.transaction(async tx => {
       const [current] = await tx.select().from(tasks).where(eq(tasks.id, id));
-      if (!current || current.authorityFence !== input.expectedFence) return null;
+      if (!current || current.authorityFence !== input.expectedFence || !(await tx.execute(sql`SELECT crm_work_is_active('task',${id}) active`)).rows[0].active) return null;
       const terminal = input.toState === "completed" || input.toState === "cancelled";
       const [updated] = await tx.update(tasks).set({
         authorityState: input.toState, status: authorityStateToLegacyTaskStatus(input.toState),

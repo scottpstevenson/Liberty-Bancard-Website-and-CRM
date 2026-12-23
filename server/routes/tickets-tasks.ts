@@ -45,7 +45,7 @@ export function registerTicketsTasksRoutes(app: Express) {
           from deals d left join contacts c on c.id=d.contact_id and c.archived_at is null and ($2::text is null or c.assigned_to=$2)
           where d.archived_at is null and d.record_class='production' and ($2::text is null or d.owner=$2)`,
         ticket:`select t.id,t.subject as title,t.status as detail from tickets t left join contacts c on c.id=t.contact_id
-          where ($2::text is null or (c.assigned_to=$2 and c.archived_at is null))`
+          where crm_work_is_active('ticket',t.id) AND ($2::text is null or (c.assigned_to=$2 and c.archived_at is null))`
       };
       const rows=await pool.query(`select * from (${statements[String(kind)]}) visible
         where concat_ws(' ',title,detail,id::text) ilike $1 order by title,id limit 15`,[term,management?null:actor.email]);
@@ -66,7 +66,7 @@ export function registerTicketsTasksRoutes(app: Express) {
       if (!profile?.contactId) return denyCrmObject(res);
       const data = await db.select(portalFields).from(tickets)
         .innerJoin(merchantProfiles, eq(merchantProfiles.contactId,tickets.contactId))
-        .where(and(eq(merchantProfiles.userId,userId),eq(merchantProfiles.id,profile.id),
+        .where(and(sql`crm_work_is_active('ticket',${tickets.id})`,eq(merchantProfiles.userId,userId),eq(merchantProfiles.id,profile.id),
           eq(tickets.producer,"merchant_portal"),like(tickets.issueKey,`portal:${profile.id}:%`)))
         .orderBy(desc(tickets.id));
       res.set("Cache-Control","private, no-store").json({data,total:data.length});
@@ -113,7 +113,7 @@ export function registerTicketsTasksRoutes(app: Express) {
         const staff=["admin","manager"].includes(user.role);
         const visible=contactReadPredicate(user,{limit:1,offset:0,recordClass:"production"},values);
         const open="COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed')";
-        const where=[`((${visible}) OR (t.contact_id IS NULL AND ${staff?"TRUE":"FALSE"}))`];
+        const where=[`crm_work_is_active('ticket',t.id)`,`((${visible}) OR (t.contact_id IS NULL AND ${staff?"TRUE":"FALSE"}))`];
         if(state==="open" || sla==="breached" || view!=="all")where.push(open);
         if(view==="urgent")where.push("t.priority='Urgent'");
         if(view==="waiting")where.push("EXISTS(SELECT 1 FROM crm_service_actions sa WHERE sa.ticket_id=t.id AND sa.waiting_on_merchant)");

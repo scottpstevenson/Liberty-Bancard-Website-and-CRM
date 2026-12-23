@@ -33,6 +33,7 @@ export async function commandRfi(actor:WorkActor,operation:"create"|"edit",input
     const [before]=target?await tx.select().from(rfis).where(eq(rfis.id,target)).for("update"):[];
     if(target&&!before)throw unavailable();
     if(before){
+      if(!(await tx.execute(sql`SELECT crm_work_is_active('rfi',${before.id}) active`)).rows[0].active)throw new WorkCommandError('RFI is in local Trash. Restore it before editing.',409);
       await validateLinks(tx,before,principal,"production");
       if(principal.role==="agent"&&!before.contactId)throw unavailable();
     }

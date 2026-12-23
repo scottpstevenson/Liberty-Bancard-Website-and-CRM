@@ -1,3 +1,4 @@
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {serviceQueueFilterHref,type ServiceQueueFilterKey} from "@shared/service-queue-state";
 import {useUrlParam} from "@/hooks/use-url-param";
@@ -765,7 +766,7 @@ export default function Tickets() {
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm flex-wrap" data-testid="bulk-ticket-bar">
           <RecordChangeActions kind="ticket" ids={Array.from(selectedTicketIds)} onChanged={()=>setSelectedTicketIds(new Set())}/>
           <span className="text-muted-foreground">{selectedTicketIds.size} selected on this page · {ticketsResult?.total??"…"} matching</span>
-          <ServiceBulkReview selectionKey={[...selectedTicketIds].sort((a,b)=>a-b).join(',')} selection={()=>workCommands.bulk(Array.from(selectedTicketIds))} assignees={['admin','manager'].includes(user?.role??'')?agentsList??[]:[]} onComplete={()=>{void invalidateWorkFacts();setSelectedTicketIds(new Set());}}/>
+          <WorkTrashAction kind="ticket" label="Delete selected to Trash" items={()=>workCommands.bulk(Array.from(selectedTicketIds)).items.map(i=>({id:i.id,authorityFence:i.expectedFence}))} onComplete={()=>{setSelectedTicketIds(new Set());setDetailOpen(false);}}/><ServiceBulkReview selectionKey={[...selectedTicketIds].sort((a,b)=>a-b).join(',')} selection={()=>workCommands.bulk(Array.from(selectedTicketIds))} assignees={['admin','manager'].includes(user?.role??'')?agentsList??[]:[]} onComplete={()=>{void invalidateWorkFacts();setSelectedTicketIds(new Set());}}/>
           <Button size="sm" variant="ghost" onClick={() => setSelectedTicketIds(new Set())} data-testid="button-clear-ticket-selection">
             Clear
           </Button>
@@ -864,7 +865,7 @@ export default function Tickets() {
                         );
                       })()}
                     </TableCell>
-                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}><button type="button" className="min-h-11 rounded text-left font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={`Open support ticket #${ticket.id}: ${ticket.subject}`} data-testid={`button-open-ticket-${ticket.id}`} onClick={event=>{event.stopPropagation();openTicketDetail(ticket)}}>{ticket.subject}</button><div className="mt-2 text-xs text-muted-foreground">{(ticket as any).companyId?<a className="underline" href={`/dashboard/companies/${(ticket as any).companyId}`}>{(ticket as any).companyName||"Company"}</a>:ticket.contactId?<a className="underline" href={`/dashboard/contacts/${ticket.contactId}`}>{(ticket as any).companyName||"Customer contact"}</a>:"No linked company"} · Last merchant reply {(ticket as any).lastReplyAt?new Date((ticket as any).lastReplyAt).toLocaleString():"Not recorded"}<p>Next action: {(ticket as any).nextAction||"Needs triage"}</p></div><div onClick={e=>e.stopPropagation()}><ServiceTicketActions ticket={ticket}/></div></TableCell>
+                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}><button type="button" className="min-h-11 rounded text-left font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={`Open support ticket #${ticket.id}: ${ticket.subject}`} data-testid={`button-open-ticket-${ticket.id}`} onClick={event=>{event.stopPropagation();openTicketDetail(ticket)}}>{ticket.subject}</button><div className="mt-2 text-xs text-muted-foreground">{(ticket as any).companyId?<a className="underline" href={`/dashboard/companies/${(ticket as any).companyId}`}>{(ticket as any).companyName||"Company"}</a>:ticket.contactId?<a className="underline" href={`/dashboard/contacts/${ticket.contactId}`}>{(ticket as any).companyName||"Customer contact"}</a>:"No linked company"} · Last merchant reply {(ticket as any).lastReplyAt?new Date((ticket as any).lastReplyAt).toLocaleString():"Not recorded"}<p>Next action: {(ticket as any).nextAction||"Needs triage"}</p></div><div onClick={e=>e.stopPropagation()}><ServiceTicketActions ticket={ticket}/><WorkTrashAction kind="ticket" items={()=>[ticket]}/></div></TableCell>
                     <TableCell className="hidden md:table-cell" data-testid={`text-ticket-category-${ticket.id}`}>{ticket.category}</TableCell>
                     <TableCell>
                       <Badge variant={getPriorityVariant(ticket.priority)} data-testid={`badge-priority-${ticket.id}`}>
@@ -951,7 +952,7 @@ export default function Tickets() {
               })()}
               <div className="space-y-2">
                 <div className="text-sm text-muted-foreground">Subject</div>
-                <div className="font-medium" data-testid="text-detail-subject">{selectedTicket.subject}</div>
+                <div className="font-medium" data-testid="text-detail-subject">{selectedTicket.subject}</div><WorkTrashAction kind="ticket" items={()=>[selectedTicket]} onComplete={()=>setDetailOpen(false)}/>
               </div>
               <div className="space-y-2">
                 <div className="text-sm text-muted-foreground">Description</div>

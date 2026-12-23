@@ -1,3 +1,4 @@
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import {OperationsTaskContext} from "@/components/crm/OperationsTaskContext";
 import {statementReviewProgress} from '@shared/statement-review-progress';
 import {TaskRecordedRelationships} from './TaskRecordedRelationships';
@@ -206,7 +207,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
       {["open","in_progress"].includes(task.authorityState??"")&&<OwnershipReviewRequest key={task.id+"."+task.authorityFence} taskId={task.id} expectedFence={task.authorityFence}/>}
       <TaskRecordedRelationships key={task.id} taskId={task.id}/><OperationsTaskContext key={"operations:"+task.id} taskId={task.id}/>
       <TaskEvidenceSection taskId={task.id} workReturn={workReturn} />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2"><WorkTrashAction kind="task" items={()=>[task]}/>
         {action && (
           <Button size="sm" variant="outline" className="gap-1 min-h-11 lg:min-h-0" disabled={busy} onClick={() => onAdvance(task)} data-testid="button-selected-task-advance">
             <ArrowRight className="w-3 h-3" /> {action.verb}

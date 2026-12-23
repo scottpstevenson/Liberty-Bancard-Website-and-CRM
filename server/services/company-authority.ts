@@ -69,7 +69,7 @@ export async function readCompanyWork(actor:WorkActor,id:number){
           (${tasks.dealId} IS NULL AND ${tasks.contactId} IN (${linkedPeople})))`))
       .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(5);
     const service=principal.role==="agent"?null:await tx.select({id:tickets.id,title:tickets.subject,status:tickets.status})
-      .from(tickets).where(sql`${tickets.contactId} IN (${linkedPeople})`).orderBy(desc(tickets.id)).limit(5);
+      .from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id}) AND ${tickets.contactId} IN (${linkedPeople})`).orderBy(desc(tickets.id)).limit(5);
     return {opportunities,work,service};
   });
 }

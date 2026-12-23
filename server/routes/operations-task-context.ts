@@ -30,7 +30,7 @@ export function registerOperationsTaskContext(app:Express){
    if(!company)return empty;
    const decision=(await tx.execute(sql`SELECT u.id,u.deal_id AS "dealId",u.decision,u.score,u.reasons,u.decided_at AS "decidedAt",u.override_action AS "overrideAction",${sql.raw(decisionRevisionSql('u'))} AS revision FROM underwriting_decisions u WHERE u.deal_id=${deal.id} ORDER BY u.created_at DESC NULLS LAST,u.id DESC LIMIT 1`)).rows[0]??null;
    const accounts=(await tx.execute(sql`SELECT id,status,processor_name AS "processorName" FROM merchant_mids WHERE deal_id=${deal.id} AND contact_id=${contact.id} ORDER BY id`)).rows;
-   const [ticket]=task.ticketId?await tx.select().from(tickets).where(and(eq(tickets.id,task.ticketId),eq(tickets.contactId,contact.id))).for('share'):[];
+   const [ticket]=task.ticketId?await tx.select().from(tickets).where(and(eq(tickets.id,task.ticketId),eq(tickets.contactId,contact.id),sql`crm_work_is_active('ticket',${tickets.id})`)).for('share'):[];
    const action=ticket?(await tx.execute(sql`SELECT version,next_action FROM crm_service_actions WHERE ticket_id=${ticket.id}`)).rows[0]:null;
    return {task,state:'linked',reason:null,company,deal:{id:deal.id,name:deal.name,stage:deal.stage,contactId:deal.contactId},contact:{id:contact.id,owner:contact.assignedTo},decision,accounts,
     ticket:ticket?{...ticket,actionVersion:action?.version??0,nextAction:action?.next_action??null}:null,asOf:new Date().toISOString()};

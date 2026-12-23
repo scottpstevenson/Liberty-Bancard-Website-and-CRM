@@ -171,7 +171,7 @@ export function registerPortfolioRoutes(app: Express) {
         LEFT JOIN (
           SELECT contact_id, COUNT(*)::int AS open_count
           FROM tickets
-          WHERE status NOT IN ('Closed', 'Resolved')
+          WHERE crm_work_is_active('ticket',id) AND status NOT IN ('Closed', 'Resolved')
             AND contact_id IS NOT NULL
           GROUP BY contact_id
         ) tc ON tc.contact_id = c.id
@@ -210,7 +210,7 @@ export function registerPortfolioRoutes(app: Express) {
              (SELECT COUNT(*)::int FROM eligible e WHERE COALESCE((
                SELECT risk_tier FROM merchant_health_scores WHERE contact_id=e.id ORDER BY computed_at DESC LIMIT 1
              ), 'Unknown')='High') AS high,
-             (SELECT COUNT(*)::int FROM tickets t JOIN eligible e ON e.id=t.contact_id
+             (SELECT COUNT(*)::int FROM tickets t JOIN eligible e ON e.id=t.contact_id AND crm_work_is_active('ticket',t.id)
                WHERE t.status NOT IN ('Closed','Resolved')) AS open_tickets,
              (SELECT COUNT(*)::int FROM tasks t JOIN eligible e ON e.id=t.contact_id
                 WHERE t.authority_state IN ('open','in_progress') AND t.deleted_at IS NULL) AS open_tasks,

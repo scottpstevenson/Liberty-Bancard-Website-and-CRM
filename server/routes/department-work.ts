@@ -32,7 +32,7 @@ export function registerDepartmentWork(app:Express) {
           const filter=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},values);
           statement=`SELECT t.id, t.subject AS title,coalesce(t.status,'New Ticket') AS context
             FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id
-            WHERE (t.contact_id IS NULL OR (${filter})) AND coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed')
+            WHERE crm_work_is_active('ticket',t.id) AND (t.contact_id IS NULL OR (${filter})) AND coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed')
             AND t.sla_deadline<now() ORDER BY t.sla_deadline,t.id LIMIT 5`;
           break;
         }
