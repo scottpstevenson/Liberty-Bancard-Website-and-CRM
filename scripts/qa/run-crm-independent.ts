@@ -1,0 +1,41 @@
+/** Independent, bounded acceptance run. Private DB/Redis, clean environment, no live providers. */
+import {spawn} from 'node:child_process';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import os from 'node:os';
+import pg from 'pg';
+import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
+import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
+
+const output='docs/crm-completion/qa';
+mkdirSync(output,{recursive:true});
+const run=async(script:string,env:NodeJS.ProcessEnv)=>{
+  const log:string[]=[];
+  const code=await new Promise<number>((resolve,reject)=>{
+    const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',script],{env,stdio:['ignore','pipe','pipe']});
+    for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>log.push(String(chunk)));
+    const timer=setTimeout(()=>child.kill('SIGTERM'),180000);
+    child.on('error',reject);child.on('exit',c=>{clearTimeout(timer);resolve(c??1)});
+  });
+  writeFileSync(`${output}/${script.split('/').pop()}.log`,log.join(''));
+  console.log(JSON.stringify({script,exit:code}));
+  return code;
+};
+const cluster=await launchLocalPostgres16();
+let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;
+const admin=new pg.Client({host:cluster.socket.realpath,port:cluster.port,user:os.userInfo().username,database:'postgres'});
+try{
+  const env=buildLocalRehearsalEnvironment({NODE_ENV:'test',BACKGROUND_JOB_PROFILE:'off',VG_PROVIDER_DENY_MODE:'1',
+    GHL_TRANSPORT_FAILFAST:'true',EMAIL_TRANSPORT_FAILFAST:'true',SMS_TRANSPORT_FAILFAST:'true',
+    SESSION_SECRET:'crm-qa-private-fixture-never-production',MERCHANT_DATA_ENCRYPTION_KEY:'crm-qa-private-fixture-key-never-production'});
+  redis=await launchSfp2060DisposableRedis(env);
+  Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix});
+  await admin.connect();
+  const name='test_crm_qa_'+randomUUID().replaceAll('-','');
+  await admin.query(`CREATE DATABASE "${name}"`);
+  const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
+  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+  if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
+  const code=await run('scripts/qa/test-crm-independent.ts',env);
+  process.exitCode=code;
+}finally{await admin.end();await redis?.stop();await cluster.stop();}

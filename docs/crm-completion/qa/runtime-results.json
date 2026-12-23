@@ -1,0 +1,61 @@
+{
+  "sha": "1e56e2781418d110e46a82908b8f5d7d33aa945c",
+  "fixture": "stage3b-765bfe53-bcd4-4ebb-8bd7-eef38035551b",
+  "results": [
+    {
+      "id": "Q01-private-scope",
+      "verdict": "PASS",
+      "evidence": "Unrelated rep exact deal + share management 404; merchant/partner share collection 403."
+    },
+    {
+      "id": "Q02-share-delegate-revoke",
+      "verdict": "PASS",
+      "evidence": "Real rep sessions: exact replay; accept before complete; owner/agent unchanged; revoked collection, saved grant and mutation denied; four audit rows."
+    },
+    {
+      "id": "Q03-staff-source-scope",
+      "verdict": "PASS",
+      "evidence": "Unlinked staff test hidden; ready typed operation resolves exact request for admin/manager; unrelated/restricted roles denied."
+    },
+    {
+      "id": "Q04-department-scope",
+      "verdict": "PASS",
+      "evidence": "Five actual department SQL reads settle; rep/merchant/partner denied. This is not a five-role UI walkthrough."
+    },
+    {
+      "id": "Q05-mcp-capability-boundary",
+      "verdict": "PASS",
+      "evidence": "Observed two read tools and opt-in local inbox edit; SDK/client and full UI/MCP mutation parity still unverified."
+    },
+    {
+      "id": "Q07-company-stale-edit",
+      "verdict": "PASS",
+      "evidence": "Concurrent company 7->8 saves: one 200, one 409, winning value retained and exactly one company-update audit."
+    },
+    {
+      "id": "Q08-ownership-review-handler",
+      "verdict": "PASS",
+      "evidence": "Registered review list, actual request and fenced approval pass; rep denied; replay does not reassign twice."
+    },
+    {
+      "id": "Q09-event-identity-money",
+      "verdict": "PASS",
+      "evidence": "Concurrent same-account receipt upserts once; different account/native ID remains distinct; exact decimal cents and negative half rounding verified. Not full ingestion or import acceptance."
+    },
+    {
+      "id": "Q10-finance-import-correction",
+      "verdict": "PASS",
+      "evidence": "Registered finance HTTP import preserves originals; repeated source/period revision adds no obligations; correction totals 35 cents; unknown MID 99 cents quarantined; rep denied."
+    },
+    {
+      "id": "Q11-report-current-scope-revocation",
+      "verdict": "PASS",
+      "evidence": "Report current authorized IDs differ correctly between two reps, movement reconciles, in-app weekly request declares scheduler disabled, account-version change denies execution/read and download."
+    },
+    {
+      "id": "Q06-provider-effects",
+      "verdict": "PASS",
+      "evidence": "No attempted external fetch or HTTP(S) calls observed by fixture and certification provider boundary."
+    }
+  ]
+}
