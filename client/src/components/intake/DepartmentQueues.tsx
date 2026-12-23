@@ -1,3 +1,4 @@
+import {useAuth} from '@/hooks/use-auth';
 import {useState} from "react";
 import {Link} from "wouter";
 import {ChevronDown,Layers3} from "lucide-react";
@@ -10,13 +11,14 @@ const sources:Record<IntakeKind,string>={forms:"Forms",merchants:"Applications",
 type Row={id:string;name:string|null;status:string|null;receipt_state:string|null;received_at:string;owner:string|null;task_id:number|null;due_at:string|null;deadline_open:boolean;staff_alert_state:string|null};
 const filters={recent:"All submissions",attention:"Needs attention",unassigned:"Unassigned",overdue:"Overdue",due_today:"Due today",delivery:"Delivery issues"};
 export function DepartmentQueues(){
+ const {user}=useAuth();
  const [open,toggle]=useState(false);
  const [team,setTeam]=useState<Department>("sales");
  const [kind,setKind]=useState<IntakeKind>("forms");
  const [view,setView]=useState("recent");
  const [page,setPage]=useState(1);
  const query=new URLSearchParams({team,kind,view,page:String(page)});
- const data=useCrmQuery<{rows:Row[];total:number;recipient:string}>({
+ const data=useCrmQuery<{rows:Row[];total:number;recipient?:string}>({
    queryKey:["/api/intake-center/department?"+query],enabled:open,refetchInterval:open?60000:false,
  });
  const total=data.data?.total??0;
@@ -36,7 +38,7 @@ export function DepartmentQueues(){
        <select className="rounded-md h-11 border px-2 bg-card" value={view} aria-label="Department queue filter" onChange={e=>{setView(e.target.value);setPage(1)}}>
          {Object.entries(filters).map(([key,value])=><option key={key} value={key}>{value}</option>)}
        </select>
-       {data.data&&!data.isError&&<p className="text-sm text-muted-foreground">{total} submission{total===1?"":"s"} · Staff alerts go only to {data.data.recipient}</p>}
+       {data.data&&!data.isError&&<p className="text-sm text-muted-foreground">{total} submission{total===1?"":"s"}{user?.role==='admin'&&data.data.recipient?` · Staff alerts go only to ${data.data.recipient}`:' · Staff alerts follow the approved routing'}</p>}
      </div>
      {data.isError?<Button className="m-4" variant="outline" onClick={()=>data.refetch()}>Retry department queue</Button>:
       data.isLoading?<p className="p-4" role="status">Loading submissions…</p>:!data.data?.rows.length?<p className="p-4">No matching submissions.</p>:
