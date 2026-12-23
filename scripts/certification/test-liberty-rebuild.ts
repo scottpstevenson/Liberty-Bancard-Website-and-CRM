@@ -511,7 +511,7 @@ try{
     await one("update contacts set first_name='Lee',last_name='Morgan',company_name='Harbor View Studio',email='lee@harbor.example.test' where id=$1",[contact.id]);
     const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
     for(const role of process.argv.includes("--portals-only")?["merchant","partner"]:["admin","manager","agent","merchant","partner"]){
-      const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{realInput:true,startupTimeoutMs:30000});
+      const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{reviewCapture:true,realInput:true,startupTimeoutMs:30000});
       await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:role==="admin"?"light":"dark"}]});
       await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
       await b.navigate(role==="partner"?"/partner-portal":role==="merchant"?"/dashboard/merchant-portal":"/dashboard/contacts-leads?tab=companies");
