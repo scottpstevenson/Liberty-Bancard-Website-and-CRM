@@ -24,7 +24,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ACTIVE_PIPELINE_TAG } from "@shared/schema";
 import { pool } from "../db";
 import {
-  selectPrimaryRecipients, verifyRecipientBinding, CONTINUABLE_ENDED_REASONS,
+  selectPrimaryRecipients, verifyRecipientBinding, readRecipientBinding, CONTINUABLE_ENDED_REASONS,
   type QualifiedReadyHeldRecipient, type RecipientBinding,
 } from "./sfp-launch-inventory";
 import { preparedFactsCurrentSql } from "./canonical-recipient-preparation";
@@ -180,7 +180,7 @@ const BINDING_END_REASON: Record<string, string> = {
 export async function evaluateCanonicalAuthority(
   enrollment: { id: number; status?: string | null; currentStep?: number | null; metadata?: unknown },
   sequence: { id?: number; retiredAt?: unknown; triggerConfig?: unknown },
-  opts: { verifyFacts?: boolean; now?: Date } = {},
+  opts: { verifyFacts?: boolean; readOnlyFacts?: boolean; now?: Date } = {},
 ): Promise<CanonicalAuthority> {
   const now = opts.now ?? new Date();
   try {
@@ -231,7 +231,7 @@ export async function evaluateCanonicalAuthority(
         [enrollment.id, marker.binding.emailHash, marker.binding.businessId]);
       if (dup.rows.length > 0) return DENY("duplicate_journey_for_address_or_business", release.releaseId, "end", "duplicate_journey");
       if (String(meta.canonicalPreparationId) !== String(marker.binding.intentId)) return DENY("binding_changed", release.releaseId, "end", "binding_changed");
-      const check = await verifyRecipientBinding(marker.binding.intentId, marker.bindingHash);
+      const check = await (opts.readOnlyFacts?readRecipientBinding:verifyRecipientBinding)(marker.binding.intentId, marker.bindingHash);
       if (!check.ok) {
         const reason = check.reason ?? "binding_changed";
         return DENY(reason, release.releaseId, "end", BINDING_END_REASON[reason] ?? "recipient_facts_changed");
@@ -467,6 +467,8 @@ export async function previewCanonicalRelease(
 export async function executeCanonicalRelease(input: {
   requestedLimit: number; snapshotHash: string; commandKey: string; expiresInHours: number; actorId: string;
   enrollmentIds?: unknown; additionalBatch?: boolean; excludedEnrollmentIds?: unknown; deps?: CanonicalReleaseDeps; now?: Date;
+  /** Additional local admission fence; cannot replace any canonical check. */
+  validateLocalAdmission?: (client:import('pg').PoolClient)=>Promise<void>;
 }): Promise<{ replayed: boolean; release: ReleaseRecord; control: CanonicalReleaseControl }> {
   const now = input.now ?? new Date();
   const policy = await readReleasePolicy();
@@ -497,6 +499,7 @@ export async function executeCanonicalRelease(input: {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await input.validateLocalAdmission?.(client);
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [LOCK_KEY]);
     const locked = await client.query(`SELECT value FROM system_settings WHERE key=$1 FOR UPDATE`, [CANONICAL_RELEASE_CONTROL_KEY]);
     const current = parseControl(locked.rows[0]?.value);
@@ -520,6 +523,11 @@ export async function executeCanonicalRelease(input: {
       // Recheck the exact approved facts while holding the contact/intent rows, so a change between selection and
       // this write cannot be released under a stale approval.
       const b = recipient.binding;
+      // Exact future adoption may be rolled back independently of the current
+      // package. Hold its row through the release write even for callers using
+      // the original canonical route, so rollback and release cannot cross.
+      if(b.packageVersionId)await client.query(`SELECT a.revision_id FROM crm_campaign_future_adoptions a
+        JOIN crm_campaign_future_revisions r ON r.id=a.revision_id WHERE r.package_version_id=$1 FOR SHARE OF a`,[b.packageVersionId]);
       const facts = await client.query(
         `SELECT i.id FROM cr04_enrollment_intents i JOIN contacts c ON c.id=i.contact_id
            JOIN businesses b ON b.id=i.business_id AND b.id=c.business_id

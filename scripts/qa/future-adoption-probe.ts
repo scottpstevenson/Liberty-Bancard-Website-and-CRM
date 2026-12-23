@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {eq} from 'drizzle-orm';
+import * as schema from '../../shared/schema';
+import {computeLivePackageContentHash} from '../../server/services/cro03/sfp-campaign-packages';
+import {computeTargetingHash} from '../../server/services/campaign-engine';
+import {hashEmailToken} from '../../server/services/provider-readiness-decision';
+export async function probeFutureAdoption(h:any,actor:any){
+ const q=async(s:string,p:unknown[]=[]) => (await h.pool.query(s,p)).rows;
+ const one=async(s:string,p:unknown[]=[]) =>(await q(s,p))[0];
+ const [campaign]=await h.db.insert(schema.campaigns).values({name:'Original immutable history',status:'active',createdBy:actor.id,totalSteps:3}).returning();
+ const [sequence]=await h.db.insert(schema.followUpSequences).values({name:'Original immutable history',status:'active',triggerType:'manual',sequenceFamily:'sfp-v2-cold-fixture',totalSteps:3}).returning();
+ await h.db.insert(schema.campaignSteps).values({campaignId:campaign.id,stepOrder:1,stepType:'initial_outreach',subject:'Original',bodyTemplate:'Original immutable content'});
+ await h.db.insert(schema.sequenceSteps).values({sequenceId:sequence.id,stepOrder:1,actionType:'email',subject:'Original',body:'Original immutable content'});
+ const person=await one("INSERT INTO contacts(first_name,last_name,email,phone,record_class,email_status,email_mutation_generation) VALUES('Future','Audience',$1,'','production','valid',0) RETURNING id,email",[randomUUID()+'@example.test']);
+ const history=await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,status,current_step) VALUES($1,$2,'active',2) RETURNING *",[sequence.id,person.id]);
+ const version=randomUUID(),key='sfp.automotive.v2',content=await computeLivePackageContentHash(h.db,campaign.id,sequence.id);
+ await q("INSERT INTO sfp_campaign_package_versions(id,package_key,vertical,campaign_id,campaign_name,sequence_id,sequence_name,sequence_family,content_hash,lifecycle_state,actor_id) VALUES($1,$2,'Automotive',$3,'Original immutable history',$4,'Original immutable history','sfp-v2-cold-fixture',$5,'current',$6)",[version,key,campaign.id,sequence.id,content,actor.id]);
+ const before=await one('SELECT to_jsonb(e) AS value FROM sequence_enrollments e WHERE id=$1',[history.id]);
+ const create=await h.request('admin','POST','/api/communications/future-revisions',{commandId:randomUUID(),packageKey:key,expectedVersionId:version,expectedContentHash:content,name:'Exact future candidate',setup:{goal:'Review a useful response',offer:'Reviewed statement comparison',senderPolicy:'sfp_cold',channel:'email',timezonePolicy:'dispatch_policy',stopRules:{reply:true,optOut:true,bounce:true}},touches:[{subject:'A question',body:'Hello {{firstName}}, would a short conversation help?',delayDays:0},{subject:'Following up',body:'Hello {{firstName}}, may I share more information?',delayDays:3},{subject:'Closing the loop',body:'Hello {{firstName}}, please reply if useful.',delayDays:5}]});
+ assert.equal(create.status,200,JSON.stringify(create.body));const future=create.body;
+ const [nextCampaign]=await h.db.select().from(schema.campaigns).where(eq(schema.campaigns.id,future.campaignId));
+ const steps=await h.db.select().from(schema.campaignSteps).where(eq(schema.campaignSteps.campaignId,future.campaignId));
+ const [preview]=await h.db.insert(schema.campaignPreviews).values({campaignId:future.campaignId,status:'done',targetingHash:computeTargetingHash(nextCampaign,steps),eligibleCount:1,expiresAt:new Date(Date.now()+3600000)}).returning();
+ const qualification=await (await import('../../server/services/cr04-cohort-ready-authority')).evaluateCr04ChannelQualification(person.id,{channel:'email',sequenceId:future.sequenceId,scope:{actorId:actor.id,role:'admin',email:null},persist:true});
+ assert.ok(qualification.id);
+ // Retained preview fixture; preparation must still refuse its presently unqualified affiliation.
+ await h.db.insert(schema.campaignPreviewMembers).values({previewId:preview.id,contactId:person.id,subjectGeneration:0,normalizedEmailTokenHash:hashEmailToken(person.email),eligibilityDecision:'eligible',cr04DecisionId:qualification.id});
+ const hash=(await one('SELECT content_hash FROM sfp_campaign_package_versions WHERE id=$1',[future.packageVersionId])).content_hash;
+ const review=await h.request('admin','POST','/api/communications/future-revisions/review',{commandId:randomUUID(),revisionId:future.revisionId,expectedContentHash:hash,expectedCampaignRevision:1,previewId:preview.id,confirm:'APPROVE CONTENT ONLY'});
+ assert.equal(review.status,200,JSON.stringify(review.body));assert.equal(review.body.audienceSize,1);
+ const base={revisionId:future.revisionId,expectedContentHash:hash,expectedVersion:0};
+ const adoption={...base,operation:'adopt',confirm:'ADOPT EXACT AUDIENCE HELD',commandId:randomUUID()};
+ const adopted=await h.request('admin','POST','/api/communications/future-revisions/adoption',adoption);assert.equal(adopted.status,200,JSON.stringify(adopted.body));assert.equal(adopted.body.state,'adopted_held');
+ assert.equal((await h.request('admin','POST','/api/communications/future-revisions/adoption',adoption)).body.replayed,true);
+ assert.equal((await h.request('agent','POST','/api/communications/future-revisions/adoption',{...adoption,commandId:randomUUID()})).status,403);
+ const prepared=await h.request('admin','POST','/api/communications/future-revisions/prepare',{...base,expectedVersion:1,offset:0,limit:25});
+ assert.equal(prepared.status,200,JSON.stringify(prepared.body));assert.equal(prepared.body.results.length,1);assert.equal(prepared.body.results[0].blocked,true);
+ assert.match(prepared.body.results[0].reasonCode,/INDEPENDENT_BUSINESS_AFFILIATION_REQUIRED/);
+ const absent=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expectedVersion:1,expiresInHours:24});assert.equal(absent.status,409);assert.equal(absent.body.code,'EXACT_AUDIENCE_NOT_READY');
+ // Suppression is after preview and durable adoption, before any release claim.
+ await q('UPDATE contacts SET do_not_contact=true WHERE id=$1',[person.id]);
+ const suppressed=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expectedVersion:1,expiresInHours:24});assert.equal(suppressed.status,409);assert.equal(suppressed.body.code,'AUDIENCE_RECIPIENT_RESTRICTED');
+ const rolled=await h.request('admin','POST','/api/communications/future-revisions/adoption',{...base,expectedVersion:1,commandId:randomUUID(),operation:'rollback',confirm:'ROLL BACK UNRELEASED ADOPTION'});assert.equal(rolled.status,200,JSON.stringify(rolled.body));assert.equal(rolled.body.state,'rolled_back');
+ assert.deepEqual(await one('SELECT to_jsonb(e) AS value FROM sequence_enrollments e WHERE id=$1',[history.id]),before);
+ assert.equal((await one('SELECT lifecycle_state FROM sfp_campaign_package_versions WHERE id=$1',[version])).lifecycle_state,'current');
+ assert.equal(Number((await one('SELECT count(*) n FROM outbound_send_log WHERE sequence_id=$1',[future.sequenceId])).n),0);
+ assert.equal(Number((await one('SELECT count(*) n FROM sequence_enrollments WHERE sequence_id=$1',[future.sequenceId])).n),0);
+ console.log('PASS LB-UX-26/51 / AC07 exact campaign: real HTTP save/review/adopt/replay/prepare/refusal/late suppression/rollback; original active v1 unchanged; no membership substitution or provider attempt; foreign principal denied. Positive cold dispatch remains held by ordinary gates.');
+}

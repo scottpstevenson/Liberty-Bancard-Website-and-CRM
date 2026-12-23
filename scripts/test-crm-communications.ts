@@ -209,6 +209,7 @@ try{
  await pool.query(readFileSync(new URL('../migrations/0421_campaign_future_revisions.sql',import.meta.url),'utf8'));
  await pool.query(readFileSync(new URL('../migrations/0424_future_revision_review.sql',import.meta.url),'utf8'));
  await pool.query(readFileSync(new URL('../migrations/0427_reviewed_exact_audience.sql',import.meta.url),'utf8'));
+ await pool.query(readFileSync(new URL('../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));
  process.env.DATABASE_URL=`postgresql:///postgres?host=${encodeURIComponent(dir)}&user=${encodeURIComponent(process.env.USER??'matt')}`;
  const runtime=await import('../server/db');
  try{
@@ -449,6 +450,22 @@ try{
     await tx.update(schema.campaignPreviews).set({eligibleCount:1}).where(equal(schema.campaignPreviews.id,preview.id));
     const reviewed=await reviewFutureRevision(actor,review,tx);
     assert.equal(reviewed.audienceSize,1);assert.equal(reviewed.releaseEligible,false);
+    const {commandFutureAdoption}=await import('../server/services/communications/future-adoption');
+    const adopt={revisionId:rehearsal.revisionId,expectedContentHash:String(pkg.content_hash),expectedVersion:0,commandId:randomUUID(),operation:'adopt',confirm:'ADOPT EXACT AUDIENCE HELD'};
+    const adopted=await commandFutureAdoption(actor,adopt,tx);
+    assert.equal(adopted.state,'adopted_held');assert.equal(adopted.releaseEligible,false);
+    assert.equal((await commandFutureAdoption(actor,adopt,tx)).replayed,true);
+    await assert.rejects(()=>commandFutureAdoption(actor,{...adopt,commandId:randomUUID(),expectedVersion:8},tx),/ADOPTION_VERSION_CONFLICT/);
+    const eligible=()=>tx.execute(sql`SELECT crm_future_package_admitted(${rehearsal.packageVersionId}::uuid,${contactId},0,${hashEmailToken('exact-audience@example.invalid')!}) AS allowed`);
+    assert.equal((await eligible()).rows[0].allowed,true);
+    const rollback={...adopt,expectedVersion:1,commandId:randomUUID(),operation:'rollback',confirm:'ROLL BACK UNRELEASED ADOPTION'};
+    await tx.execute(sql`SAVEPOINT qa_adoption_history`);
+    await tx.execute(sql`INSERT INTO sequence_enrollments(sequence_id,status,current_step,contact_id,metadata) VALUES(${rehearsal.sequenceId},'active',0,${contactId},' {"canonicalRelease":{"releaseId":"retained-fixture"}}'::jsonb)`);
+    await assert.rejects(()=>commandFutureAdoption(actor,rollback,tx),/RELEASE_OR_DISPATCH_HISTORY/);
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT qa_adoption_history`);
+    assert.equal((await commandFutureAdoption(actor,rollback,tx)).state,'rolled_back');
+    assert.equal((await eligible()).rows[0].allowed,false);
+
     assert.equal((await readFutureRevisions(actor,'sfp.restaurant.v1',tx)).find(r=>r.id===rehearsal.revisionId).reviewCurrent,true);
     await tx.execute(sql`SAVEPOINT qa_suppression`);
     await tx.update(schema.consentSubjectChannelStates).set({permissionState:'withdrawn'}).where(equal(schema.consentSubjectChannelStates.subjectId,subject.id));

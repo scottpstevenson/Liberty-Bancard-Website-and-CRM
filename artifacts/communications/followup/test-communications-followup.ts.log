@@ -1,11 +1,11 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_5b29d4fee84b76f519d15501c5ffdf5e_http_fixture_25b4779905514ce9b00e7f54eb540f7c_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_6bfb03e78722435196a434061948de7f
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_3f9c0ac7d8b2a4fd05664c4806863299_http_fixture_2b287b19155c4c02914e328a9972f338_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_14cb4b527c0d43b8a2cd862663c36c11
 [CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
 [CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
-(node:59090) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:65249) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: 'bc4d662d-13fb-439f-8bc1-dd2c7a4a4176',
+  correlationId: 'ed8816d0-b144-4c5b-85c2-69de8dd1c8b6',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -14,5 +14,49 @@ Operational diagnostic {
   status: 0
 }
 PASS AC03 / LB-UX-48,52: native metadata scan retains pagination on outage, resumes, captures historical receipts, catches concurrent arrival from pre-scan history anchor; readiness held until incremental catch-up; foreign principal denied.
+{"event":"db:transaction_query","connectionId":"1932898b-7c4b-4d2e-aafb-120bf8cffbc0","backendId":65340,"backendIdSource":"protocol","protocolBackendId":65340,"checkoutId":"cef13f31-1fd8-4d74-a980-3a588c56f60c","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"8a55a6924d582ab3","queryKind":"query","executionMs":0.5227910000003249,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:27:10.699Z"}
+{"event":"db:connection_release","connectionId":"1932898b-7c4b-4d2e-aafb-120bf8cffbc0","backendId":65340,"backendIdSource":"protocol","protocolBackendId":65340,"checkoutId":"cef13f31-1fd8-4d74-a980-3a588c56f60c","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.021375000000261934,"executionMs":0.5227910000003249,"checkoutDurationMs":0.8977500000000873,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"8a55a6924d582ab3","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:27:10.699Z"}
+[CommEvents] Failed to record communication event (direction=outbound channel=email): Failed query: insert into "communication_events" ("id", "contact_id", "deal_id", "receipt_key", "direction", "channel", "provider", "subject", "body", "status", "intent_classification", "intent_confidence", "automation_stopped", "automation_stop_reason", "sent_by", "sequence_id", "sequence_step_id", "external_message_id", "ghl_message_id", "metadata", "created_at", "updated_at") values (default, $1, default, $2, $3, $4, $5, $6, default, $7, default, default, default, default, default, default, default, $8, default, $9, $10, $11) on conflict ("receipt_key") do update set "receipt_key" = $12 returning "id"
+params: 1,682adb52ec592d967df1df3c0391a8b4616cfe48c77e298dc8c0d201c9aae8d1,outbound,email,gmail,Same subject,pending,native-pending,{"providerAccountId":"scott@libertybancard.com","nativeAccountId":"scott@libertybancard.com","nativeMessageId":"native-pending","nativeThreadId":"native-thread"},2026-12-23T18:27:10.698Z,2026-12-23T18:27:10.698Z,682adb52ec592d967df1df3c0391a8b4616cfe48c77e298dc8c0d201c9aae8d1
+{"event":"db:transaction_query","connectionId":"8ff5718e-7543-4eb4-bc71-fd36a0b46bfe","backendId":65341,"backendIdSource":"protocol","protocolBackendId":65341,"checkoutId":"63852137-a697-4508-bf71-f299fbec5d67","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"8a55a6924d582ab3","queryKind":"query","executionMs":0.5293750000000728,"sqlState":"23514","transactionOpen":false,"failure":{"causes":[{"sqlState":"23514","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:27:10.716Z"}
+{"event":"db:connection_release","connectionId":"8ff5718e-7543-4eb4-bc71-fd36a0b46bfe","backendId":65341,"backendIdSource":"protocol","protocolBackendId":65341,"checkoutId":"63852137-a697-4508-bf71-f299fbec5d67","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.02312499999970896,"executionMs":0.5293750000000728,"checkoutDurationMs":0.7496660000006159,"transactionOpen":false,"sqlState":"23514","lastQuery":{"queryHash":"8a55a6924d582ab3","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:27:10.716Z"}
+[CommEvents] Failed to record communication event (direction=outbound channel=email): Failed query: insert into "communication_events" ("id", "contact_id", "deal_id", "receipt_key", "direction", "channel", "provider", "subject", "body", "status", "intent_classification", "intent_confidence", "automation_stopped", "automation_stop_reason", "sent_by", "sequence_id", "sequence_step_id", "external_message_id", "ghl_message_id", "metadata", "created_at", "updated_at") values (default, $1, default, $2, $3, $4, $5, $6, default, $7, default, default, default, default, default, default, default, $8, default, $9, $10, $11) on conflict ("receipt_key") do update set "receipt_key" = $12 returning "id"
+params: 1,5189f3cd64c09a42d4608dddf9e6dd6d0e41f95c9465e6accdeb4d406afeb89c,outbound,email,gmail,Same subject,unsent,native-unsent,{"providerAccountId":"scott@libertybancard.com","nativeAccountId":"scott@libertybancard.com","nativeMessageId":"native-unsent","nativeThreadId":"native-thread"},2026-12-23T18:27:10.715Z,2026-12-23T18:27:10.715Z,5189f3cd64c09a42d4608dddf9e6dd6d0e41f95c9465e6accdeb4d406afeb89c
+PASS QA LB-UX-12 regression: same-thread failed, pending and unsent outbound events each preserve the inbound last reply and Needs reply under actual native HTTP filtering.
+PASS QA LB-UX-12 positive control: sent same-thread outbound becomes the last observed reply and clears Needs reply.
 PASS AC01 / LB-UX-12: actual Gmail list returns one exact linked native work result, preserves distinct same-subject unlinked message and pagination; two observations retain one canonical event; concurrent HTTP escalation creates one domain task; foreign role denied.
+[SFP Mailforge IMAP] Read completed {
+  status: 'polled',
+  scanned: 1,
+  replies: 0,
+  bounces: 0,
+  duplicates: 0,
+  unmatched: 0
+}
+[SFP Mailforge IMAP] Read failed. Sales sends require a successful poll.
+[SFP Mailforge IMAP] Read completed {
+  status: 'polled',
+  scanned: 1,
+  replies: 0,
+  bounces: 0,
+  duplicates: 0,
+  unmatched: 0
+}
+[SFP Mailforge IMAP] Read completed {
+  status: 'polled',
+  scanned: 2,
+  replies: 0,
+  bounces: 0,
+  duplicates: 0,
+  unmatched: 0
+}
+PASS AC03 / LB-UX-48,52 Sales: actual poll owner retains unmatched metadata before cursor, outage preserves UID, restart reads only next UID, replay is stable, UIDVALIDITY reset retains separate native IDs; actual list applies unread/work/company filters without sender inference. Recovery remains the native 14-day window.
+PASS AC03 GHL: real receipt claim, transactional canonical step, failed acknowledgement, new claim and step replay retain one canonical event; stale claim cannot settle, durable applied replay is a duplicate. Signature transport is outside this probe.
+PASS LB-UX-26/51 / AC07 exact campaign: real HTTP save/review/adopt/replay/prepare/refusal/late suppression/rollback; original active v1 unchanged; no membership substitution or provider attempt; foreign principal denied. Positive cold dispatch remains held by ordinary gates.
+PASS LB-UX-16: real frozen warm-lane read policy observes one eligible and one newly suppressed member; zero receipt, provider-observation or counter writes.
+[Independent warm process restart probe] disposable database confirmed: test_crm_qa_14cb4b527c0d43b8a2cd862663c36c11
+(node:65348) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS AC08 separate-process restart retained uncertain attempt; zero fake transport calls
+PASS AC07/08 warm owner: durable local provider enforces pause and pending receipt, rechecks suppression, persists acceptance before response loss; separate process makes zero retries; reopened Sent ledger settles once and advances once. Cold campaign positive dispatch remains governed by CR06 and is not bypassed.
 PASS zero external network attempts

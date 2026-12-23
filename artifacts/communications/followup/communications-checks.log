@@ -1,0 +1,31 @@
+PASS Native keys preserve provider, mailbox and thread identity
+PASS Visibility requires record AND mailbox AND current grant on every surface
+PASS Workflow enabled is independent from credential and heartbeat evidence
+PASS Two attempts, one recipient, late bounce/reply keep a single exact population
+PASS Upkeep refuses stale versions, protected fields, foreign owners and loops
+PASS Failed/denied/partial reads never render successful-empty, including stale cache
+PASS LB-UX-12 source/work filter contract preserves source IDs and exact assigned/unassigned/team/company scope
+PASS verified receipt commits once and divergent replay conflicts
+PASS effect rollback, restart, exact local replay and checkpoint CAS
+PASS local command receipts, payload conflict and revocation before replay
+PASS identity ambiguity and uncertain-send review; bounded failures retain dead letter and local-only replay
+PASS upkeep dry-run/apply/replay/pause/undo; newer local touch and opt-out preserved
+(node:65758) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS future v2 creates draft/paused paired content; v1 steps and active enrollment unchanged; retries fenced
+PASS future content approval binds stored setup/version/real audience preview; drift blocks approval; launch remains unapproved
+PASS sequence accepted-attempt census covers real email transports without inferring eligibility
+PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct
+PASS native Gmail/canonical writer transaction links durable recovery; GHL rollback and real local projector retain repair work
+PASS real site-chat storage and public form writes retain native links without copying bodies or treating internal intake as customer messages
+PASS native checkpoint mirror rolls back with source transaction and preserves local pause
+PASS real task authority creates one review task; current field conflict resolves once; older source and foreign mailbox remain denied
+PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership
+PASS LB-UX-16 live membership census: per-sequence holds, ready/delayed/unknown/paused, stale-marker exclusion and bounded read coverage; local rows rolled back
+{"event":"db:transaction_query","connectionId":"60a30ebd-864c-47b2-9aad-beb8eb527f48","backendId":65818,"backendIdSource":"protocol","protocolBackendId":65818,"checkoutId":"bfff6aea-8cc3-4c21-a73c-bc0d3e240e9f","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"f640006fd4d97658","queryKind":"query","executionMs":0.5881250000002183,"sqlState":"P0001","transactionOpen":true,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":1,"idle":0,"waiting":0},"ts":"2026-12-23T18:28:39.870Z"}
+PASS LB-UX-26/51 exact-recipient future approval, late suppression, immutable members and complete local rollback; release remains off
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+Task 1721 mixed-source pagination regression passed
+PASS zero outbound provider calls
+25 focused communication checks passed
