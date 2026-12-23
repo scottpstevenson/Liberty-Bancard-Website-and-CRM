@@ -3059,6 +3059,27 @@
       "when": 1800400330047,
       "tag": "0438_partner_summary_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1800400330048,
+      "tag": "0424_future_revision_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1800400330049,
+      "tag": "0425_native_projection_completion",
+      "breakpoints": true
+    },
+    {
+      "idx": 439,
+      "version": "7",
+      "when": 1800400330050,
+      "tag": "0426_first_party_recovery",
+      "breakpoints": true
     }
   ]
 }
