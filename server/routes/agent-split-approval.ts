@@ -1,3 +1,4 @@
+import {sanitizeAuditPayload} from "../services/audit-sanitizer";
 import type {Express} from 'express';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -25,7 +26,7 @@ export function registerAgentSplitApprovalRoutes(app:Express){
    if(before.commission_split_percent===body.data.proposedPercent)throw new SplitError('Choose a different split.',409);
    const requestId=randomUUID();
    await tx.execute(sql`INSERT INTO agent_split_approvals(id,agent_id,expected_updated_at,old_percent,proposed_percent,requested_by,requester_version) VALUES(${requestId},${id.data},(SELECT updated_at FROM agents WHERE id=${id.data}),${before.commission_split_percent},${body.data.proposedPercent},${actor},${principal.account_version})`);
-   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,after_state) VALUES(${actor},'agent.split.request','agent',${id.data},${JSON.stringify({requestId,oldPercent:before.commission_split_percent,proposedPercent:body.data.proposedPercent})}::jsonb)`);
+   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,after_state) VALUES(${actor},'agent.split.request','agent',${id.data},${JSON.stringify(sanitizeAuditPayload({requestId,oldPercent:before.commission_split_percent,proposedPercent:body.data.proposedPercent}))}::jsonb)`);
    return {id:requestId};
   });res.status(201).json(result);}catch(e){if(e instanceof SplitError)return res.status(e.status).json({message:e.message});serverError(res,e)}
  });
@@ -50,7 +51,7 @@ export function registerAgentSplitApprovalRoutes(app:Express){
    await tx.execute(sql`UPDATE agent_split_approvals SET approved_by=${actor},approved_at=now() WHERE id=${requestId.data}`);
    await tx.execute(sql`SELECT set_config('crm.agent_split_approval',${requestId.data},true)`);
    await tx.execute(sql`UPDATE agents SET commission_split_percent=${request.proposed_percent},updated_at=greatest(clock_timestamp(),coalesce(updated_at,clock_timestamp())+interval '1 millisecond') WHERE id=${id.data}`);
-   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,before_state,after_state) VALUES(${actor},'agent.split.approve','agent',${id.data},${JSON.stringify({commissionSplitPercent:request.old_percent})}::jsonb,${JSON.stringify({commissionSplitPercent:request.proposed_percent,requestId:requestId.data,requestedBy:request.requested_by})}::jsonb)`);
+   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,before_state,after_state) VALUES(${actor},'agent.split.approve','agent',${id.data},${JSON.stringify(sanitizeAuditPayload({commissionSplitPercent:request.old_percent}))}::jsonb,${JSON.stringify(sanitizeAuditPayload({commissionSplitPercent:request.proposed_percent,requestId:requestId.data,requestedBy:request.requested_by}))}::jsonb)`);
   });res.json({approved:true});}catch(e){if(e instanceof SplitError)return res.status(e.status).json({message:e.message});serverError(res,e)}
  });
 }
