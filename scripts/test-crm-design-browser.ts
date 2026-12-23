@@ -84,7 +84,7 @@ try{
   await browser.navigate(target);await browser.waitFor(ready);
   for(const mode of ['headers','body'] as const){
    coldDelay=mode;const started=Date.now(),requestStart=browser.requests.length;await browser.navigate(target);await browser.waitFor(new RegExp("Source: "+source));await browser.waitFor(/Failed to load data/);
-   const elapsed=Date.now()-started;assert.ok(elapsed>=9000&&elapsed<16000);if(coldOnly)assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'Unavailable');else assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=card-total-entities]")'),false);
+   const elapsed=Date.now()-started;const minimum=deliveryOnly?7500:9000;assert.ok(elapsed>=minimum&&elapsed<16000,`${source} ${mode} navigation-to-failure ${elapsed}ms; minimum ${minimum}ms`);if(coldOnly)assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'Unavailable');else assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=card-total-entities]")'),false);
    const currentRead=()=>browser!.requests.slice(requestStart).find(r=>r.url.startsWith(readPath+'?')||r.url===readPath);
    for(let n=0;n<40&&!currentRead()?.failed;n++)await new Promise(r=>setTimeout(r,25));
    assert.equal(currentRead()?.failed,'net::ERR_ABORTED','native fetch/body read is aborted, not just hidden behind a watchdog');if(mode==='body')assert.equal(currentRead()?.status,200,'headers arrived before the JSON body stalled');assert.equal(coldReadTrace.at(-1)?.headersSent,mode==='body');await browser.screenshot('cold-'+mode+'-timeout');

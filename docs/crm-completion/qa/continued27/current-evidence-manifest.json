@@ -1,10 +1,10 @@
 {
-  "application": "5e2c27d3709eac9bcc83c7c40a099ed3456996dd",
-  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero.",
+  "application": "be687e215bb5c35197292849a9747155e439c607",
+  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero. Latest be687e2 includes independently rerun operations,communications,read-budget,Q01\u2013Q11,native/full Sales recovery,49 canonical checks and focused actual ColdLeads/Delivery browser. The coarse design-tail cold sample had completed before sampling and is not used as a timeout assertion. The stronger refresh check in that helper is not yet rerun; focused real header/body fixtures supply the accepted timeout evidence. Delivery QA minimum corrected from9s to7.5s for its existing8s budget; earlier failure preserved.",
   "files": [
     {
       "path": "communications-current.log",
-      "sha256": "5fb9fb7663c8f2a36529f93ac309edf7fb0e47bba269d79596fff899e38ce27f"
+      "sha256": "3fc560557415721681ff930956fd2f64eeae7c0eab7fd63c4cc9a450294de76c"
     },
     {
       "path": "records-completion.log",
@@ -24,19 +24,52 @@
     },
     {
       "path": "design-tail/result.json",
-      "sha256": "4e96847e2ad36777f9c70ddff883421cabe184b098cf22de95ca6ab023e32c11"
+      "sha256": "d64b4890d93a60bac56c5e8966c24c0bea53d6404be177198e40135d5e2d30fe"
     },
     {
       "path": "recovery/test-communications-followup.ts.log",
-      "sha256": "6759dec7bbaa26f371d2d9682f5d0201f38c279c6dc24a721e9a6a2aa8bb221a"
+      "sha256": "a3390eebdba7af841f36f6fa43af62d86c6d40ede94257cd0d5def8fe5c21467"
     },
     {
       "path": "rollback-current.json",
-      "sha256": "bbd7f68dd32b42fdabf9c4bb4e77b31f19ef8a548a5cb594b5c67f12dc5717c9"
+      "sha256": "42b75641767c313b9d1a1a3d9fbbb09ea3668991fc66855866c5cc1825208015"
     },
     {
       "path": "journeys.json",
       "sha256": "17d93346159ee055b9caec24c4d3b73d55865bf9e829ba9602eda0e0cc55454b"
+    },
+    {
+      "path": "cold-audience-result.json",
+      "sha256": "2cd672e4ba7abe99e63fca07635a2b0e9c38726111fd894d33c8a905512592c6"
+    },
+    {
+      "path": "delivery-result.json",
+      "sha256": "23b894d0f46ec23a09abd847c56f22a23d59e96802a4016a7a26f06af99630f2"
+    },
+    {
+      "path": "cold-audience-current.log",
+      "sha256": "3bf9db137fba84f1581d3e08be7cfb09b1e6ebe0465b6281649220396223e26b"
+    },
+    {
+      "path": "delivery-current.log",
+      "sha256": "011992fdf1e20a18eab6a97e33c7009efe611637c0e1b814beb2f1f95f4f83d4"
+    },
+    {
+      "path": "delivery-bound-before.log",
+      "sha256": "e9c49f8bd38e32e691b1d9e1fb0007786754b2726804e8434bbcabc9d0993bde"
+    },
+    {
+      "path": "operations-current.log",
+      "sha256": "13ceabce49c9468b85f17d8f06c1e088a577f6a6c619651531abafa57e09008b"
+    },
+    {
+      "path": "read-budget.log",
+      "sha256": "724e6b66ac3c443a63c761836d675f5151a852fc09d4a95fc9796eb269fefb37"
+    },
+    {
+      "path": "canonical/test-canonical-release-authority.ts.log",
+      "sha256": "7379be6a08a8028d23ecfeb7714616f7800c32d3e970e4f9a3ab2ac973ba4fdd"
     }
-  ]
+  ],
+  "underlying_combined_application": "8292999"
 }

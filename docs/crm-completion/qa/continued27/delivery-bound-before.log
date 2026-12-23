@@ -1,0 +1,62 @@
+[migrate] Starting migration runner...
+[DB Migrate] Applied canonical 0109_fearless_starhawk snapshot to empty database.
+[DB Migrate] Completed fresh 0109 snapshot with 0076_outbound_launch_foundation.
+[DB Migrate] Completed fresh 0109_fearless_starhawk with 0106_deferred_ghl_enrollments.
+[DB Migrate] Baselined 109 pre-existing migration(s) — only new migrations will be applied.
+[DB Migrate] All Drizzle journal migrations up to date.
+[DB Migrate] Phase 3 preconditions verified (0 conflicts, 0 legacy rows). Applying 0054_sla_task_stalling_unique_index...
+[DB Migrate] Phase 3 index 'tasks_sla_stalling_active_unique' applied successfully. SLA worker will use conflict-safe ON CONFLICT path.
+[DB Migrate] Test schema complete; optional Knowledge content/embedding bootstrap not invoked.
+[migrate] Done.
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_a1d6284b83e774ac805d10d59046711b_http_fixture_ef4e944e55d94431a2684ba3481d7cad_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_design_f2d2cfac8b7f4742943952256fce1c58
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+(node:76193) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '865005fd-e416-42a2-b57a-dbcc2cc0583d',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":17,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":6,"idle":4,"waiting":8},"poolAtRelease":{"total":16,"idle":7,"waiting":0},"ts":"2026-12-23T18:48:59.377Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":20,"checkoutDurationMs":null,"fingerprintSql":"sha256:33b1be50aea7a9a7","poolAtAcquire":{"total":6,"idle":4,"waiting":6},"poolAtRelease":{"total":16,"idle":8,"waiting":0},"ts":"2026-12-23T18:48:59.380Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":20,"checkoutDurationMs":null,"fingerprintSql":"sha256:799d1751a52c2dbe","poolAtAcquire":{"total":6,"idle":4,"waiting":5},"poolAtRelease":{"total":16,"idle":9,"waiting":0},"ts":"2026-12-23T18:48:59.380Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":22,"checkoutDurationMs":null,"fingerprintSql":"sha256:799d1751a52c2dbe","poolAtAcquire":{"total":6,"idle":4,"waiting":7},"poolAtRelease":{"total":16,"idle":9,"waiting":0},"ts":"2026-12-23T18:48:59.382Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":23,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":6,"idle":4,"waiting":10},"poolAtRelease":{"total":16,"idle":9,"waiting":0},"ts":"2026-12-23T18:48:59.383Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":24,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":6,"idle":4,"waiting":9},"poolAtRelease":{"total":16,"idle":10,"waiting":0},"ts":"2026-12-23T18:48:59.384Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":26,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":6,"idle":4,"waiting":11},"poolAtRelease":{"total":16,"idle":11,"waiting":0},"ts":"2026-12-23T18:48:59.386Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":26,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":6,"idle":4,"waiting":12},"poolAtRelease":{"total":16,"idle":12,"waiting":0},"ts":"2026-12-23T18:48:59.386Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":44,"checkoutDurationMs":null,"fingerprintSql":"sha256:14c7f31c8ea31dc1","poolAtAcquire":{"total":6,"idle":4,"waiting":13},"poolAtRelease":{"total":16,"idle":14,"waiting":0},"ts":"2026-12-23T18:48:59.404Z"}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+
+  assert.ok(elapsed>=9000&&elapsed<16000)
+
+    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/test-crm-design-browser.ts:87:44) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v22.23.2
+/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/run-crm-design-local.ts:16
+ if(code)throw new Error(script+' failed: '+code);
+               ^
+
+Error: scripts/test-crm-design-browser.ts failed: 1
+    at run (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/run-crm-design-local.ts:16:16)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/run-crm-design-local.ts:32:2)
+
+Node.js v22.23.2
