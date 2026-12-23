@@ -1758,8 +1758,9 @@ function PipelineWorkspace() {
   // Linked facts are supplied by the authorized deal reader. Picker search has
   // its own scoped/paged read; page one is never a linked-contact inventory.
   const contacts=useMemo(()=>[...new Map((deals??[]).filter(deal=>deal.contactId!=null).map(deal=>{
-    const facts=deal as Deal&{contactName?:string;contactVertical?:string;contactEmployeeCount?:number;contactLeadSource?:string};
+    const facts=deal as Deal&{contactName?:string;companyName?:string|null;contactEmail?:string|null;contactPhone?:string|null;contactVertical?:string;contactEmployeeCount?:number;contactLeadSource?:string};
     return [deal.contactId,{id:deal.contactId,firstName:facts.contactName??"",lastName:"",
+      companyName:facts.companyName??null,email:facts.contactEmail??null,phone:facts.contactPhone??null,
       vertical:facts.contactVertical,employeeCount:facts.contactEmployeeCount,leadSource:facts.contactLeadSource} as Contact] as const;
   })).values()],[deals]);
 
@@ -3308,7 +3309,7 @@ function PipelineWorkspace() {
                             data-testid="text-detail-contact"
                             onClick={e => { e.preventDefault(); navigatePipeline(`/dashboard/contacts/${selectedDeal.contactId}`); }}
                           >
-                            {detailPrimary}
+                            {detailContact?.firstName?.trim() || detailPrimary}
                           </a>
                         ) : (
                           <div className="font-medium" data-testid="text-detail-contact">{detailPrimary}</div>
