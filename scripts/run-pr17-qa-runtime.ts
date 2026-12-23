@@ -9,7 +9,7 @@ import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from './local-rehe
 import {launchSfp2060DisposableRedis} from './sfp2060-disposable-redis';
 const requested=process.env.PR17_QA_OUTPUT;
 const testCase=process.argv.find(value=>value.startsWith('--case='))?.slice(7)??'reporting';
-const script=({reporting:'scripts/test-pr17-reporting-runtime.ts',mcp:'scripts/qa/test-mcp-http.ts',timeline:'scripts/qa/test-timeline-work.ts'} as Record<string,string>)[testCase];
+const script=({reporting:'scripts/test-pr17-reporting-runtime.ts',mcp:'scripts/qa/test-mcp-http.ts',timeline:'scripts/qa/test-timeline-work.ts',teams:'scripts/qa/test-pr17-team-views.ts',people:'scripts/qa/test-pr17-people-facts.ts',large:'scripts/qa/test-large-review.ts'} as Record<string,string>)[testCase];
 if(!script)throw Error('Unknown focused PR17 QA case');
 if(!requested||!path.isAbsolute(requested)||!path.relative(process.cwd(),requested).startsWith('..'))throw Error('Set PR17_QA_OUTPUT to a task-owned directory outside the repository');
 const output=path.resolve(requested);mkdirSync(output,{recursive:true});
