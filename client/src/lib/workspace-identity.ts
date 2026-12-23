@@ -64,7 +64,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue Dashboard",forecasting:"Forecasting","terminal-roi":"Terminal ROI"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
-    tabs: { movement: "Company movement", overview: "Overview", growth: "Growth Metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
+    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth Metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
   },
   "/dashboard/my-earnings": { page: "My Earnings" },
   "/dashboard/admin-hub": {
