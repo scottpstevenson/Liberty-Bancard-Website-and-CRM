@@ -1,3 +1,4 @@
+import {metricContract} from '../../shared/metric-contract';
 import {sql} from 'drizzle-orm';
 import {db,pool} from '../db';
 import {taskReadPredicate} from './task-read-authority';
@@ -22,7 +23,8 @@ export async function readHomeTaskPriorities(actor:WorkActor,asOf=new Date()){
   ) SELECT count(*)::int AS "totalOpen",count(*) FILTER(WHERE overdue)::int AS "overdueCount",
    coalesce((SELECT jsonb_agg(row_to_json(top)) FROM (SELECT id,title,company,"contactId","dueDate",priority,overdue FROM visible
     ORDER BY overdue DESC,severity DESC,due_sort ASC NULLS LAST,id LIMIT 5) top),'[]'::jsonb) AS items FROM visible`)).rows[0];
-  return {...result,items:result.items,asOf:asOf.toISOString(),scope:'Assigned to me; open authorized production tasks. Overdue first, then priority and deadline.'};
+  const metric=(overdue:boolean)=>metricContract({name:overdue?'My overdue tasks':'My open tasks',object:'task',inclusion:['Currently authorized production tasks assigned to the signed-in account','Open or in-progress authority state',...(overdue?['Recorded due_date precedes the observation instant']:[])],exclusion:['Trashed tasks','Unavailable linked records','Completed or cancelled work','Other assignees'],ownerScope:'assigned to me',eventDate:overdue?'due_date':'current authority state',timezone:'America/New_York',source:['tasks','contacts','deals'],asOf:asOf.toISOString(),from:null,until:null,snapshot:'single_statement',filters:{taskState:'open',taskOwner:'mine',...(overdue?{due:'overdue'}:{})},drilldown:'/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine'+(overdue?'&due=overdue':''),availability:'observed',sampleSize:Number(overdue?result.overdueCount:result.totalOpen)});
+  return {...result,metrics:{open:metric(false),overdue:metric(true)},items:result.items,asOf:asOf.toISOString(),scope:'Assigned to me; open authorized production tasks. Overdue first, then priority and deadline.'};
  });
 }
 /** Each card uses the same production/role cohort as its destination, not a capped browser sample. */
@@ -34,11 +36,13 @@ export async function readHomeAttention(actor:WorkActor){
    WHERE crm_work_is_active('ticket',t.id) AND ((${visible}) OR (t.contact_id IS NULL AND ${management?'true':'false'}))
     AND coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed') AND t.sla_deadline<now()`,values);
   const queues:Array<{key:string;label:string;count:number;href:string}>=
-   [{key:'replies',label:'Service requests past their response SLA',count:replies.rows[0].total,href:'/dashboard/support-hub?tab=tickets&ticketState=open&ticketSla=breached'}];
+   [{key:'replies',label:'Open cases past their service deadline',count:replies.rows[0].total,href:'/dashboard/support-hub?tab=tickets&ticketState=open&ticketSla=breached'}];
   if(management){const intake=await listRecentIntakeTriage('forms',p.role==='admin','attention');
    queues.push({key:'intake',label:'Website requests needing attention',count:intake[0]?.queue_total??0,href:'/dashboard/intake?tab=forms&intakeQueue=attention'});}
   const ownership=await readOwnershipQueue(actor,'awaiting_manager');
   queues.push({key:'handoffs',label:'Unassigned work needing ownership review',count:ownership.total,href:'/dashboard/tasks-appointments?tab=tasks&ownershipQueue=awaiting_manager'});
-  return {queues,asOf:new Date().toISOString(),scope:'Authorized production queues across departments. Counts are independent; a request and its task can appear in different queues.'};
+  const asOf=new Date().toISOString();
+  const defined=queues.map(q=>({...q,contract:metricContract({name:q.label,object:q.key==='replies'?'ticket':q.key==='intake'?'website_request':'ownership_review',inclusion:q.key==='replies'?['Open authorized production cases or unlinked staff cases','Recorded sla_deadline precedes the observation instant; this is a case deadline, not a per-message reply timer']:q.key==='intake'?['Recorded website requests in the attention queue under current staff authority']:['Current authorized ownership requests awaiting manager review'],exclusion:q.key==='replies'?['Resolved or closed cases','Trashed cases','Missing recorded deadlines']:['Unavailable records','Rows outside this exact destination cohort'],ownerScope:management?'staff':'currently owned',eventDate:q.key==='replies'?'sla_deadline':'current queue state',timezone:'America/New_York',source:q.key==='replies'?['tickets','contacts']:q.key==='intake'?['inbound_requests','intake_operations']:['crm_work_ownership_reviews'],asOf,from:null,until:null,snapshot:'separate_statements',filters:q.key==='replies'?{ticketState:'open',ticketSla:'breached'}:q.key==='intake'?{intakeQueue:'attention'}:{ownershipQueue:'awaiting_manager'},drilldown:q.href,availability:'observed',sampleSize:q.count})}));
+  return {queues:defined,asOf,scope:'Authorized production queues across departments. Counts are independent; a request and its task can appear in different queues.'};
  });
 }

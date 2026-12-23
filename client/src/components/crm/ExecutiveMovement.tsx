@@ -5,7 +5,7 @@ import {useCrmQuery} from "@/hooks/use-crm-query";
 
 type MovementSummary={
   opening:number; closing:number; entered:unknown[]; exited:unknown[];
-  reconciles:boolean; asOf:string;
+  reconciles:boolean; asOf:string;coverageStart:string;
 };
 
 export function ExecutiveMovement(){
@@ -31,7 +31,7 @@ export function ExecutiveMovement(){
       !available?<p role="status">No completed period is available yet.</p>:
       !report?<p role="status">Checking movement…</p>:<>
         <p className="text-sm text-muted-foreground">{start>week?"Partial week · Capture began":"Seven days from"} {formatBusinessDateTime(from)} through {formatBusinessDateTime(end)}.</p>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <p className="text-xs text-muted-foreground">Recorded history starts {formatBusinessDateTime(report.coverageStart)}. Earlier history is unavailable.</p><details className="text-sm"><summary>What these numbers mean</summary><p>Opening and closing count authorized production sales opportunities at those exact instants. Entries and exits are recorded changes into or out of that same population, including creation and local archival. The report link keeps this period and pipeline.</p></details><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {Object.entries({Opening:report.opening,Entered:report.entered.length,Exited:report.exited.length,Closing:report.closing}).map(([title,value])=>
             <div key={title}><dt className="text-sm text-muted-foreground">{title}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd></div>)}
         </dl>

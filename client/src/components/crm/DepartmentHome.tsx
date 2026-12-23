@@ -1,3 +1,6 @@
+import {formatBusinessDateTime,BUSINESS_TIMEZONE} from '@shared/business-time';
+import type {MetricContract} from '@shared/metric-contract';
+import {MetricDefinition} from './MetricDefinition';
 import {FinanceExceptions} from "./FinanceExceptions";
 import {ExecutiveMovement} from "./ExecutiveMovement";
 import {HomeAttention} from "./HomeAttention";
@@ -31,12 +34,12 @@ export function DepartmentHome({role}:{role:string}){
   const [path,navigate]=useLocation();
   const current=["admin","manager"].includes(role)?department(search):"Sales";
   const now=new Date();
-  const hour=now.getHours();
+  const hour=Number(new Intl.DateTimeFormat('en-US',{hour:'numeric',hourCycle:'h23',timeZone:BUSINESS_TIMEZONE}).format(now));
   const greeting=hour<12?"Good morning":hour<18?"Good afternoon":"Good evening";
   return <div className="liberty-home-heading">
     <div className="flex items-center justify-between flex-wrap gap-3">
       <div><PageTitle data-testid="text-overview-greeting">{greeting}{user?.firstName?", "+user.firstName:""}</PageTitle>
-        <p className="mt-1 text-sm text-muted-foreground">{now.toLocaleDateString("en-US",{dateStyle:"full"})} · {current} workspace</p>
+        <p className="mt-1 text-sm text-muted-foreground">{now.toLocaleDateString("en-US",{dateStyle:"full",timeZone:BUSINESS_TIMEZONE})} · {current} workspace</p>
       </div>
       <div className="flex gap-2 items-center">
         {["admin","manager"].includes(role)&&<select className="h-11 rounded-md border bg-card px-3 text-sm" aria-label="Department" value={current}
@@ -71,13 +74,13 @@ function Upcoming(){
   if(upcoming.isError)return <button className="min-h-12 px-4 text-sm" onClick={()=>upcoming.refetch()}>Calendar unavailable · Retry</button>;
   if(upcoming.isLoading)return <p>Checking the sales calendar…</p>;
   if(!upcoming.data?.configured)return <p>Sales calendar disconnected</p>;
-  return events.length?events.map(item=><Link key={item.id} className="liberty-step" href={href}><CalendarDays size={16}/><span className="min-w-0 break-words">{item.contactName||item.title}<small>{new Date(item.startTime).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</small></span><ArrowUpRight size={16}/></Link>):<p>No sales appointments in the next seven days.</p>;
+  return events.length?events.map(item=><Link key={item.id} className="liberty-step" href={href}><CalendarDays size={16}/><span className="min-w-0 break-words">{item.contactName||item.title}<small>{new Date(item.startTime).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short",timeZone:BUSINESS_TIMEZONE})}</small></span><ArrowUpRight size={16}/></Link>):<p>No sales appointments in the next seven days.</p>;
 }
 export function PriorityWorkspace({role}:{role:string;stages?:Record<string,number>}){
   const search=useSearch();
   const current=["admin","manager"].includes(role)?department(search):"Sales";
   const links=libertyNavigation(role).flatMap(a=>a.items.map(item=>({...item,area:a.name})));
-  const work=useCrmQuery<{items:Priority[];totalOpen:number;overdueCount:number;asOf:string;scope:string}>({queryKey:["/api/home/priorities/summary"],refetchInterval:60000});
+  const work=useCrmQuery<{items:Priority[];totalOpen:number;overdueCount:number;asOf:string;scope:string;metrics:{open:MetricContract;overdue:MetricContract}}>({queryKey:["/api/home/priorities/summary"],refetchInterval:60000});
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
       {current==="Executive"&&<ExecutiveMovement/>}
@@ -86,13 +89,13 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
-          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · {work.data.totalOpen} open · Showing up to 5, overdue first, then priority and deadline.</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
+          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link> · Showing up to 5, overdue first, then priority and deadline.</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
             <tbody>{work.data.items.map(row=><tr key={row.id}>
               <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority} priority</small>}</Link></td>
               <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}</td>
-              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?new Date(row.dueDate).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"No date"}</span></td>
+              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"No date"}</span></td>
             </tr>)}</tbody></table></div></div>}
-      </section>
+      {work.data?.metrics&&<div className="space-y-2 p-4"><MetricDefinition contract={work.data.metrics.open}/><MetricDefinition contract={work.data.metrics.overdue}/></div>}</section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
       <section><header><h2>Up next</h2><Link href="/dashboard/tasks-appointments?tab=calendar">Calendar <CalendarDays size={15}/></Link></header>

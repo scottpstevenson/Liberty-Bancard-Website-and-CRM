@@ -9,6 +9,7 @@ const h=await stage3BHttpFixture(async app=>{
  (await import('../server/routes/lead-ops')).registerLeadOpsRoutes(app);
  (await import('../server/routes/tickets-tasks')).registerTicketsTasksRoutes(app);
  (await import('../server/routes/deals')).registerDealsRoutes(app);
+ (await import('../server/routes/records-workspace')).registerRecordsWorkspaceRoutes(app);
  (await import('../server/routes/crm-operations')).registerCrmOperationsRoutes(app);
 },undefined,{backgroundProfile:'off'});
 const sql=async(q:string,v:unknown[]=[]) =>(await h.pool.query(q,v)).rows;
@@ -76,6 +77,33 @@ try{
   const narrow=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:opening,to:new Date(Date.now()+1000).toISOString()}));assert.equal(narrow.status,200,JSON.stringify(narrow.body));assert.equal(narrow.body.closing,1);assert.ok(observed,'measure the actual transaction query result');assert.ok(maxRows<=3,'only latest opening state and in-period movements may be returned from PostgreSQL');
   const narrowRowsRead=maxRows;const broad=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:coverage,to:new Date(Date.now()+1000).toISOString()}));assert.equal(broad.status,409);assert.match(broad.body.message,/narrow|smaller|limit/i);
   console.log(JSON.stringify({case:27,trashRows:61,pageSize:20,firstPageQueries,historyRows:10052,narrowRowsRead}));
+ }
+ if(selected==='38'){
+  const company=(await sql(`INSERT INTO companies(legal_name,record_class) VALUES('Harbor View Studio','production') RETURNING id`))[0];
+  const c=(await sql(`INSERT INTO contacts(first_name,last_name,company_name,phone,assigned_to,record_class) VALUES('Lee','Morgan','Harbor View Studio','2025550198',$1,'production') RETURNING id`,[h.email('manager')]))[0];await sql('INSERT INTO contact_companies(company_id,contact_id) VALUES($1,$2)',[company.id,c.id]);
+  const won=(await sql(`INSERT INTO deals(name,company_id,contact_id,owner,pipeline,stage,record_class,closed_at) VALUES('Harbor View won opportunity',$1,$2,$3,'sales','Closed Won','production',now()) RETURNING id`,[company.id,c.id,h.email('manager')]))[0];
+  const directory=await h.request('manager','GET','/api/records/companies?q=Harbor%20View');assert.equal(directory.status,200,JSON.stringify(directory.body));assert.equal(directory.body.items[0].openOpportunities,0);
+  const pipeline=await h.request('manager','GET','/api/deals?pipeline=sales&wonLast30Days=true');assert.equal(pipeline.status,200);assert.equal(pipeline.body.data[0].id,won.id);assert.equal(pipeline.body.data[0].stage,'Closed Won');
+  await sql(`INSERT INTO deals(name,company_id,contact_id,owner,pipeline,stage,record_class) VALUES('Harbor View open opportunity',$1,$2,$3,'sales','New Lead','production')`,[company.id,c.id,h.email('manager')]);assert.equal((await h.request('manager','GET','/api/records/companies?q=Harbor%20View')).body.items[0].openOpportunities,1);
+ }
+ if(selected==='E'){
+  for(const role of ['agent','other']){
+   const c=(await sql(`INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Metric',$1,'2025550196',$2,'production') RETURNING id`,[role,h.email(role)]))[0];
+   const d=(await sql(`INSERT INTO deals(name,contact_id,owner,stage,pipeline,record_class) VALUES('Metric opportunity',$1,$2,'New Lead','sales','production') RETURNING id`,[c.id,h.email(role)]))[0];
+   await sql(`INSERT INTO tasks(title,contact_id,deal_id,assigned_to,canonical_assignee,due_date) VALUES('Metric owned followup',$1,$2,$3,$3,now()-interval '1 hour')`,[c.id,d.id,h.email(role)]);
+  }
+  const priorities=await h.request('agent','GET','/api/home/priorities/summary');assert.equal(priorities.status,200);assert.equal(priorities.body.totalOpen,1);assert.equal(priorities.body.metrics.open.filters.taskOwner,'mine');assert.match(priorities.body.metrics.overdue.drilldown,/due=overdue/);assert.equal(priorities.body.metrics.open.timezone,'America/New_York');
+  const attention=await h.request('manager','GET','/api/home/attention');assert.equal(attention.status,200);assert.ok(attention.body.queues.every((q:any)=>q.contract?.drilldown===q.href));assert.match(attention.body.queues.find((q:any)=>q.key==='replies').contract.inclusion.join(' '),/sla_deadline/);
+  const coverage=(await h.request('manager','GET','/api/department-reports/coverage')).body.coverageStart;
+  const definition={from:coverage,to:new Date(Date.now()+1000).toISOString(),timezone:'America/New_York',stage:'',pipeline:'sales',owner:''};
+  for(const role of ['admin','manager','agent','other']){
+   const headers={'X-Operations-Actor':h.userId(role),'X-Operations-Version':'1'};
+   const saved=await h.request(role,'POST','/api/department-reports/requests',{definition,cadence:'once'},true,headers);assert.equal(saved.status,201,JSON.stringify(saved.body));
+   const run=await h.request(role,'POST','/api/department-reports/requests/'+saved.body.id+'/run',{},true,headers);assert.equal(run.status,201,JSON.stringify(run.body));
+   const read=await h.request(role,'GET',run.body.summaryUrl);assert.equal(read.status,200);const expected=['admin','manager'].includes(role)?2:1;assert.equal(read.body.summary.closing,expected);assert.equal(read.body.summary.recordIds.length,expected);assert.equal(read.body.summary.coverageStart,coverage);
+   const csv=await h.originalFetch(h.base+run.body.downloadUrl,{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(csv.status,200);const text=await csv.text();assert.ok(text.includes('coverageStart'));assert.ok(text.includes(coverage));assert.equal(text.trim().split('\n').slice(2).length,expected);
+   const denied=role==='agent'?'other':'merchant';assert.equal((await h.request(denied,'GET',run.body.summaryUrl)).status,denied==='merchant'?403:404);
+  }
  }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}

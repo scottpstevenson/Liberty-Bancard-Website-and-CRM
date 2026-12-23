@@ -37,6 +37,6 @@ export function rebuildMovementReport(events:Movement[],query:DepartmentReportQu
  return {openingIds:[...opening].sort((a,b)=>a-b),closingIds:[...closing].sort((a,b)=>a-b),entered,exited,movements,
   opening:opening.size,closing:closing.size,net:entered.length-exited.length,reconciles:opening.size+entered.length-exited.length===closing.size};
 }
-export function reportPopulationCsv(report:{closingIds:number[];definition:unknown;asOf:string}){
- return '# '+JSON.stringify({definition:report.definition,asOf:report.asOf})+'\nDeal ID\n'+report.closingIds.join('\n')+'\n';
+export function reportPopulationCsv(report:{closingIds:number[];definition:unknown;asOf:string;coverageStart?:string}){
+ return '# '+JSON.stringify({definition:report.definition,asOf:report.asOf,coverageStart:report.coverageStart??null,historyBeforeCoverage:'unavailable'})+'\nDeal ID\n'+report.closingIds.join('\n')+'\n';
 }
