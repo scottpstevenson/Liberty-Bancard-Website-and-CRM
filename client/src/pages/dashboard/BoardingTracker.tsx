@@ -1,3 +1,4 @@
+import {SearchRecordSelection} from "@/components/crm/SearchRecordSelection";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -136,6 +137,7 @@ export default function BoardingTracker() {
         <PageHeader title="MID Registry" subtitle="Merchant IDs by deal. MIDs are masked; a closed MID is history, never live." />
         {switcher}
         {viewState.issues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
+        <SearchRecordSelection type="mid"/>
         <MidRegistryView status={midStatus} onStatusChange={setMidStatus} />
       </CrmPage>
     );

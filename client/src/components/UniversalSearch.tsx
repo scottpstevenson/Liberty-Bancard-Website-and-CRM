@@ -1,4 +1,5 @@
 import {companyOrigin} from "@/lib/company-return";
+import {actorIdentity} from "@/lib/queryClient";
 import { useState, useEffect, useRef } from "react"
 import { libertyNavigation } from "@/lib/liberty-navigation";
 import { useAuth } from "@/hooks/use-auth";
@@ -9,11 +10,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
+import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
 
 interface SearchResult {
   type: string;
-  id: number;
+  id: number|string;
   title: string;
   subtitle: string;
   href: string;
@@ -28,6 +29,9 @@ interface AdvancedResults {
 
 const typeIcons: Record<string, typeof Users> = {
   company: Building2,
+  location: MapPin,
+  conversation: MessageSquare,
+  mid: CreditCard,
   contact: Users,
   deal: TrendingUp,
   ticket: Ticket,
@@ -40,7 +44,9 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 export default function UniversalSearch() {
   const [, setLocation] = useLocation();
   const {user}=useAuth();
+  const searchActor=JSON.stringify([actorIdentity(user),user?.authEpoch]);
   const [query, setQuery] = useState("");
+  const [searchRefresh,setSearchRefresh]=useState(0);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
@@ -56,7 +62,7 @@ export default function UniversalSearch() {
   });
   const saveRecentSearch = (q: string) => {
     const trimmed = q.trim();
-    if (!trimmed || trimmed.length < 2) return;
+    if (!trimmed || trimmed.length < 2 || /^\d{8,}$/.test(trimmed)) return;
     setRecentSearches(prev => {
       const next = [trimmed, ...prev.filter(s => s !== trimmed)].slice(0, MAX_RECENT);
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
@@ -73,6 +79,7 @@ export default function UniversalSearch() {
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const advancedAbortRef=useRef<AbortController|null>(null);
   const listboxId = "search-results-listbox";
 
   const [dateFrom, setDateFrom] = useState("");
@@ -80,6 +87,12 @@ export default function UniversalSearch() {
   const [assignedTo, setAssignedTo] = useState("");
   const [tags, setTags] = useState("");
   const [entityType, setEntityType] = useState("all");
+
+  useEffect(()=>{
+    abortRef.current?.abort();advancedAbortRef.current?.abort();
+    setResults([]);setAdvancedResults(null);setIsOpen(false);setSelectedIndex(-1);setAdvancedLoading(false);
+    try{setRecentSearches(JSON.parse(localStorage.getItem(RECENT_KEY)||"[]"))}catch{setRecentSearches([])}
+  },[searchActor]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -93,6 +106,7 @@ export default function UniversalSearch() {
   }, []);
 
   useEffect(() => {
+    setResults([]);setIsOpen(false);setSelectedIndex(-1);setCoverageNote(null);setIsLoading(false);setSearchFailed(false);
     if (showAdvanced) return;
     if (!query.trim()) {
       setResults([]);
@@ -116,6 +130,7 @@ export default function UniversalSearch() {
         });
         if (!response.ok) throw new Error(`${response.status}: Search unavailable`);
         const data = await response.json();
+        if (controller.signal.aborted) return;
         setSearchFailed(false);
         setCoverageNote(typeof data.coverage?.note === "string" ? data.coverage.note : null);
         if (controller.signal.aborted) return;
@@ -133,16 +148,17 @@ export default function UniversalSearch() {
           setIsOpen(true);
         }
       } finally {
-        setIsLoading(false);
+        if(!controller.signal.aborted)setIsLoading(false);
       }
     }, 300);
 
     return () => {clearTimeout(timer);abortRef.current?.abort()};
-  }, [query, showAdvanced,user?.role]);
+  }, [query, showAdvanced,searchActor,searchRefresh]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        abortRef.current?.abort();setResults([]);setSelectedIndex(-1);
         setIsOpen(false);
         if (!showAdvanced) setShowAdvanced(false);
       }
@@ -153,23 +169,24 @@ export default function UniversalSearch() {
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Escape") {
+      abortRef.current?.abort();setResults([]);
       setIsOpen(false);
       setShowAdvanced(false);
       setSelectedIndex(-1);
       return;
     }
 
-    if (!isOpen || results.length === 0 || showAdvanced) return;
+    if (!isOpen || flatResults.length === 0 || showAdvanced) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, results.length - 1));
+      setSelectedIndex(prev => Math.min(prev + 1, flatResults.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIndex(prev => Math.max(prev - 1, -1));
     } else if (e.key === "Enter" && selectedIndex >= 0) {
       e.preventDefault();
-      const result = results[selectedIndex];
+      const result = flatResults[selectedIndex];
       handleResultClick(result.href);
     }
   }
@@ -186,6 +203,8 @@ export default function UniversalSearch() {
   }
 
   async function handleAdvancedSearch() {
+    advancedAbortRef.current?.abort();
+    const controller=new AbortController();advancedAbortRef.current=controller;
     setAdvancedLoading(true);
     try {
       const params = new URLSearchParams();
@@ -196,19 +215,20 @@ export default function UniversalSearch() {
       if (tags) params.set("tags", tags);
       if (entityType && entityType !== "all") params.set("entityType", entityType);
 
-      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include" });
+      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include",signal:controller.signal });
       if (res.ok) {
         const data = await res.json();
-        setAdvancedResults(data);
+        if(!controller.signal.aborted)setAdvancedResults(data);
       }
     } catch {
-      setAdvancedResults(null);
+      if(!controller.signal.aborted)setAdvancedResults(null);
     } finally {
-      setAdvancedLoading(false);
+      if(!controller.signal.aborted)setAdvancedLoading(false);
     }
   }
 
   function clearAdvanced() {
+    advancedAbortRef.current?.abort();setAdvancedLoading(false);
     setDateFrom("");
     setDateTo("");
     setAssignedTo("");
@@ -238,10 +258,10 @@ export default function UniversalSearch() {
     }
   }
 
-  // Shared labels are short-lived. Do not retain a revoked summary in an open result list.
+  // Every server record label is short-lived; discard on focus changes or expiry.
   useEffect(()=>{
-    if(!isOpen||!results.some(row=>row.type==="shared record"))return;
-    const expire=()=>{setResults(rows=>rows.filter(r=>r.type!=="shared record"));setSelectedIndex(-1)};
+    if(!isOpen||!results.some(row=>row.type!=="tool"))return;
+    const expire=()=>{abortRef.current?.abort();setResults(rows=>rows.filter(r=>r.type==="tool"));setSelectedIndex(-1);setIsLoading(false);setIsOpen(false)};
     const timer=window.setTimeout(expire,10000);
     document.addEventListener("visibilitychange",expire);
     window.addEventListener("focus",expire);
@@ -253,7 +273,7 @@ export default function UniversalSearch() {
     return acc;
   }, {});
 
-  const flatResults = results;
+  const flatResults = Object.values(grouped).flat();
 
   const totalAdvancedResults = advancedResults
     ? (advancedResults.contacts?.length || 0) + (advancedResults.deals?.length || 0) + (advancedResults.tickets?.length || 0) + (advancedResults.tasks?.length || 0)
@@ -276,11 +296,12 @@ export default function UniversalSearch() {
           <Input
             ref={inputRef}
             data-testid="input-universal-search"
-            placeholder="Search companies, people, tools…"
+            placeholder="Search records, conversations, MIDs…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onFocus={()=>{if(query.trim())setSearchRefresh(value=>value+1);else setIsOpen(true)}}
             className="pl-8 pr-14 min-w-0"
-            aria-label="Search companies, contacts and work"
+            aria-label="Search companies, contacts, locations, conversations, MIDs and work"
             aria-autocomplete="list"
             aria-controls={isOpen && !showAdvanced ? listboxId : undefined}
             aria-activedescendant={selectedIndex >= 0 ? `search-result-item-${selectedIndex}` : undefined}
@@ -482,7 +503,7 @@ export default function UniversalSearch() {
                 return Object.entries(grouped).map(([type, items]) => (
                   <div key={type}>
                     <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                      {type==="company"?"Companies":type+"s"}
+                      {type==="company"?"Companies":type==="mid"?"MIDs":type+"s"}
                     </div>
                     {items.map((item) => {
                       const currentIndex = globalIndex++;
