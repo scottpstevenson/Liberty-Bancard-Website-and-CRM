@@ -22,6 +22,8 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/admin")).registerAdminRoutes(app);
   (await import("../../server/routes/contacts")).registerContactsRoutes(app);
   (await import("../../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../../server/routes/portfolio")).registerPortfolioRoutes(app);
+  (await import("../../server/routes/documents")).registerDocumentsRoutes(app);
   (await import("../../server/routes/crm-directory")).registerDirectory(app);
   (await import("../../server/routes/campaigns")).registerCampaignsRoutes(app);
   (await import("../../server/routes/search")).registerSearchRoutes(app);
