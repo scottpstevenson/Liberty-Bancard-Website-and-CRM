@@ -89,7 +89,7 @@ function canMutateOwnedCampaignObject(req: Request, createdBy: string | null | u
 // so checking before the write is sufficient.
 async function currentPackageKeyFor(kind: "campaign" | "sequence", id: number, executor: Pick<typeof db, "execute"> = db): Promise<string | null> {
   const col = kind === "campaign" ? sql`campaign_id` : sql`sequence_id`;
-  const r: any = await executor.execute(sql`SELECT package_key FROM sfp_campaign_package_versions WHERE lifecycle_state='current' AND ${col}=${id} LIMIT 1`);
+  const r: any = await executor.execute(sql`SELECT package_key FROM sfp_campaign_package_versions WHERE (lifecycle_state='current' OR id IN (SELECT package_version_id FROM crm_campaign_future_revisions)) AND ${col}=${id} LIMIT 1`);
   return (r?.rows ?? r ?? [])[0]?.package_key ?? null;
 }
 async function refuseIfPinned(res: Response, kind: "campaign" | "sequence", id: number): Promise<boolean> {

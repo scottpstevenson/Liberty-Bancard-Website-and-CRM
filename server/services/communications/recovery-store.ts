@@ -13,7 +13,7 @@ const observation=z.object({
   providerEventId:z.string().min(1).max(512),providerMessageId:z.string().min(1).max(512),
   nativeThreadId:z.string().min(1).max(512).nullable(),occurredAt:z.string().datetime({offset:true}),
   direction:z.enum(['inbound','outbound']),kind:z.enum(['message','form_activity','internal_note','delivery']),
-  participants:z.array(z.string().max(254)).max(100),canonicalEventId:z.number().int().positive().optional(),rfcMessageId:z.string().max(998).nullable().optional(),
+  participants:z.array(z.string().max(254)).max(100),canonicalEventId:z.number().int().positive().optional(),nativeTable:z.enum(['live_chat_messages','inbound_requests']).optional(),nativeId:z.string().min(1).max(200).optional(),rfcMessageId:z.string().max(998).nullable().optional(),
   intentId:z.string().max(200).nullable().optional(),delivery:z.enum(['accepted','delivered','failed','bounced','replied','uncertain']).optional(),
 }).strict();
 export type RecoveryActor={id:string;authEpoch:number;accountVersion?:number};
@@ -67,7 +67,7 @@ export class CommunicationRecoveryStore {
     return this.transaction(async tx=>{
       const user=await this.actor(tx,actor);
       await this.account(tx,user,source,accountId);
-      return (await tx.query(`SELECT id,kind,record_key,reason,expected_version,state,owner_id,version,created_at
+      return (await tx.query(`SELECT id,kind,record_key,reason,expected_version,state,owner_id,version,created_at,details,resolution
         FROM crm_communication_reviews WHERE source=$1 AND account_id=$2 AND state IN ('open','archived')
         ORDER BY created_at,id LIMIT 100`,[source,accountId])).rows;
     });
@@ -135,15 +135,30 @@ export class CommunicationRecoveryStore {
         return {status:'failed' as const,receiptId:job.receipt_id};
       }
   }
-  async projectOne(project:(tx:PoolClient,event:z.infer<typeof observation>,receiptId:string)=>Promise<void>=async(tx,_event,id)=>{await tx.query('SELECT crm_project_local_receipt($1)',[id]);},now=new Date()){
-    return this.transaction(tx=>this.projectInTx(tx,project,now));
+  private async nativeProjection(tx:PoolClient,event:z.infer<typeof observation>,id:string){
+    const {rows:[result]}=await tx.query('SELECT crm_project_local_receipt($1) AS state',[id]);
+    if(result.state==='linked'){
+      const {rows:[account]}=await tx.query('SELECT version FROM crm_communication_accounts WHERE source=$1 AND account_id=$2',[event.source,event.accountId]);
+      const {applyCommunicationUpkeep}=await import('./upkeep');
+      await applyCommunicationUpkeep(this.pool,{commandId:id,receiptId:id,expectedSourceVersion:account.version,dryRun:false},tx);
+    }
+  }
+  async projectOne(project:(tx:PoolClient,event:z.infer<typeof observation>,receiptId:string)=>Promise<void>=(tx,event,id)=>this.nativeProjection(tx,event,id),now=new Date()){
+    return this.transaction(async tx=>{
+      const {rows:[account]}=await tx.query(`SELECT a.source,a.account_id FROM crm_communication_accounts a WHERE a.state='active'
+        AND EXISTS(SELECT 1 FROM crm_communication_receipts r JOIN crm_communication_outbox o ON o.receipt_id=r.id
+          WHERE r.source=a.source AND r.account_id=a.account_id AND o.state IN ('pending','failed') AND o.next_attempt_at<=$1)
+        ORDER BY a.source,a.account_id FOR SHARE OF a SKIP LOCKED LIMIT 1`,[now]);
+      if(!account)return {status:'idle' as const};
+      return this.projectInTx(tx,project,now,{source:account.source,accountId:account.account_id});
+    });
   }
   async processLocal(actor:RecoveryActor,raw:unknown){
     const input=z.object({commandId:z.string().uuid(),source:z.enum(['gmail','sales','ghl','site_chat','form','call']),accountId:z.string().min(1).max(254),expectedVersion:z.number().int().positive(),limit:z.number().int().min(1).max(25)}).strict().parse(raw);
     return this.authorizedCommand(actor,input,async(tx)=>{
       const receipts=[];
       for(let i=0;i<input.limit;i++){
-        const result=await this.projectInTx(tx,async(client,_event,id)=>{await client.query('SELECT crm_project_local_receipt($1)',[id]);},new Date(),input);
+        const result=await this.projectInTx(tx,(client,event,id)=>this.nativeProjection(client,event,id),new Date(),input);
         if(result.status==='idle')break;receipts.push(result);
       }
       return {receipts,providerEffects:0};
@@ -155,7 +170,7 @@ export class CommunicationRecoveryStore {
     return this.transaction(async tx=>{
       const user=await this.actor(tx,actor);
       await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`communication-command:${actor.id}:${input.commandId}`]);
-      const account=await this.account(tx,user,input.source,input.accountId,true);
+      const account=await this.account(tx,user,input.source,input.accountId);
       const {rows:[prior]}=await tx.query('SELECT payload_hash,result FROM crm_communication_commands WHERE actor_id=$1 AND command_id=$2',[actor.id,input.commandId]);
       if(prior){if(prior.payload_hash!==digest)throw new CommunicationError(409,'COMMAND_PAYLOAD_CONFLICT');return {...prior.result,replayed:true};}
       if(account.version!==input.expectedVersion)throw new CommunicationError(409,'SOURCE_VERSION_CONFLICT');

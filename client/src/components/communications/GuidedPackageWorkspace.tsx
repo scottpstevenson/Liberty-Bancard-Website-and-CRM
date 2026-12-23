@@ -1,3 +1,5 @@
+import {SentPopulationReport} from "./SentPopulationReport";
+import {FutureRevisionApproval} from "./FutureRevisionApproval";
 import {useEffect,useRef,type ComponentProps} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {useUrlParam} from '@/hooks/use-url-param';
@@ -54,8 +56,8 @@ export function GuidedPackageWorkspace(props:ComponentProps<typeof PackageConten
     <p className="text-sm">Sender/channel, timezone and stop rules retain their existing dispatch policy. Unknown readiness does not enable release.</p>
     <Button variant="outline" className="min-h-11" onClick={()=>setSection('Content')}>Edit paired content & cadence</Button>
    </TabsContent>
-   <TabsContent value="Messages" className="space-y-3"><p className="text-sm">Message facts retain their native source and provider acceptance evidence. Acceptance and verified delivery are separate.</p><a className="inline-flex min-h-11 items-center underline" href="/dashboard/comms-hub?view=sent">Open authorized sent-message receipts</a></TabsContent>
-   <TabsContent value="Results" className="space-y-3"><p className="text-sm">Configured state: campaign {s.campaignStatus}, sequence {s.sequenceStatus}. Historical membership does not imply current eligibility.</p><p className="text-sm">Publication sends zero messages. Release remains unavailable in this workspace until the exact-recipient release owner independently approves this revision.</p><Button disabled className="min-h-11">Independent release required</Button></TabsContent>
+   <TabsContent value="Messages" className="space-y-3"><SentPopulationReport campaignId={s.campaignId} sequenceId={s.sequenceId}/><p className="text-sm">Message facts retain their native source and provider acceptance evidence. Acceptance and verified delivery are separate.</p><a className="inline-flex min-h-11 items-center underline" href="/dashboard/comms-hub?view=sent">Open authorized sent-message receipts</a></TabsContent>
+   <TabsContent value="Results" className="space-y-3"><FutureRevisionApproval packageKey={props.packageKey}/><p className="text-sm">Configured state: campaign {s.campaignStatus}, sequence {s.sequenceStatus}. Historical membership does not imply current eligibility.</p><p className="text-sm">Publication sends zero messages. Release remains unavailable in this workspace until the exact-recipient release owner independently approves this revision.</p><Button disabled className="min-h-11">Independent release required</Button></TabsContent>
   </Tabs>
   <div className="flex justify-between border-t pt-3"><Button variant="outline" className="min-h-11" disabled={index===0} onClick={()=>setSection(sections[index-1])}>Previous</Button><Button className="min-h-11" disabled={index===sections.length-1} onClick={()=>setSection(sections[index+1])}>Next: {sections[index+1]??'Complete'}</Button></div>
  </section>;
