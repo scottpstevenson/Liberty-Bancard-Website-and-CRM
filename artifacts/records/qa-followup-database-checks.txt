@@ -1,0 +1,44 @@
+PASS isolated schema and 0412–0419 applied twice
+(node:42122) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS LB-UX-50 routine caller, idempotence, pause, review, rollback and suppression checks
+PASS DOC-08 public route and producer field coverage; no mail sent
+{"event":"db:transaction_query","connectionId":"7bfc710a-b174-414d-b653-d27c8f837fef","backendId":42128,"backendIdSource":"protocol","protocolBackendId":42128,"checkoutId":"fbdd5e4b-9623-4b55-9b4d-15b4121ecd72","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"f71207365f7d8911","queryKind":"query","executionMs":0.5637500000000273,"sqlState":"42P08","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P08","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T17:45:41.671Z"}
+{"event":"db:connection_release","connectionId":"7bfc710a-b174-414d-b653-d27c8f837fef","backendId":42128,"backendIdSource":"protocol","protocolBackendId":42128,"checkoutId":"fbdd5e4b-9623-4b55-9b4d-15b4121ecd72","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.009084000000029846,"executionMs":0.5637500000000273,"checkoutDurationMs":0.8785840000000462,"transactionOpen":false,"sqlState":"42P08","lastQuery":{"queryHash":"f71207365f7d8911","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T17:45:41.671Z"}
+/private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45
+    Error.captureStackTrace(err)
+          ^
+
+error: inconsistent types deduced for parameter $1
+    at /private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-records/scripts/test-crm-qa-followup.ts:93:82) {
+  length: 141,
+  severity: 'ERROR',
+  code: '42P08',
+  detail: 'uuid versus text',
+  hint: undefined,
+  position: '94',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_param.c',
+  line: '226',
+  routine: 'variable_coerce_param_hook'
+}
+
+Node.js v22.23.2
+Synthetic fixture and logs retained at /tmp/lb-records-vj8ycqfa
+Traceback (most recent call last):
+  File "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-records/scripts/check-crm-records-local.py", line 45, in <module>
+    run([str(root / "node_modules/.bin/tsx"), test_script])
+  File "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-records/scripts/check-crm-records-local.py", line 18, in run
+    return subprocess.run(args, cwd=root, env=env, check=True, **kwargs)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-records/node_modules/.bin/tsx', 'scripts/test-crm-qa-followup.ts']' returned non-zero exit status 1.

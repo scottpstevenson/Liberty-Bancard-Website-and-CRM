@@ -12,10 +12,10 @@ export async function applyCommunicationUpkeep(pool:Pool,raw:unknown){
   // Use the same source-account lock as pause/recovery before target locks.
   const {rows:[scope]}=await tx.query(`SELECT r.source,r.account_id FROM crm_communication_receipts r WHERE r.id=$1`,[input.receiptId]);
   if(!scope)throw new CommunicationError(404,'RECEIPT_UNAVAILABLE');
-  const {rows:[account]}=await tx.query(`SELECT a.version,a.state,p.enabled FROM crm_communication_accounts a
-    LEFT JOIN crm_communication_upkeep_policy p ON p.source=a.source AND p.account_id=a.account_id AND p.field='last_contacted_at'
+  const {rows:[account]}=await tx.query(`SELECT a.version,a.state FROM crm_communication_accounts a
     WHERE a.source=$1 AND a.account_id=$2 FOR SHARE OF a`,[scope.source,scope.account_id]);
-  if(!account?.enabled || account.state!=='active')return {status:'paused',providerEffects:0};
+  const {rows:[policy]}=await tx.query(`SELECT enabled FROM crm_communication_upkeep_policy WHERE source=$1 AND account_id=$2 AND field='last_contacted_at' FOR SHARE`,[scope.source,scope.account_id]);
+  if(!policy?.enabled || account?.state!=='active')return {status:'paused',providerEffects:0};
   if(account.version!==input.expectedSourceVersion)throw new CommunicationError(409,'SOURCE_VERSION_CONFLICT');
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`upkeep:${input.commandId}`]);
   const {rows:[prior]}=await tx.query(`SELECT * FROM crm_communication_upkeep_receipts WHERE command_id=$1`,[input.commandId]);

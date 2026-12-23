@@ -70,6 +70,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
            r.status IN ('pending_review', 'needs_info', 'review_required', 'pending', 'processing')
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
+    (coalesce(lower(t.priority) IN ('high','urgent','critical'),false) OR coalesce(lower(request.attribution_refs->>'urgency')='urgent',false)) AS urgent,
     ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
     (COALESCE(contact.record_class IN ('test','demo','synthetic'),false)
       OR EXISTS(SELECT 1 FROM staff_test_records cm WHERE cm.source_kind='contacts' AND cm.source_id=contact.id::text)
@@ -106,7 +107,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
     FROM triage
   )
   SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
-      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery
+      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery OR (deadline_open AND urgent)
       WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
   ORDER BY CASE WHEN ${viewParam}<>'recent' AND overdue THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
