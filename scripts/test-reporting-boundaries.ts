@@ -30,7 +30,8 @@ const assertions: Array<[string, boolean]> = [
   ["support aggregate never uses capped ticket storage", !read("server/routes/analytics.ts").includes("storage.getTickets({ limit: 500 })")],
   ["task aggregate never uses array storage", !read("server/routes/analytics.ts").includes("storage.getTasks()")],
   ["support and shared task aggregates declare exact metadata",
-    read("server/routes/analytics.ts").includes('scope: "all tickets"')
+    /meta:\s*\{exact:true,asOf,scope:'visible active production contacts plus unlinked staff tickets'\}/.test(read("server/routes/analytics.ts"))
+    && read("server/routes/analytics.ts").includes("contract:operationalReportContract({kind:'support'")
     && read("server/routes/analytics.ts").includes("meta: summaryRows.meta")
     && read("server/services/task-read-authority.ts").includes('population: "scoped_non_deleted_tasks"')
     && read("server/services/task-read-authority.ts").includes('snapshot: "statement"')],

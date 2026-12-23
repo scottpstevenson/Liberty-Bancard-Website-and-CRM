@@ -1,0 +1,33 @@
+/** Bounded PR17 real-owner checks. Evidence must live outside the repository. */
+import {spawn} from 'node:child_process';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from './local-rehearsal-core';
+import {launchSfp2060DisposableRedis} from './sfp2060-disposable-redis';
+const requested=process.env.PR17_QA_OUTPUT;
+if(!requested||!path.isAbsolute(requested)||!path.relative(process.cwd(),requested).startsWith('..'))throw Error('Set PR17_QA_OUTPUT to a task-owned directory outside the repository');
+const output=path.resolve(requested);mkdirSync(output,{recursive:true});
+const cluster=await launchLocalPostgres16();
+const admin=new pg.Client({host:cluster.socket.realpath,port:cluster.port,user:os.userInfo().username,database:'postgres'});
+let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;
+const run=async(file:string,env:NodeJS.ProcessEnv)=>{
+ const chunks:string[]=[];
+ const exit=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',file],{env,stdio:['ignore','pipe','pipe']});
+  for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>chunks.push(String(chunk)));
+  const timer=setTimeout(()=>child.kill('SIGTERM'),180000);child.on('error',reject);child.on('exit',code=>{clearTimeout(timer);resolve(code??1)});
+ });writeFileSync(path.join(output,path.basename(file)+'.log'),chunks.join(''));console.log(JSON.stringify({file,exit}));return exit;
+};
+try{
+ const env=buildLocalRehearsalEnvironment({NODE_ENV:'test',BACKGROUND_JOB_PROFILE:'off',VG_PROVIDER_DENY_MODE:'1',GHL_TRANSPORT_FAILFAST:'true',EMAIL_TRANSPORT_FAILFAST:'true',SMS_TRANSPORT_FAILFAST:'true'});
+ Object.assign(env,{SESSION_SECRET:'isolated-pr17-runtime-session',MERCHANT_DATA_ENCRYPTION_KEY:'isolated-pr17-runtime-encryption',PR17_QA_OUTPUT:output});
+ redis=await launchSfp2060DisposableRedis(env);Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix});
+ await admin.connect();await admin.query("ALTER SYSTEM SET max_wal_size='64MB'");await admin.query("ALTER SYSTEM SET min_wal_size='32MB'");await admin.query('SELECT pg_reload_conf()');
+ const name='test_pr17_qa_'+randomUUID().replaceAll('-','');await admin.query(`CREATE DATABASE "${name}"`);
+ const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
+ Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+ if(await run('scripts/migrate.ts',env))throw Error('PRIVATE_MIGRATION_FAILED');
+ process.exitCode=await run('scripts/test-pr17-reporting-runtime.ts',env);
+}finally{await admin.end();await redis?.stop();await cluster.stop();}
