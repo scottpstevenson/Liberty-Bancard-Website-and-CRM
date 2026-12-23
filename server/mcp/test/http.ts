@@ -41,6 +41,26 @@ const call=(client:Client,name:string,args:Record<string,unknown>)=>client.callT
 try{
  const legacy=await connect('admin');
  assert.deepEqual((await legacy.client.listTools()).tools.map(t=>t.name),['companies_search','company_members','company_context'],'a global write flag cannot authorize inbox work without a grant');
+ const person=await one("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Robin','Example','5550008877',$1,'production') RETURNING id",[h.email('agent')]);
+ const deal=await one("INSERT INTO deals(name,owner,contact_id,record_class) VALUES('Renewal',$1,$2,'production') RETURNING id",[h.email('agent'),person.id]);
+ const task=await one("INSERT INTO tasks(title,assigned_to) VALUES('Check renewal',$1) RETURNING id",[h.email('agent')]);
+ const ticket=await one("INSERT INTO tickets(subject,description,contact_id,assigned_to) VALUES('Question','Private contents',$1,$2) RETURNING id",[person.id,h.email('agent')]);
+ const records={contact:[person.id],deal:[deal.id],task:[task.id],ticket:[ticket.id]};
+ const allow=(role:string)=>[h.userId(role),{companyIds:[],fields:[],records}];
+ process.env.LIBERTY_MCP_COMPANY_SCOPES=JSON.stringify(Object.fromEntries([allow('agent'),allow('other')]));
+ const scoped=await connect('agent'),foreign=await connect('other');
+ for(const [kind,[id]] of Object.entries(records)){
+  const name=kind+'_context';
+  const result=await call(scoped.client,name,{id});
+  assert.equal(receipt(result)?.id,id,JSON.stringify(result));
+  assert.deepEqual(Object.keys(receipt(result)).sort(),['id','label']);
+  assert.equal((await call(foreign.client,name,{id})).isError,true);
+  assert.equal((await call(scoped.client,name,{id:id+1})).isError,true);
+ }
+ await one('UPDATE contacts SET assigned_to=NULL WHERE id=$1',[person.id]);
+ assert.equal((await call(scoped.client,'contact_context',{id:person.id})).isError,true);
+ delete process.env.LIBERTY_MCP_COMPANY_SCOPES;
+ assert.equal((await call(scoped.client,'task_context',{id:task.id})).isError,true);
  const legacyHeaders={origin:process.env.APP_URL!,accept:'application/json, text/event-stream','mcp-protocol-version':'2025-06-18'};
  const legacyBody={jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'crm-independent-qa',version:'1.0.0'}}};
  const legacyInit=await h.request('admin','POST','/api/liberty/mcp',legacyBody,true,legacyHeaders);

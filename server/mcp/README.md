@@ -72,3 +72,9 @@ Verified:
 The test intentionally raises a local PostgreSQL receipt-insert error to prove rollback. The fixture also emits an `auth_admin_seed_failed` startup diagnostic; actual fixture logins and all assertions pass. The package test is the acceptance evidence, not a production connection claim.
 
 The existing independent QA `Q05-mcp-capability-boundary` now performs SDK-compatible initialization/session negotiation before asserting the read and legacy opt-in tool boundary. Historical review artifacts are retained. No full suite, root build, wider typecheck, live service, publication or push was performed.
+
+Optional per-user `records` grants contain separate positive ID lists for
+`contact`, `deal`, `task` and `ticket` (500 maximum each). Omitted lists grant
+nothing. Each read-only context tool returns only an ID and display label.
+The current grant and CRM row visibility are checked again on every call.
+Provider access and edits are outside these grants.
