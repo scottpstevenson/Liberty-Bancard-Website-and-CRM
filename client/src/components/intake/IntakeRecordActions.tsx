@@ -1,3 +1,4 @@
+import {intakeDrawerSelection} from "@/lib/crm-destination-state";
 import {IntakeStatementReview} from "./IntakeStatementReview";
 import type {TaskEvidence} from "@shared/task-evidence";
 import {useSearch,useLocation} from "wouter";
@@ -27,16 +28,16 @@ export const intakeDeliveryStateLabel=(value:string)=>({accepted:'Accepted by ma
 function Deliveries({items,empty}:{items:Delivery[];empty:string}) {return items.length?<ul className="space-y-3">{items.map((item,i)=><li key={i} className="rounded-lg border p-3 text-sm space-y-1"><Badge variant="outline">{intakeDeliveryStateLabel(item.state)}</Badge>{item.subject&&<p className="font-medium">{item.subject}</p>}<p className="text-xs text-muted-foreground">{new Date(item.updated_at).toLocaleString()}{item.attempt_count!==undefined?` · ${item.attempt_count} attempts`:''}</p>{(item.blocked_reason||item.last_error)&&<p>{(item.blocked_reason||item.last_error)?.replaceAll('_',' ')}</p>}{item.html_body&&<details><summary className="cursor-pointer py-2">View recorded email</summary><EmailPreviewContent subject={item.subject} body={item.html_body} showComplianceNotice={false}/></details>}</li>)}</ul>:<p className="text-sm text-muted-foreground">{empty}</p>;}
 const IntakeDrawerHost=createContext(false);
 export function IntakeRecordDrawerProvider({children}:{children:ReactNode}){
- const search=useSearch(),params=new URLSearchParams(search),kind=params.get('reviewKind'),id=params.get('reviewId'),actor=useCrmActorIdentity();
- const valid=kind&&['forms','merchants','applications','introductions','referrals','merchant_referrals'].includes(kind)&&id&&/^[A-Za-z0-9-]{1,80}$/.test(id);
- return <IntakeDrawerHost.Provider value={true}>{children}{valid&&<IntakeRecordActions key={`${actor}:${kind}:${id}`} kind={kind as IntakeKind} id={id} drawerOnly/>}</IntakeDrawerHost.Provider>;
+ const search=useSearch(),selected=intakeDrawerSelection(search),kind=selected?.kind,id=selected?.id,actor=useCrmActorIdentity();
+ const valid=!!selected;
+ return <IntakeDrawerHost.Provider value={true}>{children}{valid&&<IntakeRecordActions key={`${actor}:${kind}:${id}`} kind={kind as IntakeKind} id={id!} drawerOnly/>}</IntakeDrawerHost.Provider>;
 }
 export function IntakeRecordActions({kind,id,drawerOnly=false}:{kind:IntakeKind;id:string;drawerOnly?:boolean}) {
  const actor=useCrmActorIdentity();
- return <IntakeRecordActionsForActor key={`${actor}:${kind}:${id}`} kind={kind} id={id} drawerOnly={drawerOnly}/>;
+ return <IntakeRecordActionsForActor key={`${actor}:${kind}:${id}`} kind={kind} id={id!} drawerOnly={drawerOnly}/>;
 }
 function IntakeRecordActionsForActor({kind,id,drawerOnly=false}:{kind:IntakeKind;id:string;drawerOnly?:boolean}) {
- const search=useSearch();const [,navigate]=useLocation();const params=new URLSearchParams(search);const hosted=useContext(IntakeDrawerHost);const open=(!hosted||drawerOnly)&&params.get('reviewKind')===kind&&params.get('reviewId')===id;const setOpen=(value:boolean)=>{const next=new URLSearchParams(window.location.search);if(value){next.set('reviewKind',kind);next.set('reviewId',id);}else{next.delete('reviewKind');next.delete('reviewId');}navigate(window.location.pathname+'?'+next.toString()+window.location.hash);};const {user}=useAuth();const {toast}=useToast();
+ const search=useSearch();const [,navigate]=useLocation();const selected=intakeDrawerSelection(search);const hosted=useContext(IntakeDrawerHost);const open=(!hosted||drawerOnly)&&selected?.kind===kind&&selected?.id===id;const setOpen=(value:boolean)=>{const next=new URLSearchParams(window.location.search);if(value){next.set('reviewKind',kind);next.set('reviewId',id);}else{next.delete('reviewKind');next.delete('reviewId');}navigate(window.location.pathname+'?'+next.toString()+window.location.hash);};const {user}=useAuth();const {toast}=useToast();
  const [subject,setSubject]=useState('Following up on your Liberty Bancard submission');
  const [body,setBody]=useState('Thank you for your submission. Our team is reviewing the information you shared.\n\nIf you would like to discuss the next steps, choose a time to speak with us using the link below.');
  const [preview,setPreview]=useState<Preview|null>(null);const [commandKey,setCommandKey]=useState(()=>crypto.randomUUID());

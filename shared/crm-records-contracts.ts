@@ -33,15 +33,21 @@ export function responseClock(input:{receivedAt:string;responseDueAt:string|null
   responseDueAt:input.responseDueAt,taskDueAt:input.taskDueAt,state:input.closed?'closed':input.respondedAt?'responded':input.paused?'waiting':'awaiting_response'};
 }
 export const savedViewColumns:Record<string,Record<string,string>>={
- contact:{name:'Contact',company:'Company',email:'Email',phone:'Phone',owner:'Owner',lifecycle:'Lifecycle',lastActivity:'Last activity',nextAction:'Next action'},
+ contact:{name:'Contact',company:'Company',email:'Email',phone:'Phone',vertical:'Industry',tags:'Tags',status:'Status',lastActivity:'Last activity',lastContacted:'Last contacted',owner:'Assigned rep'},
  task:{title:'Task',owner:'Assigned to',dueDate:'Due date',priority:'Priority',status:'Status',related:'Related records'},
- deal:{name:'Opportunity',company:'Company',owner:'Owner',stage:'Stage',nextFollowUp:'Next follow-up'},
- ticket:{subject:'Subject',contact:'Contact',owner:'Assigned to',priority:'Priority',status:'Status',dueDate:'Due date'},
+ deal:{name:'Opportunity',stage:'Stage',owner:'Owner',volume:'Volume',nextFollowUp:'Follow-up',updatedAt:'Updated'},
+ ticket:{subject:'Subject',category:'Category',priority:'Priority',status:'Status',dueDate:'SLA deadline',comments:'Comments',owner:'Assigned to',createdAt:'Created'},
 };
 
+export const savedViewSortFields:Record<string,string[]>={
+ contact:['name','company','email','phone','vertical','status','lastActivity','lastContacted','owner'],
+ task:['title','owner','dueDate','priority','status'],deal:['name','stage','owner','volume','nextFollowUp','updatedAt'],
+ ticket:['subject','category','priority','status','dueDate','comments','owner','createdAt'],
+};
 export function normalizeViewLayout(entityType:string,raw:unknown){
  const parsed=viewLayout.safeParse(raw),allowed=savedViewColumns[entityType]??{};
  const base=parsed.success?parsed.data:{version:1 as const,columns:[],sorts:[],viewType:'table' as const};
- const columns=base.columns.filter(k=>Object.hasOwn(allowed,k)),sorts=base.sorts.filter(s=>Object.hasOwn(allowed,s.field));
- return {layout:{...base,columns,sorts},needsReview:!parsed.success||columns.length!==base.columns.length||sorts.length!==base.sorts.length};
+ const columns=base.columns.filter(k=>Object.hasOwn(allowed,k)),sorts=base.sorts.filter(s=>Object.hasOwn(allowed,s.field)&&savedViewSortFields[entityType]?.includes(s.field));
+ const viewType=entityType==='deal'?base.viewType:'table';
+ return {layout:{...base,columns,sorts,viewType},needsReview:!parsed.success||viewType!==base.viewType||columns.length!==base.columns.length||sorts.length!==base.sorts.length};
 }

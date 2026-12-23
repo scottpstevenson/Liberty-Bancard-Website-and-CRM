@@ -1,3 +1,6 @@
+import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {sortSavedRows} from "@shared/saved-view-presentation";
 import {ServiceTicketActions} from "@/components/crm/ServiceTicketActions";
 import { useState, useEffect } from "react";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
@@ -411,7 +414,8 @@ export default function Tickets() {
     },
   });
   const allTickets=ticketsResult?.data;
-  const tickets=allTickets;
+  const savedTicketLayout=useSavedViewLayout("ticket");
+  const tickets=sortSavedRows("ticket",allTickets??[],savedTicketLayout);
 
   const { data: contactsResult } = useQuery<{ data: Contact[]; total: number }>({
     queryKey: ["/api/contacts"],
@@ -817,7 +821,7 @@ export default function Tickets() {
       <Card>
         <CardContent className="p-0">
           <div className="crm-dense-worklist overflow-x-auto" data-testid="table-tickets-scroll">
-          <Table data-testid="table-tickets">
+          <SavedViewTable entity="ticket" data-testid="table-tickets">
             <caption className="text-left p-2"><label>Service queue <select className="min-h-11 rounded border bg-background px-2" value={serviceView} onChange={e=>setServiceView(e.target.value)}><option value="all">All tickets</option><option value="urgent">Urgent</option><option value="breached">SLA breached</option><option value="unassigned">Unassigned</option><option value="waiting">Waiting on merchant</option></select></label></caption>
             <TableHeader>
               <TableRow>
@@ -967,7 +971,7 @@ export default function Tickets() {
                 ))
               )}
             </TableBody>
-          </Table>
+          </SavedViewTable>
           </div>
         </CardContent>
       </Card>

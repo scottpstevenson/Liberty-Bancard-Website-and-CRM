@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Targeted worker checks on a new socket-only disposable database. Never uses DATABASE_URL from the shell."""
 import os
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -38,7 +39,8 @@ try:
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")
     print("PASS isolated schema and 0412–0419 applied twice", flush=True)
-    run([str(root / "node_modules/.bin/tsx"), "scripts/test-crm-records-workspace.ts"])
+    test_script="scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
+    run([str(root / "node_modules/.bin/tsx"), test_script])
 finally:
     if started:
         run(["pg_ctl", "-D", str(base / "data"), "stop", "-m", "fast"], stdout=subprocess.DEVNULL)
