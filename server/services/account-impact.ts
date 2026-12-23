@@ -15,7 +15,7 @@ async function snapshot(tx:OperationsTx,userId:string){
  const opportunities=await tx.select({id:deals.id,updatedAt:deals.updatedAt,recordClass:deals.recordClass,contactId:deals.contactId}).from(deals).where(and(eq(deals.owner,email),sql`${deals.archivedAt} IS NULL`)).orderBy(asc(deals.id)).for("update");
  const work=await tx.select().from(tasks).where(sql`coalesce(${tasks.canonicalAssignee},${tasks.assignedTo}) IN (${email},${u.id}) AND ${tasks.authorityState} IN ('open','in_progress') AND ${tasks.deletedAt} IS NULL`).orderBy(asc(tasks.id)).for("update");
  const service=await tx.select().from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id}) AND coalesce(${tickets.canonicalAssignee},${tickets.assignedTo}) IN (${email},${u.id}) AND ${tickets.authorityState} IN ('open','in_progress')`).orderBy(asc(tickets.id)).for("update");
- const company=await tx.select({id:companies.id}).from(companies).where(eq(companies.createdByUserId,u.id)).orderBy(asc(companies.id)).for("update");
+ const company=await tx.select({id:companies.id}).from(companies).where(eq(companies.stewardUserId,u.id)).orderBy(asc(companies.id)).for("update");
  const inbox=await tx.select({id:inboxItems.id,contactId:inboxItems.contactId,dealId:inboxItems.dealId,version:inboxItems.version}).from(inboxItems).where(eq(inboxItems.ownerId,u.id)).orderBy(asc(inboxItems.id)).for("update");
  const safeWork=work.map(t=>({id:t.id,expectedFence:t.authorityFence,contactId:t.contactId,dealId:t.dealId,ticketId:t.ticketId}));
  const safeService=service.map(t=>({id:t.id,expectedFence:t.authorityFence,contactId:t.contactId}));
@@ -53,7 +53,7 @@ export async function transferAndDeactivate(actor:WorkActor,input:{userId:string
    const items=kind==="task"?before.tasks:before.tickets;
    if(items.length)await commandWorkItems({actor,kind,commandId:input.commandId,items:items.map(t=>({id:t.id,expectedFence:t.expectedFence})),updates:{assignedTo:replacement.email},recordClass:"production"},tx);
   }
-  if(before.companies.length)await tx.update(companies).set({createdByUserId:replacement.id}).where(inArray(companies.id,before.companies.map(c=>c.id)));
+  if(before.companies.length)await tx.update(companies).set({stewardUserId:replacement.id}).where(inArray(companies.id,before.companies.map(c=>c.id)));
   // Inbox assignment cannot independently grant a contact. Validate each target.
   for(const i of before.inbox){
    if((i.contactId&& !people.includes(i.contactId))||(i.dealId&&!opps.includes(i.dealId)))throw new WorkCommandError("An inbox item links to work outside this handoff. Review its company owner first.",409);

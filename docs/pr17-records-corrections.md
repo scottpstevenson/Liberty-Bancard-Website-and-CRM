@@ -31,3 +31,17 @@ Confirmed an unaudited hard-delete route with raw database errors. Replaced it w
 Before: versionless/unreviewed DELETE returned 200 rather than the required 400. After: fourteen real HTTP/PostgreSQL assertions passed, including stale dependency refusal, exact retained member, replay, restore, admin boundary and archived-edit denial; six mounted UI assertions passed, including mandatory reason and stable command retry. Nine changed modules transpiled without syntax diagnostics. No tracked runtime dumps were added.
 
 Status: implemented; focused checks passed. No permanent-delete functionality is claimed here.
+
+## 21 — Rep deactivation
+
+Confirmed the existing DELETE route returned 409 for every stored rep. Removed this unsupported route. Added a named, confirmed Deactivate rep profile action inside the agent editor using its existing timestamp-checked PATCH authority. It retains the profile and history and explicitly links to login/work-handoff controls; profile deactivation does not pretend to revoke a login. Before: removed-route regression returned 409 instead of 404. After: six real HTTP checks and four mounted UI checks passed for route removal, retained inactive profile, version payload and agent-role denial.
+
+Status: implemented for rep profiles; login deactivation remains the existing separate account authority. Commission-split second approval is handled under the separately assigned LB-UX-37 item.
+
+## 22 — Company creator and current steward
+
+Confirmed account handoff overwrote `created_by_user_id`. Migration 0449 adds a separate indexed steward, initializes it from the recorded creator, and makes creator attribution immutable for subsequent writes. Handoff transfers steward only. Company authorization, collaboration control, directory/search/facets and change previews now use the current steward; company detail displays the named owner. Creation records both fields from the actual actor.
+
+Before: the real reviewed account-handoff test changed creator to the replacement. After: eight HTTP/PostgreSQL checks passed for handoff, original creator, current steward, new-steward sharing authority and immutable creator refusal. Historical creator values already overwritten before this correction cannot be reconstructed safely from code alone; migration preserves the recorded baseline rather than inventing attribution.
+
+Status: implemented; focused checks passed. Historical attribution reconciliation remains a separately reviewed data task.

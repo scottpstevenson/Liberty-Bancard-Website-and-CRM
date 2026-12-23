@@ -1,3 +1,4 @@
+import {AgentProfileDeactivation} from "@/components/crm/AgentProfileDeactivation";
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
 import {useUrlParam} from "@/hooks/use-url-param";
@@ -610,6 +611,7 @@ export default function AgentManagement() {
                       <FormField control={form.control} name="notes" render={({ field }) => (
                         <FormItem><FormLabel>Notes / Clawback Terms</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="Clawback terms, special conditions..." data-testid="textarea-notes" /></FormControl><FormMessage /></FormItem>
                       )} />
+                      {editingAgent&&<AgentProfileDeactivation id={editingAgent.id} name={`${editingAgent.firstName} ${editingAgent.lastName}`} status={editingAgent.status} expectedUpdatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} onDone={()=>closeDialog(true)}/>}
                       <div className="flex justify-end gap-2 pt-2">
                         <Button type="button" variant="outline" onClick={()=>closeDialog()}>Cancel</Button>
                         <Button type="submit" disabled={createAgent.isPending || updateAgent.isPending} data-testid="button-save-agent">

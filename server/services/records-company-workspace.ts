@@ -18,7 +18,7 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
   const filter=sql`${companyPredicate(p)} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
   const totals=recordRows(await tx.execute(sql`SELECT count(*)::int total FROM companies WHERE ${filter}`))[0];
   const items=recordRows(await tx.execute(sql`SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
-   (SELECT concat_ws(' ',first_name,last_name) FROM users WHERE id=companies.created_by_user_id) AS "workspaceSteward",
+   (SELECT concat_ws(' ',first_name,last_name) FROM users WHERE id=companies.steward_user_id) AS "workspaceSteward",
    (SELECT count(*)::int FROM contacts WHERE contacts.id IN (${people})) AS "contactCount",
    (SELECT count(*)::int FROM deals WHERE ${opportunities} AND stage NOT IN ('Closed Won','Closed Lost')) AS "openOpportunities",
    (SELECT max(updated_at) FROM deals WHERE ${opportunities}) AS "lastDealUpdate",
@@ -26,7 +26,7 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
     AND (tasks.contact_id IN (${people}) OR tasks.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities})) ORDER BY due_date NULLS LAST,tasks.id LIMIT 1) AS "nextAction"
    FROM companies WHERE ${filter} AND companies.id>${after} ORDER BY companies.id LIMIT 26`));
   return {items:items.slice(0,25),total:totals.total,nextCursor:items.length>25?items[24].id:null,
-   countScope:'Authorized production children. Workspace steward is the creator, not inferred business ownership.'};
+   countScope:'Authorized production children. Workspace steward is the explicitly recorded current owner, separate from creator attribution.'};
  });
 }
 

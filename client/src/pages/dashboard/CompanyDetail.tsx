@@ -140,7 +140,7 @@ function CompanyWorkspace() {
     note: "",
   });
 
-  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company & {localState?:string}>({
+  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company & {localState?:string;stewardName?:string|null}>({
     queryKey: [`/api/companies/${companyId}`],
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/companies/${companyId}`, { credentials: "include", signal });
@@ -252,6 +252,7 @@ function CompanyWorkspace() {
       <RecordHeader>
       <CompanyRecordEditor company={company}/>
       {canManageMa&&<RecordChangeActions kind="company" ids={[company.id]}/>}
+      <p className="text-sm">Owner: {company.stewardName??"Needs owner review"}</p>
       <p className="text-sm text-muted-foreground">Local master: {company.localState??'active'}. Archive retains all relationships and history. Restore resumes no work.</p>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={

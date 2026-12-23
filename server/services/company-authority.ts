@@ -26,8 +26,8 @@ type Principal=Awaited<ReturnType<typeof pinActor>>;
 export function companyPredicate(actor:Principal):SQL {
   if(actor.role!=="agent") return sql`TRUE`;
   if(!actor.email) return sql`FALSE`;
-  return sql`((${companies.recordClass}='unknown' AND ${companies.createdByUserId}=${actor.id}) OR
-    (${companies.recordClass}='production' AND (${companies.createdByUserId}=${actor.id} OR
+  return sql`((${companies.recordClass}='unknown' AND ${companies.stewardUserId}=${actor.id}) OR
+    (${companies.recordClass}='production' AND (${companies.stewardUserId}=${actor.id} OR
     EXISTS(SELECT 1 FROM contact_companies cc JOIN contacts ON contacts.id=cc.contact_id
       WHERE cc.company_id=${companies.id} AND ${revenuePredicateSql(actor,"contact",{recordClass:"production"})}) OR
     EXISTS(SELECT 1 FROM deals WHERE deals.company_id=${companies.id} AND ${revenuePredicateSql(actor,"deal")}))))`;
@@ -46,7 +46,7 @@ export async function pinCompany(tx:Tx,actor:Principal,id:number) {
 export async function readCompanies(actor:WorkActor,id?:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);
-    const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`,localState:masterStateSql('company',sql`${companies.id}`)}).from(companies).where(and(companyPredicate(principal),id===undefined?activeMasterSql('company',sql`${companies.id}`):eq(companies.id,id)))
+    const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`,stewardName:sql<string|null>`(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=${companies.stewardUserId})`,localState:masterStateSql('company',sql`${companies.id}`)}).from(companies).where(and(companyPredicate(principal),id===undefined?activeMasterSql('company',sql`${companies.id}`):eq(companies.id,id)))
       .orderBy(asc(companies.id));
     if(id!==undefined && !rows.length) throw unavailable();
     return id===undefined?rows:rows[0];
@@ -105,7 +105,7 @@ export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:nu
     const totalRow=await tx.select({n:sql<number>`count(*)::int`}).from(companies).where(filter);
     const scopedDeal=sql`deals.company_id=${companies.id} AND ${revenuePredicateSql(principal,"deal")}`;
     const page=await tx.select({id:companies.id,legalName:companies.legalName,dba:companies.dba,
-      workspaceSteward:sql<string|null>`(SELECT nullif(concat_ws(' ',first_name,last_name),'') FROM users WHERE users.id=${companies.createdByUserId})`,
+      workspaceSteward:sql<string|null>`(SELECT nullif(concat_ws(' ',first_name,last_name),'') FROM users WHERE users.id=${companies.stewardUserId})`,
       lastActionAt:sql<string|null>`(SELECT max(updated_at)::text FROM deals WHERE ${scopedDeal})`,
       latestOpportunityStage:sql<string|null>`(SELECT stage FROM deals WHERE ${scopedDeal} ORDER BY updated_at DESC NULLS LAST,id DESC LIMIT 1)`}).from(companies)
       .where(cursor?sql`${filter} AND (lower(${companies.legalName}),${companies.id}) > (${cursor.n.toLowerCase()},${cursor.i})`:filter)
@@ -118,7 +118,7 @@ export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:nu
 export async function createOwnedCompany(actor:WorkActor,input:InsertCompany) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);
-    const [company]=await tx.insert(companies).values({...input,createdByUserId:principal.id}).returning();
+    const [company]=await tx.insert(companies).values({...input,createdByUserId:principal.id,stewardUserId:principal.id}).returning();
     await auditChange({userId:actor.id,actorType:"user",action:"company_created",entityType:"company",entityId:company.id,after:company},tx);
     return company;
   });
