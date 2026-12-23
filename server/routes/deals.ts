@@ -91,6 +91,7 @@ export function registerDealsRoutes(app: Express) {
       const { limit, offset } = pagination;
       const parsedFilters=z.object({
         includeArchived:z.enum(["true","false"]).optional(),
+        processingSignal:z.enum(["trending_down","no_activity"]).optional(),
         noFollowUp:z.enum(["true","false"]).optional(),
         unassigned:z.enum(["true","false"]).optional(),
         pastGoLive:z.enum(["true","false"]).optional(),

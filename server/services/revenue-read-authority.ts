@@ -1,3 +1,4 @@
+import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
 import { projectResidualObservations } from "./residual-observation-projection";
 import {createHash} from "node:crypto";
@@ -19,6 +20,7 @@ export type RevenueFilters = {
   contactedToday?: boolean; hasAssignee?: boolean; leadSource?: string; lifecycle?: string;
   stale?: boolean; recentlyUpdated?: boolean; neverContacted?: boolean; notContactedIn30?: boolean;
   noDeal?: boolean; createdThisWeek?: boolean; pipeline?: string;
+  processingSignal?:"trending_down"|"no_activity";
   includeArchived?: boolean; groupContactId?: number; offerPath?: string;
   noFollowUp?:boolean; unassigned?:boolean; pastGoLive?:boolean; createdLast7Days?:boolean; wonLast30Days?:boolean;
   /** Follow-up window [from, to): ISO instants; the upper bound is exclusive. */
@@ -631,84 +633,36 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
   };
 }
 
-/**
- * Canonical production deal list used by Pipeline and other operational readers.
- *
- * Data and cached count are separate reads, not one transaction snapshot.
- * Data query uses ORDER BY + LIMIT directly on the deals table. Counts and
- * stage distribution use the exact same existing-owner predicate.
- */
+/** Complete scoped population, processing signals, page and stage totals are
+ * selected by one statement. Unknown/sparse processing is never numeric zero. */
 export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilters) {
-  const values: unknown[] = [];
-  const value = (input: unknown) => { values.push(input); return `$${values.length}`; };
-  const predicate = dealReadPredicate(user, filters, values);
-
-  // Count uses parameters $1..$p; data appends LIMIT=$(p+1), OFFSET=$(p+2).
-  const countValues = [...values];
-  const limitParam = value(filters.limit ?? 100);
-  const offsetParam = value(filters.offset ?? 0);
-
-  // 1. Paginated data — connection auto-released after query.
-  const dataReadStartedAt=new Date().toISOString();
-  const dataResult = await pool.query(
-    `SELECT d.*,
-       CONCAT_WS(' ', c.first_name, c.last_name) AS contact_name,
-       c.company_name, c.email AS contact_email, c.phone AS contact_phone,
-        c.employee_count AS contact_employee_count, c.lead_source AS contact_lead_source,c.vertical AS contact_vertical
-     FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id
-       AND c.archived_at IS NULL ${privileged(user)?"":"AND c.assigned_to="+value(user.email)}
-     WHERE ${predicate}
-     ORDER BY ${(filters.sort && savedPipelineOrder(filters.sort)) || "d.updated_at DESC NULLS LAST, d.id DESC"}
-     LIMIT ${limitParam} OFFSET ${offsetParam}`,
-    values,
-  );
-  const dataRows: Record<string, unknown>[] = dataResult.rows;
-  const dataReadCompletedAt=new Date().toISOString();
-
-  // 2. Total count — cached 30 s.
-  // Every predicate-changing field participates; offsets do not change totals.
-  const dealsCacheScope = privileged(user) ? "all" : (user.email ?? "anon");
-  const normalizedFilters={pipeline:filters.pipeline??null,includeArchived:filters.includeArchived??false,
-    assignedTo:filters.assignedTo??null,vertical:filters.vertical??null,groupContactId:filters.groupContactId??null,offerPath:filters.offerPath??null,
-    noFollowUp:filters.noFollowUp??false,unassigned:filters.unassigned??false,pastGoLive:filters.pastGoLive??false,createdLast7Days:filters.createdLast7Days??false,wonLast30Days:filters.wonLast30Days??false,
-    followUpFrom:filters.followUpFrom??null,followUpTo:filters.followUpTo??null};
-  const dealsCacheKey = `deals-count:v4:${JSON.stringify({ factRevision:await crmFactRevision(),scope: dealsCacheScope,...normalizedFilters })}`;
-  const _cachedDeals = _getCachedFacet(dealsCacheKey);
-  let countRow: { total: number; as_of: string | Date; stage_distribution:Record<string,number> } = _cachedDeals
-    ? { total: _cachedDeals.total, as_of: _cachedDeals.asOf,stage_distribution:_cachedDeals.stageDistribution! }
-    : { total: 0, as_of: new Date(),stage_distribution:{} };
-  if (!_cachedDeals) {
-    const countResult = await pool.query(
-      `SELECT COALESCE(SUM(stage_count),0)::int AS total,
-       COALESCE(jsonb_object_agg(stage,stage_count),'{}'::jsonb) AS stage_distribution, CURRENT_TIMESTAMP AS as_of
-       FROM (SELECT d.stage,COUNT(*)::int AS stage_count FROM deals d WHERE ${predicate} GROUP BY d.stage) counted`,
-      countValues,
-    );
-    const countResultRow = countResult.rows[0];
-    if(!countResultRow || !countResultRow.stage_distribution)throw new Error("DEAL_COUNT_DTO_UNAVAILABLE");
-    countRow = countResultRow;
-    _setCachedFacet(dealsCacheKey, {
-      total: Number(countResultRow.total ?? 0),
-      byRecordClass: {},
-      byEmailHealth: {},
-      asOf: new Date(countResultRow.as_of as string | Date).toISOString(),
-       stageDistribution:countResultRow.stage_distribution,
-    });
-  }
-
-  const data = dataRows.map(camelize);
-  await observeRevenueSubjects(user, data.map((item: any) => ({ subjectType: "deal", subjectId: Number(item.id) })));
-  return {
-    data,
-    total: Number(countRow.total ?? 0),
-    stageDistribution:countRow.stage_distribution,
-    limit: filters.limit ?? 100,
-    offset: filters.offset ?? 0,
-    filters: { ...normalizedFilters,archived:filters.includeArchived?"included":false,recordClass: "production" },
-    scope: privileged(user) ? "all" : "owned",
-    asOf: new Date(countRow.as_of).toISOString(),
-    dataReadWindow:{startedAt:dataReadStartedAt,completedAt:dataReadCompletedAt},
-  };
+ const values:unknown[]=[];const predicate=dealReadPredicate(user,filters,values);
+ const value=(v:unknown)=>'$'+values.push(v);
+ const assignee=privileged(user)?"":"AND c.assigned_to="+value(user.email??"");
+ const signal=filters.processingSignal==='trending_down'?"AND p.known AND p.total_volume>0 AND p.trend_pct<0":filters.processingSignal==='no_activity'?"AND p.known AND p.total_volume=0":"";
+ const order=(filters.sort&&savedPipelineOrder(filters.sort))||(filters.processingSignal==='trending_down'?"d.processing_trend_pct ASC,d.id DESC":"d.updated_at DESC NULLS LAST,d.id DESC");
+ const limit=value(filters.limit??100),offset=value(filters.offset??0),startedAt=new Date().toISOString();
+ const result=await pool.query(`WITH scoped AS MATERIALIZED(SELECT d.* FROM deals d WHERE ${predicate}),${pipelineProcessingCtes},
+  matched AS MATERIALIZED(SELECT d.*,p.trend_pct AS processing_trend_pct,
+    CASE WHEN p.known THEN jsonb_build_object('dealId',d.id,'midMasked','••••'||right(d.mid,4),'known',true,'observedDays',p.observed_days,
+      'totalVolume',p.total_volume,'txCount',p.tx_count,'chargebackCount',p.chargeback_count,'trendPct',p.trend_pct,
+      'sparkline',p.sparkline,'latestDate',p.latest_date,'fetchedAt',p.fetched_at AT TIME ZONE 'UTC') END AS processing_summary
+    FROM scoped d LEFT JOIN processing_facts p ON p.deal_id=d.id WHERE TRUE ${signal}),
+  counts AS(SELECT count(*)::int total,coalesce((SELECT jsonb_object_agg(stage,n) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s),'{}'::jsonb) stage_distribution FROM matched),
+  page AS(SELECT d.* FROM matched d ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
+  SELECT d.*,CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,
+   c.employee_count contact_employee_count,c.lead_source contact_lead_source,c.vertical contact_vertical,
+   counts.total AS matching_total,counts.stage_distribution,CURRENT_TIMESTAMP AS snapshot_as_of
+  FROM counts LEFT JOIN page d ON TRUE LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee}
+  ORDER BY ${order}`,values);
+ const head=result.rows[0];if(!head)throw new Error('DEAL_COUNT_DTO_UNAVAILABLE');
+ const data=result.rows.filter(row=>row.id!=null).map(({matching_total,stage_distribution,snapshot_as_of,...row})=>camelize(row));
+ await observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
+ const asOf=new Date(head.snapshot_as_of).toISOString();
+ return {data,total:Number(head.matching_total),stageDistribution:head.stage_distribution,limit:filters.limit??100,offset:filters.offset??0,
+  filters:{...filters,recordClass:'production'},scope:privileged(user)?'all':'owned',asOf,
+  dataReadWindow:{startedAt,completedAt:new Date().toISOString()},snapshotConsistency:'single_statement',
+  processingContract:{source:'mid_daily_stats',window:'last 30 completed UTC days',timezone:'UTC',requiredObservedDays:30,unknown:'excluded from signal cohorts',asOf}};
 }
 
 export async function readRevenueReconciliation(user: RevenueUser) {

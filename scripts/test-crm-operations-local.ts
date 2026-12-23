@@ -21,7 +21,7 @@ if(!process.argv.includes("--child")){
  const {SQL}=await import("drizzle-orm");
  const schema=await import("../shared/schema");
  const {db,pool}=await import("../server/db");
- const tables=["sessions","systemSettings","notifications","users","userSessions","authActions","contacts","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const tables=["sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
  const dialect=new PgDialect();
  try{
   // Real production column types/defaults, without unrelated baseline indexes/FKs.
@@ -119,7 +119,7 @@ if(!process.argv.includes("--child")){
     partnerOrgId:req.headers["x-fixture-partner-org"]?Number(req.headers["x-fixture-partner-org"]):undefined,
     partnerOrgSessionVersion:1};next();
   });
-  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);registerDocumentsRoutes(app);
+  registerCrmOperationsExtension(app);registerCollaboration(app);registerTicketsTasksRoutes(app);registerDocumentsRoutes(app);(await import("../server/routes/deals")).registerDealsRoutes(app);
   const listener=app.listen(0,"127.0.0.1");await new Promise<void>(resolve=>listener.once("listening",resolve));
   const base=`http://127.0.0.1:${(listener.address() as any).port}`;
   const originalFetch=globalThis.fetch;let providerCalls=0;
@@ -254,6 +254,20 @@ if(!process.argv.includes("--child")){
    await pool.query(`UPDATE agents SET status='active' WHERE id=$1`,[agentId]);
    console.log("PASS LB36/37 profile edit, email epoch fence, last effective admin, inactive agent routing denial, retained dependency impact");
    console.log("PASS AC16 saved export definition, exact scoped IDs, execution/download version revocation");
+   await pool.query(`INSERT INTO deals(contact_id,owner,mid,record_class) SELECT $1,'b@example.test','FILLER-'||n,'production' FROM generate_series(1,507)n`,[c2]);
+   const signalIds:Record<string,number>={};
+   for(const [name,owner]of [["down1","b@example.test"],["down2","b@example.test"],["down3","b@example.test"],["idle1","b@example.test"],["idle2","b@example.test"],["sparse","b@example.test"],["privateDown","a@example.test"]]){
+    const dealId=Number((await pool.query(`INSERT INTO deals(contact_id,owner,mid,record_class) VALUES($1,$2,$3,'production') RETURNING id`,[owner==='a@example.test'?c1:c2,owner,name])).rows[0].id);signalIds[name]=dealId;
+    await pool.query(`INSERT INTO mid_daily_stats(deal_id,mid,date,volume) SELECT $1,$2,to_char(day,'YYYY-MM-DD'),CASE WHEN $2 LIKE 'idle%' OR $2='sparse' THEN 0 WHEN day::date<(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-15 THEN 100 ELSE 50 END
+     FROM generate_series((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30,(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-1,interval '1 day')day WHERE $2<>'sparse' OR day::date>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30`,[dealId,name]);
+   }
+   const downPages=await Promise.all([request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=0"),request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=2")]);
+   for(const page of downPages){assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,3);assert.equal(page.body.stageDistribution['New Lead'],3);assert.equal(page.body.snapshotConsistency,'single_statement');}
+   assert.deepEqual(downPages.flatMap(p=>p.body.data.map((d:any)=>d.id)),[signalIds.down3,signalIds.down2,signalIds.down1]);
+   const idle=await request("b","GET","/api/deals?pipeline=sales&processingSignal=no_activity&limit=1&offset=1");assert.equal(idle.status,200,JSON.stringify(idle.body));assert.equal(idle.body.total,2);assert.equal(idle.body.data.length,1);assert.equal(idle.body.data[0].processingSummary.totalVolume,0);
+   const allDown=await request("admin","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2");assert.equal(allDown.body.total,4);
+   assert.equal((await request("b","GET","/api/deals?processingSignal=unrecognized")).status,400);
+   console.log("PASS LB34 actual Pipeline HTTP 507-row boundary, complete declining/idle populations, same-statement totals/stages, two pages, private owners and missing-day exclusion");
    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}
   const {previewAccountImpact,transferAndDeactivate}=await import("../server/services/account-impact");
