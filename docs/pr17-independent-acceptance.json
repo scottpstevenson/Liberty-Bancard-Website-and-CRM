@@ -1,0 +1,178 @@
+{
+  "reviewedApplication": "6e97d300",
+  "qaMerge": "e0e61eee",
+  "executedSource": "081a8693 with task-owned QA extensions",
+  "definition": "Passed means complete original local criterion supported; Partly separates a concrete gap from unproven scope. Lack of rerunning alone is not a product failure. Prior specific evidence remains retained.",
+  "counts": {
+    "findings": {
+      "Partly": 57,
+      "Passed": 3,
+      "Changed by decision": 2,
+      "Unverified": 6
+    },
+    "acceptance": {
+      "Passed": 4,
+      "Partly": 13
+    }
+  },
+  "pendingFollowups": [
+    "Actual title/leadSource edit-to-history projection on6e97d300",
+    "New integrated Trash date filters (owner reports pass separately)"
+  ],
+  "releaseApproved": false,
+  "records": [
+    {
+      "id": "AC01",
+      "status": "Passed",
+      "evidence": "Current local HTTP/PG timeline fixture passed duplicate dual references, same-subject separation and one review task; no live provider needed for this local scenario.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC02",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current two-tab browser incoming-reply race, retained draft/focus and zero second-send not independently rerun.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC03",
+      "status": "Partly",
+      "evidence": "Fresh Gmail metadata scan survives outage, resumes page and reconciles historical/concurrent IDs before cursor catch-up. Sales retains metadata before UID checkpoint, replay/UIDVALIDITY and explicit full-history request pass. GHL failed acknowledgement reclaims and replays exactly one canonical step, stale claimant refused.",
+      "remaining": "A separate-process Gmail page-resume and actual rendered stale-badge clearing are retained prior confirmations but not newly connected in this specific run. No new server recovery defect found.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC04",
+      "status": "Passed",
+      "evidence": "Fresh actual maintained SDK client and real UI HTTP endpoint race against Company version7: exactly one version8 and one audit; loser409 preserves winner value. Proposal has exact granted before/after diff and no external effects. Same fixture passes lost-response replay and atomic receipt rollback.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC05",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current role/token/document/attachment/export/snippet/count/cached-URL revocation matrix not complete; scoped comparative/service tests prove only specific populations.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC06",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current existing-v1/future-v2 fixture not independently rerun; immutability and publish-zero-send are required together.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC07",
+      "status": "Partly",
+      "evidence": "Current exact future-revision adoption fixture rejects newly suppressed audience before release; warm real owner also blocks suppressed member before local provider acceptance. Zero external calls.",
+      "remaining": "Positive qualified cold mixed-recipient pre-claim revalidation has not been re-executed in this pass; previous specific evidence is retained, not failed.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC08",
+      "status": "Partly",
+      "evidence": "Fresh actual warm owner with durable local fake provider records acceptance before dropped response, persists uncertain receipt, separate process performs zero blind retries, reopened provider ledger reconciles once and advances once.",
+      "remaining": "The exact cold campaign release owner is not exercised by the warm-lane probe; its earlier specific confirmation is retained. No observed warm uncertain-send failure.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC09",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current two-attempt late-bounce/reply source-card-work-export reconciliation not independently rerun.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC10",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current deactivate-owner-during-bulk and conflicting-link restore race not independently executed.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC11",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current migration interruption/rerun/rollback-preserving-new-edits and ambiguous shared-email fixture not independently executed.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC12",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current mounted labels/roles/focus assertions cover a subset; no current built-browser zoom/touch/narrow/saved-draft full scenario.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC13",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current safe URL codecs and breadcrumbs pass; five dirty-editor entry paths with one save/cancel/return state not executed.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC14",
+      "status": "Passed",
+      "evidence": "Fresh actual report HTTP plus PostgreSQL ledger: month boundary, repeated DST hour, reopen/correction, owner event inserted late with original date, duplicate reducer input, half-open closing cutoff, per-owner and private-rep scopes, opening+net=closing, append-only update refusal. No providers.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC15",
+      "status": "Passed",
+      "evidence": "Fresh actual finance import HTTP: original batch replay creates no duplicate obligations; one revision corrects USD10 to15 alongside20; reconciledUSD35, quarantined unknownMID99,4 original/correction rows retained; separateCAD-250; agent403.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC16",
+      "status": "Partly",
+      "evidence": "Fresh actual scoped reports differ between two reps; weekly in-app request created, scheduler honestly off; requester account-version change denies both saved request execution/read and export download.",
+      "remaining": "Four-role view/export/digest parity and scheduled-worker execution after grant revocation are still unproven; current denial results remain passed subsets.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    },
+    {
+      "id": "AC17",
+      "status": "Partly",
+      "evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
+      "remaining": "Current connected Home manager/rep task population passed; complete five-role browser traces and legacy-link journey remain unverified on corrected candidate.",
+      "remainingKind": "Local scenario verification",
+      "productGapConfirmed": false,
+      "externalVerification": "None required for local fake-provider acceptance; live/historical verification remains separate."
+    }
+  ]
+}

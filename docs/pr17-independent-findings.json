@@ -1,0 +1,637 @@
+{
+  "reviewedApplication": "6e97d300",
+  "qaMerge": "e0e61eee",
+  "executedSource": "081a8693 with task-owned QA extensions",
+  "definition": "Passed means complete original local criterion supported; Partly separates a concrete gap from unproven scope. Lack of rerunning alone is not a product failure. Prior specific evidence remains retained.",
+  "counts": {
+    "findings": {
+      "Partly": 57,
+      "Passed": 3,
+      "Changed by decision": 2,
+      "Unverified": 6
+    },
+    "acceptance": {
+      "Passed": 4,
+      "Partly": 13
+    }
+  },
+  "pendingFollowups": [
+    "Actual title/leadSource edit-to-history projection on6e97d300",
+    "New integrated Trash date filters (owner reports pass separately)"
+  ],
+  "releaseApproved": false,
+  "records": [
+    {
+      "id": "LB-UX-01",
+      "status": "Partly",
+      "evidence": "Current HTTP/PG fixture proves production/all classification for comparative metrics, applications and service; known legacy QA signatures excluded.",
+      "remaining": "Full People/documents/intake identity parity and reviewed historical classifications are not proven by this fixture.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": "Human historical classification review remains separate."
+    },
+    {
+      "id": "LB-UX-02",
+      "status": "Partly",
+      "evidence": "Stored inbox and native decoders retain source-specific status and checkpoint; current mounted notification assertions pass.",
+      "remaining": "Exercise all CRM/Gmail/Sales loading, failure, filtered-empty and exact attention drilldowns together on the corrected build.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-03",
+      "status": "Partly",
+      "evidence": "Typed task evidence now distinguishes manual, native, staff-test, automation and unrecorded origins; source component and HTTP fixtures are present. Fresh independent ready staff-test fixture passes exact request for admin/manager and denial for agent/other/merchant/partner; actual named historical task remains distinct.",
+      "remaining": "Legacy unrecorded origins remain unresolved; verify Yamisko and all associations in the actual authorized session.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-04",
+      "status": "Passed",
+      "evidence": "Current UI has three named ownership cohorts and explicit reason/assignee/reviewer controls. Shared SQL CTE supplies badges and rows in one snapshot. Fresh HTTP/PG fixture proves3/2/1 counts, pending review3/1/2, approved2/1/1, exact row eligibility, rep approval denial, linked-private handoff409 without owner change, decline and portal denial. Earlier real request/replay/audit proof retained.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-05",
+      "status": "Partly",
+      "evidence": "Accountability stores response target separately from task due date; named active reviewers, version and receipt checks are enforced.",
+      "remaining": "Per-request-type proposed targets and Matt approval remain outstanding; prove required next-action coverage over every active request.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-06",
+      "status": "Partly",
+      "evidence": "Current mounted maintenance disclosure proves plain error/retry and non-admin exclusion; query timeout implementation exists.",
+      "remaining": "No current fault injection over all five named data panels establishes timeout/source/last-success and no false zero.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-07",
+      "status": "Partly",
+      "evidence": "CompanyDirectory reuses company identities and server query; table includes steward, classification, open opportunities, contact counts, last deal update and next action.",
+      "remaining": "Concrete gap: requested lifecycle and communication-derived last touch are absent from directory columns; classification and last deal update are different facts.",
+      "remainingKind": "Confirmed implementation gap plus verification",
+      "productGapConfirmed": true,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-08",
+      "status": "Partly",
+      "evidence": "Existing company authority and association services preserve identities and provide reviewed mapping paths.",
+      "remaining": "Interrupted migration, DBA/free-email ambiguity, dry-run conflicts and rollback preserving new edits need current executed evidence (AC11).",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-09",
+      "status": "Partly",
+      "evidence": "CompanyDetail is canonical; header and contextual sections use shared company authority.",
+      "remaining": "Current full tab/drawer permission and count-scope journey has not been independently exercised after corrections.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-10",
+      "status": "Partly",
+      "evidence": "Latest records-saved-views now has explicit team grants joined to current active staff-directory membership. Fresh independent HTTP/PG fixture passes9 checks: owner creates/shares, member reads nonowner preferences, private contact remains denied, foreign-team targeting denied, leaving team revokes view/duplicate access and owner revokes grant; zero providers.",
+      "remaining": "Earlier missing team model is resolved. Complete current durable filter-tree/column/sort/view-type, rename/pin/reset/duplicate and URL reopen journey still lacks independent connected execution.",
+      "remainingKind": "Verification gap; previous model gap resolved",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-11",
+      "status": "Partly",
+      "evidence": "New shared ContactProfileEditor and field-history owner inspected in6e97d300; current Company concurrency passes. Confirmed profile fields title and leadSource are writable but absent from readContactFieldHistory field allowlist.",
+      "remaining": "Code-confirmed omission: Job title/Lead source edits are filtered out of field-history projection; independent actual-update/history regression is running. Full editor/association-history acceptance remains separate.",
+      "remainingKind": "Code-confirmed product gap, HTTP reproduction pending",
+      "productGapConfirmed": true,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-12",
+      "status": "Partly",
+      "evidence": "Fresh real native HTTP proves exact retained-account work/company/owner filters; failed/skipped events actually persist and do not clear Needs reply; sent positive control does. Same-subject messages stay distinct; concurrent escalation reuses one task. New Restricted fence/reply identity fixture and local Sales IMAP route pass.",
+      "remaining": "Re-run actual per-source assignment, internal-note and mailbox/company/status filter journeys; decoder assertions alone cannot prove permissions or delivery.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-13",
+      "status": "Partly",
+      "evidence": "Canonical event writer retains provider/account identifiers and caller transaction; current timeline fixture executes duplicate and same-subject assertions.",
+      "remaining": "Full ambiguity, previewable backfill and audited association rebuild are outside that executed timeline case.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-14",
+      "status": "Partly",
+      "evidence": "Fresh actual HTTP/PG Restricted-message fixture passes permitted/denied detail and timeline, current grant revocation, denied body-based reply, server-selected identity, and sent-export manager denial/admin visibility. New inbox reply identity and content-fence code inspected.",
+      "remaining": "Full employee/manager/merchant/partner attachment/search/count/associated-view matrix remains unproven beyond these executed paths; this is not a reproduced failure.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-15",
+      "status": "Partly",
+      "evidence": "Shared sent-population owner exists; attempts and observation states remain separate in message fact contract.",
+      "remaining": "Current late bounce/reply source-card-work-export reconciliation has not been independently rerun (AC09).",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-16",
+      "status": "Partly",
+      "evidence": "Sequence facts separate history, held, next action, accepted and actual last sent; bounded readiness returns unknown for incomplete census and never send permission. Fresh frozen warm-lane policy read observes exactly one eligible and one newly suppressed member without receipt/counter/provider-observation writes.",
+      "remaining": "Need current HTTP/UI total/filter reconciliation and optional-GHL wiring execution; fixture source inspected, owner-run evidence is not an independent pass.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-17",
+      "status": "Partly",
+      "evidence": "Intake review uses shared request evidence and accountability; diagnostics remain permissioned.",
+      "remaining": "Execute submitted data/files/matches/task/owner/timeline and classification-responsible-person in one actual drawer.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-18",
+      "status": "Partly",
+      "evidence": "Statement review uses retained file and explicit review authority; source/request task links are typed.",
+      "remaining": "Current usable/unusable transitions and concurrent retry creating one analyst review have not been independently re-executed.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-19",
+      "status": "Partly",
+      "evidence": "Onboarding uses governed preparation and merchant handoff services; no processing status follows from a win alone.",
+      "remaining": "Matt-only Eleve 2611/2619 history and intentional-duplicate adjudication remain required; synthetic evidence cannot settle them.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only Eleve2611/2619 history and intentional duplicate adjudication."
+    },
+    {
+      "id": "LB-UX-20",
+      "status": "Partly",
+      "evidence": "Separate partner recruitment path and partner-company workspace retain shared person/company identities.",
+      "remaining": "Current relationship-type change and duplicate-contact denial need an executed fixture with referred merchant links.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-21",
+      "status": "Partly",
+      "evidence": "Current HTTP/PG reporting fixture proves exact scoped comparative counts and service population; metadata carries source and definition.",
+      "remaining": "All metric owners, event-date/timezone/as-of, sample sizes and drillthrough/export parity remain broader than executed fixture.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-22",
+      "status": "Partly",
+      "evidence": "Connected actual PriorityWorkspace renders five of six manager tasks with exact Work links; private rep sees only their own task through real HTTP/PG.",
+      "remaining": "Full overdue replies/inbound/meetings/blocked handoff population and single-scope parity require the remaining Home journey.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-23",
+      "status": "Partly",
+      "evidence": "Mounted actual MaintenanceDisclosures passes manager exclusion of raw SQL/provider details while retaining Retry.",
+      "remaining": "Current review does not prove all normal-work surfaces hide raw diagnostics; source facts must remain available to authorized admin.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-24",
+      "status": "Partly",
+      "evidence": "Workflow observations distinguish configuration from runtime, actual heartbeat/last success, local-only credential exemption and blocked outcome.",
+      "remaining": "Execute real per-record trigger/revision/action trace and explicit idempotent replay with current handlers.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-25",
+      "status": "Partly",
+      "evidence": "Current HTTP/PG fixture proves complete 105-row agent service queue pagination, private-scope denial, manager 106 and unknown exclusion.",
+      "remaining": "Last reply/next action rendering, one escalation review task and resolve audit still need independent execution.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-26",
+      "status": "Partly",
+      "evidence": "Campaign/revision owners reuse existing release service and immutable future revision code; saving is separate from release. Fresh exact future-revision HTTP proves save/review/adopt/replay/preparation refusal/late suppression/rollback; v1 enrollment remains unchanged and no future send is written.",
+      "remaining": "Current integrated Overview/Audience/Content/Sequence/Messages/Results journey and v1-pinned/v2-no-send behavior remain unexecuted here.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-27",
+      "status": "Partly",
+      "evidence": "Acquisition routes and department movement use existing reporting owners and immutable business history.",
+      "remaining": "Source-to-reconciled-residual coverage, influenced versus first touch, unmatched events and duplicate opportunity exclusion need complete reconciliation fixture.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-28",
+      "status": "Partly",
+      "evidence": "Merchant portal retains dedicated role shell and customer-safe projections.",
+      "remaining": "No current synthetic merchant session has independently completed checklist/documents/equipment/support and cross-merchant/internal-data denial matrix.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-29",
+      "status": "Partly",
+      "evidence": "Partner workspace and organization handlers consolidate named entities, terms, commissions and portal paths.",
+      "remaining": "Current organization/person distinction, default test exclusion and scoped portal journeys need real sessions.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-30",
+      "status": "Partly",
+      "evidence": "Integration and user administration expose existing connection/user authorities; optional configuration remains distinct from failure.",
+      "remaining": "Current card completeness (owner, direction, last success, resolution) and active-human defaults need mounted and actual role verification.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-31",
+      "status": "Partly",
+      "evidence": "Fresh finance HTTP import replay preserves originals, original-plus-correction4 rows; USD35 reconciled/99 quarantined; independent CAD-250; agent403. Existing FinancialHub provenance/currency/period code confirmations retained.",
+      "remaining": "Complete current financial-view summary/provenance/MID-location usability coverage is not established by import reconciliation alone; no import arithmetic defect found.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-32",
+      "status": "Partly",
+      "evidence": "Five contextual WorkflowHelp guides have named Matt owner and review/version metadata.",
+      "remaining": "Required new-staff role task walkthrough and human signoff are still external; code review cannot substitute.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": "New-staff walkthrough and human signoff."
+    },
+    {
+      "id": "LB-UX-33",
+      "status": "Partly",
+      "evidence": "Global workspace search and typed previews use shared record owners and bounded destination state.",
+      "remaining": "Current names/ID/email/phone across all seven object types, keyboard behavior and role leak matrix have not been independently completed.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-34",
+      "status": "Partly",
+      "evidence": "Fresh201-row HTTP/PG job passed: frozen population, cross-actor denial, repeated confirmation,200 committed successes, one stale failure and failed-only selection. Durable25-row batch implementation is present, bounded to1000 IDs. Earlier200-cap/background gap resolved.",
+      "remaining": "Complete configurable table columns/density/sorts/back-navigation coverage across all large lists is not independently executed on latest source.",
+      "remainingKind": "Verification gap; previous background gap resolved",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-35",
+      "status": "Partly",
+      "evidence": "Current mounted task, notification, title and error cases pass; connected Home renders real HTTP results.",
+      "remaining": "No current complete four-role built-browser keyboard/zoom/touch/narrow/concurrency matrix; static or jsdom success is not that release gate.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-36",
+      "status": "Partly",
+      "evidence": "User action UI uses governed handoff and account authority; permanent-delete staging checks active replacement, self/last-admin and ownership.",
+      "remaining": "Current full edit/deactivate/session revocation/removal-preview and retained attribution behavior needs real role fixtures; purge protections require Matt approval and remain off.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-37",
+      "status": "Partly",
+      "evidence": "Agent deactivate is distinct from login; partner/commission records remain governed.",
+      "remaining": "Current dependent merchant/referral/task/ledger preview, earned/unpaid protection and commercial approval behavior need execution.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-38",
+      "status": "Partly",
+      "evidence": "Local archive, master/work/draft Trash and named change previews remain distinct; combined Trash provides shared retrieval.",
+      "remaining": "Audit every listed object list/detail Edit/Actions and retained application/document/finance restriction in current built app; no complete current matrix performed.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-39",
+      "status": "Partly",
+      "evidence": "Fresh201-row HTTP/PG job passed frozen selection, cross-actor denial, duplicate confirmation,200 successes, one concurrent stale edit and failed-only review containing exactly the failed ID. Earlier200-cap/background gap resolved.",
+      "remaining": "Full supported edit/reassignment/archive/Trash action matrix and owner-deactivation/restore conflict remain unexecuted in this correction pass.",
+      "remainingKind": "Verification gap; previous background gap resolved",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-40",
+      "status": "Partly",
+      "evidence": "Latest integration6bc62c37 adds Eastern from/through Trash dates, range validation and matching SQL before paging; prior missing-date code finding is resolved by inspection. Role/restore and permanent-delete authority confirmations retained.",
+      "remaining": "New Trash date behavior awaits focused local execution on integrated code; recovery-period/protection-list approval and restore-conflict acceptance remain separate. Lack of rerun is not a product failure.",
+      "remainingKind": "Verification and approval; prior date-filter product gap resolved in code",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt approval of recovery period and permanent-delete protection list; purge remains off."
+    },
+    {
+      "id": "LB-UX-41",
+      "status": "Partly",
+      "evidence": "Shared change authorities preserve linked targets and source originals; guarded purge has separate admin authority.",
+      "remaining": "Complete edit/delete/bulk/restore/purge role matrix, scheduled-work cancellation and concurrent dependency changes need current executed tests.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-42",
+      "status": "Partly",
+      "evidence": "Approved13 workspace identity resolves role-safe titles and canonical breadcrumbs; current D-R2 and mounted shell checks pass after Finance correction.",
+      "remaining": "Styled browser desktop/laptop/mobile gutters and right-context collapse across all pages still need current visual verification.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-43",
+      "status": "Partly",
+      "evidence": "Pipeline/table presentation supports configurable density/layout through shared saved-view contracts.",
+      "remaining": "Current built layouts must demonstrate sticky/pinned behavior, explicit horizontal scroll and visible records at agreed widths.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-44",
+      "status": "Partly",
+      "evidence": "Canonical company header has one edit entry and named steward/opportunity-stage/next-action projections; intake triage uses request context. Fresh People HTTP/PG proves assigned owner name, recorded lifecycle, actual successful communication last touch, unknown without evidence, and private rep scope.",
+      "remaining": "Contact lifecycle/header and real related/intake drawer hierarchy require current styled browser evidence; opportunity stage is not aggregate company lifecycle.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-45",
+      "status": "Partly",
+      "evidence": "Unified conversation queue retains source identity, visibility and status; compose and notes remain separate modes.",
+      "remaining": "Current viewport widths/collapsible context, draft/focus preservation and keyboard flow need actual browser checks after queue corrections.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-46",
+      "status": "Partly",
+      "evidence": "Users/Agents actions and named fields share presentation components; manager maintenance details stay restricted.",
+      "remaining": "Every row/edit/deactivate/delete/empty-agent path and role/access field permission needs current mounted plus HTTP coverage.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-47",
+      "status": "Partly",
+      "evidence": "Current service owners reuse company/contact links, existing dispatch, package/revision and native checkpoint services.",
+      "remaining": "Formal field-owner mapping approval before migrations is a historical decision; current code cannot establish that approval retrospectively.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": "Historical mapping approval cannot be established retrospectively by source code."
+    },
+    {
+      "id": "LB-UX-48",
+      "status": "Partly",
+      "evidence": "Native source protocols explicitly identify Gmail history and Sales IMAP UIDVALIDITY/UID; canonical writer/outbox participate in transactions. Fresh native-owner probes pass Gmail paginated metadata outage/resume/catch-up, Sales UID/outage/replay/UIDVALIDITY and explicit full-history recovery, GHL receipt-claim/acknowledgement-loss replay; no provider network.",
+      "remaining": "Need current fault/restart/out-of-order/uncertain-send runs over actual reader owners; pure protocol declarations and timeline dedup are insufficient.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-49",
+      "status": "Passed",
+      "evidence": "Actual maintained SDK1.32.3 HTTP client negotiated2025-11-25; scoped counts/fields, denied principals, UI/MCP shared validation and version race, receipts/reconnect/lost-response replay, rollback, CSRF/origin/session/protocol and live object/grant/account revocation all passed in fresh private PG/Redis. Zero external calls. Adapter source exposes only named domain tools; no SQL/provider execution.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": "Deployment configuration remains outside this local implementation acceptance; no production enablement authorized."
+    },
+    {
+      "id": "LB-UX-50",
+      "status": "Partly",
+      "evidence": "Upkeep contracts whitelist source-owned fields; ambiguous or mismatched authority enters review; durable command validates source version.",
+      "remaining": "Current worker-run/undo/source audit plus suppression/stale replay behavior not independently rerun.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-51",
+      "status": "Partly",
+      "evidence": "Existing guided campaign editor uses the same package/revision/release owners and displays readiness/exclusions. Fresh exact future-revision HTTP proves save/review/adopt/replay/preparation refusal/late suppression/rollback; v1 enrollment remains unchanged and no future send is written.",
+      "remaining": "Current full supported setup including cadence/timezone/stop rules, future-only revision and no-send save/publish needs actual UI plus dispatch-negative checks.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-52",
+      "status": "Partly",
+      "evidence": "Native checkpoints mirror committed cursor and success, not browser observation; recovery/source-health services are separate from release. Fresh native-owner probes pass Gmail paginated metadata outage/resume/catch-up, Sales UID/outage/replay/UIDVALIDITY and explicit full-history recovery, GHL receipt-claim/acknowledgement-loss replay; no provider network.",
+      "remaining": "Current provider-account lag/watch/permission matrix, loop/drift detection and authority conflict recovery remain unexecuted here.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-53",
+      "status": "Partly",
+      "evidence": "Independent targeted checks include15 assigned suites, real scoped reporting/Home and timeline; current SDK checks pending.",
+      "remaining": "All17 critical scenarios plus current migration dry-run/rollback, SDK parity and browser matrix are not yet collectively independently evidenced.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-54",
+      "status": "Partly",
+      "evidence": "Current navigation/route registry centralizes13 destinations; Finance dedicated page and safe legacy codec are exercised.",
+      "remaining": "Complete route/editor census and five dirty-form entry paths with one save/return context need AC13 execution; labels alone do not prove store convergence.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-55",
+      "status": "Partly",
+      "evidence": "Fresh actual movement HTTP/PG passes month/DST boundaries, reopen/correction, delayed owner insertion, duplicate reducer input, scoped opening+net=closing and immutable ledger; finance replay/correction/quarantine passes; report requester-version revocation denies read/export.",
+      "remaining": "Complete four-role view/export/digest parity and every summary-to-record drillthrough remain unproven; successful history/finance checks are retained, not failed for lack of other retests.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "LB-UX-56",
+      "status": "Changed by decision",
+      "evidence": "Matt explicitly approved13 employee workspaces instead of original12; current sidebar/identity checks enforce13.",
+      "remaining": "Changed by decision, not Passed. Remaining five-department actual application coverage is recorded separately under AC17.",
+      "remainingKind": "Decision exception",
+      "productGapConfirmed": false,
+      "externalVerification": "Approved13-workspace decision supersedes original12 criterion."
+    },
+    {
+      "id": "DOC-01",
+      "status": "Unverified",
+      "evidence": "Typed task evidence retains source references and exact task identity; mounted request-return contract passes.",
+      "remaining": "Actual task7141/appointment693AFF94 refresh roundtrip requires Matt-only historical read.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only task7141/appointment693AFF94 source read."
+    },
+    {
+      "id": "DOC-02",
+      "status": "Unverified",
+      "evidence": "Task read/evidence authority separates staff-test readiness from generic task scope. Fresh independent ready staff-test fixture passes exact request for admin/manager and denial for agent/other/merchant/partner; actual named historical task remains distinct.",
+      "remaining": "Actual7147 existence, recorded staff-test state and authorized reviewer access remain unverified.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only task7147 source read."
+    },
+    {
+      "id": "DOC-03",
+      "status": "Unverified",
+      "evidence": "Governed onboarding preparation distinguishes incomplete wins from verified merchant activity.",
+      "remaining": "MIN CHEN actual owner/entity/handoff history requires authorized historical adjudication.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only MIN CHEN ownership/entity history."
+    },
+    {
+      "id": "DOC-04",
+      "status": "Unverified",
+      "evidence": "Current HTTP/PG classification fixture excludes known QA signature and preserves unknown/all history; likely-test cohort flags human review only.",
+      "remaining": "Actual Liberty QA Geo origin and appropriate classification require historical read and human decision.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only Liberty QA Geo provenance and reviewed classification."
+    },
+    {
+      "id": "DOC-05",
+      "status": "Partly",
+      "evidence": "Fresh actual sessions again prove private exact deal denial; one selected grant and delegated task; idempotent replay; accept before complete; A ownership/agent unchanged; four audit rows; revoked collection/saved grant/mutation refusal and zero outreach.",
+      "remaining": "Manager aggregate count-once and global-search revocation portions of this specific complete scenario were not executed in the current domain fixture; retained prior confirmations remain recorded.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "DOC-06",
+      "status": "Unverified",
+      "evidence": "Staff-alert source uses canonical request evidence; live delivery remains off in this review.",
+      "remaining": "Actual EABECB47 sent subject/body identity and preserved working link require Matt-only mailbox/source comparison.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only EABECB47 source/mailbox content comparison."
+    },
+    {
+      "id": "DOC-07",
+      "status": "Unverified",
+      "evidence": "Exact task/source navigation is preserved by mounted evidence panel; no fallback identity is accepted. Fresh independent ready staff-test fixture passes exact request for admin/manager and denial for agent/other/merchant/partner; actual named historical task remains distinct.",
+      "remaining": "Actual7161 access as its assigned account and return path remain unverified.",
+      "remainingKind": "Historical verification",
+      "productGapConfirmed": false,
+      "externalVerification": "Matt-only actual7161 reviewer access."
+    },
+    {
+      "id": "DOC-08",
+      "status": "Changed by decision",
+      "evidence": "Matt explicitly retained Scott-only alerts, rather than original per-department delivery.",
+      "remaining": "Changed by decision, not Passed; no live route-by-route arrival or60-second target measurement authorized/performed.",
+      "remainingKind": "Decision exception",
+      "productGapConfirmed": false,
+      "externalVerification": "Scott-only decision; any live arrival measurement requires separate authorization."
+    },
+    {
+      "id": "DOC-09",
+      "status": "Partly",
+      "evidence": "Pipeline current owners and owner identity are projected through shared scoped reads.",
+      "remaining": "Current exact Scott two/Unassigned two/Thomas zero cohort and full authorized facet population have not been independently executed.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "DOC-10",
+      "status": "Partly",
+      "evidence": "Task selectors use named staff/record identities and explicit ownership-review path.",
+      "remaining": "Actual7161 restriction/handoff remains historical; execute exact IDs and searchable owner/record selection without bypass.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": "Actual7161 historical access verification."
+    },
+    {
+      "id": "DOC-11",
+      "status": "Passed",
+      "evidence": "Pipeline wires explicit ShareRecord separate from Assigned Agent. Current collaboration control authorizes the selected owner/object and returns only a limited projection, never a full deal/person/file/export. Fresh two-rep HTTP fixture proves share/delegate/accept/complete/revoke; complete contact/deal snapshots remain unchanged (including ownership/compensation); full unrelated/shared deal remains404, and revoked grant/mutations are denied with four audit events.",
+      "remaining": "",
+      "remainingKind": "",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    },
+    {
+      "id": "DOC-12",
+      "status": "Partly",
+      "evidence": "Agent profile/login paths remain distinct; invitation uses existing service rather than roster profile creation.",
+      "remaining": "Current invitation action authorization, linked login status and empty profile guidance need actual role session execution.",
+      "remainingKind": "Verification or approval gap; not an assertion of product failure",
+      "productGapConfirmed": false,
+      "externalVerification": ""
+    }
+  ]
+}
