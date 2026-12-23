@@ -181,8 +181,8 @@ try{
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
 }finally{
  await h.close();assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sha);
- const artifact={sha,applicationCandidate:'f075f01',fixture:h.prefix,results,externalFetchCalls:h.externalCalls()};
- writeFileSync('docs/crm-completion/qa/critical/runtime-results.json',JSON.stringify(artifact,null,2)+'\n');
+ const artifact={sha,applicationCandidate:sha,fixture:h.prefix,results,externalFetchCalls:h.externalCalls()};
+ writeFileSync(process.env.CRM_QA_CRITICAL_RESULT_PATH??'docs/crm-completion/qa/critical/runtime-results.json',JSON.stringify(artifact,null,2)+'\n');
  for(const r of results)console.log(r.verdict,r.id,r.proven);
  if(results.some(r=>r.verdict==='FAIL'))process.exitCode=1;
 }

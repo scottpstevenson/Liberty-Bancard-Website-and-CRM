@@ -25,7 +25,8 @@ for filename, key in [('findings.csv', 'ID'), ('acceptance.csv', 'Case')]:
                 remaining=review['local_remaining'], production_historical_verdict=review['production_historical_verdict'],
                 production_historical_remaining=review['production_historical_remaining'],
                 sha=SHA, original_criterion=item.get('Criteria') or item.get('Pass condition'),
-                evidence_boundary='Independent executions: Q01-Q11/SDK/communications/operations/saved-view. Coordinator logs/captures separately inspected; see evidence-manifest.json.'))
+                gap_type=review.get('gap_type','none' if status=='PASS' else 'scenario_or_coverage'),
+                evidence_boundary=review.get('evidence_boundary','Independent executions: Q01-Q11/SDK/communications/operations/saved-view. Coordinator logs/captures separately inspected; see evidence-manifest.json.')))
 assert len(rows) == 85 and {r['ID'] for r in rows} == set(adjudications)
 with (OUT/'independent-review.csv').open('w', newline='') as target:
     writer=csv.DictWriter(target, fieldnames=list(rows[0]), lineterminator='\n')

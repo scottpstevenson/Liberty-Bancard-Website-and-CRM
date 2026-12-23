@@ -1,0 +1,3 @@
+PASS merchant landing actions and reviewed status render; partner zero-rate, private summary empty states and no modeled earnings claims
+PASS ET report boundaries, 23/25-hour DST days, invalid calendar dates, mixed ISO precision, duplicate events and exclusive closing edge
+PASS LB30 provider purpose/owner/direction/freshness/recovery/unused IDs; mock scope and safe error text

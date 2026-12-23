@@ -1,6 +1,7 @@
 {
-  "qa_sha": "4146f2fb9ed2b890e5cd44d06cd1991d2a463fc7",
+  "qa_sha": "de7dda366b525e19b4095ccdf7ca27ee096477df",
   "application_candidate": "f075f01",
+  "migration_source_revision": "f075f01",
   "read_only_sources": [
     "/tmp/liberty-rebuild-test.HtVeAL/pre",
     "/tmp/liberty-rebuild-test.HtVeAL/post",

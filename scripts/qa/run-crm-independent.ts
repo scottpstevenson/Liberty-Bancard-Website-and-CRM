@@ -8,7 +8,7 @@ import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-reh
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
 const critical=process.argv.includes('--critical');
-const output='docs/crm-completion/qa'+(critical?'/critical':'');
+const output='docs/crm-completion/qa'+(critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -39,6 +39,7 @@ try{
   await admin.query(`CREATE DATABASE "${name}"`);
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+  if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
   const code=await run(critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
