@@ -137,3 +137,7 @@ Before: a real HTTP fixture counted zero open opportunities despite the explicit
 The single intake drawer now lists recorded contact/company links separately from exact-email candidates. Shared-email candidates remain explicitly unverified; suggestions perform no writes and exclude test/archived contacts. Bounded results disclose further candidates. Alert business outcomes stay visible while raw alert diagnostics are admin-only collapsed Details. The staff recipient is admin-only in both the drawer and department API/UI; all seven queues and the actual sole recipient are unchanged.
 
 Before: the real drawer HTTP response had no identity matches. After: nine HTTP checks passed (ambiguous matches, cohort exclusion, company links, manager recipient omission, admin disclosure and agent denial), plus eleven mounted drawer assertions covering named links, candidate labels, role visibility and collapsed diagnostics. No provider calls. Historical relationship accuracy and the final combined browser review remain outstanding.
+
+## Records — independent title / lead-source history regression
+
+Reproduced QA's independent HTTP failure: both values persisted while the separate history allow-list omitted them. History now derives profile coverage from the shared editor field contract, retaining additional protected history fields. The same independent HTTP test then passed, including exact prior/new title/source values, unrelated-rep denial and zero provider calls. Added those fields to the worker's retained regression case.
