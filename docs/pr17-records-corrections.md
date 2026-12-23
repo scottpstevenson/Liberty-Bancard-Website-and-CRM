@@ -125,3 +125,9 @@ The protected field-history endpoint/panel reads bounded audit pages with actor 
 Before: actual contact field-history GET returned 404. After: seven real HTTP history checks, ten concurrent/version/actor HTTP edit checks and twelve mounted shared-editor/history checks passed. The UI checks prove conflict draft retention, no background rebase, explicit reload, actor/version payload, profile-only mutation and displayed history. Fifteen changed modules transpiled without syntax diagnostics. Actual built-app entry-point/browser review and centralized semantic checks remain pending.
 
 Status: local implementation and focused checks complete; legacy missing history cannot be reconstructed automatically. Follow the shared editor's labelled fields and Save contact profile in the combined walkthrough; old quick-edit contact field IDs were removed deliberately.
+
+## Records — Company directory lifecycle and communication last touch
+
+Added distinct Lifecycle (latest opportunity) and Last touch (communications) columns. Lifecycle uses the latest authorized recorded opportunity; last touch uses inbound or confirmed outbound events within the authorized relationship. Events explicitly linked to another company's opportunity are excluded. The directory now includes contact-linked opportunities with no explicit company, consistent with company work; explicit company assignments take precedence. No name-based links or access grants are inferred.
+
+Before: a real HTTP fixture counted zero open opportunities despite the explicit contact relationship. After: seven real HTTP checks passed, including private-agent results and exclusion of another company's later communication; six actual-component presentation assertions passed. No provider calls occurred. The fixture is synthetic and does not diagnose any production company's history. Combined browser review remains with the coordinator.
