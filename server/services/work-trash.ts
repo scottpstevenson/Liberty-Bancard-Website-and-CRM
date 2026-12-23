@@ -55,7 +55,11 @@ export async function commandWorkTrash(actor:WorkActor,b:WorkTrashIntent,command
   const current=await inspect(tx,actor,b,true);
   if(prior){if(prior.intent_hash!==intentHash)throw new WorkCommandError('Command ID has a different retained intent.',409);
    if(current.snapshots.some(s=>!s))throw new WorkCommandError('Current work authority unavailable.',404);
-   return {...prior.result as object,replayed:true};}
+   const receipt=prior.result as {changed:number;items:{id:number;authorityFence:number}[];providerEffects:false};
+   if(!receipt || !Array.isArray(receipt.items) || receipt.changed!==b.items.length ||
+       receipt.items.length!==receipt.changed || receipt.providerEffects!==false)
+     throw new WorkCommandError('Stored recovery receipt is incomplete. Refresh your work before continuing.',409);
+   return {...receipt,replayed:true};}
   if(fingerprint&&current.fingerprint!==fingerprint)throw new WorkCommandError('Work or linked effects changed. Review the selection again; nothing changed.',409);
   if(current.blocked)throw new WorkCommandError(current.results.filter(r=>!r.eligible).map(r=>r.reason).join(' '),409);
   await tx.execute(sql`SELECT set_config('crm.work_trash_command','on',true)`);

@@ -15,7 +15,7 @@ import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integra
 import { storage } from "../storage";
 import { z } from "zod";
 import { contacts, contactCompanies, insertContactCompanySchema } from "@shared/schema";
-import { and } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
 import { isGhlConfigured, upsertGhlContact } from "../services/ghl";
 import { syncContactToGhl, syncDealToGhl } from "../services/ghl-sync";
