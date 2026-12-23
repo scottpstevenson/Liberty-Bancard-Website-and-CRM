@@ -584,7 +584,7 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="territory" render={({ field }) => (
                           <FormItem><FormLabel>Territory</FormLabel><FormControl><Input {...field} data-testid="input-territory" /></FormControl><FormMessage /></FormItem>
                         )} />
-                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager agent ID</FormLabel><FormControl><Input type="number" min={1} value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}/></FormControl><FormMessage/></FormItem>}/>
+                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager</FormLabel><FormControl><select className="w-full min-h-11 rounded border bg-background" value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}><option value="">No manager</option>{agents?.filter(a=>a.role==="manager"&&a.status==="active"&&a.id!==editingAgent?.id).map(a=><option key={a.id} value={a.id}>{a.firstName} {a.lastName}</option>)}</select></FormControl><FormMessage/></FormItem>}/>
                         <FormField control={form.control} name="status" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Status</FormLabel>

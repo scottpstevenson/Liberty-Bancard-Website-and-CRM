@@ -652,7 +652,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
   page AS(SELECT d.* FROM matched d
     LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee}
     ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
-  SELECT d.*,CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,
+  SELECT d.*,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),'')) END FROM users u WHERE lower(trim(u.email))=lower(trim(d.owner))) owner_name,CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,
    c.employee_count contact_employee_count,c.lead_source contact_lead_source,c.vertical contact_vertical,
    counts.total AS matching_total,counts.stage_distribution,CURRENT_TIMESTAMP AS snapshot_as_of
   FROM counts LEFT JOIN page d ON TRUE LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee}

@@ -3184,7 +3184,7 @@ function PipelineWorkspace() {
                   title={getDealCardIdentity(deal,deal.contactId).primary} data-testid={`list-row-deal-${deal.id}`}
                   onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div></div>},
                 {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
-                {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).owner || "—"}</span>},
+                {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</span>},
                 {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
                 {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"},
                 {id:"updated",label:"Updated",render:deal=>deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"},
@@ -3194,7 +3194,7 @@ function PipelineWorkspace() {
                   title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
                 <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
                   <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).owner || "—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Volume</dt><dd>{(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"}</dd></div>
