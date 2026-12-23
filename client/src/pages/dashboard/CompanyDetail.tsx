@@ -1,3 +1,4 @@
+import {CompanyPartnerReferrals} from '@/components/crm/CompanyPartnerReferrals';
 import {RecordChangeActions} from '@/components/crm/RecordChangeActions';
 import {companyReturn} from "@/lib/company-return";
 import {CompanyWorkspaceFacets} from "@/components/crm/CompanyWorkspaceFacets";
@@ -266,6 +267,7 @@ function CompanyWorkspace() {
       } />
       </RecordHeader>
       <ShareRecord kind="company" recordId={companyId}/>
+      {canManageMa&&<CompanyPartnerReferrals companyId={companyId}/>}
       {company.recordClass==="unknown"&&<p role="status" className="rounded-md border p-3 text-sm">Pending review · This company needs verification before onboarding.</p>}
       <CompanyWorkspaceFacets companyId={companyId}>
       <details className="crm-related-work rounded-lg border bg-card">

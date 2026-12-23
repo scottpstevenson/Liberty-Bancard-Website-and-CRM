@@ -1,0 +1,7 @@
+import {Link} from 'wouter';
+import {useCrmQuery} from '@/hooks/use-crm-query';
+import {Button} from '@/components/ui/button';
+export function CompanyPartnerReferrals({companyId}:{companyId:number}){
+ const read=useCrmQuery<{items:{id:number;name:string|null;stage:string;type:string}[];hasMore:boolean;policy:string}>({queryKey:[`/api/records/companies/${companyId}/partner-referrals`]});
+ return <details className="rounded-xl border p-4"><summary className="cursor-pointer min-h-11 font-medium">Partner recruitment and referred merchants</summary>{read.isLoading?<p role="status">Loading recorded relationships…</p>:read.isError?<div role="alert"><p>Partner relationships could not be loaded.</p><Button variant="outline" onClick={()=>void read.refetch()}>Retry partner relationships</Button></div>:<><p className="text-sm text-muted-foreground">{read.data?.policy}</p><ul className="divide-y">{read.data?.items.map(item=><li key={item.id} className="py-3 text-sm"><Link className="underline" href={item.type==='partner_recruitment'?`/dashboard/partner-recruitment?opportunityId=${item.id}`:`/dashboard/pipeline?id=${item.id}`}>{item.name||'Unnamed opportunity'}</Link> · {item.type==='partner_recruitment'?'Recruitment':'Referred merchant'} · {item.stage}</li>)}</ul>{!read.data?.items.length&&<p className="text-sm">No recruitment or reviewed partner referrals are recorded for this company.</p>}{read.data?.hasMore&&<p className="text-sm">First 25 relationships. Review further records in Recruitment and Partner organizations.</p>}</>}</details>;
+}

@@ -5,7 +5,7 @@ import {localChangePlan,previewLocalRecordChange,commitLocalRecordChange} from '
 import {migrationPlan,previewCompanyMigration,applyCompanyMigration,rollbackCompanyMigration,readCompanyHierarchy,changeCompanyHierarchy,hierarchyChange} from '../services/records-company-migration';
 import {readCompanyFacets} from '../services/company-workspace-facets';
 import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
-import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
+import { recruitmentBoard, companyPartnerReferrals, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
 import { recruitmentStages } from "../../shared/partner-recruitment";
 import {readOpportunityHandoff,reviewMerchantHandoff,classifyOpportunity} from "../services/records-merchant-handoff";
 /** Coordinator integration: registerRecordsWorkspaceRoutes(app). No providers or background workers. */
@@ -49,7 +49,8 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   const b=ownerSelection.parse(r.body);
   return changeDealOwners(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
  }));
- app.get('/api/records/recruitment',isDashboardUser,wrap(r=>recruitmentBoard(actor(r),z.coerce.number().int().min(1).max(100000).default(1).parse(r.query.page),z.enum(recruitmentStages).optional().parse(r.query.stage))));
+ app.get('/api/records/recruitment',isDashboardUser,wrap(r=>recruitmentBoard(actor(r),z.coerce.number().int().min(1).max(100000).default(1).parse(r.query.page),z.enum(recruitmentStages).optional().parse(r.query.stage),r.query.opportunityId===undefined?undefined:id(r.query.opportunityId))));
+ app.get('/api/records/companies/:id/partner-referrals',isDashboardUser,wrap(r=>companyPartnerReferrals(actor(r),id(r.params.id))));
  app.post('/api/records/recruitment/:id',isDashboardUser,wrap(r=>advanceRecruit(actor(r),id(r.params.id),moveRecruit.parse(r.body))));
  app.get('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>readOpportunityHandoff(actor(r),id(r.params.id))));
  app.post('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>reviewMerchantHandoff(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),expectedVersion:z.number().int().nonnegative(),locationBusinessId:localId,agentDisposition:z.enum(['assigned','house_account','not_applicable']),evidenceRef:z.string().regex(/^(application|account):[1-9]\d*$/),commandId:z.string().uuid()}).strict().parse(r.body))));
