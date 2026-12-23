@@ -160,3 +160,29 @@ try {
 }
 
 console.log("API coverage pure regressions: PASS");
+const nestedRoot = createFixture("fetch('/api/installed');fetch('/api/unmounted');", "/api/original");
+try {
+  writeFileSync(path.join(nestedRoot,"server/routes/fixture.ts"),`
+    import {registerInstalled, registerUnrelated} from './nested';
+    export function registerFixtureRoutes(app:any) {
+      registerInstalled(app);
+      registerUnrelated(otherServer);
+    }`);
+  writeFileSync(path.join(nestedRoot,"server/routes/nested.ts"),`
+    export function registerInstalled(app:any){app.get('/api/installed', handler)}
+    export function registerUnrelated(app:any){app.get('/api/unmounted', handler)}`);
+  assert.deepEqual(analyzeApiCoverage(nestedRoot).missingEndpoints.map(e=>e.path),["/api/unmounted"]);
+} finally { rmSync(nestedRoot,{recursive:true,force:true}); }
+
+const pair = createFixture("fetch('/api/team/1/replies');fetch('/api/portal/2/files');fetch('/api/other/1/files');", "/api/base");
+try {
+  writeFileSync(path.join(pair,"server/routes/fixture.ts"),`
+    export function registerFixtureRoutes(app:any) {
+      app.get('/api/base', handler);
+      for(const staff of [true,false]){
+        const path=staff?"/api/team/:id/replies":"/api/portal/:id/replies";
+        app.get(path,handler);app.get(path.replace('/replies','/files'),handler);
+      }
+    }`);
+  assert.deepEqual(analyzeApiCoverage(pair).missingEndpoints.map(e=>e.path),["/api/other/1/files"]);
+} finally { rmSync(pair,{recursive:true,force:true}); }
