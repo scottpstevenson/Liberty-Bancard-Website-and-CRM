@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile,rm} from 'node:fs/promises';
 import {stage3BHttpFixture} from './fixtures/stage3-b-http';
 import {privateStage3Browser} from './fixtures/private-stage3-browser';
 import {applyCertificationProviderDenyBoundary} from './certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
 let vite:import('vite').ViteDevServer|undefined;
 let devSocketServer:import('node:http').Server|undefined;
-const layoutOnly=process.argv.includes('--layout'),coldOnly=process.argv.includes('--cold-audience'),deliveryOnly=process.argv.includes('--delivery');
-const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':coldOnly?'-cold-audience':deliveryOnly?'-delivery':'');
+const layoutOnly=process.argv.includes('--layout'),coldOnly=process.argv.includes('--cold-audience'),deliveryOnly=process.argv.includes('--delivery'),areasOnly=process.argv.includes('--areas'),detailsOnly=process.argv.includes('--details-only');
+const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':coldOnly?'-cold-audience':deliveryOnly?'-delivery':areasOnly?'-thirteen-areas'+(detailsOnly?'-details':''):'');
 let coldDelay:'normal'|'headers'|'body'='normal';
 const coldReadTrace:Array<{mode:string;headersSent:boolean;closedEarly?:boolean;elapsedMs?:number}>=[];
 const h=await stage3BHttpFixture(async app=>{
@@ -23,7 +23,8 @@ const h=await stage3BHttpFixture(async app=>{
  for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['search','registerSearchRoutes'],['admin','registerAdminRoutes'],['operations-admin','registerOperationsAdmin'],['tickets-tasks','registerTicketsTasksRoutes'],['notifications','registerNotificationsRoutes'],['lead-ops','registerLeadOpsRoutes'],['canonical-enrichment','registerCanonicalEnrichmentRoutes'],['sent-email','registerSentEmailRoutes'],['analytics','registerAnalyticsRoutes'],['acquisition','registerAcquisitionRoutes'],['department-report','registerDepartmentReports']]){
   const mod=await import('../server/routes/'+file);if(typeof mod[name]!=='function')throw new Error(file+': missing '+name);mod[name](app);
  }
- if(deliveryOnly)(await import('../server/routes/imports')).registerImportsRoutes(app);
+ if(areasOnly)for(const [file,name] of [['campaigns','registerCampaignsRoutes'],['prospects','registerProspectsRoutes'],['documents','registerDocumentsRoutes'],['portfolio','registerPortfolioRoutes'],['partners','registerPartnersRoutes'],['training','registerTrainingRoutes'],['templates-settings','registerTemplatesSettingsRoutes'],['merchants','registerMerchantsRoutes'],['residuals','registerResidualsRoutes'],['crm-directory','registerDirectory'],['inbox','registerInboxRoutes']]){const mod=await import('../server/routes/'+file);mod[name](app)}
+ if(deliveryOnly||areasOnly)(await import('../server/routes/imports')).registerImportsRoutes(app);
  // Explicit authenticated read-only synthetic campaign fixture, never registered in the application.
  app.get('/api/content-workspace/packages/design-fixture',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({packageKey:'design-fixture',versionId:'design-fixture-v1',contentHash:'fixture',vertical:'Synthetic browser fixture',campaignId:999991,sequenceId:999991,campaignStatus:'draft',sequenceStatus:'paused',startedJourneys:0,activeEnrollments:0,editable:false,refusals:['Read-only fixture'],steps:[]})});
  app.get('/api/campaigns/999991/audience-preview',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({status:'done',previewId:1,result:{eligibleCount:2,blockedCount:1,blockReasons:{fixture_exclusion:1},queueable:2,alreadyQueued:0}})});
@@ -52,7 +53,7 @@ try{
  const longCompany=await one("INSERT INTO companies(legal_name,created_by_user_id,record_class) VALUES($1,$2,'production') RETURNING id",['Design Long Business Identity '.repeat(7),h.userId('agent')]);
  await one("INSERT INTO documents(contact_id,deal_id,type,file_name) VALUES($1,$2,'statement','Synthetic statement metadata.pdf') RETURNING id",[contact.id,deal.id]);
  await one("INSERT INTO merchant_mids(contact_id,deal_id,mid,status) VALUES($1,$2,'SYNTHETIC-DESIGN-999','assigned') RETURNING id",[contact.id,deal.id]);
- await one("INSERT INTO tickets(contact_id,subject,description) VALUES($1,'Synthetic service context','Browser fixture only') RETURNING id",[contact.id]);
+ const serviceTicket=await one("INSERT INTO tickets(contact_id,subject,description,assigned_to) VALUES($1,'Synthetic service context','Browser fixture only',$2) RETURNING id",[contact.id,h.email('admin')]);
  const sequence=await one("INSERT INTO follow_up_sequences(name,status) VALUES('Synthetic paused sequence','paused') RETURNING id");
  await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,deal_id,status) VALUES($1,$2,$3,'paused') RETURNING id",[sequence.id,contact.id,deal.id]);
  await h.pool.query('UPDATE users SET tour_completed_at=NOW()');
@@ -61,7 +62,56 @@ try{
  const agent=await one("INSERT INTO agents(first_name,last_name,email,status) VALUES('Design','Profile','design-profile@example.test','active') RETURNING id");
  browser=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,output,{realInput:true});
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- if(layoutOnly){
+ if(areasOnly){
+  const article=await one("INSERT INTO knowledge_base(category,title,content,is_published) VALUES('Getting Started',$1,$2,true) RETURNING id",['Reviewing a long business statement and recording a clear next action','<p>Review <strong>processing</strong> &amp; fees.</p>\n## Next action\n[Read the guide](https://example.invalid/guide)']);
+  const nav=(await import('../client/src/lib/liberty-navigation')).libertyNavigation('admin');
+  const press=async(key:string,code=key,vk=key==='Tab'?9:key==='Enter'?13:key==='Escape'?27:35)=>{await browser!.call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:vk,...(key==='Enter'?{text:'\r'}:{})});await browser!.call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:vk})};
+  for(const width of detailsOnly?[]:[1440,375]){
+   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:width===375?850:1000,deviceScaleFactor:1,mobile:false});
+   for(const area of nav){
+    await browser.navigate(area.items[0].href);
+    for(let n=0;n<100&&!await browser.evaluate(`document.querySelector('.liberty-area[data-selected=true]')?.innerText.includes(${JSON.stringify(area.name)})`);n++)await new Promise(r=>setTimeout(r,50));
+    await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
+    assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true,area.name+' root overflow');
+    assert.equal(await browser.evaluate('document.querySelectorAll("h1").length'),1,area.name+' one primary heading');
+    assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=error-boundary-fallback]")'),false,area.name+' no render boundary');
+    await browser.evaluate('document.querySelector(".liberty-skip").focus()');await press('Enter');assert.equal(await browser.evaluate('document.activeElement.id'),'liberty-main');
+    const focusIssues=[];
+    for(let n=0;n<12;n++){
+     await press('Tab');const state=await browser.evaluate(`(()=>{const e=document.activeElement,r=e.getBoundingClientRect(),dock=document.querySelector('.liberty-dock'),dr=dock?.getBoundingClientRect(),inMain=!!e.closest('main');return {tag:e.tagName,name:e.getAttribute('aria-label')||e.innerText?.trim().slice(0,80)||e.labels?.[0]?.innerText?.trim(),inMain,visible:!!(r.width&&r.height)&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth,coveredByDock:inMain&&dr?.height>0&&dr.top<innerHeight&&r.top>=dr.top,testId:e.getAttribute('data-testid')}})()`);
+     if(!state.visible||state.coveredByDock)focusIssues.push(state);
+    }
+    assert.deepEqual(focusIssues,[],area.name+' reachable native keyboard focus at '+width);
+    const unnamed=await browser.evaluate(`(()=>{const visible=e=>e.checkVisibility()&&e.getBoundingClientRect().width>0;return [...document.querySelectorAll('main button,main input,main select,main textarea')].filter(visible).filter(e=>!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!e.innerText?.trim()&&!e.labels?.length&&!(e.tagName==='INPUT'&&['hidden','submit','button'].includes(e.type))).map(e=>({tag:e.tagName,type:e.type,testId:e.getAttribute('data-testid'),placeholder:e.getAttribute('placeholder')}))})()`);
+    assert.deepEqual(unnamed,[],area.name+" named visible controls");
+    evidence.push({area:area.name,width,url:await browser.evaluate('location.pathname+location.search'),onePrimaryHeading:true,rootOverflow:false,nativeFocusSteps:12,focusIssues,unnamedControls:unnamed});
+    await browser.screenshot('area-'+width+'-'+area.name);console.log('PASS area review',width,area.name);
+   }
+  }
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+  await browser.navigate('/dashboard/knowledge-base');await browser.waitFor(/Reviewing a long business statement/);
+  for(let n=0;n<60&&!await browser.evaluate(`!!document.querySelector('nav[aria-label="Related resources"]')`);n++)await new Promise(r=>setTimeout(r,25));
+  assert.equal(await browser.evaluate(`document.querySelectorAll('main nav a[href="/dashboard/knowledge-base"]').length`),0,'no duplicate Resources destination rail');
+  assert.ok(!/[<>]|&amp;|\[Read/.test(await browser.evaluate(`document.querySelector('[data-testid="text-content-${article.id}"]').innerText`)),'plain article excerpt');
+  await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').focus()`);await press('Enter');for(let n=0;n<40&&await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').getAttribute('aria-expanded')`)!=='true';n++)await new Promise(r=>setTimeout(r,25));assert.equal(await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').getAttribute('aria-expanded')`),'true');await press('Enter');
+  await browser.screenshot('knowledge-keyboard-excerpt');
+  await browser.navigate('/dashboard/support-hub?tab=tickets');await browser.waitFor(/Synthetic service context/);await browser.evaluate(`document.querySelector('[data-testid="button-open-ticket-${serviceTicket.id}"]').focus()`);await press('Enter');await browser.waitFor(new RegExp('Ticket #'+serviceTicket.id));assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=dialog-ticket-detail]")'),true);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('service-native-ticket-detail');await press('Escape');
+
+  for(const area of ['Work','Records','Inbox','Sales','Merchants']){
+   const dest=nav.find(a=>a.name===area)!;await browser.navigate(dest.items[0].href);await browser.waitFor(new RegExp(area==='Sales'?'Sales Pipeline':area==='Work'?'Tasks':area==='Records'?'Contacts':area==='Inbox'?'Conversation':'Portfolio'));
+   await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'k',code:'KeyK',modifiers:4});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'k',code:'KeyK',modifiers:4});
+   // Header help is the same contextual guide component on all employee screens.
+   await browser.evaluate('document.querySelector("[data-testid=button-tour-help]").focus()');await press('Enter');await browser.waitFor(/Workflow guides/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
+   assert.equal(await browser.evaluate(`!![...document.querySelectorAll('[role=dialog] details')].find(d=>d.open&&d.innerText.includes('Content reviewed December 23, 2026'))`),true,area+' contextual reviewed guide');
+   await browser.screenshot('guide-'+area);await press('Escape');
+  }
+  browser.failRead('/api/portfolio');await browser.navigate('/dashboard/portfolio');await browser.waitFor(/Failed to load data/);assert.ok(!/Total\s+0|Critical \/ High\s+0/.test(await browser.text()));await browser.screenshot('portfolio-unavailable-summary');browser.failRead(null);
+  browser.failRead('/api/finance-review');await browser.navigate('/dashboard/reporting?tab=financial&financialTab=revenue');await browser.waitFor(/Reviewed imports could not be refreshed/);assert.equal(await browser.evaluate('document.querySelector("[data-testid=finance-review-read-details]").open'),false);await browser.screenshot('finance-permissioned-error');browser.failRead(null);
+  for(const [legacy,area] of [['/dashboard/calendar','Work'],['/dashboard/cold-leads','Marketing'],['/dashboard/user-management','Settings'],['/dashboard/contacts','Records'],['/dashboard/knowledge-base','Resources']]){
+   await browser.navigate(legacy);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=error-boundary-fallback]")'),false);evidence.push({legacy,area,destination:await browser.evaluate('location.pathname+location.search'),selected:await browser.evaluate('document.querySelector(".liberty-area[data-selected=true]")?.innerText.trim()')});
+  }
+  assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);evidence.push({knowledgeExcerptPlain:true,articleNativeEnter:true,contextualGuides:5,departmentApprovalNotClaimed:true,portfolioFailureNotZero:true});console.log('PASS thirteen-area content and keyboard review');
+ }else if(layoutOnly){
   await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
   await browser.navigate('/dashboard/companies/'+longCompany.id);await browser.waitFor(/Design Long Business Identity/);
   assert.equal(await browser.evaluate(`(()=>{const tabs=[...document.querySelectorAll('[data-testid=company-facets] [role=tab]')];return tabs.every((e,i)=>e.scrollWidth<=e.clientWidth+2&&(!i||e.getBoundingClientRect().left>=tabs[i-1].getBoundingClientRect().right-1))})()`),true,'facet labels neither compress nor overlap');
@@ -201,4 +251,7 @@ await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,de
  assert.equal(h.externalCalls(),0);console.log('PASS browser follow-up: five canonical company journeys, five read panels, bounded timeout, staff drawers, guides and role-gated disclosure');
 
  }
-}finally{await mkdir(output,{recursive:true});await writeFile(output+"/trace.json",JSON.stringify({evidence,coldReadTrace,requests:browser?.requests,exceptions:browser?.exceptions,externalCalls:h.externalCalls()},null,2));await browser?.close();await vite?.close();await new Promise<void>(resolve=>devSocketServer?devSocketServer.close(()=>resolve()):resolve());await h.close()}
+}finally{
+ try{await mkdir(output,{recursive:true});await writeFile(output+"/trace.json",JSON.stringify({evidence,coldReadTrace,requests:browser?.requests,exceptions:browser?.exceptions,externalCalls:h.externalCalls()},null,2))}
+ finally{await Promise.allSettled([browser?.close(),vite?.close(),new Promise<void>(resolve=>devSocketServer?devSocketServer.close(()=>resolve()):resolve()),h.close()]);await rm(path.resolve(output,"vite-cache"),{recursive:true,force:true})}
+}

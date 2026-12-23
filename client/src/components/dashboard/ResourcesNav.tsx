@@ -12,6 +12,7 @@ export function ResourcesNav({ current }: { current: string }) {
   const { user } = useAuth();
   const [path]=useLocation();
   const employee=["admin","manager","agent"].includes(user?.role??"")&&path.startsWith("/dashboard")&&!path.startsWith("/dashboard/mobile");
+  if(!user)return null;
   const canonical=new Set(libertyNavigation(user?.role??"").find(area=>area.name==="Resources")?.items.map(item=>item.href));
   const manager = user?.role === "admin" || user?.role === "manager";
   const destinations=resourcesDestinations.filter(d=>!employee||!canonical.has(d.href)&&(!d.managerOnly||manager));
