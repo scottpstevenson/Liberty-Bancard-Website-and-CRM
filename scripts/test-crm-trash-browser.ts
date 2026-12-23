@@ -96,6 +96,9 @@ try{
    assert.ok(button);await browser.click('#synthetic-delete');await browser.waitFor(/Type .* to confirm/);
    const confirm='[role="dialog"] button.bg-destructive';
    await wait(`!!document.querySelector('${confirm}')?.disabled`);
+   assert.ok(await browser.evaluate(`(()=>{const modal=document.querySelector('[role="dialog"]');
+    const title=modal.querySelector('h2').getBoundingClientRect(),close=modal.querySelector('button.absolute').getBoundingClientRect();
+    return title.right<=close.left-4||title.top>=close.bottom+4})()`),'Record name must clear the close button');
    await browser.screenshot('permanent-review-'+width);
    await browser.set('[role="dialog"] input',name);
    await browser.evaluate(`(()=>{const el=document.querySelector('[role="dialog"] select');el.value='duplicate';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);

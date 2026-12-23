@@ -35,7 +35,7 @@ export function PermanentDelete({kind,id,onChanged}:{kind:string;id:number|strin
  }
  return <><Button type="button" variant="destructive" onClick={review}>Delete permanently</Button>
  <Dialog open={open} onOpenChange={v=>{if(!v&&!busy)reset()}}><DialogContent className="max-h-[85dvh] overflow-y-auto">
- <DialogHeader><DialogTitle>Delete {preview?.name??kind} permanently?</DialogTitle>
+ <DialogHeader><DialogTitle className="mr-12 break-words text-left">Delete {preview?.name??kind} permanently?</DialogTitle>
  <DialogDescription>This cannot be undone. Copies in GoHighLevel, Gmail and other providers will remain.</DialogDescription></DialogHeader>
  {busy&&<p role="status">Checking this record…</p>}
  {failed&&<div role="alert">Couldn’t verify the change. Refresh Trash before trying again. <Button onClick={review}>Retry</Button></div>}
