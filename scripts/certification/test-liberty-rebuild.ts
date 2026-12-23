@@ -100,6 +100,17 @@ try{
   console.log("PASS named rep lookup, access control and stale binding rejection");
   console.log("PASS saved filter ownership and audited agent changes");
   const {tasks,inboundRequests}=await import("../../shared/schema");
+  const race=await one("insert into companies(legal_name,record_class,edit_version) values('Edit review','production',7) returning id");
+  const companyPath="/api/companies/"+race.id;
+  const attempt=(role:string,legalName:string)=>h.request(role,"PUT",companyPath,{legalName,expectedVersion:7});
+  const edits=await Promise.all([attempt("admin","Northstar Supply"),attempt("manager","Cedar Supply")]);
+  assert.deepEqual(edits.map(r=>r.status).sort(),[200,409],JSON.stringify(edits.map(r=>r.body)));
+  const savedCompany=(await read("admin",companyPath)).body;
+  assert.equal(savedCompany.editVersion,8);
+  assert.equal(savedCompany.legalName,edits.find(r=>r.status===200)!.body.legalName);
+  assert.equal((await one("select count(*)::int as n from audit_logs where action='company_updated' and entity_type='company' and entity_id=$1",[race.id])).n,1);
+  assert.equal((await attempt("other","Unauthorized name")).status,404);
+  console.log("PASS concurrent company edits from version 7 produce version 8, one conflict and one audit entry");
   const [handoff]=await h.db.insert(tasks).values({title:"Route a callback",status:"pending",source:"manual"} as never).returning();
   const reviewUrl="/api/records/ownership-reviews";
   const reviewPayload={taskId:handoff.id,expectedFence:handoff.authorityFence,reviewerId:h.userId("manager"),proposedAssignee:h.userId("manager"),reason:"Please handle this callback",commandId:randomUUID()};
