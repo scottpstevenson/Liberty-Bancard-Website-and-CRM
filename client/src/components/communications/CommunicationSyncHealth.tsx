@@ -1,4 +1,6 @@
 import {NativeMailboxRecovery} from './NativeMailboxRecovery';
+import {IntegrationCardEvidence} from "@/components/crm/IntegrationCardEvidence";
+import {safeProcessorError} from "@shared/processor-card-metadata";
 import {CommunicationReviewActions} from "./CommunicationReviewActions";
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -69,6 +71,7 @@ export function CommunicationSyncHealth(){
     {!query.data?.accounts.length&&<CrmDataState state="empty" message="No accounts have been registered with the local recovery store. Existing native provider readers are unchanged."/>}
     {query.data?.accounts.map(account=><article key={JSON.stringify([account.source,account.accountId])} className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{account.source} · {account.accountId}</h3><Badge variant="outline">Local {account.state}</Badge><Badge variant="outline">{account.direction}</Badge></div>
+      <IntegrationCardEvidence kind={account.source} observedAt={query.data?.asOf} lastSuccess={[account.lastReadAt,account.lastWriteAt].filter((v):v is string=>!!v).sort().at(-1)} lastError={account.lastError}/>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
         <div><dt className="text-muted-foreground">Permissions observed</dt><dd>{account.permissions.join(', ')||'Not recorded'}</dd></div>
         <div><dt className="text-muted-foreground">Checkpoint / expiry</dt><dd>{account.cursorPresent?'Present':'Not recorded'} / {time(account.cursorExpiresAt)}</dd></div>
@@ -77,7 +80,7 @@ export function CommunicationSyncHealth(){
         <div><dt className="text-muted-foreground">Local effects</dt><dd>{account.pending} pending · {account.failed} failed · {account.deadLetters} dead letters</dd></div>
         <div><dt className="text-muted-foreground">Excluded / review</dt><dd>{account.excluded} excluded · {account.repairs} open reviews</dd></div>
       </dl>
-      {account.lastError&&<p role="alert" className="text-sm text-destructive">Last error: {account.lastError}</p>}
+      {account.lastError&&<p role="alert" className="text-sm text-destructive">Last error: {safeProcessorError(account.lastError)}</p>}
       <details><summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Review local recovery</summary><AccountRepairs account={account}/></details>
     </article>)}
   </section>;
