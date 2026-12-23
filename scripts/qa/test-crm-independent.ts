@@ -77,10 +77,15 @@ try{
     return 'Five actual department SQL reads settle; rep/merchant/partner denied. This is not a five-role UI walkthrough.';
   });
   await check('Q05-mcp-capability-boundary',async()=>{
-    const r=await h.request('admin','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'},true,{origin:process.env.APP_URL!,'mcp-protocol-version':'2025-06-18'});
+    const headers={origin:process.env.APP_URL!,accept:'application/json, text/event-stream','mcp-protocol-version':'2025-06-18'};
+    const initialized=await h.request('admin','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'crm-independent-qa',version:'1.0.0'}}},true,headers);
+    assert.equal(initialized.status,200,JSON.stringify(initialized.body));
+    assert.equal(initialized.body.result.protocolVersion,'2025-06-18');
+    const sessionId=initialized.headers.get('mcp-session-id');assert.ok(sessionId);
+    const r=await h.request('admin','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:2,method:'tools/list'},true,{...headers,'mcp-session-id':sessionId});
     assert.equal(r.status,200,JSON.stringify(r.body));
-    assert.deepEqual(r.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','inbox_work_edit']);
-    return 'Observed two read tools and opt-in local inbox edit; SDK/client and full UI/MCP mutation parity still unverified.';
+    assert.deepEqual(r.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','company_context','inbox_work_edit']);
+    return 'SDK-negotiated per-user session exposes three read tools and the existing opt-in inbox edit. Company writes require separate record/field grants; full UI/MCP acceptance is tested separately.';
   });
   await check('Q07-company-stale-edit',async()=>{
     const company=await h.request('admin','POST','/api/companies',{legalName:'Independent Original',notes:'Original note'});
