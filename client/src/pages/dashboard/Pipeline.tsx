@@ -2597,7 +2597,7 @@ function PipelineWorkspace() {
       </div>}
       {/* Keep controls in normal flow so they cannot cover the board in short viewports. */}
       <div className="crm-pipeline-controls z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="crm-pipeline-header-layout flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
           <PageTitle className="text-2xl font-semibold" data-testid="text-pipeline-title">
             Sales Pipeline
@@ -2605,7 +2605,7 @@ function PipelineWorkspace() {
               <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
             )}
           </PageTitle>
-          <div className="flex items-center gap-2"><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="deal" ids={[]} allowFilterSelection/>}<ProductionScopeNote className="max-w-xl hidden md:block" /></div>
+          <div className="crm-pipeline-header-actions"><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="deal" ids={[]} allowFilterSelection/>}<ProductionScopeNote className="max-w-xl hidden md:block" /></div>
           <div className="mt-2 flex gap-2 md:hidden">
             <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
             <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>
