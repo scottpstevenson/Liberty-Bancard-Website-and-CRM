@@ -179,6 +179,12 @@ try{
  await journey('Pipeline complete population',async(steps,gaps)=>{
   const {pipelinePopulationProbe}=await import('./pipeline-population-probe');steps.push(await pipelinePopulationProbe(h));
  });
+ await journey('Native recovery restart',async(steps,gaps)=>{
+  const {nativeRecoveryRestartProbe}=await import('./native-recovery-probe');steps.push(await nativeRecoveryRestartProbe(h));
+ });
+ await journey('Native mailbox work context',async(steps,gaps)=>{
+  const {nativeWorkProbe}=await import('./native-work-probe');steps.push(await nativeWorkProbe(h));
+ });
  if(process.env.CRM_QA_JOURNEY_BROWSER==='1'){
   const {departmentBrowserJourneys}=await import('./department-browser-journeys');
   await departmentBrowserJourneys(h,{companyId:company.id,contactId:contact.id,dealId:deal.id,taskId:task.id,source},trace);
@@ -186,6 +192,9 @@ try{
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
 }finally{
  await vite?.close();await h.close();assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sha);
- writeFileSync('docs/crm-completion/qa/continued27/journeys.json',JSON.stringify({sha,fixture:h.prefix,transport:'actual HTTP sessions/CSRF; no mocked handlers',browserExecuted:process.env.CRM_QA_JOURNEY_BROWSER==='1',trace,externalCalls:h.externalCalls()},null,2)+'\n');
+ const artifact=JSON.stringify({sha,fixture:h.prefix,transport:'actual HTTP sessions/CSRF; no mocked handlers',browserExecuted:process.env.CRM_QA_JOURNEY_BROWSER==='1',browserDepartmentsExecuted:trace.filter(r=>r.department.endsWith(' browser')).map(r=>r.department),trace,externalCalls:h.externalCalls()},null,2)+'\n';
+ writeFileSync('docs/crm-completion/qa/continued27/journeys.json',artifact);
+ mkdirSync('docs/crm-completion/qa/continued27/runs',{recursive:true});
+ writeFileSync('docs/crm-completion/qa/continued27/runs/'+sha.slice(0,8)+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',artifact);
  if(trace.some(v=>v.verdict==='FAIL'))process.exitCode=1;
 }

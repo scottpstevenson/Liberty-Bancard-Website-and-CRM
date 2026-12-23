@@ -11,7 +11,7 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
   {name:'Finance',pages:[['/dashboard?department=Finance',/Finance workspace/],['/dashboard/reporting?tab=financial&financialTab=revenue',/Finance|Revenue|reconcil|unavailable/i]]},
   {name:'Executive',pages:[['/dashboard?department=Executive',/Executive workspace/],['/dashboard/reporting?tab=movement',/Company opportunity movement/],[`/dashboard/companies/${ids.companyId}`,/Journey Market/],[`/dashboard/tasks-appointments?tab=tasks&taskId=${ids.taskId}`,/Review Journey Market/]]},
  ];
- for(const plan of plans.filter(p=>!process.env.CRM_QA_BROWSER_DEPARTMENT||p.name===process.env.CRM_QA_BROWSER_DEPARTMENT))){
+ for(const plan of plans.filter(p=>!process.env.CRM_QA_BROWSER_DEPARTMENT||p.name===process.env.CRM_QA_BROWSER_DEPARTMENT)){
   const row:Row={department:plan.name+' browser',assertions:[],gaps:[],verdict:'PARTIAL'};
   let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
   try{

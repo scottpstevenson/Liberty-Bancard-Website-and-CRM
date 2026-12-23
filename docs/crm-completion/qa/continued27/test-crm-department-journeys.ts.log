@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_526614e9ee9d9404b632d7f4a2229ace_http_fixture_635df624a9f0486197df66ffe99b5430_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_50ad47f34a884673a1b72d83811238ea
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_897a928d6eeafa93d4dd482c690a23bd_http_fixture_7460c60189fc485faec62d27cc798cc4_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_0e088404f7ff48cb879873b0d1b120ce
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:58670) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:64584) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '911b7da7-73ad-41d0-a4e1-32a92aef58d7',
+  correlationId: 'da04a9a6-e3a3-49c2-9e25-03a39cb6d279',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -13,7 +13,6 @@ Operational diagnostic {
   status: 0
 }
 [BackgroundProfile] not selected — MerchantApplicationOutboxWorker not started
-WebSocket server error: Port 24678 is already in use
 PASS Pipeline saved name ordering Actual named saved-sort SQL executes before page selection
 PASS Classification Default document population excludes test contact files
 PARTIAL Sales Home due opportunity has the exact selected deal; Company related work agrees on deal/task IDs; Exact conversation and persisted reply draft preserve contact and identity; Opportunity to exact Work task; unrelated rep denied
@@ -22,23 +21,19 @@ PARTIAL Operations Exact intake task -> recorded upload receipt -> same retained
 PARTIAL Finance Unknown MID quarantined with exact cents; repeat creates no duplicate obligation; Finance Home exception endpoint names the exact active quarantined line and period after replay; Explicit MID match plus adjustment reconciles one company period; original retained; rep denied
 PARTIAL Executive Exact movement query/as-of reconciles with immutable summary; transition -> same company -> accountable task
 PASS Pipeline complete population All six saved keys both directions execute; exact name/numeric compound order before paging; 30-day zero/decline cohorts, 29-day unknown exclusion, role and owner-revocation counts, stage distribution and empty-offset totals share the actual SQL population.
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":138,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":9,"idle":1,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:16:43.767Z"}
-FAIL Sales browser AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+[Independent metadata recovery process restart] disposable database confirmed: test_crm_qa_0e088404f7ff48cb879873b0d1b120ce
+(node:64643) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS separate-process metadata scan resumes exact durable page, not the first page; catch-up still required
+PASS Native recovery restart Actual metadata recovery survives injected outage plus separate Node-process restart at exact saved page; exact historical/concurrent native ID set reconciles, incremental cursor200->210 commits and reader/mirrored stale error clears only after catch-up.
+FAIL Native mailbox work context AssertionError [ERR_ASSERTION]: A failed outbound attempt is not an observed reply and must not clear needs-reply
 + actual - expected
 
-+ 'cancel-company-details'
-- 'edit-company-details'
++ 'outbound'
+- 'inbound'
 
-    at departmentBrowserJourneys (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/department-browser-journeys.ts:39:12)
-    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:184:3)
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":51,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":9,"waiting":5},"poolAtRelease":{"total":14,"idle":10,"waiting":0},"ts":"2026-12-23T18:16:59.109Z"}
-PARTIAL Marketing browser Rendered /dashboard?department=Marketing; Rendered /dashboard/contacts-leads?tab=people; Rendered /dashboard/outbound-center?tab=campaigns; Rendered /dashboard/reporting?tab=outreach-analytics
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":12,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":6,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:17:05.931Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":18,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:17:07.130Z"}
-PARTIAL Operations browser Rendered /dashboard?department=Operations; Rendered /dashboard/intake?tab=forms; Rendered /dashboard/companies/1; Rendered /dashboard/onboarding; Rendered /dashboard/support-hub
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":6,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":12,"waiting":0},"ts":"2026-12-23T18:17:13.497Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":20,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":7,"waiting":0},"ts":"2026-12-23T18:17:16.055Z"}
-PARTIAL Finance browser Rendered /dashboard?department=Finance; Rendered /dashboard/reporting?tab=financial&financialTab=revenue; Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":5,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":10,"waiting":5},"poolAtRelease":{"total":14,"idle":10,"waiting":0},"ts":"2026-12-23T18:17:18.947Z"}
-{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":11,"waiting":5},"poolAtRelease":{"total":14,"idle":8,"waiting":0},"ts":"2026-12-23T18:17:21.896Z"}
-PARTIAL Executive browser Rendered /dashboard?department=Executive; Rendered /dashboard/reporting?tab=movement; Rendered /dashboard/companies/1; Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1; Actual Executive movement card retains exact interval through report and canonical company drilldown
+    at nativeWorkProbe (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/native-work-probe.ts:32:9)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:186:74)
+    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:185:2)

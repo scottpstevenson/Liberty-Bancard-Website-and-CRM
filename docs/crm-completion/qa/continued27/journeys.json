@@ -1,8 +1,8 @@
 {
-  "sha": "e9b4b4f60c850eb8e8effc35a07aadbd042c399f",
-  "fixture": "stage3b-1381bbb0-3e8c-4804-84e8-962d08b53387",
+  "sha": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+  "fixture": "stage3b-0504ec2c-a296-4eba-b718-6b720acac6b2",
   "transport": "actual HTTP sessions/CSRF; no mocked handlers",
-  "browserExecuted": true,
+  "browserExecuted": false,
   "trace": [
     {
       "department": "Pipeline saved name ordering",
@@ -90,100 +90,19 @@
       "verdict": "PASS"
     },
     {
-      "department": "Sales browser",
+      "department": "Native recovery restart",
       "assertions": [
-        "Rendered /dashboard?department=Sales",
-        "Rendered /dashboard/companies/1",
-        "Rendered /dashboard/comms-hub?channel=email&thread=audit%3Alocal%3A%3Aemail%3A5",
-        "Rendered /dashboard/pipeline?id=1",
-        "Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1",
-        "Required legal-name native validation and disabled save prevent invalid commit",
-        "Actual conflict exposes role=alert, retains long draft and offers explicit diff"
+        "Actual metadata recovery survives injected outage plus separate Node-process restart at exact saved page; exact historical/concurrent native ID set reconciles, incremental cursor200->210 commits and reader/mirrored stale error clears only after catch-up."
       ],
-      "gaps": [
-        "Failure context: Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nRecords\n⌘K\n+ New\nTwo-factor authentication is off.\nSet up 2FA\nEdit details\nJourney Market\n\nAuthorized company record\n\nBack\nShare company\nOverview\nActivity\nContacts\nOpportunities\nMarketing\nDocuments\nMerchant accounts\nService\n\nWorkspace steward: Not recorded\n\nOnly currently authorized, explicit company/contact/opportunity relationships. Counts include all matching records; at most 25 rows per facet. Workspace steward means creator, not inferred business ownership.\n\nRelationships and unlinked records awaiting review\nRelated work · deals, tasks and service\nCompany Info\n\nNo industry, address, website or processing details on file.\n\nManagement Type\nUnknown\nUnknown\n\nUnified = corporate purchasing for all locations. Per Location = each site decides independently.\n\nLinked Contacts — Delivery Health & Decision Makers\n0\nActive Email\n0\nBounced\n0\nDecision Makers\nJordan Journey\na6d5f881-dfea-4573-a109-3982098130e9@example.test\nunvalidated\nM&A / Ownership Events\nAdd Event\n\nM&A event history unavailable. Retry\n\nNotes\n\nIndependent synthetic AC17 fixture\n\nEdit company details\n\nChanges apply to this relationship workspace. Review the saved version before reapplying concurrent edits.\n\nIdentity and relationship properties\nLegal business name\nDBA\nIndustry\nAddress\nWebsite\nStated volume range\nCurrent processor\nRelationship notes\nCancel\nSave changes\nClose",
-        "Failed fixture reads: [{\"url\":\"/api/deals/1/co-branded-proposals\",\"method\":\"GET\",\"documentId\":\"D43D3FFCAC1E77278B65BC42793F48F5\",\"status\":501},{\"url\":\"/api/agent-merchants/deal/1\",\"method\":\"GET\",\"documentId\":\"D43D3FFCAC1E77278B65BC42793F48F5\",\"status\":501},{\"url\":\"/api/comments?entityType=deal&entityId=1\",\"method\":\"GET\",\"documentId\":\"D43D3FFCAC1E77278B65BC42793F48F5\",\"status\":501},{\"url\":\"/api/audit-logs/entity/deal/1?limit=50\",\"method\":\"GET\",\"documentId\":\"D43D3FFCAC1E77278B65BC42793F48F5\",\"status\":501},{\"url\":\"/api/admin/ghl-health\",\"method\":\"GET\",\"documentId\":\"921D1794672B52B368443F15707DEE54\",\"status\":501},{\"url\":\"/api/tools/capabilities\",\"method\":\"GET\",\"documentId\":\"921D1794672B52B368443F15707DEE54\",\"status\":501},{\"url\":\"/api/notifications/count\",\"method\":\"GET\",\"documentId\":\"921D1794672B52B368443F15707DEE54\",\"status\":501},{\"url\":\"/api/live-chat/sessions?status=active\",\"method\":\"GET\",\"documentId\":\"921D1794672B52B368443F15707DEE54\",\"status\":501},{\"url\":\"/api/outreach-queue/count\",\"method\":\"GET\",\"documentId\":\"921D1794672B52B368443F15707DEE54\",\"status\":501},{\"url\":\"/api/admin/ghl-health\",\"method\":\"GET\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":501},{\"url\":\"/api/notifications/count\",\"method\":\"GET\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":501},{\"url\":\"/api/live-chat/sessions?status=active\",\"method\":\"GET\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":501},{\"url\":\"/api/outreach-queue/count\",\"method\":\"GET\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":501},{\"url\":\"/api/ma-events?entityType=company&entityId=1\",\"method\":\"GET\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":501},{\"url\":\"/api/companies/1\",\"method\":\"PUT\",\"documentId\":\"33AFCAD854A57B9688FD648BF7728866\",\"status\":409}]"
-      ],
+      "gaps": [],
+      "verdict": "PASS"
+    },
+    {
+      "department": "Native mailbox work context",
+      "assertions": [],
+      "gaps": [],
       "verdict": "FAIL",
-      "failure": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'cancel-company-details'\n- 'edit-company-details'\n\n    at departmentBrowserJourneys (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/department-browser-journeys.ts:39:12)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:184:3)"
-    },
-    {
-      "department": "Marketing browser",
-      "assertions": [
-        "Rendered /dashboard?department=Marketing",
-        "Rendered /dashboard/contacts-leads?tab=people",
-        "Rendered /dashboard/outbound-center?tab=campaigns",
-        "Rendered /dashboard/reporting?tab=outreach-analytics"
-      ],
-      "gaps": [
-        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
-      ],
-      "verdict": "PARTIAL",
-      "toolingWarnings": [
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)"
-      ]
-    },
-    {
-      "department": "Operations browser",
-      "assertions": [
-        "Rendered /dashboard?department=Operations",
-        "Rendered /dashboard/intake?tab=forms",
-        "Rendered /dashboard/companies/1",
-        "Rendered /dashboard/onboarding",
-        "Rendered /dashboard/support-hub"
-      ],
-      "gaps": [
-        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
-      ],
-      "verdict": "PARTIAL",
-      "toolingWarnings": [
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)"
-      ]
-    },
-    {
-      "department": "Finance browser",
-      "assertions": [
-        "Rendered /dashboard?department=Finance",
-        "Rendered /dashboard/reporting?tab=financial&financialTab=revenue",
-        "Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence"
-      ],
-      "gaps": [
-        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
-      ],
-      "verdict": "PARTIAL",
-      "toolingWarnings": [
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)"
-      ]
-    },
-    {
-      "department": "Executive browser",
-      "assertions": [
-        "Rendered /dashboard?department=Executive",
-        "Rendered /dashboard/reporting?tab=movement",
-        "Rendered /dashboard/companies/1",
-        "Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1",
-        "Actual Executive movement card retains exact interval through report and canonical company drilldown"
-      ],
-      "gaps": [
-        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
-      ],
-      "verdict": "PARTIAL",
-      "toolingWarnings": [
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
-        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)"
-      ]
+      "failure": "AssertionError [ERR_ASSERTION]: A failed outbound attempt is not an observed reply and must not clear needs-reply\n+ actual - expected\n\n+ 'outbound'\n- 'inbound'\n\n    at nativeWorkProbe (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/native-work-probe.ts:32:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:186:74)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:185:2)"
     }
   ],
   "externalCalls": 0
