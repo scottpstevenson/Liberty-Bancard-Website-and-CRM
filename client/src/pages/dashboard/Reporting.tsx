@@ -1,3 +1,4 @@
+import {ClosedOutcomeReview} from '@/components/crm/ClosedOutcomeReview';
 import type {MetricContract} from "@shared/metric-contract";
 import {MetricDefinition} from "@/components/crm/MetricDefinition";
 import { Link } from "wouter";
@@ -155,7 +156,6 @@ export default function Reporting() {
         <div className="space-y-2 px-3 pb-3"><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/></div></details>
       </section>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Link href={reportDrilldowns.winLoss} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Win/Loss report for win rate" data-testid="link-card-kpi-winrate">
         <Card data-testid="card-kpi-winrate">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate</CardTitle>
@@ -172,9 +172,10 @@ export default function Reporting() {
                {sales.closedWon} won of {sales.closedWon + sales.closedLost} decided deals
                {sales.winRate == null ? " (no deal has been won or lost yet)" : ""}
             </p>
+            <ClosedOutcomeReview/>
           </CardContent>
         </Card>
-        </Link>
+
 
         <Link href={reportDrilldowns.pipeline} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Pipeline for active deals" data-testid="link-card-kpi-active-pipeline">
         <Card data-testid="card-kpi-active-pipeline">

@@ -12,4 +12,4 @@ query.setQueryData(['/api/analytics/tasks'],{total:0,pending:0,inProgress:0,comp
 const html=renderToStaticMarkup(<Router ssrPath="/dashboard/reporting"><QueryClientProvider client={query}><Reporting/></QueryClientProvider></Router>);
 assert.doesNotMatch(html,/On track|Below target/,'a one-outcome sample must not receive a performance verdict');
 assert.doesNotMatch(html,/open pipeline stages/,'the card counts opportunities, not stage definitions');
-assert.match(html,/open sales opportunities/);query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');
+assert.match(html,/open sales opportunities/);assert.doesNotMatch(html,/href="[^"]*tab=win-loss/,'closed-deal rate must not open the unrelated competitor-entry population');query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');

@@ -1,6 +1,6 @@
 import {sql} from "drizzle-orm";
 import {db} from "../db";
-import {dealReadPredicate} from "./revenue-read-authority";
+import {revenuePredicateSql,dealReadPredicate} from "./revenue-read-authority";
 import {operationsPrincipal,type OperationsTx} from "./operations-authority";
 import {WorkCommandError,type WorkActor} from "./work-item-command";
 import {rebuildMovementReport,type Movement,type DepartmentReportQuery} from "@shared/department-report";
@@ -52,3 +52,15 @@ export async function readRequestedReport(actor:WorkActor,id:string,existingTx?:
  };
  return existingTx?execute(existingTx):db.transaction(execute,{isolationLevel:"repeatable read"});
 }
+
+/** Exact current closed-deal denominator behind the Reporting win rate; competitor entries are a different population. */
+export async function readClosedOutcomes(actor:WorkActor,after=0,limit=25){return db.transaction(async tx=>{
+ const p=await operationsPrincipal(tx,actor),scope=revenuePredicateSql({...p,role:p.role??undefined},'deal',{pipeline:'sales'});
+ const row=(await tx.execute(sql`WITH eligible AS MATERIALIZED(SELECT id,coalesce(nullif(name,''),'Opportunity '||id) name,stage FROM deals WHERE ${scope} AND stage IN ('Closed Won','Closed Lost')),
+ page AS(SELECT * FROM eligible WHERE id>${after} ORDER BY id LIMIT ${limit+1})
+ SELECT count(*)::int total,count(*) FILTER(WHERE stage='Closed Won')::int won,count(*) FILTER(WHERE stage='Closed Lost')::int lost,
+ (SELECT coalesce(jsonb_agg(p ORDER BY p.id),'[]'::jsonb) FROM page p) items,statement_timestamp() AS observed FROM eligible`)).rows[0];
+ const all=row.items as Array<{id:number;name:string;stage:string}>,items=all.slice(0,limit),asOf=new Date(row.observed as string).toISOString();
+ const {metricContract}=await import('../../shared/metric-contract');
+ return {items,total:row.total,won:row.won,lost:row.lost,next:all.length>limit?items.at(-1)!.id:null,asOf,contract:metricContract({name:'Closed opportunity outcomes',object:'opportunity',inclusion:['Currently authorized production sales opportunities','Current stage is Closed Won or Closed Lost','Win rate numerator is Closed Won; denominator is both closed outcomes'],exclusion:['Archived or test records','Unassigned and other-owner records for reps','Competitor entries and call events'],ownerScope:p.role==='agent'?'currently owned':'staff',eventDate:'Current stage; no date restriction',timezone:'America/New_York',source:['deals','contacts'],asOf,from:null,until:null,snapshot:'single_statement',filters:{pipeline:'sales',outcomes:'Closed Won,Closed Lost'},drilldown:null,availability:'observed',sampleSize:Number(row.total)})};
+});}
