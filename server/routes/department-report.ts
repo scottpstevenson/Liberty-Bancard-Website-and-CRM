@@ -16,6 +16,14 @@ export function operationsFailure(res:Response,e:unknown){
  serverError(res,e);
 }
 export function registerDepartmentReports(app:Express){
+ app.get("/api/department-reports/coverage",isDashboardUser,async(req,res)=>{try{
+  const result=await db.transaction(async tx=>{
+   await operationsPrincipal(tx,bindWorkActor(req.user));
+   const row=(await tx.execute(sql`SELECT started_at FROM crm_movement_coverage`)).rows[0];
+   if(!row)throw new WorkCommandError("Movement capture is unavailable.",409);
+   return {coverageStart:new Date(row.started_at as string).toISOString(),timezone:"America/New_York"};
+  });res.set("Cache-Control","private, no-store").json(result);
+ }catch(e){operationsFailure(res,e)}});
  app.get("/api/department-reports/movement",isDashboardUser,async(req,res)=>{try{
   res.set("Cache-Control","private, no-store").json(await readDepartmentReport(bindWorkActor(req.user),departmentReportQuery.parse(req.query)));
  }catch(e){operationsFailure(res,e)}});
