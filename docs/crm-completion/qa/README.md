@@ -1,5 +1,7 @@
 # Independent review of combined CRM candidate
 
+Later targeted extension: [f075f01 AC01/02/03/07/08/14 and precommit rollback](critical/README.md). It supersedes only those scoped scenario dispositions below; the remaining entries retain their original snapshot and evidence.
+
 Application snapshot: **afe9829b693955e2243081859a8ef8e22a03e08c**, reviewed December 23, 2026 on `codex/crm-qa`. The previous QA commit was preserved and the authorized integration commit fast-forwarded cleanly. Existing root dependencies were untouched; the approved ignored `server/mcp/node_modules` symlink resolves the isolated SDK workspace. Only QA tests and evidence changed. No live services, real email, production data, push, publication, full suite, migration deployment or repo-wide typecheck.
 
 ## Per-ID dispositions

@@ -7,7 +7,8 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
-const output='docs/crm-completion/qa';
+const critical=process.argv.includes('--critical');
+const output='docs/crm-completion/qa'+(critical?'/critical':'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -27,7 +28,10 @@ const admin=new pg.Client({host:cluster.socket.realpath,port:cluster.port,user:o
 try{
   const env=buildLocalRehearsalEnvironment({NODE_ENV:'test',BACKGROUND_JOB_PROFILE:'off',VG_PROVIDER_DENY_MODE:'1',
     GHL_TRANSPORT_FAILFAST:'true',EMAIL_TRANSPORT_FAILFAST:'true',SMS_TRANSPORT_FAILFAST:'true',
-    SESSION_SECRET:'crm-qa-private-fixture-never-production',MERCHANT_DATA_ENCRYPTION_KEY:'crm-qa-private-fixture-key-never-production'});
+    });
+  // The shared launcher intentionally scrubs every secret-like override.
+  // Mint fixture-only values after that scrub, never inherit host credentials.
+  Object.assign(env,{SESSION_SECRET:'crm-qa-private-fixture-never-production',MERCHANT_DATA_ENCRYPTION_KEY:'crm-qa-private-fixture-key-never-production'});
   redis=await launchSfp2060DisposableRedis(env);
   Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix});
   await admin.connect();
@@ -36,6 +40,6 @@ try{
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run('scripts/qa/test-crm-independent.ts',env);
+  const code=await run(critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}
