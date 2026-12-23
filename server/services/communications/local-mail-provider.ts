@@ -10,7 +10,7 @@ import {authorize,recheckEpochFromDB} from '../outbound-pause-authority';
 import {registerInflight,deregisterInflight} from '../outbound-control-service';
 import {evaluateContactability,WEBSITE_WARM_REQUESTED_FOLLOWUP_CAMPAIGN} from '../contactability';
 import {PROGRAM_PURPOSE,type WarmProgram} from '../website-email-contracts';
-interface Accepted {id:string;threadId:string;messageId:string;to:string;subject:string;acceptedAt:string;}
+interface Accepted {id:string;threadId:string;messageId:string;to:string;subject:string;acceptedAt:string;attemptKey?:string;enrollmentId?:number;}
 interface Ledger {account:string;accepted:Accepted[];attempts:number;}
 async function assertLocal(){
  const url=new URL(process.env.DATABASE_URL??'');
@@ -55,7 +55,20 @@ export async function openLocalMailProvider(account:string,directory?:string){
    return {success:true,outcome:'accepted' as const,messageId:accepted.id,threadId:accepted.threadId};
   }finally{deregisterInflight(token);}
  };
- return {directory:root,read,send,metadata:(messageId:string)=>{
+ const acceptSmtp=async(envelope:{from:string;to:string;subject:string;messageId?:string},loseResponse=false)=>{
+  await assertLocal();
+  if(!/^[^@\s]+@[^@\s]+\.(test|invalid)$/i.test(envelope.to)||!envelope.from.toLowerCase().includes(account.toLowerCase()))throw Error('LOCAL_PROVIDER_SYNTHETIC_ENVELOPE_REQUIRED');
+  const {rows:claims}=await pool.query(`SELECT idempotency_key,sequence_enrollment_id FROM outbound_send_log WHERE channel='email_smtp' AND status='dispatching' AND lower(to_address)=lower($1)`,[envelope.to]);
+  if(claims.length!==1)throw Error('LOCAL_SMTP_EXACT_DISPATCH_CLAIM_REQUIRED');
+  const claim=claims[0],accepted=mutate(l=>{
+   l.attempts++;const prior=l.accepted.find(a=>a.attemptKey===claim.idempotency_key);if(prior)return prior;
+   const id='QA'+randomUUID().replaceAll('-','');
+   const a={id,threadId:id,messageId:envelope.messageId??'<'+id+'@provider.fixture.test>',to:envelope.to,subject:envelope.subject,acceptedAt:new Date().toISOString(),attemptKey:claim.idempotency_key,enrollmentId:claim.sequence_enrollment_id};l.accepted.push(a);return a;
+  }) as Accepted;
+  if(loseResponse)throw Error('LOCAL_PROVIDER_ACCEPTED_RESPONSE_LOST');
+  return {messageId:accepted.messageId,accepted:[accepted.to],response:'250 2.0.0 Ok: queued as '+accepted.id};
+ };
+ return {directory:root,read,send,acceptSmtp,metadata:(messageId:string)=>{
   const a=read().accepted.find(a=>a.messageId===messageId);if(!a)throw Error('LOCAL_SENT_EVIDENCE_NOT_FOUND');
   return {providerMessageId:a.id,threadId:a.threadId,labelIds:['SENT'],receivedAt:new Date(a.acceptedAt),headers:{from:account,subject:a.subject,messageId:a.messageId,inReplyTo:null,references:null,autoSubmitted:null,precedence:null,xAutoreply:null,xFailedRecipients:null,contentType:null,labelIds:['SENT']}};
  }};
