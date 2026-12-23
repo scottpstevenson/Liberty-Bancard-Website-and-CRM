@@ -1,3 +1,4 @@
+import {registerOperationsDirectories} from "./operations-directories";
 import {registerAttributionOccurrences} from "./attribution-occurrences";
 import {registerOperationsWorkflows} from "./operations-workflows";
 import {z} from "zod";
@@ -22,6 +23,6 @@ export function registerCrmOperationsExtension(app:Express){
    bindWorkActor(req.user,actor,version);next();
   }catch(e){operationsFailure(res,e)}
  });
- registerDepartmentReports(app);registerFinanceReview(app);registerOperationsService(app);
+ registerOperationsDirectories(app);registerDepartmentReports(app);registerFinanceReview(app);registerOperationsService(app);
  registerAttributionOccurrences(app);registerOperationsWorkflows(app);registerOperationsPartners(app);registerOperationsAdmin(app);registerOperationsRecovery(app);
 }

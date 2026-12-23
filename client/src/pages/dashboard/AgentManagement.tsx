@@ -1,5 +1,8 @@
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {DirectoryTableTools,useDirectoryState} from "@/components/crm/DirectoryTableTools";
 import {AgentImpact} from "@/components/crm/AgentImpact";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -157,11 +160,13 @@ interface RepMetricsResponse {
 }
 
 export default function AgentManagement() {
+  const directory=useDirectoryState("agents");
+  const [profileView,setProfileView]=useUrlParam("agents_view","active",v=>["active","test","archived","all"].includes(v)?v:undefined);
+  const directoryPage=useCrmQuery<{items:Agent[];total:number}>({queryKey:["/api/agents","directory",directory.params.toString(),profileView],queryFn:async({signal})=>(await apiRequest("GET","/api/operations/agents-directory?"+directory.params+"&view="+profileView,undefined,undefined,signal)).json()});
   const { data: agents, isLoading, isError, refetch } = useQuery<Agent[]>({ queryKey: ["/api/agents"] });
   const { data: quotas } = useQuery<AgentQuota[]>({ queryKey: ["/api/agent-quotas"] });
   const { data: allDeals } = useQuery<{ data: Deal[] }>({ queryKey: ["/api/deals"] });
-  const [searchTerm, setSearchTerm] = useState("");
-  const [profileView,setProfileView]=useState("active");
+  const searchTerm=directory.search,setSearchTerm=directory.setSearch;
   const [profileNotice,setProfileNotice]=useState(""),[profileProblem,setProfileProblem]=useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isQuotaDialogOpen, setIsQuotaDialogOpen] = useState(false);
@@ -343,17 +348,7 @@ export default function AgentManagement() {
     } catch { }
   };
 
-  const filteredAgents = agents?.filter((a) => {
-    const test=/@(?:example\.test|.*libertybancard\.internal)$/i.test(a.email??"");
-    if(profileView==="active"&&(a.status!=="active"||test)||profileView==="test"&&!test||profileView==="archived"&&a.status==="active")return false;
-    const term = searchTerm.toLowerCase();
-    return (
-      a.firstName.toLowerCase().includes(term) ||
-      a.lastName.toLowerCase().includes(term) ||
-      a.email.toLowerCase().includes(term) ||
-      (a.territory || "").toLowerCase().includes(term)
-    );
-  });
+  const filteredAgents=directoryPage.data?.items;
 
   const activeAgents = agents?.filter((a) => a.status === "active") || [];
   const totalDeals = agents?.reduce((sum, a) => sum + (a.totalDeals || 0), 0) || 0;
@@ -388,7 +383,7 @@ export default function AgentManagement() {
     ]);
   };
 
-  if (isError) return <DashboardErrorState title="Failed to load agents" onRetry={() => refetch()} />;
+  if (isError||directoryPage.isError) return <DashboardErrorState title="Failed to load agents" onRetry={() => {void refetch();void directoryPage.refetch();}} />;
 
   return (
     <div className="space-y-6">
@@ -460,7 +455,7 @@ export default function AgentManagement() {
                 data-testid="input-search-agents"
               />
             </div>
-            <span role="status" aria-live="polite" data-testid="agent-profile-save-status">{profileNotice}</span><label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>setProfileView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
+            <span role="status" aria-live="polite" data-testid="agent-profile-save-status">{profileNotice}</span><label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>{setProfileView(e.target.value);directory.setPage(1)}}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
             <div className="flex gap-2 flex-wrap">
               <Button
                 size="sm"
@@ -487,7 +482,7 @@ export default function AgentManagement() {
                 }}
                 data-testid="button-export-agents"
               >
-                <Download className="w-4 h-4 mr-1" /> Export Agents
+                <Download className="w-4 h-4 mr-1" /> Export current agent page
               </Button>
               <Dialog open={isQuotaDialogOpen} onOpenChange={setIsQuotaDialogOpen}>
                 <DialogTrigger asChild>
@@ -630,7 +625,7 @@ export default function AgentManagement() {
 
           <Card>
             <CardContent className="p-0 overflow-x-auto">
-              <Table data-testid="table-agents">
+              <DirectoryTableTools state={directory} total={directoryPage.data?.total??0} tableId="table-agents" columns={["Agent","Role","Split %","Territory","Status","Quota","Actions"]} sorts={["name","email","territory","joined"]}/><Table data-testid="table-agents">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Agent</TableHead>
@@ -643,7 +638,7 @@ export default function AgentManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {isLoading ? (
+                  {directoryPage.isLoading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <TableRow key={i}><TableCell colSpan={7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
                     ))
