@@ -1129,7 +1129,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             Savings Proposal: {proposal.merchantName}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Generated {formatBusinessDateTime(proposal.generatedAt)} at {new Date(proposal.generatedAt).toLocaleTimeString()}
+            Generated {formatBusinessDateTime(proposal.generatedAt)}
           </p>
         </div>
         <div className="flex items-center gap-2">
