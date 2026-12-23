@@ -122,5 +122,13 @@ try{
   const portal=await h.request('partner','GET','/api/partner-org/workspace');assert.equal(portal.status,200);assert.equal(portal.body.org.id,org.id);assert.equal(portal.body.people.length,0);assert.equal(portal.body.referrals.length,0);assert.equal(portal.body.commission.items[0].amount,'12.30');assert.ok(!JSON.stringify(portal.body).includes('999.99'));
   await sql(`UPDATE partner_org_users SET status='disabled' WHERE email='member-pr17@example.test'`);assert.equal((await h.request('partner','GET','/api/partner-org/workspace')).status,401);
  }
+ if(selected==='E21'){
+  for(const stage of ['Closed Won','Closed Lost'])await sql(`INSERT INTO deals(name,owner,stage,pipeline,record_class) VALUES('Owned closed outcome',$1,$2,'sales','production')`,[h.email('agent'),stage]);
+  await sql(`INSERT INTO deals(name,stage,pipeline,record_class) VALUES('Unassigned outcome','Closed Won','sales','production'),('Excluded test outcome','Closed Won','sales','test')`);
+  for(const role of ['admin','manager','agent','other']){
+   const raw=await h.originalFetch(h.base+'/api/department-reports/outcomes?limit=1',{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(raw.status,200);const data=await raw.json();const total=['admin','manager'].includes(role)?3:role==='agent'?2:0;assert.equal(data.total,total);assert.equal(data.won+data.lost,total);assert.equal(data.contract.filters.pipeline,'sales');assert.equal(data.contract.filters.outcomes,'Closed Won,Closed Lost');assert.ok(data.items.length<=1);if(total>1)assert.ok(data.next);else assert.equal(data.next,null);
+  }
+  assert.equal((await h.originalFetch(h.base+'/api/department-reports/outcomes',{headers:{Cookie:h.sessions.get('merchant')!.cookie}})).status,403);
+ }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}

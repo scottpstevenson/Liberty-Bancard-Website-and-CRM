@@ -9,7 +9,7 @@ import {db} from "../db";
 import {isDashboardUser} from "../replit_integrations/auth";
 import {operationsPrincipal} from "../services/operations-authority";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
-import {readDepartmentReport,readRequestedReport} from "../services/department-report";
+import {readClosedOutcomes,readDepartmentReport,readRequestedReport} from "../services/department-report";
 import {auditChange} from "../services/audit-change";
 import {serverError} from "../utils/server-error";
 export function operationsFailure(res:Response,e:unknown){
@@ -18,6 +18,10 @@ export function operationsFailure(res:Response,e:unknown){
  serverError(res,e);
 }
 export function registerDepartmentReports(app:Express){
+ app.get('/api/department-reports/outcomes',isDashboardUser,async(req,res)=>{try{
+  const q=z.object({after:z.coerce.number().int().min(0).max(2147483647).default(0),limit:z.coerce.number().int().min(1).max(100).default(25)}).strict().parse(req.query);
+  res.set('Cache-Control','private, no-store').json(await readClosedOutcomes(bindWorkActor(req.user),q.after,q.limit));
+ }catch(e){operationsFailure(res,e)}});
  app.get("/api/department-reports/schedules",isDashboardUser,async(req,res)=>{try{
   res.set("Cache-Control","private, no-store").json(await listLocalPeriods(bindWorkActor(req.user)));
  }catch(e){operationsFailure(res,e)}});
