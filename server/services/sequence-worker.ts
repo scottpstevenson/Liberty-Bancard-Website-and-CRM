@@ -1,4 +1,4 @@
-import {withCanonicalSmtpIdentity} from './communications/canonical-smtp-identity';
+import {withCanonicalSmtpIdentity,CanonicalSmtpIdentityError} from './communications/canonical-smtp-identity';
 import { pool as deliveryPool } from "../db";
 import { applySfpFailure, claimSfpSlot, sfpSlotAvailable, sfpRetryMinutes, type SfpFailure } from "./sfp-delivery";
 import {
@@ -257,7 +257,7 @@ async function completeNoResponseEnrollment(
   return true;
 }
 
-async function applyReplyDecision(enrollment: any, sequence: any, currentStep: number): Promise<"continue" | "stopped"> {
+export async function applyReplyDecision(enrollment: any, sequence: any, currentStep: number): Promise<"continue" | "stopped"> {
   if (!enrollment.contactId || !enrollment.createdAt) {
     await defaultSequenceWorkerDb.update(sequenceEnrollmentsTable)
       .set({
@@ -1719,6 +1719,7 @@ export async function processSequenceEnrollments(
                 contactId:            enrollment.contactId ?? undefined,
                 stepOrder:            step.stepOrder ?? undefined,
                 channel:              sendLogChannel,
+                ...(canonicalReleaseAdmitted?{fromAddress:sfpContext.agentEmail}:{}),
                 // For GHL sends the provider routes via contactId, not a direct address,
                 // but we still record the contact's stored email so the log row is queryable.
                 toAddress:            deliveryEmailTo || contact?.email || "",
@@ -1972,6 +1973,7 @@ export async function processSequenceEnrollments(
               } catch (emailErr) {
                 console.error(`Sequence email failed for enrollment ${enrollment.id}:`, emailErr);
                 const failureReason = emailErr instanceof Error ? emailErr.message : String(emailErr);
+                if(emailErr instanceof CanonicalSmtpIdentityError)canonicalSmtpOutcome="unsent";
                 if (canonicalCapacityPath) {
                   // Released launch sends never turn a failure into a permanently stranded step.
                   if (!emailDispatchAuthorized) {
