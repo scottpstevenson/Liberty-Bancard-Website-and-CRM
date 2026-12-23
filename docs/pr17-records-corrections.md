@@ -57,3 +57,11 @@ Status: implemented; focused checks passed. The supported population remains exp
 ## Integration type corrections
 
 Independently confirmed the reported hook signature mismatch and WorkCommandError status union. Restored the existing create-hook's one-argument authority callback; the update compare-and-set callback retains its required contact argument. Partner-org admin refusal now uses its own typed 403 error instead of passing 403 to a 400/404/409-only work error. Re-executed all fourteen real HTTP organization archive checks, including the required 403 manager refusal; passed. Central semantic TypeScript remains coordinator-owned.
+
+## 32 — Recorded names and selectors
+
+Confirmed raw owner emails/IDs and typed manager/association/assignee inputs in the listed records surfaces. Pipeline and recovery reads now resolve recorded staff names without changing owner identity; ambiguous/missing names are labelled unavailable. Payout ledger rows resolve payee names by stable user ID. Partner workspace returns named companies/opportunities and a management-scoped bounded partner-person search. Partner/company association, manager and task assignment use named selectors; the existing assignee picker resolves previously saved selections instead of displaying the raw value.
+
+Before: a real Pipeline HTTP assertion found no owner name. After: ten real HTTP checks passed for Pipeline/recovery/payee names, named partner choices and agent picker denial; seven mounted selector checks passed for names and stable submitted identities. Seventeen changed modules transpiled without syntax diagnostics. Names are display projections, never an ownership join or new access grant.
+
+Status: the listed records surfaces are implemented and focused checks passed. This is not a claim that every owner label elsewhere in the CRM has been audited.

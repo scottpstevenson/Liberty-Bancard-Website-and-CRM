@@ -1,28 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type Choice = {id:string|number; title:string; detail:string};
 export function TaskPicker({label,kind,value,choose}:{label:string;kind:"owner"|"deal"|"contact"|"ticket";value:string;choose:(id:string)=>void}) {
+  const inputId=useId();
   const [text,setText]=useState("");
   const [term,setTerm]=useState("");
   const [open,setOpen]=useState(false);
-  const [selected,setSelected]=useState("");
+  const [selected,setSelected]=useState<{value:string;label:string}|null>(null);
   useEffect(()=>{const timer=setTimeout(()=>setTerm(text.trim()),230);return ()=>clearTimeout(timer)},[text]);
-  const query=useCrmQuery<Choice[]>({queryKey:["/api/task-options?"+new URLSearchParams({kind,q:term})],enabled:open});
+  const query=useCrmQuery<Choice[]>({queryKey:["/api/task-options?"+new URLSearchParams({kind,q:value&&selected?.value!==value?value:term})],enabled:open||!!value&&selected?.value!==value});
   return <div className="space-y-2 min-w-0">
-    <label className="text-sm font-medium" htmlFor={"pick-"+kind}>{label}</label>
-    {value ? <Button type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
-      <span className="truncate">{selected||value}</span> ×</Button> :
-    <Input id={"pick-"+kind} autoComplete="off" value={text} placeholder={"Find "+kind}
+    <label className="text-sm font-medium" htmlFor={inputId}>{label}</label>
+    {value ? <Button id={inputId} type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
+      <span className="truncate">{selected?.value===value?selected.label:query.data?.find(row=>String(row.id)===value)?.title||"Saved selection · name unavailable"}</span> ×</Button> :
+    <Input id={inputId} autoComplete="off" value={text} placeholder={"Find "+kind}
       onFocus={()=>setOpen(true)} onChange={e=>{setText(e.target.value);setOpen(true)}}
       onKeyDown={e=>{if(e.key==="Escape"&&open){e.stopPropagation();setOpen(false)}}}/>}
     {open&&!value&&<div className="rounded-md border max-h-48 overflow-auto bg-popover p-1 text-sm">
       {query.isError?<button type="button" onClick={()=>query.refetch()}>Unavailable · Retry</button>:
         term!==text.trim()||query.isLoading?"Searching…":!query.data?.length?"No available matches":
         query.data.map(row=><button type="button" className="block w-full text-left p-2 hover:bg-muted focus-visible:ring-2" key={row.id}
-          onClick={()=>{setSelected(row.title||row.detail);choose(String(row.id));setOpen(false)}}>
+          onClick={()=>{setSelected({value:String(row.id),label:row.title||"Name unavailable"});choose(String(row.id));setOpen(false)}}>
           <strong>{row.title}</strong><span className="block text-xs break-words">{row.detail} {kind!=="owner"&&"#"+row.id}</span>
         </button>)}
       <button type="button" className="block p-2 underline" onClick={()=>{setText("");setOpen(false)}}>Close</button>

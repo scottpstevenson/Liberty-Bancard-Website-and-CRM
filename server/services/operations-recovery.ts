@@ -9,13 +9,13 @@ import {auditChange} from "./audit-change";
 import {WorkCommandError,type WorkActor} from "./work-item-command";
 type Kind="contact"|"deal";type Operation="archive"|"trash"|"restore";
 type RecoveryReceipt={ids:number[];operation:Operation;kind:Kind;changed:number;providerEffects:boolean;outreachResumed:boolean;replayed:boolean};
-type GraphRecord={id:number;label:string;owner:string|null;recordClass:string;version?:number;archivedAt:string|null;email?:string|null;updatedAt?:string|null;linkedContactArchived?:string|null;ownerAccountState?:string|null;duplicateContactIds?:number[]|null;state:string};
+type GraphRecord={id:number;label:string;owner:string|null;ownerName?:string|null;recordClass:string;version?:number;archivedAt:string|null;email?:string|null;updatedAt?:string|null;linkedContactArchived?:string|null;ownerAccountState?:string|null;duplicateContactIds?:number[]|null;state:string};
 function stable(v:any):any {if(v instanceof Date)return v.toISOString();if(Array.isArray(v))return v.map(stable);if(v&&typeof v==="object")return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])]));return v;}
 const fingerprint=(v:unknown)=>createHash("sha256").update(JSON.stringify(stable(v))).digest("hex");
 async function graph(tx:OperationsTx,kind:Kind,ids:number[]){
  const list=sql.join(ids.map(id=>sql`${id}`),sql`,`);
  await tx.execute(sql`SELECT id FROM users WHERE email IN (${kind==="contact"?sql`SELECT assigned_to FROM contacts WHERE id IN (${list})`:sql`SELECT owner FROM deals WHERE id IN (${list})`}) ORDER BY id FOR SHARE`);
- const rows=kind==="contact"?(await tx.execute(sql`SELECT c.id,concat_ws(' ',c.first_name,c.last_name,c.company_name) AS label,c.assigned_to AS owner,c.record_class AS "recordClass",c.lifecycle_version AS version,c.archived_at AS "archivedAt",c.email,
+ const rows=kind==="contact"?(await tx.execute(sql`SELECT c.id,concat_ws(' ',c.first_name,c.last_name,c.company_name) AS label,c.assigned_to AS owner,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',first_name,last_name)),'')) END FROM users WHERE lower(trim(email))=lower(trim(c.assigned_to)) OR id=c.assigned_to) AS "ownerName",c.record_class AS "recordClass",c.lifecycle_version AS version,c.archived_at AS "archivedAt",c.email,
   (SELECT jsonb_agg(other.id ORDER BY other.id) FROM contacts other WHERE other.id<>c.id AND other.archived_at IS NULL AND nullif(trim(c.email),'') IS NOT NULL AND lower(other.email)=lower(c.email)) AS "duplicateContactIds",
   (SELECT account_state FROM users WHERE email=c.assigned_to) AS "ownerAccountState",(SELECT account_version FROM users WHERE email=c.assigned_to) AS "ownerAccountVersion",
   (SELECT jsonb_agg(jsonb_build_array(id,updated_at,archived_at) ORDER BY id) FROM deals WHERE contact_id=c.id) AS deals,
@@ -23,7 +23,7 @@ async function graph(tx:OperationsTx,kind:Kind,ids:number[]){
   (SELECT jsonb_agg(jsonb_build_array(id,status) ORDER BY id) FROM sequence_enrollments WHERE contact_id=c.id) AS enrollments,
   (SELECT jsonb_agg(id ORDER BY id) FROM documents WHERE contact_id=c.id) AS documents
   FROM contacts c WHERE c.id IN (${list}) AND c.record_class='production' AND NOT ${sql.raw(syntheticQaIdentitySql('c'))} ORDER BY c.id FOR UPDATE`)).rows:
- (await tx.execute(sql`SELECT d.id,coalesce(d.name,'Deal #'||d.id) AS label,d.owner,d.record_class AS "recordClass",d.updated_at AS "updatedAt",d.archived_at AS "archivedAt",d.contact_id AS "contactId",
+ (await tx.execute(sql`SELECT d.id,coalesce(d.name,'Deal #'||d.id) AS label,d.owner,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',first_name,last_name)),'')) END FROM users WHERE lower(trim(email))=lower(trim(d.owner)) OR id=d.owner) AS "ownerName",d.record_class AS "recordClass",d.updated_at AS "updatedAt",d.archived_at AS "archivedAt",d.contact_id AS "contactId",
   (SELECT account_state FROM users WHERE email=d.owner) AS "ownerAccountState",(SELECT account_version FROM users WHERE email=d.owner) AS "ownerAccountVersion",
   (SELECT jsonb_agg(jsonb_build_array(id,authority_fence) ORDER BY id) FROM tasks WHERE deal_id=d.id AND deleted_at IS NULL) AS tasks,
   (SELECT archived_at FROM contacts WHERE id=d.contact_id) AS "linkedContactArchived",

@@ -13,16 +13,25 @@ async function workspace(tx:OperationsTx,orgId:number,portal:boolean){
  if(!org||(portal&&org.status!=="active"))throw new WorkCommandError("Partner workspace unavailable.",404);
  const contacts=(await tx.execute(sql`SELECT id,first_name AS "firstName",last_name AS "lastName",company_name AS "companyName" FROM contacts c
   WHERE partner_org_id=${orgId} AND record_class='production' AND archived_at IS NULL AND NOT ${sql.raw(syntheticQaIdentitySql('c'))} ORDER BY id`)).rows;
- const deals=(await tx.execute(sql`SELECT d.id,d.stage,d.company_id AS "companyId",d.contact_id AS "contactId" FROM deals d
+ const deals=(await tx.execute(sql`SELECT d.id,d.name,(SELECT legal_name FROM companies WHERE id=d.company_id) AS "companyName",d.stage,d.company_id AS "companyId",d.contact_id AS "contactId" FROM deals d
   WHERE d.partner_org_id=${orgId} AND d.record_class='production' AND d.archived_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=d.contact_id AND (c.record_class<>'production' OR c.archived_at IS NOT NULL OR ${sql.raw(syntheticQaIdentitySql('c'))})) ORDER BY d.id`)).rows;
- const people=(await tx.execute(sql`SELECT p.id,p.contact_name AS "contactName",p.company_name AS "partnerLabel",p.agreement_date AS "agreementDate",l.company_id AS "companyId",l.portal_visible AS "portalVisible",l.version,p.status
+ const people=(await tx.execute(sql`SELECT p.id,p.contact_name AS "contactName",p.company_name AS "partnerLabel",p.agreement_date AS "agreementDate",l.company_id AS "companyId",(SELECT legal_name FROM companies WHERE id=l.company_id) AS "companyName",l.portal_visible AS "portalVisible",l.version,p.status
   FROM crm_partner_workspace_links l JOIN partners p ON p.id=l.partner_id WHERE l.org_id=${orgId} ${portal?sql`AND l.portal_visible`:sql``} ORDER BY p.id`)).rows;
  const applications=(await tx.execute(sql`SELECT a.id,a.partner_id AS "partnerId",a.path,a.review_status AS "reviewStatus" FROM partner_applications a JOIN crm_partner_workspace_links l ON l.partner_id=a.partner_id WHERE l.org_id=${orgId} ${portal?sql`AND l.portal_visible`:sql``} ORDER BY a.id`)).rows;
  const access=portal?[]:(await tx.execute(sql`SELECT id,first_name AS "firstName",last_name AS "lastName",status,role FROM partner_org_users WHERE partner_org_id=${orgId} ORDER BY id`)).rows;
  return {org,people,applications,contacts,deals,portalAccess:access,commission:{classification:"commercial_terms_only",rate:org.commissionRate,reconciledEarnings:null,currency:null},terms:"Recorded organization commission rate; a rate is not an earned or paid commission. Agreements are linked to explicit partner persons.",testPolicy:"Production records only",asOf:new Date().toISOString()};
 }
 export function registerOperationsPartners(app:Express){
+ app.get('/api/operations/partners/:id/people-options',requireRole('admin','manager'),async(req,res)=>{try{
+  const orgId=z.coerce.number().int().positive().parse(req.params.id),q=z.string().trim().max(100).default('').parse(req.query.q);
+  const result=await db.transaction(async tx=>{
+   await operationsPrincipal(tx,bindWorkActor(req.user),['admin','manager']);
+   const items=(await tx.execute(sql`SELECT p.id,coalesce(nullif(trim(p.contact_name),''),nullif(trim(p.company_name),''),'Name unavailable') AS name,p.company_name AS detail FROM partners p WHERE NOT EXISTS(SELECT 1 FROM crm_partner_workspace_links l WHERE l.partner_id=p.id AND l.org_id<>${orgId}) AND strpos(lower(concat_ws(' ',p.contact_name,p.company_name)),lower(${q}))>0 ORDER BY p.contact_name,p.company_name,p.id LIMIT 26`)).rows;
+   return {items:items.slice(0,25),more:items.length>25};
+  });res.set('Cache-Control','no-store').json(result);
+ }catch(e){operationsFailure(res,e)}});
+
  app.get("/api/operations/partners/:id/workspace",requireRole("admin","manager"),async(req,res)=>{try{
   const id=z.coerce.number().int().positive().parse(req.params.id);
   res.set("Cache-Control","private, no-store").json(await db.transaction(async tx=>{await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);return workspace(tx,id,false)}));

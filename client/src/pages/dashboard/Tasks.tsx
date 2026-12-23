@@ -801,12 +801,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Assigned To</Label>
-                <Input
-                  value={editTaskFields.assignedTo}
-                  onChange={(e) => setEditTaskFields((p) => ({ ...p, assignedTo: e.target.value }))}
-                  placeholder="Name or email"
-                  data-testid="input-edit-task-assigned"
-                />
+                <TaskPicker kind="owner" label="Choose assignee" value={editTaskFields.assignedTo} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
               </div>
               <div className="space-y-2">
                 <Label>Due Date ({businessZoneAbbreviation()} business time)</Label>

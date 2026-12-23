@@ -299,6 +299,7 @@ function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
 }
 
 interface AgentPayout {
+  agentName?:string|null;
   id: number;
   agentUserId: string;
   periodMonth: string;
@@ -1879,7 +1880,7 @@ export function PayoutsTab() {
                     <TableBody>
                       {group.rows.map((payout) => (
                         <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
-                          <TableCell className="font-mono text-xs">{payout.agentUserId}</TableCell>
+                          <TableCell className="font-mono text-xs">{payout.agentName||"Payee name unavailable"}</TableCell>
                           <TableCell className="text-right">{formatCurrencyDetailed(payout.grossResidual)}</TableCell>
                           <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
                             {formatCurrencyDetailed(payout.agentShare)}
