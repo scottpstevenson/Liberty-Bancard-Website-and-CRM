@@ -487,7 +487,11 @@ try{
     assert.equal((await eligible()).rows[0].allowed,true);
     const rollback={...adopt,expectedVersion:1,commandId:randomUUID(),operation:'rollback',confirm:'ROLL BACK UNRELEASED ADOPTION'};
     await tx.execute(sql`SAVEPOINT qa_adoption_history`);
-    await tx.execute(sql`INSERT INTO sequence_enrollments(sequence_id,status,current_step,contact_id,metadata) VALUES(${rehearsal.sequenceId},'active',0,${contactId},' {"canonicalRelease":{"releaseId":"retained-fixture"}}'::jsonb)`);
+    await tx.execute(sql`UPDATE crm_campaign_future_adoptions SET expires_at=now()-interval '1 minute' WHERE revision_id=${rehearsal.revisionId}::uuid`);
+    assert.equal((await eligible()).rows[0].allowed,false,'expired adoption cannot admit a new journey');
+
+    await tx.execute(sql`INSERT INTO sequence_enrollments(sequence_id,status,current_step,contact_id,metadata) VALUES(${rehearsal.sequenceId},'active',0,${contactId},${JSON.stringify({canonicalRelease:{releaseId:'retained-fixture',binding:{packageVersionId:rehearsal.packageVersionId,emailHash:hashEmailToken('exact-audience@example.invalid')!,emailGeneration:0}}})}::jsonb)`);
+    assert.equal((await eligible()).rows[0].allowed,true,'retained exact release pin survives preview expiry; live release is still independently required');
     await assert.rejects(()=>commandFutureAdoption(actor,rollback,tx),/RELEASE_OR_DISPATCH_HISTORY/);
     await tx.execute(sql`ROLLBACK TO SAVEPOINT qa_adoption_history`);
     assert.equal((await commandFutureAdoption(actor,rollback,tx)).state,'rolled_back');

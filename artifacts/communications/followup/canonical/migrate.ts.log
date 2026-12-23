@@ -1,0 +1,11 @@
+[migrate] Starting migration runner...
+[DB Migrate] Applied canonical 0109_fearless_starhawk snapshot to empty database.
+[DB Migrate] Completed fresh 0109 snapshot with 0076_outbound_launch_foundation.
+[DB Migrate] Completed fresh 0109_fearless_starhawk with 0106_deferred_ghl_enrollments.
+[DB Migrate] Baselined 109 pre-existing migration(s) — only new migrations will be applied.
+[DB Migrate] All Drizzle journal migrations up to date.
+[DB Migrate] Phase 3 preconditions verified (0 conflicts, 0 legacy rows). Applying 0054_sla_task_stalling_unique_index...
+[DB Migrate] Phase 3 index 'tasks_sla_stalling_active_unique' applied successfully. SLA worker will use conflict-safe ON CONFLICT path.
+[DB Migrate] Test schema complete; optional Knowledge content/embedding bootstrap not invoked.
+[migrate] Done.
+{"event":"db:connection_release","connectionId":"762cefef-1644-4d3e-9bde-bc202fff544c","backendId":68881,"backendIdSource":"protocol","protocolBackendId":68881,"checkoutId":"e328905d-5c62-44a9-bb5c-7fb7c542ff8b","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":6.504625000000033,"executionMs":3.6499170000002437,"checkoutDurationMs":2994.384416,"transactionOpen":false,"sqlState":null,"lastQuery":{"queryHash":"511a43a78b68d9fa","queryKind":"advisory_lock","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:35:51.991Z"}
