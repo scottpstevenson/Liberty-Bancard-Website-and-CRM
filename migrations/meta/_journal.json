@@ -3038,6 +3038,27 @@
       "when": 1800400330044,
       "tag": "0440_scoped_report_periods",
       "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1800400330045,
+      "tag": "0436_recovery_restore_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 435,
+      "version": "7",
+      "when": 1800400330046,
+      "tag": "0437_service_reply_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 436,
+      "version": "7",
+      "when": 1800400330047,
+      "tag": "0438_partner_summary_visibility",
+      "breakpoints": true
     }
   ]
 }
