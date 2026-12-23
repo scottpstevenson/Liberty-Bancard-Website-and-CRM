@@ -1,3 +1,4 @@
+import {reconcileCanonicalSentEvidence} from './communications/canonical-sent-evidence';
 import {captureSalesMetadata} from './communications/sales-metadata-capture';
 import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 import { createHash, randomUUID } from "node:crypto";
@@ -124,8 +125,11 @@ export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesI
   const deadline = setTimeout(() => client.close(), 75_000);
   try {
     await client.connect();
-    const junkPaths = await listSalesJunkPaths(client);
-    const paths = [...new Set(["INBOX", ...junkPaths])];
+    const inventory=await client.list();
+    const selectable=inventory.filter(folder=>!folder.flags.has('\\Noselect'));
+    const junkPaths=selectable.filter(folder=>folder.specialUse==='\\Junk'||/^(junk( e-?mail)?|spam)$/i.test(folder.name)).map(folder=>folder.path);
+    const sentPaths=new Set(selectable.filter(folder=>folder.specialUse==='\\Sent'||/^(sent|sent items|sent mail)$/i.test(folder.name)).map(folder=>folder.path));
+    const paths = [...new Set(["INBOX", ...junkPaths,...sentPaths])];
     for (const path of paths) {
       const lock = await client.getMailboxLock(path, { readOnly: true });
       try {
@@ -154,7 +158,8 @@ export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesI
           }
           tally.scanned++;
           const headers = imapMessageMetadata(message.headers, message.envelope?.subject);
-          await captureSalesMetadata({account:config.account,messageId:salesInboxMessageId(path,uidValidity,message.uid),receivedAt:message.internalDate,headers});
+          const captured=await captureSalesMetadata({account:config.account,messageId:salesInboxMessageId(path,uidValidity,message.uid),receivedAt:message.internalDate,headers,direction:sentPaths.has(path)?'outbound':'inbound'});
+          if(sentPaths.has(path)){await reconcileCanonicalSentEvidence(captured.receiptId);continue;}
           const kind = classifyMailboxMessage(headers).kind;
           if (kind === "bounce") {
             const parts = message.bodyStructure?.childNodes ?? [];

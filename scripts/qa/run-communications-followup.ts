@@ -7,8 +7,10 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
-const critical=false,canonical=process.argv.includes('--canonical');
-const output='artifacts/communications/followup'+(canonical?'/canonical':'');
+const critical=false,canonical=process.argv.includes('--canonical'),cold=process.argv.includes('--adopted-cold');
+const coldCase=process.argv.find(arg=>arg.startsWith('--case='))?.slice(7)??'positive';
+if(!['positive','uncertain','expiry','suppression'].includes(coldCase))throw Error('UNKNOWN_LOCAL_COLD_CASE');
+const output='artifacts/communications/followup'+(canonical?'/canonical':cold?'/adopted-cold/'+coldCase:'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -35,16 +37,22 @@ try{
   redis=await launchSfp2060DisposableRedis(env);
   Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix});
   await admin.connect();
+  // Only this launcher-owned disposable cluster. Bound WAL disk peaks without
+  // disabling fsync, changing business gates, or touching a shared database.
+  await admin.query("ALTER SYSTEM SET max_wal_size='64MB'");
+  await admin.query("ALTER SYSTEM SET min_wal_size='32MB'");
+  await admin.query("SELECT pg_reload_conf()");
   const name='test_crm_qa_'+randomUUID().replaceAll('-','');
   await admin.query(`CREATE DATABASE "${name}"`);
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+  if(cold){env.CRM_COLD_CASE=coldCase;env.CRM_COLD_RESULT_DIR=output;}
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  if(canonical){
+  if(canonical||cold){
     const target=new pg.Client({connectionString:url});await target.connect();
     try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));}finally{await target.end();}
   }
-  const code=await run(canonical?'scripts/certification/test-canonical-release-authority.ts':'scripts/qa/test-communications-followup.ts',env);
+  const code=await run(canonical?'scripts/certification/test-canonical-release-authority.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':'scripts/qa/test-communications-followup.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

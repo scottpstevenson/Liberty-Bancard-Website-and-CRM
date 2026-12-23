@@ -14,8 +14,8 @@ export function sentEmailPopulation(actor:{role:'admin'|'manager'}){
           CASE WHEN receipt.source='sequence' THEN (
             SELECT jsonb_build_object('intentKey',l.idempotency_key,'sequenceId',l.sequence_id,'enrollmentId',l.sequence_enrollment_id,
               'stepOrder',l.step_order,'providerMessageId',l.provider_message_id,'senderAccount',l.from_address,
-              'packageVersionId',e.metadata#>>'{canonicalRelease,packageVersionId}',
-              'revisionEvidence',e.metadata#>>'{canonicalRelease,contentHash}','variant',to_jsonb(l)->>'variant')
+              'packageVersionId',coalesce(e.metadata#>>'{canonicalRelease,binding,packageVersionId}',e.metadata#>>'{canonicalRelease,packageVersionId}'),
+              'revisionEvidence',coalesce(e.metadata#>>'{canonicalRelease,binding,contentHash}',e.metadata#>>'{canonicalRelease,contentHash}'),'variant',to_jsonb(l)->>'variant')
             FROM outbound_send_log l LEFT JOIN sequence_enrollments e ON e.id=l.sequence_enrollment_id WHERE l.id=receipt.id)
           WHEN receipt.source='campaign' THEN (
             SELECT jsonb_build_object('campaignId',m.campaign_id,'stepId',m.step_id,'providerMessageId',m.ghl_message_id,

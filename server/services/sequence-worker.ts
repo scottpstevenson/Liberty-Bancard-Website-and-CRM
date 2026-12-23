@@ -1958,6 +1958,7 @@ export async function processSequenceEnrollments(
                 // Record in canonical communication_events table (Wave A3 — non-blocking)
                 import("./communication-events").then(async({ recordOutboundSend }) => {
                   const receipt=canonicalReleaseAdmitted?await getSendLogByKey(emailIdemKey):null;
+                  if(canonicalReleaseAdmitted&&(!receipt?.providerMessageId||!receipt.fromAddress))return;
                   await recordOutboundSend({
                     contactId: enrollment.contactId!,
                     channel: "email",
