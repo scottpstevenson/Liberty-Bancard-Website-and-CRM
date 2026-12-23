@@ -1,0 +1,1 @@
+PASS 25 shared bulk impact component checks; no providers

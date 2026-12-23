@@ -893,7 +893,7 @@ export default function Contacts() {
   return (
     <CrmPage className={"space-y-3 liberty-people crm-domain-design"+(showTools?" show-tools":"")}>
       {archiveReview.dialog}
-      <CrmPageHeader title="Contacts" secondaryActions={<WorkflowHelp role={user?.role??""} openTour={openTour}/>}
+      <CrmPageHeader title="Contacts" secondaryActions={<><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="contact" ids={[]} allowFilterSelection/>}</>}
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}

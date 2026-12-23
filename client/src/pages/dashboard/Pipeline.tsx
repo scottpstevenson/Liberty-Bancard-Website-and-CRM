@@ -2599,7 +2599,7 @@ function PipelineWorkspace() {
               <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
             )}
           </PageTitle>
-          <div className="flex items-center gap-2"><WorkflowHelp role={user?.role??""} openTour={openTour}/><ProductionScopeNote className="max-w-xl hidden md:block" /></div>
+          <div className="flex items-center gap-2"><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="deal" ids={[]} allowFilterSelection/>}<ProductionScopeNote className="max-w-xl hidden md:block" /></div>
           <div className="mt-2 flex gap-2 md:hidden">
             <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
             <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>

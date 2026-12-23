@@ -173,8 +173,8 @@ export async function linkCompany(actor:WorkActor,input:{contactId:number;compan
     return {link,changed:true,replayed:false};
   });
 }
-export async function unlinkCompany(actor:WorkActor,associationId:number) {
-  return db.transaction(async tx=>{
+export async function unlinkCompany(actor:WorkActor,associationId:number,existingTx?:Tx) {
+  const execute=async(tx:Tx)=>{
     const principal=await pinActor(tx,actor);
     const [metadata]=await tx.select({contactId:contactCompanies.contactId,companyId:contactCompanies.companyId})
       .from(contactCompanies).where(eq(contactCompanies.id,associationId));
@@ -185,5 +185,6 @@ export async function unlinkCompany(actor:WorkActor,associationId:number) {
     await tx.delete(contactCompanies).where(eq(contactCompanies.id,associationId));
     await auditChange({userId:actor.id,actorType:"user",action:"contact_company_unlinked",entityType:"contact_company",entityId:associationId,before},tx);
     return {changed:true,contactId:metadata.contactId};
-  });
+  };
+  return existingTx?execute(existingTx):db.transaction(execute);
 }
