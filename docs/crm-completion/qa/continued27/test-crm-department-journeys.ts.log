@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_badb9a84a6cfd4a03e41e4dd85279b11_http_fixture_c0d81377582642beb023e7be2220ee55_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_909c98ba259a49c6a0192020d9af0ac7
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_526614e9ee9d9404b632d7f4a2229ace_http_fixture_635df624a9f0486197df66ffe99b5430_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_50ad47f34a884673a1b72d83811238ea
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:54507) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:58670) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '84251d95-d191-4ece-a16f-5a50ec989ca4',
+  correlationId: '911b7da7-73ad-41d0-a4e1-32a92aef58d7',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -13,25 +13,32 @@ Operational diagnostic {
   status: 0
 }
 [BackgroundProfile] not selected — MerchantApplicationOutboxWorker not started
-{"event":"db:transaction_query","connectionId":"c954759d-0504-434f-b932-7ee4c27aa461","backendId":54536,"backendIdSource":"protocol","protocolBackendId":54536,"checkoutId":"7e5157fd-a6eb-4242-b8c3-57660ae29be8","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"9ac63252c8e99ceb","queryKind":"query","executionMs":1.697208000000046,"sqlState":"42P01","transactionOpen":false,"failure":{"causes":[{"sqlState":"42P01","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:11:12.997Z"}
-{"event":"db:connection_release","connectionId":"c954759d-0504-434f-b932-7ee4c27aa461","backendId":54536,"backendIdSource":"protocol","protocolBackendId":54536,"checkoutId":"7e5157fd-a6eb-4242-b8c3-57660ae29be8","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":1.5883749999998145,"executionMs":1.697208000000046,"checkoutDurationMs":2.0602499999999964,"transactionOpen":false,"sqlState":"42P01","lastQuery":{"queryHash":"9ac63252c8e99ceb","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T18:11:12.997Z"}
-{"route":"GET /api/deals","code":"DEALS_LIST_INTERNAL_ERROR","status":500,"correlationId":"bd83f1d6-502d-41d9-8c45-380ca40e2504"}
-FAIL Pipeline saved name ordering AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {"message":"Internal server error","code":"DEALS_LIST_INTERNAL_ERROR","correlationId":"bd83f1d6-502d-41d9-8c45-380ca40e2504"}
-
-500 !== 200
-
-    at request (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:54:9)
-    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:71:14)
-    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)
-    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:70:2)
-FAIL Classification AssertionError [ERR_ASSERTION]: LB-UX-01 default Document list includes a document attached to a test contact
-    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:80:10)
-    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)
-    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:75:2)
+WebSocket server error: Port 24678 is already in use
+PASS Pipeline saved name ordering Actual named saved-sort SQL executes before page selection
+PASS Classification Default document population excludes test contact files
 PARTIAL Sales Home due opportunity has the exact selected deal; Company related work agrees on deal/task IDs; Exact conversation and persisted reply draft preserve contact and identity; Opportunity to exact Work task; unrelated rep denied
 PARTIAL Marketing Home links exact saved campaign; production contact retains suppression; generic queue refuses with zero sends; Reports/recovery health remains local-only
 PARTIAL Operations Exact intake task -> recorded upload receipt -> same retained original statement; Retained synthetic bytes; committed response loss retries to exactly one analyst review; Analyst review returns to the recorded original website request; Actual analyst claim and invalid progression refused; Unwon/unreviewed handoff held; reviewed fixture prepares one onboarding account under retained command replay; Same merchant service case retains next action and one customer-visible local reply
 PARTIAL Finance Unknown MID quarantined with exact cents; repeat creates no duplicate obligation; Finance Home exception endpoint names the exact active quarantined line and period after replay; Explicit MID match plus adjustment reconciles one company period; original retained; rep denied
 PARTIAL Executive Exact movement query/as-of reconciles with immutable summary; transition -> same company -> accountable task
+PASS Pipeline complete population All six saved keys both directions execute; exact name/numeric compound order before paging; 30-day zero/decline cohorts, 29-day unknown exclusion, role and owner-revocation counts, stage distribution and empty-offset totals share the actual SQL population.
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":138,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":9,"idle":1,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:16:43.767Z"}
+FAIL Sales browser AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'cancel-company-details'
+- 'edit-company-details'
+
+    at departmentBrowserJourneys (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/department-browser-journeys.ts:39:12)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:184:3)
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":51,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":9,"waiting":5},"poolAtRelease":{"total":14,"idle":10,"waiting":0},"ts":"2026-12-23T18:16:59.109Z"}
+PARTIAL Marketing browser Rendered /dashboard?department=Marketing; Rendered /dashboard/contacts-leads?tab=people; Rendered /dashboard/outbound-center?tab=campaigns; Rendered /dashboard/reporting?tab=outreach-analytics
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":12,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":6,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:17:05.931Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":18,"checkoutDurationMs":null,"fingerprintSql":"sha256:7acaead664ca4151","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":9,"waiting":0},"ts":"2026-12-23T18:17:07.130Z"}
+PARTIAL Operations browser Rendered /dashboard?department=Operations; Rendered /dashboard/intake?tab=forms; Rendered /dashboard/companies/1; Rendered /dashboard/onboarding; Rendered /dashboard/support-hub
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":6,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":12,"waiting":0},"ts":"2026-12-23T18:17:13.497Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":20,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":12,"waiting":5},"poolAtRelease":{"total":14,"idle":7,"waiting":0},"ts":"2026-12-23T18:17:16.055Z"}
+PARTIAL Finance browser Rendered /dashboard?department=Finance; Rendered /dashboard/reporting?tab=financial&financialTab=revenue; Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":5,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":10,"waiting":5},"poolAtRelease":{"total":14,"idle":10,"waiting":0},"ts":"2026-12-23T18:17:18.947Z"}
+{"event":"db:slow_query","correlationId":null,"normalizedRoute":null,"acquireWaitMs":null,"queryDurationMs":4,"checkoutDurationMs":null,"fingerprintSql":"sha256:316e0147dd08cc30","poolAtAcquire":{"total":14,"idle":11,"waiting":5},"poolAtRelease":{"total":14,"idle":8,"waiting":0},"ts":"2026-12-23T18:17:21.896Z"}
+PARTIAL Executive browser Rendered /dashboard?department=Executive; Rendered /dashboard/reporting?tab=movement; Rendered /dashboard/companies/1; Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1; Actual Executive movement card retains exact interval through report and canonical company drilldown

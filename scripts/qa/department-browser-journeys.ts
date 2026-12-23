@@ -11,7 +11,7 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
   {name:'Finance',pages:[['/dashboard?department=Finance',/Finance workspace/],['/dashboard/reporting?tab=financial&financialTab=revenue',/Finance|Revenue|reconcil|unavailable/i]]},
   {name:'Executive',pages:[['/dashboard?department=Executive',/Executive workspace/],['/dashboard/reporting?tab=movement',/Company opportunity movement/],[`/dashboard/companies/${ids.companyId}`,/Journey Market/],[`/dashboard/tasks-appointments?tab=tasks&taskId=${ids.taskId}`,/Review Journey Market/]]},
  ];
- for(const plan of plans){
+ for(const plan of plans.filter(p=>!process.env.CRM_QA_BROWSER_DEPARTMENT||p.name===process.env.CRM_QA_BROWSER_DEPARTMENT))){
   const row:Row={department:plan.name+' browser',assertions:[],gaps:[],verdict:'PARTIAL'};
   let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
   try{
@@ -36,6 +36,10 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
     row.assertions.push('Actual conflict exposes role=alert, retains long draft and offers explicit diff');
     browser.acceptDialogs(true);
     await browser.click('[data-testid="cancel-company-details"]');
+    for(let attempt=0;attempt<40;attempt++){
+     if(await browser.evaluate('document.activeElement?.getAttribute("data-testid")==="edit-company-details"'))break;
+     await new Promise(resolve=>setTimeout(resolve,25));
+    }
     assert.equal(await browser.evaluate('document.activeElement?.getAttribute("data-testid")'),'edit-company-details');
     row.assertions.push('Editor cancel returns actual DOM focus');
    }
@@ -57,7 +61,12 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
    assert.ok(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'Narrow journey overflow');
    await browser.screenshot(plan.name.toLowerCase()+'-journey');
    row.gaps.push('Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps.');
-   assert.deepEqual(browser.exceptions,[]);
+   // HMR is intentionally disabled by this source-serving fixture. Vite's
+   // injected development client can still report its own unopened socket;
+   // retain that exact tooling diagnostic separately, never filter app errors.
+   const tooling=browser.exceptions.filter(e=>e.includes('WebSocket closed without opened.')&&e.includes('/@vite/client:'));
+   (row as Row&{toolingWarnings:string[]}).toolingWarnings=tooling;
+   assert.deepEqual(browser.exceptions.filter(e=>!tooling.includes(e)),[]);
   }catch(e){row.verdict='FAIL';row.failure=e instanceof Error?e.stack:String(e);
    if(browser)row.gaps.push('Failure context: '+(await browser.text()).slice(-2500),'Failed fixture reads: '+JSON.stringify(browser.requests.filter(r=>(r.status??0)>=400).slice(-15)));}
   finally{await browser?.close();trace.push(row);console.log(row.verdict,row.department,row.failure??row.assertions.join('; '));}

@@ -9,7 +9,8 @@ import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
 const critical=process.argv.includes('--critical');
 const journeys=process.argv.includes('--journeys');
-const output='docs/crm-completion/qa'+(journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
+const recovery=process.argv.includes('--recovery');
+const output='docs/crm-completion/qa'+(recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -42,7 +43,8 @@ try{
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(journeys&&process.argv.includes('--browser'))env.CRM_QA_JOURNEY_BROWSER='1';
+  if(journeys&&process.argv.includes('--sales-browser'))Object.assign(env,{CRM_QA_JOURNEY_BROWSER:'1',CRM_QA_BROWSER_DEPARTMENT:'Sales'});
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run(journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
+  const code=await run(recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

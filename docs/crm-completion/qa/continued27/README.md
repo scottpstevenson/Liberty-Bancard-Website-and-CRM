@@ -30,3 +30,21 @@ node node_modules/tsx/dist/cli.mjs scripts/qa/run-crm-independent.ts --journeys 
 ```
 
 The main independent-review.csv remains its prior committed snapshot until all relevant worker updates are reassessed. This is an incremental, candid QA batch; all 27 remain in scope and validation continues.
+
+## Second source-served browser execution
+
+At QA commit ba7f654 (application sources still dc62e0c), actual Marketing, Operations, Finance and Executive browser checks completed. Finance Home clicks through to the exact 2026-11 line and DOM focus; Executive Home preserves both interval instants through the movement report and canonical Company link. These are now independently executed, not just inspected coordinator evidence.
+
+Sales browser reproduced a Pipeline displayed-identity regression: the new embedded-contact map omits companyName/email/phone, and the selected deal displays Company N/A despite those facts being returned by the authorized reader. Navigation reaches the exact deal, but the expected company label is missing. The failure trace distinguishes unrelated 501 readers absent from this bounded fixture. No inference of a general page failure or provider failure is made.
+
+The new c26207a owner fixes for the SQL alias and document scope are incoming and have not yet been independently rerun in this evidence snapshot.
+
+## Third independent batch
+
+At QA source e9b4b4f (application 2926330 plus earlier c26207a), the two first-batch defects pass their actual HTTP assertions. The new full Pipeline population probe passes all six saved fields in both directions, name/numeric compound ordering, exact idle/decline/unknown cohorts, paging/stage totals including empty offset and authority revocation. The operations suite independently passes a 507-row cohort boundary and the new local workflow replay/owner/evidence commands.
+
+Records completion (31 checks), seven-facet registered HTTP privacy/count checks and native metadata scan/outage/resume/catch-up were independently executed after inspecting their assertions. Those owners are now credited precisely in open27.csv; the earlier failures remain in Git history.
+
+The Sales browser now renders Journey Market in the actual opportunity drawer, confirming the displayed-identity fix. Required-name prevention and a real stale-version conflict retained the long draft and rendered role=alert. Its immediate focus assertion ran before the dialog closing animation completed; the next run waits up to one second for actual opener focus. The exact Vite /@vite/client unopened-HMR-socket diagnostics are retained separately as tooling warnings; application exceptions still fail. Other four department browser portions pass. The whole AC17 remains partial for the specifically listed uncompleted business steps.
+
+The coordinator requested holding the main 68+17 ledger update for new records/marketing changes. This continued27 addendum is the interim source of independent progress, not a replacement all-product approval.

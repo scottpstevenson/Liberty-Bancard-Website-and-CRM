@@ -176,6 +176,9 @@ try{
   steps.push('Exact movement query/as-of reconciles with immutable summary; transition -> same company -> accountable task');
   gaps.push('Actual rendered report-filter return and stale/partial-source propagation into summaries remain browser assertions.');
  });
+ await journey('Pipeline complete population',async(steps,gaps)=>{
+  const {pipelinePopulationProbe}=await import('./pipeline-population-probe');steps.push(await pipelinePopulationProbe(h));
+ });
  if(process.env.CRM_QA_JOURNEY_BROWSER==='1'){
   const {departmentBrowserJourneys}=await import('./department-browser-journeys');
   await departmentBrowserJourneys(h,{companyId:company.id,contactId:contact.id,dealId:deal.id,taskId:task.id,source},trace);

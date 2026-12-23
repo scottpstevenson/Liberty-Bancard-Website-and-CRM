@@ -1,0 +1,17 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_761ac85ed70847b90f3927a1c2e5fe6f_http_fixture_c87b91791b5740c9b72901a148612437_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_388ec60b41614e26b2f424ee71251d71
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+(node:57258) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '2f212615-49b9-4aa3-8885-21f4a378ba83',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+PASS AC03 / LB-UX-48,52: native metadata scan retains pagination on outage, resumes, captures historical receipts, catches concurrent arrival from pre-scan history anchor; readiness held until incremental catch-up; foreign principal denied.
+PASS zero external network attempts
