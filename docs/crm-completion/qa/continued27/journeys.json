@@ -1,0 +1,84 @@
+{
+  "sha": "dc62e0c8cb72a2487cb8137fccb656da546905a6",
+  "fixture": "stage3b-84bfc25c-56d2-44b6-8704-c07c2f1fd03c",
+  "transport": "actual HTTP sessions/CSRF; no mocked handlers",
+  "browserExecuted": false,
+  "trace": [
+    {
+      "department": "Pipeline saved name ordering",
+      "assertions": [],
+      "gaps": [],
+      "verdict": "FAIL",
+      "failure": "AssertionError [ERR_ASSERTION]: journey-sales GET /api/deals?pipeline=sales&limit=1&savedSort=name.asc: {\"message\":\"Internal server error\",\"code\":\"DEALS_LIST_INTERNAL_ERROR\",\"correlationId\":\"bd83f1d6-502d-41d9-8c45-380ca40e2504\"}\n\n500 !== 200\n\n    at request (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:54:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:71:14)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:70:2)"
+    },
+    {
+      "department": "Classification",
+      "assertions": [],
+      "gaps": [],
+      "verdict": "FAIL",
+      "failure": "AssertionError [ERR_ASSERTION]: LB-UX-01 default Document list includes a document attached to a test contact\n    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:80:10)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:75:2)"
+    },
+    {
+      "department": "Sales",
+      "assertions": [
+        "Home due opportunity has the exact selected deal",
+        "Company related work agrees on deal/task IDs",
+        "Exact conversation and persisted reply draft preserve contact and identity",
+        "Opportunity to exact Work task; unrelated rep denied"
+      ],
+      "gaps": [
+        "HTTP journey establishes shared owners/IDs and saved reply draft, not rendered sender preview or browser focus/return path."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Marketing",
+      "assertions": [
+        "Home links exact saved campaign; production contact retains suppression; generic queue refuses with zero sends",
+        "Reports/recovery health remains local-only"
+      ],
+      "gaps": [
+        "Native audience preview, paired content publication and exact-recipient future release require the existing campaign authority; this generic draft does not certify that path."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Operations",
+      "assertions": [
+        "Exact intake task -> recorded upload receipt -> same retained original statement",
+        "Retained synthetic bytes; committed response loss retries to exactly one analyst review",
+        "Analyst review returns to the recorded original website request",
+        "Actual analyst claim and invalid progression refused",
+        "Unwon/unreviewed handoff held; reviewed fixture prepares one onboarding account under retained command replay",
+        "Same merchant service case retains next action and one customer-visible local reply"
+      ],
+      "gaps": [
+        "Website receipt/upload and reviewed-company checkpoint are explicit synthetic setup. Full public upload, completed analysis and underwriting provider progression are not claimed."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Finance",
+      "assertions": [
+        "Unknown MID quarantined with exact cents; repeat creates no duplicate obligation",
+        "Finance Home exception endpoint names the exact active quarantined line and period after replay",
+        "Explicit MID match plus adjustment reconciles one company period; original retained; rep denied"
+      ],
+      "gaps": [
+        "Account match is isolated fixture setup; no guided Home-to-match/receipt UI or earned/payable/paid/cash obligation journey is certified."
+      ],
+      "verdict": "PARTIAL"
+    },
+    {
+      "department": "Executive",
+      "assertions": [
+        "Exact movement query/as-of reconciles with immutable summary; transition -> same company -> accountable task"
+      ],
+      "gaps": [
+        "Actual rendered report-filter return and stale/partial-source propagation into summaries remain browser assertions."
+      ],
+      "verdict": "PARTIAL"
+    }
+  ],
+  "externalCalls": 0
+}

@@ -8,14 +8,15 @@ import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-reh
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
 const critical=process.argv.includes('--critical');
-const output='docs/crm-completion/qa'+(critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
+const journeys=process.argv.includes('--journeys');
+const output='docs/crm-completion/qa'+(journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
   const code=await new Promise<number>((resolve,reject)=>{
     const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',script],{env,stdio:['ignore','pipe','pipe']});
     for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>log.push(String(chunk)));
-    const timer=setTimeout(()=>child.kill('SIGTERM'),180000);
+    const timer=setTimeout(()=>child.kill('SIGTERM'),journeys?600000:180000);
     child.on('error',reject);child.on('exit',c=>{clearTimeout(timer);resolve(c??1)});
   });
   writeFileSync(`${output}/${script.split('/').pop()}.log`,log.join(''));
@@ -40,7 +41,8 @@ try{
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
+  if(journeys&&process.argv.includes('--browser'))env.CRM_QA_JOURNEY_BROWSER='1';
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run(critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
+  const code=await run(journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}
