@@ -1,3 +1,4 @@
+import {Link} from 'wouter';
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUpRight, Check, CircleAlert, Mail, Reply, Search } from "lucide-react";
@@ -11,6 +12,7 @@ import { SentEmailMessage } from "./SentEmailMessage";
 import { useUrlParam } from "@/hooks/use-url-param";
 
 type Receipt = {
+  visibility?:'Team'|'Restricted';
   id: number;
   source: "sequence" | "campaign" | "seed";
   contactId: number | null;
@@ -51,8 +53,8 @@ function displayTime(value: string) {
 function ReplyLink({ id }: { id?: string | null }) {
   if (!id) return null;
   const folder = id.startsWith("j:") ? "&salesFolder=junk" : "";
-  return <a className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-primary underline underline-offset-4"
-    href={`/dashboard/comms-hub?view=sales${folder}&salesMessage=${encodeURIComponent(id)}`}>Read reply <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>;
+  return <Link className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-primary underline underline-offset-4"
+    href={`/dashboard/comms-hub?view=sales${folder}&salesMessage=${encodeURIComponent(id)}`}>Read reply <ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>;
 }
 
 function DeliveryState({ receipt }: { receipt: Receipt }) {
@@ -78,7 +80,7 @@ type ReceiptProps = {
 
 function ReceiptSubject({ receipt, onOpen }: ReceiptProps) {
   const subject = receipt.subject || "(No subject)";
-  if (receipt.source === "campaign") return <span>{subject}</span>;
+  if (receipt.source === "campaign") return <span>{subject} · {receipt.visibility??'Team'}</span>;
   return (
     <button
       type="button"
@@ -86,7 +88,7 @@ function ReceiptSubject({ receipt, onOpen }: ReceiptProps) {
       aria-label={`Read sent email: ${subject}${receipt.recipient ? ` to ${receipt.recipient}` : ""}`}
       onClick={event => onOpen(receipt, event.currentTarget)}
     >
-      {subject}
+      {subject} · {receipt.visibility??'Team'}
     </button>
   );
 }
@@ -123,9 +125,9 @@ function ReceiptRow({ receipt, onOpen }: ReceiptProps) {
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-right text-sm sm:px-5">
         {contactHref && (
-          <a className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href={`${contactHref}&section=${receipt.repliedAt ? "comm-timeline" : "delivery-log"}`} aria-label={`Open contact record for ${receipt.recipient || "recipient"}`}>
+          <Link className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href={`${contactHref}&section=${receipt.repliedAt ? "comm-timeline" : "delivery-log"}`} aria-label={`Open contact record for ${receipt.recipient || "recipient"}`}>
             Contact <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </a>
+          </Link>
         )}
       </td>
     </tr>
@@ -144,9 +146,9 @@ function ReceiptCard({ receipt, onOpen }: ReceiptProps) {
           {receipt.groupName && <p className="mt-1 text-xs text-muted-foreground">{receipt.groupName}{receipt.step != null && <> · Step {receipt.step}</>}</p>}
         </div>
         {receipt.contactId && (
-          <a className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-primary" href={`/dashboard/contacts/${receipt.contactId}?area=conversations&section=${section}`}>
+          <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-primary" href={`/dashboard/contacts/${receipt.contactId}?area=conversations&section=${section}`}>
             Contact <ArrowUpRight className="size-3" aria-hidden="true" />
-          </a>
+          </Link>
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

@@ -8,7 +8,7 @@ import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
-interface Receipt {id:number;source:string;recipient:string|null;subject:string|null;status:string;sentAt:string|null;lineage?:Record<string,unknown>;}
+interface Receipt {visibility?:'Team'|'Restricted';id:number;source:string;recipient:string|null;subject:string|null;status:string;sentAt:string|null;lineage?:Record<string,unknown>;}
 interface Page {items:Receipt[];nextPage:string|null;population:Record<string,number>;contract:MetricContract;work:Array<{attemptKey:string;state:string;replyWorkRef:string|null}>;}
 const day=(d:Date)=>d.toISOString().slice(0,10);
 /** Uses the same authorized statement for counts and the visible receipt page. */
@@ -43,7 +43,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    {!rows.length&&<CrmDataState state="empty" message="No sent receipts in this population."/>}
    {current?.contract&&<details><summary>Metric definition and scope</summary><p className="text-xs">{current.contract.name} · {current.contract.object} · {current.contract.ownerScope} · {current.contract.timezone} · As of {current.contract.asOf} · n={current.contract.sampleSize}</p><p className="text-xs">{current.contract.eventDate}. Included: {current.contract.inclusion.join('; ')}. Excluded: {current.contract.exclusion.join('; ')}. Source: {current.contract.source.join(', ')}.</p></details>}
    {mode==='work'&&<ul className="divide-y rounded border">{pages.flatMap(p=>p.work??[]).map(w=><li className="p-2 text-sm" key={w.attemptKey}>{w.attemptKey} · {w.state.replaceAll('_',' ')} {w.replyWorkRef?<Link className="underline" href={w.replyWorkRef}>Open linked reply work</Link>:<span>· Native reply work link unavailable</span>}</li>)}</ul>}
-   <ul className="max-h-80 divide-y overflow-auto rounded-md border">{rows.map(r=><li className="p-3 text-sm" key={`${r.source}:${r.id}`}><strong>{r.subject||'(No subject)'}</strong><p>{r.recipient??'Recipient unavailable'} · {r.source}:{r.id} · {r.status}</p></li>)}</ul>
+   <ul className="max-h-80 divide-y overflow-auto rounded-md border">{rows.map(r=><li className="p-3 text-sm" key={`${r.source}:${r.id}`}><strong>{r.subject||'(No subject)'}</strong><p>{r.recipient??'Recipient unavailable'} · {r.source}:{r.id} · {r.status} · {r.visibility??'Team'}</p></li>)}</ul>
    <div className="flex flex-wrap gap-2">{query.hasNextPage&&<Button variant="outline" className="min-h-11" disabled={query.isFetchingNextPage} onClick={()=>void query.fetchNextPage()}>Load more matching receipts</Button>}<Button variant="outline" className="min-h-11" disabled={!current?.items.length||exporting} onClick={()=>void downloadPage()}>Export all matching receipts</Button></div>
   {exportError&&<p role="alert">{exportError}</p>}</>}
  </section>;

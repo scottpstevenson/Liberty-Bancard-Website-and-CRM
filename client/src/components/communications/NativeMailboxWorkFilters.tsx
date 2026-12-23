@@ -25,6 +25,6 @@ export function NativeMessageRecordContext({context}:{context?:NativeMessageWork
  if(!context)return <p className="text-xs text-muted-foreground">No exact retained CRM message link. Company and work context are not inferred from the sender.</p>;
  return <section aria-label="Linked message context" className="space-y-2 rounded-md border p-3 text-sm"><p><Link className="underline" href={'/dashboard/contacts/'+context.contactId}>Contact {context.contactId}</Link>{context.company&&' · '+context.company}{context.dealId&&<> · <Link className="underline" href={'/dashboard/pipeline?id='+context.dealId}>Deal {context.dealId}</Link></>}</p>
   <p>Last observed reply: {context.lastReplyDirection??'Not observed'} · {context.lastReplyAt?new Date(context.lastReplyAt).toLocaleString():'Not observed'}</p>
-  {context.workSourceKey?<InternalConversationWork sourceKey={context.workSourceKey}/>:<p className="text-xs text-muted-foreground">No retained work item for this message.</p>}
+  {context.workSourceKey?<InternalConversationWork sourceKey={context.workSourceKey} showReplyIdentity={false}/>:<p className="text-xs text-muted-foreground">No retained work item for this message.</p>}
  </section>;
 }

@@ -256,6 +256,17 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
     catch(error){if(error instanceof WorkCommandError)return void res.status(error.status).json({message:'Message unavailable'});next(error);}
   });
 
+  app.get('/api/inbox/items/:id/reply-identity',isDashboardUser,async(req,res)=>{
+    try{
+      const resolved=await authorizeInboxItemAccess(req,res,String(req.params.id));if(!resolved)return;
+      const email=resolved.channel==='email'||resolved.channel==='ghl_chat',policy=resolvePolicy('support');
+      res.set('Cache-Control','private, no-store');
+      return res.json({channel:email?'email':resolved.channel,from:email?policy.from:null,
+        displayName:email?policy.displayName:resolved.channel==='site'?'Signed-in staff · website chat':'Provider sender not observed',
+        state:email?'Reply policy selected; transport readiness unverified':'Sender not verified for external delivery',canSend:false});
+    }catch(error){serverError(res,error);}
+  });
+
   // A thread read uses the same immutable source/object authority as classify;
   // it never accepts caller-supplied content or fetches a provider.
   app.get("/api/inbox/items/:id", isDashboardUser, async (req, res) => {
@@ -922,6 +933,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       if (!sourceItemId || typeof sourceItemId !== "string") {
         return res.status(400).json({ message: "sourceItemId is required" });
       }
+      try{await assertInboxVisibility(db,sourceItemId,(req.user as any).id);}catch(error){if(error instanceof WorkCommandError)return res.status(error.status).json({message:'Message unavailable'});throw error;}
       const resolved = await authorizeInboxItemAccess(req, res, sourceItemId, { exactAssignment: true });
       if (!resolved) return;
       if (resolved.channel !== "email" && resolved.channel !== "ghl_chat") {

@@ -93,6 +93,7 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
         <Reply className="mr-2 size-4" aria-hidden="true" /> Reply
       </Button>}
       {composing && <form className="space-y-3 rounded-lg border bg-muted/20 p-3 sm:p-4" onSubmit={submit}>
+        <p className="break-all text-sm"><span className="font-medium">From</span> {SCOTT_GMAIL_ADDRESS}</p>
         <p className="break-all text-sm"><span className="font-medium">To</span> {detail.data.replyTo}</p>
         <label htmlFor="gmail-reply" className="sr-only">Your reply</label>
         <Textarea id="gmail-reply" value={draft} maxLength={18_000} rows={5} placeholder="Write your reply…"

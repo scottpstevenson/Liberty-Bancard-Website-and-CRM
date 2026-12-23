@@ -1,3 +1,4 @@
+import {InboxReplyIdentity} from './InboxReplyIdentity';
 import {useEffect,useRef,useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {useCrmQuery} from '@/hooks/use-crm-query';
@@ -9,7 +10,7 @@ import {Badge} from '@/components/ui/badge';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
 interface Work {version:number;ownerId:string|null;notes:string|null;}
-export function InternalConversationWork({sourceKey}:{sourceKey:string}){
+export function InternalConversationWork({sourceKey,showReplyIdentity=true}:{sourceKey:string;showReplyIdentity?:boolean}){
  const {user}=useAuth();
  const path=`/api/inbox/items/${encodeURIComponent(sourceKey)}/ownership`;
  const query=useCrmQuery<Work>({queryKey:[path]});
@@ -29,7 +30,7 @@ export function InternalConversationWork({sourceKey}:{sourceKey:string}){
  if(query.isLoading)return <CrmDataState state="loading" message="Reading internal conversation work…"/>;
  if(query.isError||!query.data)return <CrmDataState state="unavailable" message="Internal conversation work is unavailable." onRetry={()=>void query.refetch()}/>;
  const dirty=notes!==(query.data.notes??'')||owner!==(query.data.ownerId??'');
- return <details className="border-t px-4 py-2">
+ return <>{showReplyIdentity&&<InboxReplyIdentity sourceKey={sourceKey}/>}<details className="border-t px-4 py-2">
   <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"><Badge variant="outline">Internal</Badge>Assignment & staff note</summary>
   <div className="space-y-2 pb-3">
    <p className="text-xs text-muted-foreground">Visible to authorized staff for this source. This note is separate from the customer reply. Assignment does not grant access to other records.</p>
@@ -44,5 +45,5 @@ export function InternalConversationWork({sourceKey}:{sourceKey:string}){
    <div className="flex flex-wrap gap-2"><Button className="min-h-11" variant="outline" disabled={!dirty||save.isPending||seeded===null} onClick={()=>save.mutate()}>{save.isPending?'Saving…':'Save internal work'}</Button>
     <Button className="min-h-11" variant="ghost" disabled={save.isPending} onClick={()=>{setNotes(query.data!.notes??'');setOwner(query.data!.ownerId??'');setSeeded(query.data!.version);}}>Discard local edits</Button></div>
   </div>
- </details>;
+ </details></>;
 }
