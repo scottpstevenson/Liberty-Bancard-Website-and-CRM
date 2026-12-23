@@ -16,8 +16,8 @@
     }
   },
   "pendingFollowups": [
-    "Actual title/leadSource edit-to-history projection on6e97d300",
-    "New integrated Trash date filters (owner reports pass separately)"
+    "Repair confirmed title/leadSource field-history omission and rerun independent regression",
+    "Remaining approval/criterion gaps listed individually"
   ],
   "releaseApproved": false,
   "records": [
@@ -114,9 +114,9 @@
     {
       "id": "LB-UX-11",
       "status": "Partly",
-      "evidence": "New shared ContactProfileEditor and field-history owner inspected in6e97d300; current Company concurrency passes. Confirmed profile fields title and leadSource are writable but absent from readContactFieldHistory field allowlist.",
-      "remaining": "Code-confirmed omission: Job title/Lead source edits are filtered out of field-history projection; independent actual-update/history regression is running. Full editor/association-history acceptance remains separate.",
-      "remainingKind": "Code-confirmed product gap, HTTP reproduction pending",
+      "evidence": "Actual independent HTTP/PG reproduction on application6e97d300: authorized PUT title/leadSource200; both new values persisted; authorized field-history200 omitted changed fields. Regression fails on missing title. Current readContactFieldHistory allowlist also omits leadSource; all other filters left intact.",
+      "remaining": "Confirmed product defect: include every permitted shared-profile field (at least title and leadSource) in authorized history projection and make the independent regression pass. Other field/association-history and shared-editor checks remain distinct.",
+      "remainingKind": "Reproduced product defect",
       "productGapConfirmed": true,
       "externalVerification": ""
     },
@@ -375,9 +375,9 @@
     {
       "id": "LB-UX-40",
       "status": "Partly",
-      "evidence": "Latest integration6bc62c37 adds Eastern from/through Trash dates, range validation and matching SQL before paging; prior missing-date code finding is resolved by inspection. Role/restore and permanent-delete authority confirmations retained.",
-      "remaining": "New Trash date behavior awaits focused local execution on integrated code; recovery-period/protection-list approval and restore-conflict acceptance remain separate. Lack of rerun is not a product failure.",
-      "remainingKind": "Verification and approval; prior date-filter product gap resolved in code",
+      "evidence": "New integrated Eastern from/through Trash filters independently pass actual HTTP/PG date exclusions, invalid calendar date400, reversed range400, agent403, admin/manager type/name search, actor/time projection and25+4 pagination. Earlier missing-date gap is closed.",
+      "remaining": "Matt recovery-period/protection-list approval and complete restore-conflict acceptance remain separate; no current date-filter defect confirmed.",
+      "remainingKind": "Approval and remaining restore verification; date behavior passed",
       "productGapConfirmed": false,
       "externalVerification": "Matt approval of recovery period and permanent-delete protection list; purge remains off."
     },
@@ -633,5 +633,6 @@
       "productGapConfirmed": false,
       "externalVerification": ""
     }
-  ]
+  ],
+  "followupApplication": "6e97d300 (QA merge e0e61eee)"
 }
