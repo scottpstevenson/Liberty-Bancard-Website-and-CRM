@@ -231,6 +231,34 @@ try{
   assert.equal(observations.get(1)?.lastSuccessAt,'2026-12-22T12:01:00.000Z');
   assert.equal(observations.get(3)?.runtime,'Unknown');assert.equal(observations.get(3)?.lastSuccessAt,'2026-12-22T12:02:00.000Z');
   checks++;console.log('PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct');
+  await pool.query(`ALTER TABLE communication_events ADD COLUMN provider text,ADD COLUMN external_message_id text,ADD COLUMN ghl_message_id text,
+    ADD COLUMN metadata jsonb,ADD COLUMN created_at timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'),ADD COLUMN updated_at timestamp,
+    ADD COLUMN deal_id integer,ADD COLUMN subject text,ADD COLUMN body text,ADD COLUMN sent_by text,ADD COLUMN intent_classification text,
+    ADD COLUMN intent_confidence numeric,ADD COLUMN automation_stopped boolean,ADD COLUMN automation_stop_reason text,ADD COLUMN receipt_key text UNIQUE;
+    CREATE TABLE website_inbound_evidence(id serial PRIMARY KEY,account_email text,provider_message_id text,thread_id text,rfc_message_id text,kind text,state text,received_at timestamptz,created_at timestamptz DEFAULT now());
+    CREATE TABLE ghl_provider_event_receipts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_key text,event_type text,location_id text,remote_event_id text,event_at timestamptz,received_at timestamp DEFAULT (now() AT TIME ZONE 'UTC'));`);
+  await pool.query(readFileSync(new URL('../migrations/0423_native_communication_recovery.sql',import.meta.url),'utf8'));
+  const {recordInboundEventInTx}=await import('../server/services/communication-events');
+  const {sql}=await import('drizzle-orm');
+  let nativeEventId=0;
+  await runtime.db.transaction(async tx=>{
+    const evidence=await tx.execute(sql`INSERT INTO website_inbound_evidence(account_email,provider_message_id,thread_id,kind,state,received_at)
+      VALUES('native@example.invalid','native-message','native-thread','reply','applied','2026-12-22T12:00:00Z') RETURNING id`);
+    nativeEventId=await recordInboundEventInTx(tx as never,{contactId:1,channel:'email',provider:'gmail',externalMessageId:'native-message',
+      metadata:{providerAccountId:'fingerprint-not-mailbox',websiteLifecycle:{evidenceId:Number(evidence.rows[0].id)}},occurredAt:new Date('2026-12-22T12:00:00Z')});
+  });
+  const native=(await pool.query(`SELECT r.id,o.state,l.canonical_event_id FROM crm_communication_receipts r JOIN crm_communication_outbox o ON o.receipt_id=r.id
+    JOIN crm_communication_identity_links l ON l.observation_id=r.id WHERE r.account_id='native@example.invalid'`)).rows;
+  assert.equal(native.length,2);assert(native.every(row=>row.state==='applied'&&row.canonical_event_id===nativeEventId));
+  await assert.rejects(()=>runtime.db.transaction(async tx=>{
+    await tx.execute(sql`INSERT INTO ghl_provider_event_receipts(event_key,event_type,location_id,remote_event_id) VALUES('rolled-back','InboundMessage','test-location','ghl-native')`);
+    throw new Error('synthetic crash before native receipt commit');
+  }));
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_receipts WHERE provider_event_id='rolled-back'`)).rows[0].n,0);
+  await pool.query(`INSERT INTO ghl_provider_event_receipts(event_key,event_type,location_id,remote_event_id) VALUES('durable-ghl','InboundMessage','test-location','ghl-native')`);
+  for(let i=0;i<10;i++){const result=await store.projectOne();if(result.status==='idle')break;}
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_reviews WHERE source='ghl' AND reason='CANONICAL_MESSAGE_LINK_REQUIRED'`)).rows[0].n,1);
+  checks++;console.log('PASS native Gmail/canonical writer transaction links durable recovery; GHL rollback and real local projector retain repair work');
   await import('./test-task1721-inbox-pagination');checks++;
  }finally{await runtime.pool.end();}
  assert.equal(providerCalls,0);checks++;console.log('PASS zero outbound provider calls');
