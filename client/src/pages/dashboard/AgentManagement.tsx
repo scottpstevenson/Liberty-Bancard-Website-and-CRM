@@ -1,3 +1,4 @@
+import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
 import {AgentImpact} from "@/components/crm/AgentImpact";
 import { useState } from "react";
@@ -161,6 +162,7 @@ export default function AgentManagement() {
   const { data: allDeals } = useQuery<{ data: Deal[] }>({ queryKey: ["/api/deals"] });
   const [searchTerm, setSearchTerm] = useState("");
   const [profileView,setProfileView]=useState("active");
+  const [profileNotice,setProfileNotice]=useState(""),[profileProblem,setProfileProblem]=useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isQuotaDialogOpen, setIsQuotaDialogOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
@@ -252,15 +254,15 @@ export default function AgentManagement() {
 
   const createAgent = useMutation({
     mutationFn: async (data: AgentFormData) => (await apiRequest("POST", "/api/agents", data)).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent created" }); closeDialog(true); },
-    onError: (err: Error) => toast({ title: "Failed to create agent", description: err.message, variant: "destructive" }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile created.");toast({ title: "Agent created" }); closeDialog(true); },
+    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be created", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
   });
 
   const updateAgent = useMutation({
     mutationFn: async ({ id, data }: { id: number; data: Partial<AgentFormData> }) =>
       (await apiRequest("PATCH", `/api/agents/${id}`, {...data,expectedUpdatedAt:editingAgent?.updatedAt??null})).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent updated" }); closeDialog(true); },
-    onError: (err: Error) => toast({ title: "Failed to update agent", description: err.message, variant: "destructive" }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile saved.");toast({ title: "Agent updated" }); closeDialog(true); },
+    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be saved", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
   });
 
   const createQuota = useMutation({
@@ -310,6 +312,7 @@ export default function AgentManagement() {
   const closeDialog = (discard = false) => {
     if (!discard && form.formState.isDirty && !window.confirm("Discard unsaved agent profile changes?")) return;
     setIsDialogOpen(false);
+    setProfileProblem("");
     setEditingAgent(null);
     form.reset({ firstName: "", lastName: "", email: "", phone: "", role: "sales_rep", commissionSplitPercent: 60, territory: "", status: "active", hireDate: "", vestingMonths: 3, notes: "" });
   };
@@ -457,7 +460,7 @@ export default function AgentManagement() {
                 data-testid="input-search-agents"
               />
             </div>
-            <label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>setProfileView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
+            <span role="status" aria-live="polite" data-testid="agent-profile-save-status">{profileNotice}</span><label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>setProfileView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
             <div className="flex gap-2 flex-wrap">
               <Button
                 size="sm"
@@ -541,6 +544,7 @@ export default function AgentManagement() {
                     <UserPlus className="w-4 h-4" /> Add Agent
                   </Button>
                 <CrmDetailDrawer open={isDialogOpen} onOpenChange={open=>{if(!open)closeDialog(true);else setIsDialogOpen(true)}} dirty={form.formState.isDirty} saving={createAgent.isPending||updateAgent.isPending} title={editingAgent ? "Edit Agent" : "Add New Agent"} description="Commercial profile settings. A profile does not grant dashboard login access.">
+                  {profileProblem&&<><p role="alert">Profile could not be saved. Your draft is retained; review and retry.</p><TechnicalDetails text={profileProblem} testId="agent-profile-problem"/></>}
                   <Form {...form}>
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
@@ -703,13 +707,14 @@ export default function AgentManagement() {
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => setProfileAgent(agent)} data-testid={`button-profile-${agent.id}`}>
+                            <div className="flex flex-wrap justify-end gap-1">
+                              <Button size="sm" variant="outline" aria-label={`Edit agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`edit-agent-${agent.id}`} onClick={()=>openEditDialog(agent)}>Edit</Button>
+                              <Button size="sm" variant="ghost" onClick={() => setProfileAgent(agent)} aria-label={`View agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`button-profile-${agent.id}`}>
                                 <Eye className="w-4 h-4" />
                               </Button>
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                  <Button size="sm" variant="ghost" data-testid={`button-menu-${agent.id}`}><MoreHorizontal className="w-4 h-4" /></Button>
+                                  <Button size="sm" variant="ghost" aria-label={`Actions for agent ${agent.firstName} ${agent.lastName}`} data-testid={`button-menu-${agent.id}`}>Actions <MoreHorizontal className="w-4 h-4" /></Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem onClick={() => openEditDialog(agent)} data-testid={`menu-edit-${agent.id}`}>Edit Agent</DropdownMenuItem>

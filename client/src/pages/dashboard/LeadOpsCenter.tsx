@@ -1963,7 +1963,8 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
         </div>
       )}
       {userRole === "admin" && (
-        <section aria-labelledby="business-tools-heading" className="space-y-4 border-t pt-6" data-testid="business-privileged-tools">
+        <details className="space-y-4 border-t pt-6" data-testid="business-privileged-tools">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">Admin details and repair tools</summary>
           <div>
             <h2 id="business-tools-heading" className="text-lg font-semibold">Privileged reconciliation and repair tools</h2>
             <p className="text-sm text-muted-foreground">Administrator-only. Opening this page runs none of them; each action needs its own confirmation.</p>
@@ -2159,7 +2160,7 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
           </CardContent>
         </Card>
       )}
-        </section>
+        </details>
       )}
     </div>
   );
