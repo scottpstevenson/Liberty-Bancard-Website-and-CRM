@@ -7,13 +7,13 @@ import {applyCertificationProviderDenyBoundary} from './certification-provider-d
 applyCertificationProviderDenyBoundary({fatal:true});
 let vite:import('vite').ViteDevServer|undefined;
 let devSocketServer:import('node:http').Server|undefined;
-const layoutOnly=process.argv.includes('--layout'),coldOnly=process.argv.includes('--cold-audience');
-const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':coldOnly?'-cold-audience':'');
+const layoutOnly=process.argv.includes('--layout'),coldOnly=process.argv.includes('--cold-audience'),deliveryOnly=process.argv.includes('--delivery');
+const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':coldOnly?'-cold-audience':deliveryOnly?'-delivery':'');
 let coldDelay:'normal'|'headers'|'body'='normal';
 const coldReadTrace:Array<{mode:string;headersSent:boolean;closedEarly?:boolean;elapsedMs?:number}>=[];
 const h=await stage3BHttpFixture(async app=>{
  // Fault the actual registered cold-lead read, including a partially delivered JSON body.
- app.use('/api/contacts/cold-leads',(req,res,next)=>{
+ app.use(deliveryOnly?'/api/outreach/status':'/api/contacts/cold-leads',(req,res,next)=>{
   if(coldDelay==='normal')return next();const mode=coldDelay,started=Date.now(),row={mode,headersSent:false,closedEarly:false,elapsedMs:0};coldReadTrace.push(row);
   let timer:ReturnType<typeof setTimeout>;
   res.once('close',()=>{clearTimeout(timer);row.closedEarly=!res.writableEnded;row.elapsedMs=Date.now()-started});
@@ -23,6 +23,7 @@ const h=await stage3BHttpFixture(async app=>{
  for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['search','registerSearchRoutes'],['admin','registerAdminRoutes'],['operations-admin','registerOperationsAdmin'],['tickets-tasks','registerTicketsTasksRoutes'],['notifications','registerNotificationsRoutes'],['lead-ops','registerLeadOpsRoutes'],['canonical-enrichment','registerCanonicalEnrichmentRoutes'],['sent-email','registerSentEmailRoutes'],['analytics','registerAnalyticsRoutes'],['acquisition','registerAcquisitionRoutes'],['department-report','registerDepartmentReports']]){
   const mod=await import('../server/routes/'+file);if(typeof mod[name]!=='function')throw new Error(file+': missing '+name);mod[name](app);
  }
+ if(deliveryOnly)(await import('../server/routes/imports')).registerImportsRoutes(app);
  // Explicit authenticated read-only synthetic campaign fixture, never registered in the application.
  app.get('/api/content-workspace/packages/design-fixture',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({packageKey:'design-fixture',versionId:'design-fixture-v1',contentHash:'fixture',vertical:'Synthetic browser fixture',campaignId:999991,sequenceId:999991,campaignStatus:'draft',sequenceStatus:'paused',startedJourneys:0,activeEnrollments:0,editable:false,refusals:['Read-only fixture'],steps:[]})});
  app.get('/api/campaigns/999991/audience-preview',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({status:'done',previewId:1,result:{eligibleCount:2,blockedCount:1,blockReasons:{fixture_exclusion:1},queueable:2,alreadyQueued:0}})});
@@ -77,20 +78,20 @@ try{
   await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await browser.navigate('/__design/disclosure');await browser.waitFor(/Authenticated fixture role: admin/);await browser.click('[data-testid=button-tour-help]');await browser.waitFor(/Workflow guides/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('workflow-guides-settled');
   assert.equal(await browser.evaluate('document.querySelectorAll("[role=dialog] details").length'),5);await browser.click('[role=dialog] details:nth-child(2) summary');await browser.waitFor(/Last approved review: pending/);await browser.screenshot('workflow-guide-company');
   evidence.push({phoneWidth:430,drawerHeight:900,readableNonoverlappingTabs:true,offscreenFacetReachable:true,nativeTabsContained:12,escapeFocusReturned:true,agentPhoneWidth:430,agentFooterCancelReachable:true,agentFocusReturned:true,guidesVisuallySettled:5});assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);console.log('PASS focused phone layout: nonoverlapping facet labels, full viewport drawers, native keyboard containment and focus return');
- }else if(coldOnly){
-  await h.pool.query("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class,lead_source,created_at) VALUES('Cold','Synthetic audience','+15555550777',$1,'production','manual',NOW()-INTERVAL '90 days')",[h.email('agent')]);
-  const target='/dashboard/outbound-center?tab=prospects';
-  await browser.navigate(target);await browser.waitFor(/Cold Synthetic audience/);
+ }else if(coldOnly||deliveryOnly){
+  if(coldOnly)await h.pool.query("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class,lead_source,created_at) VALUES('Cold','Synthetic audience','+15555550777',$1,'production','manual',NOW()-INTERVAL '90 days')",[h.email('agent')]);
+  const target='/dashboard/outbound-center?tab='+(deliveryOnly?'command':'prospects'),readPath=deliveryOnly?'/api/outreach/status':'/api/contacts/cold-leads',source=deliveryOnly?'Delivery pipeline':'Cold-lead audience',ready=deliveryOnly?/Where to manage the pipeline/:/Cold Synthetic audience/;
+  await browser.navigate(target);await browser.waitFor(ready);
   for(const mode of ['headers','body'] as const){
-   coldDelay=mode;const started=Date.now(),requestStart=browser.requests.length;await browser.navigate(target);await browser.waitFor(/Source: Cold-lead audience/);await browser.waitFor(/Failed to load data/);
-   const elapsed=Date.now()-started;assert.ok(elapsed>=9000&&elapsed<16000);assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'Unavailable');
-   const currentRead=()=>browser!.requests.slice(requestStart).find(r=>r.url.startsWith('/api/contacts/cold-leads?'));
+   coldDelay=mode;const started=Date.now(),requestStart=browser.requests.length;await browser.navigate(target);await browser.waitFor(new RegExp("Source: "+source));await browser.waitFor(/Failed to load data/);
+   const elapsed=Date.now()-started;assert.ok(elapsed>=9000&&elapsed<16000);if(coldOnly)assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'Unavailable');else assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=card-total-entities]")'),false);
+   const currentRead=()=>browser!.requests.slice(requestStart).find(r=>r.url.startsWith(readPath+'?')||r.url===readPath);
    for(let n=0;n<40&&!currentRead()?.failed;n++)await new Promise(r=>setTimeout(r,25));
    assert.equal(currentRead()?.failed,'net::ERR_ABORTED','native fetch/body read is aborted, not just hidden behind a watchdog');if(mode==='body')assert.equal(currentRead()?.status,200,'headers arrived before the JSON body stalled');assert.equal(coldReadTrace.at(-1)?.headersSent,mode==='body');await browser.screenshot('cold-'+mode+'-timeout');
-   coldDelay='normal';await browser.click('[data-testid=datastate-retry]');await browser.waitFor(/Cold Synthetic audience/);assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'1');
-   evidence.push({coldAudience:mode,elapsedMs:elapsed,realRegisteredHandler:true,bodyStarted:mode==='body',browserFetchAborted:true,serverCancellationAsserted:false,retryReturnedExactTotal:1});
+   coldDelay='normal';await browser.click('[data-testid=datastate-retry]');await browser.waitFor(ready);if(coldOnly)assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'1');
+   evidence.push({panel:source,phase:mode,elapsedMs:elapsed,realRegisteredHandler:true,bodyStarted:mode==='body',browserFetchAborted:true,serverCancellationAsserted:false,retryReturnedExactTotal:coldOnly?1:null});
   }
-  assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);assert.ok(browser.requests.every(r=>r.method==='GET'||r.method==='POST'&&r.url==='/api/contacts/confirmation-status/batch'));console.log('PASS actual ColdLeads/Audience: pre-header and partial JSON body timeouts abort the browser read and recover exact population');
+  assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);assert.ok(browser.requests.every(r=>r.method==='GET'||r.method==='POST'&&r.url==='/api/contacts/confirmation-status/batch'));console.log('PASS actual '+source+': pre-header and partial JSON body timeouts abort the browser read and recover the registered response');
  }else{
  await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design');
  await browser.waitFor(/Design Journey Company/);
