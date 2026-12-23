@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_3e49520aef9a9889af075267ea0e4050_http_fixture_51baef07dc364195ba0b7f2d53a847bd_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_2cc89c9f3f35468488362ad0a0c07d98
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_b61c090a351857aa4d9e451590baf443_http_fixture_dbdb40e2cc9c4a6b80f0c6a4ae1579a0_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_4b9a4567bd3e477fa364231ca4ef1390
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:34059) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:44216) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '6befc934-f646-49e2-9b94-15a8ae73ee21',
+  correlationId: 'b688119b-e708-425b-9990-eb2e8a24ff87',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',

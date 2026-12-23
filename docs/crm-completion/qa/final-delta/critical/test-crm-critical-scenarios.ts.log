@@ -1,0 +1,37 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_85c9bcfa4cdd188d6b79e73c24b441e8_http_fixture_a3de987d75464d6a987a6cf13db7d398_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_194255608f9940c69b63b8d4ec459d30
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:44587) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '160ed766-3926-4fdf-8411-e701f98c2a46',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+TypeError: activeElement.attachEvent is not a function
+    at startWatchingForValueChange (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:7846:17)
+    at handleEventsForInputEventPolyfill (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:7892:5)
+    at extractEvents$1 (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:7990:5)
+    at extractEvents$5 (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:9025:5)
+    at dispatchEventsForPlugins (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:9096:3)
+    at /private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:9288:12
+    at batchedUpdates$1 (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:26179:12)
+    at batchedUpdates (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:3991:12)
+    at dispatchEventForPluginEventSystem (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:9287:3)
+    at dispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay (/private/tmp/liberty-payarc-production-label-20261222/node_modules/react-dom/cjs/react-dom.development.js:6465:5)
+{"event":"db:transaction_query","connectionId":"8176696d-92ab-4f6e-8189-7cf34ffcabd4","backendId":44607,"backendIdSource":"protocol","protocolBackendId":44607,"checkoutId":"4dc87c56-18d0-45ba-97e2-12373ad6ec21","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"f7556c263b52461c","queryKind":"query","executionMs":1.4853329999996276,"sqlState":"P0001","transactionOpen":false,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T17:50:21.611Z"}
+{"event":"db:connection_release","connectionId":"8176696d-92ab-4f6e-8189-7cf34ffcabd4","backendId":44607,"backendIdSource":"protocol","protocolBackendId":44607,"checkoutId":"4dc87c56-18d0-45ba-97e2-12373ad6ec21","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.06587500000023283,"executionMs":1.4853329999996276,"checkoutDurationMs":2.190958000000137,"transactionOpen":false,"sqlState":"P0001","lastQuery":{"queryHash":"f7556c263b52461c","queryKind":"query","phase":null},"pool":{"total":3,"idle":2,"waiting":0},"ts":"2026-12-23T17:50:21.612Z"}
+[Independent warm process restart probe] disposable database confirmed: test_crm_qa_194255608f9940c69b63b8d4ec459d30
+(node:44638) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS AC08 separate-process restart retained uncertain attempt; zero fake transport calls
+PASS AC01 Real Gmail-evidence and canonical writers retain two native observations -> one canonical event; replay is one event; distinct same-subject message remains separate; concurrent retained work command produces one task.
+PASS AC02 Two HTTP draft reads, first save/stale second-tab409; new incoming observation before resolving old work stays unread/actionable; no send. Actual mounted draft hook retains unsaved text and DOM focus across a background rerender/other-tab save and real 409; no automatic reload or send.
+PASS AC03 Actual Gmail poller with fake metadata transport: outage holds cursor100; next poll rereads100 and commits evidence before110; duplicate replay stays one evidence; expired404 retains110 and durably reports needs_resync in reader and mirrored health.
+PASS AC14 Persisted month-boundary baseline/win/reopen/correction/late owner events, DST repeated hour, half-open closing exclusion and duplicated reducer input reconcile opening+in-out=closing under actual report scope; ledger update refused.
+PASS AC07 Real warm runtime revalidates after admission: newly DNC recipient has no transport call/receipt and recorded block, while another recipient is independently accepted by fake transport.
+PASS AC08 Fake acceptance then thrown response leaves uncertain receipt. Separate Node process proves restart makes zero sends. Actual Gmail Sent evidence settles once, creates one outbound event and advances one step; evidence replay is duplicate.

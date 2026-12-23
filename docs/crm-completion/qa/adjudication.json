@@ -4,594 +4,849 @@
     "evidence": "Q01/Q03; records/operations classification predicates; merged71 production/test exact task and company checks",
     "local_remaining": "Cross-surface classification ID parity for applications/documents/reports is not fully exercised.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical candidate provenance requires authorized production read."
+    "production_historical_remaining": "Historical candidate provenance requires authorized production read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-02": {
     "local_verdict": "PASS",
     "evidence": "22 communications checks and UnifiedConversationQueue source-specific empty/error/stale/denied/pending; 375px Inbox capture and merged68 live local browser",
     "local_remaining": "None for local source-state contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live mailbox freshness and actual messages remain unmeasured."
+    "production_historical_remaining": "Live mailbox freshness and actual messages remain unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-03": {
     "local_verdict": "PARTIAL",
     "evidence": "Q03 exact ready intake operation and staff scope; merged71 source evidence; strict task-return contract",
     "local_remaining": "Every contact/company/deal timeline and ambiguous-match journey not fully exercised.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Named Yamisko task/source requires authorized historical read."
+    "production_historical_remaining": "Named Yamisko task/source requires authorized historical read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-04": {
     "local_verdict": "PASS",
     "evidence": "Q08 actual request/approval/replay/rep denial; records-ownership-review queue snapshot; merged71 actual handler assertions",
     "local_remaining": "None for local ownership review and queue contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No production handoff executed."
+    "production_historical_remaining": "No production handoff executed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-05": {
     "local_verdict": "PASS",
     "evidence": "records-intake-accountability versioned clocks/owner/escalation; responseClock fixtures and merged71 preserved intake deadlines",
     "local_remaining": "None for local saved accountability contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Business first-response targets and historical coverage require operational validation."
+    "production_historical_remaining": "Business first-response targets and historical coverage require operational validation.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-06": {
     "local_verdict": "PARTIAL",
     "evidence": "Queue read-state tests and OperationsReport schema; source status/last success displayed; merged68 unavailable fixtures",
     "local_remaining": "Not all Business/Enrichment/Audience/Delivery panels received independent timed-out/stale browser faults.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual provider availability not measured."
+    "production_historical_remaining": "Actual provider availability not measured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-07": {
     "local_verdict": "PASS",
     "evidence": "Company directory/search scoped before totals; merged71 search beyond 500 and pending/test company cases; current directory caller",
     "local_remaining": "None for implemented local Companies directory/search scope.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production inventory completeness unverified."
+    "production_historical_remaining": "Production inventory completeness unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-08": {
     "local_verdict": "PARTIAL",
     "evidence": "records-company-workspace evidence/snapshot conflict and reversible link; no domain auto-merge; reviewed relationships",
     "local_remaining": "Parent hierarchy and interrupted full migration dry-run/rollback preserving newer edits not fully certified.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical DBA/MID relationships require human provenance review."
+    "production_historical_remaining": "Historical DBA/MID relationships require human provenance review.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-09": {
     "local_verdict": "PARTIAL",
     "evidence": "CompanyDetail visible versioned editor, related work and identity relationships; company-work capture",
     "local_remaining": "All specified company facets and full related-record drawer contexts remain incomplete/unverified.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical association completeness unverified."
+    "production_historical_remaining": "Historical association completeness unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-10": {
     "local_verdict": "PASS",
     "evidence": "65 mounted saved-view assertions; current SavedFilterBar atomic presentation/filters, role-safe grants, rename/pin/duplicate; views68 store evidence",
     "local_remaining": "None for supported personal/named-share local view lifecycle.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Existing production saved views may need obsolete-column review."
+    "production_historical_remaining": "Existing production saved views may need obsolete-column review.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-11": {
     "local_verdict": "PASS",
     "evidence": "Q07 company 7->8 race one conflict/one audit; real browser cancel/save, keyboard containment/focus return; SDK UI parity",
     "local_remaining": "None for tested shared company editor contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No production edits performed."
+    "production_historical_remaining": "No production edits performed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-12": {
     "local_verdict": "PARTIAL",
-    "evidence": "Unified native-account queue, internal work command and merged71 owner/second rep/revocation HTTP checks",
-    "local_remaining": "All-source team/unassigned/company/needs-reply filtering and complete native record context remain incomplete.",
+    "evidence": "Current source/worklist filters add CRM source, owner, unassigned/team, unread/needs-reply and company selection before filtered counts; 25 communications assertions plus actual inbox route inspected. Native mailbox identities and rights stay separate.",
+    "local_remaining": "CRM work filters are supported; equivalent native Gmail/Sales assignment/company context and complete last-reply/record context are not delivered by these controls.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real mailbox mapping/history unverified."
+    "production_historical_remaining": "Real mailbox mapping/history unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-13": {
     "local_verdict": "PASS",
     "evidence": "22 communications checks use native SQL trigger transactions and existing writers, exact identity links, ambiguous repair, durable projection preview",
     "local_remaining": "None for local durable identity/projection contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical cross-source backfill and real native callbacks need reconciliation."
+    "production_historical_remaining": "Historical cross-source backfill and real native callbacks need reconciliation.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-14": {
     "local_verdict": "PASS",
     "evidence": "Q01/Q02/Q03; SDK scoped fields/counts and revocation; operations merchant files/copied token/internal-note and partner-org isolation",
     "local_remaining": "None for exercised local visibility/revocation boundaries.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual production grants, caches and protected files not inspected."
+    "production_historical_remaining": "Actual production grants, caches and protected files not inspected.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-15": {
     "local_verdict": "PASS",
     "evidence": "Adopted sent SQL shared by list/totals/export; 22 communication checks two attempts/recipient, late bounce/reply, seed dedup/date/manager scope",
     "local_remaining": "None for local dated sent-population reconciliation.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Provider-delivery evidence and historical lineage completeness unverified."
+    "production_historical_remaining": "Provider-delivery evidence and historical lineage completeness unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-16": {
     "local_verdict": "PARTIAL",
-    "evidence": "Sequence-facts independent memberships and transport accepted counts; eligibleNow stays null and tests refuse inferred readiness",
-    "local_remaining": "Actual eligible-now and per-sequence hold reasons remain unavailable.",
+    "evidence": "Current readSequenceFacts queries independent census plus bounded due read-only preflight, hold/wait/unknown reasons, as-of and coverage; PostgreSQL cases cover exact counts, timeout and truncated unknown states without send authority.",
+    "local_remaining": "Canonical exact-recipient binding and website-lane readiness remain explicitly unobserved; eligibleNow stays unavailable for those populations. This is no longer a blanket missing eligibility implementation.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live sending readiness not tested."
+    "production_historical_remaining": "Live sending readiness not tested.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-17": {
     "local_verdict": "PASS",
     "evidence": "Single exact intake drawer tests preserve source through tab/back/forward; accountability, retained file/source links and delivery distinctions",
     "local_remaining": "None for supported local intake drawer/source contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original receipt answers and classifications need authorized historical review."
+    "production_historical_remaining": "Original receipt answers and classifications need authorized historical review.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-18": {
     "local_verdict": "PARTIAL",
     "evidence": "Statement create validates exact contact/deal/file bytes and idempotent command; IntakeStatementReview uses existing review",
     "local_remaining": "Complete analyst progression with a retained synthetic uploaded file and response-loss UI retry is not independently covered.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original statement usability and analyst outcomes unverified."
+    "production_historical_remaining": "Original statement usability and analyst outcomes unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-19": {
     "local_verdict": "PASS",
     "evidence": "Merged71 real local onboarding identity/checklist/replay/changed business/reopened-sales retirement; reviewed handoff guards",
     "local_remaining": "None for local reviewed merchant handoff and reopening policy.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Eleve #2611/#2619 and actual MIDs require historical review."
+    "production_historical_remaining": "Eleve #2611/#2619 and actual MIDs require historical review.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-20": {
     "local_verdict": "PASS",
     "evidence": "Merged71 registered partner recruitment transition/scope/stale denial with zero merchant effects; separate merchant pipeline policies",
     "local_remaining": "None for local distinct opportunity pipeline contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Existing production opportunity-type assignments unverified."
+    "production_historical_remaining": "Existing production opportunity-type assignments unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-21": {
     "local_verdict": "PARTIAL",
     "evidence": "Q10/Q11 and operations movement/finance; shared dated sent totals; exact scoped IDs, rate denominator availability and definitions",
     "local_remaining": "Uniform metric/date/timezone/source/as-of contract is not proven for every existing report; current tested populations reconcile.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical source coverage and event provenance remain unverified."
+    "production_historical_remaining": "Historical source coverage and event provenance remain unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-22": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Five department Home queries Q04 and merged68 preset navigation; My priorities exact owner and unavailable calendar states",
-    "local_remaining": "Personal task priorities and department queue are verified; complete overdue reply/hot inbound/blocked handoff priority coverage is not established.",
+    "local_verdict": "PASS",
+    "evidence": "Current Home priority SQL and mounted components inspected; coordinator record89 passes 102 real DB checks including own overdue/severity/deadline order, UTC serialization, service SLA scope, urgent intake before deadline and exact destination count. Fresh 12 mounted component checks pass.",
+    "local_remaining": "None for supported local own-task plus at-most-three attention queues/calendar contract; no arbitrary mailbox response SLA is inferred.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Employee usability timing and real work distribution unmeasured."
+    "production_historical_remaining": "Employee usability timing and real work distribution unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-23": {
     "local_verdict": "PARTIAL",
     "evidence": "Current ProvenanceNote/Details and connected shell; menus58 and desktop/mobile captures retain business-first local work states",
     "local_remaining": "Inspected disclosure patterns work; every normal-work screen has not been checked for permissioned diagnostics and duplicate technical navigation.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Operational usability validation remains outstanding."
+    "production_historical_remaining": "Operational usability validation remains outstanding.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-24": {
     "local_verdict": "PARTIAL",
     "evidence": "SQL workflow observations distinguish configured/published/paused from unknown/failed and recorded success",
     "local_remaining": "Workflow heartbeat/credential/owner evidence and per-record explicit idempotent replay remain incomplete.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual workflow executions not observed."
+    "production_historical_remaining": "Actual workflow executions not observed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-25": {
     "local_verdict": "PASS",
     "evidence": "Operations registered service queue owner/waiting/next action, one escalation task, resolve/reply audit; ServiceTicketActions",
     "local_remaining": "None for tested local service workflow and queue scope.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live service inventory/SLA performance unmeasured."
+    "production_historical_remaining": "Live service inventory/SLA performance unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-26": {
     "local_verdict": "PARTIAL",
-    "evidence": "Guided six views, retained package editor, audience preview, independent immutable future revision/content approval checks",
-    "local_remaining": "Future revision remains releaseEligible=false; complete future adoption/release and campaign-specific UI result journey not delivered.",
+    "evidence": "Current immutable future pair and actual review/read services bind exact frozen audience identities, mutation generation, token hashes and restrictive consent state; late withdrawal invalidates review; original v1 remains pinned and no delivery starts.",
+    "local_remaining": "Approval remains content_approved_held with releaseEligible=false. Complete guided future-recipient adoption/release remains absent.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No live campaign/provider execution authorized."
+    "production_historical_remaining": "No live campaign/provider execution authorized.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-27": {
     "local_verdict": "PARTIAL",
     "evidence": "Operations exact finance correction, two touches/influenced separation, unmatched amounts and single opportunity lineage",
     "local_remaining": "Local first/influenced revenue contract passes; complete inquiry-to-boarding/live-merchant occurrence funnel is not implemented as historical event-time reconstruction.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Current checkpoints are not a historical event-time conversion funnel; real attribution coverage unverified."
+    "production_historical_remaining": "Current checkpoints are not a historical event-time conversion funnel; real attribution coverage unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-28": {
     "local_verdict": "PASS",
     "evidence": "Merchant milestone/equipment/tracking/contact summary and phone capture; operations file approval/token/withdrawal and portal reply tests",
     "local_remaining": "None for exercised local merchant home/service/file isolation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real merchant/equipment/tracking data and delivery unverified."
+    "production_historical_remaining": "Real merchant/equipment/tracking data and delivery unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-29": {
     "local_verdict": "PASS",
     "evidence": "PartnerOrganizationWorkspace and partner-phone capture; operations exact org membership, explicit summary sharing/revoke, no notes, stale session denial",
     "local_remaining": "None for exercised local partner workspace/privacy contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production agreements/commissions/organization relationships unverified."
+    "production_historical_remaining": "Production agreements/commissions/organization relationships unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-30": {
     "local_verdict": "PARTIAL",
-    "evidence": "Current integration cards/sync facts; user profile/lifecycle and active/test controls inspected; menus58 role results",
-    "local_remaining": "All provider-card purpose/owner/read-write/error coverage and account-status UI states not exhaustively tested.",
+    "evidence": "Fresh actual processor registry/portal render checks cover purpose, owner, configured/connected distinction, read/write, freshness, safe failure/recovery and unused IDs; source SettingsIntegrations caller inspected.",
+    "local_remaining": "Processor cards are covered; equivalent purpose/owner/read-write/recovery coverage is not established for all other connector cards.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live integrations and login state unverified."
+    "production_historical_remaining": "Live integrations and login state unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-31": {
     "local_verdict": "PASS",
     "evidence": "Q10 and operations finance preserve originals, exact cents/corrections/quarantine; scoped finance review and observation labels Q10 separates CAD and USD totals without conversion.",
     "local_remaining": "None for supported local finance reconciliation/read-scope contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual currencies/periods/financial obligations and earnings unverified."
+    "production_historical_remaining": "Actual currencies/periods/financial obligations and earnings unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-32": {
     "local_verdict": "PARTIAL",
     "evidence": "Five contextual versioned workflow guides, role-limited destinations and browser guide capture",
     "local_remaining": "Content review remains explicitly pending; new employee completion timing absent.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Department content-owner approval and staff training validation required."
+    "production_historical_remaining": "Department content-owner approval and staff training validation required.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-33": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Merged71 quick/advanced search beyond 500 records and exact owner denial; SDK scoped search count; current canonical previews/links",
-    "local_remaining": "Current quick search covers company/contact/deal/ticket/task/prospect/shared types; dedicated location/conversation/MID results and their keyboard previews are missing.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh real HTTP search and mounted UI checks pass: dedicated location/conversation/MID plus existing types; normalized phone/email/address and exact IDs; pre-limit scope, masked MID/snippets, exact off-page destination, live assignment/class/archive revoke, grouped keyboard and actor/expiry fencing.",
+    "local_remaining": "None for supported local scoped saved-source search and exact selections. Remote history not saved locally is not claimed.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production search inventory relevance/completeness unverified."
+    "production_historical_remaining": "Production search inventory relevance/completeness unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-34": {
     "local_verdict": "PARTIAL",
-    "evidence": "65 mounted presentation checks verify saved columns/order/loaded-row sorting and existing selection/version freeze; keyset exports are bounded.",
-    "local_remaining": "Saved presentation sorts are explicitly local to loaded rows; full server-side arbitrary saved-sort population parity is not implemented.",
+    "evidence": "Contacts saved multi-column sort is now validated and applied by actual server readPeople before paging; review86 and inspected certification assertions compare first/second page IDs. Fresh search/Q checks, prior 65 saved-presentation checks, and source retain configurable columns/density/frozen selections.",
+    "local_remaining": "Pipeline still invokes sortSavedRows after fetching/filtering loaded rows. Server sort parity for large Pipeline populations remains missing; Contacts gap is resolved.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production scale/performance and inventory cardinalities unmeasured."
+    "production_historical_remaining": "Production scale/performance and inventory cardinalities unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-35": {
     "local_verdict": "PARTIAL",
-    "evidence": "Real browser five-role logs reviewed; editor keyboard/focus return/reflow assertions, phone captures and HTTP/cache-revoke traces",
-    "local_remaining": "Touch support trace pending; no full assistive-technology or complete role-by-workflow accessibility matrix.",
+    "evidence": "Reviewed flows85 actual five-role browser, 12 editor Tab containment checks, focus return, 640x400 reflow, native touch-open merchant support and zero-overflow phone traces; fresh mounted keyboard search, cache revoke and real concurrency checks.",
+    "local_remaining": "Long-label validation-error and status-announcement behavior across the specified employee screens has not been exercised. No additional assistive-technology matrix is imposed.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production walkthrough not authorized/performed."
+    "production_historical_remaining": "Production walkthrough not authorized/performed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-36": {
     "local_verdict": "PASS",
     "evidence": "Operations profile/email epoch/last admin and atomic graph transfer/deactivate rollback/replay; Q session scoping",
     "local_remaining": "None for tested local user impact/edit/deactivation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No real account or owner migration executed."
+    "production_historical_remaining": "No real account or owner migration executed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-37": {
     "local_verdict": "PASS",
     "evidence": "Agent expected timestamp, login binding/readiness; operations inactive-routing denial/retained obligation impact and purge refusal",
     "local_remaining": "None for supported local profile/login/dependency policy.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real commission balances and historical roster assignments unverified."
+    "production_historical_remaining": "Real commission balances and historical roster assignments unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-38": {
     "local_verdict": "PARTIAL",
     "evidence": "Contact/deal recovery, company editor, task/ticket actions, retained restrictions and portal changes",
     "local_remaining": "Consistent named impact/Edit/Actions across every location/request/campaign-draft surface not fully implemented/certified.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production retained record dependencies unverified."
+    "production_historical_remaining": "Production retained record dependencies unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-39": {
     "local_verdict": "PARTIAL",
     "evidence": "Operations frozen filtered selection/graph fingerprint, stale-dependency rejection, atomic archive/trash/restore and idempotent receipts",
     "local_remaining": "Contact/deal freeze/archive/trash/restore is verified; supported bulk field editing and equivalent object-wide reassignment/retry flows are not all covered.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production volume and account churn unmeasured."
+    "production_historical_remaining": "Production volume and account churn unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-40": {
     "local_verdict": "PASS",
     "evidence": "Operations distinct archive/trash, restore duplicate conflict, no enrollment resume, legacy marker cleanup, purge disabled by standing policy",
     "local_remaining": "None for authorized local recoverability scope; permanent deletion intentionally excluded.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production retention/recovery inventory and historical conflicts unverified."
+    "production_historical_remaining": "Production retention/recovery inventory and historical conflicts unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-41": {
     "local_verdict": "PARTIAL",
     "evidence": "Operations shared preview/fingerprint/version, account handoff atomic rollback, archive/restore history and enrollment pause; browser cancel/restore",
     "local_remaining": "Contact/deal recovery and account impact pass; one shared dependency-aware change UI and all entity/scheduled-target effects are not fully covered.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live provider originals remain untouched; production dependency graph unverified."
+    "production_historical_remaining": "Live provider originals remain untouched; production dependency graph unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-42": {
     "local_verdict": "PASS",
     "evidence": "13 workspace shell and local-tab ownership, eight viewport capture inventory, menus58 roles and reviewed desktop/375px capture geometry",
     "local_remaining": "None for inspected local shell/navigation/reflow contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Full product usability evaluation not measured."
+    "production_historical_remaining": "Full product usability evaluation not measured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-43": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Sticky/pinned configurable density tables and chosen columns implemented; saved presentation tests and realistic long-label captures reviewed",
-    "local_remaining": "Eight useful rows/default row height with populated inventory across desktop reference not independently measured.",
+    "local_verdict": "PASS",
+    "evidence": "Current shared table CSS sets 48px standard and 60px comfortable rows, sticky header/name/actions and explicit horizontal scroll; Contacts wires density toggle/chosen columns. Mounted saved-view tests and reviewed populated desktop/phone captures support visible local hierarchy.",
+    "local_remaining": "None for inspected local compact table contract; eight visible rows is not an acceptance requirement.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production record volume and name distribution unverified."
+    "production_historical_remaining": "Production record volume and name distribution unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-44": {
     "local_verdict": "PASS",
     "evidence": "Company versioned Edit, related-work disclosure and intake single source drawer; reviewed company-work/editor captures",
     "local_remaining": "None for inspected local record/intake hierarchy.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real-data information hierarchy requires user validation."
+    "production_historical_remaining": "Real-data information hierarchy requires user validation.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-45": {
-    "local_verdict": "PARTIAL",
-    "evidence": "375px Inbox capture and native source-specific status/retry/draft; desktop Inbox capture",
-    "local_remaining": "Incoming reply while two tabs resolve, composer/focus retention and full thread/context sizing not fully traced.",
+    "local_verdict": "PASS",
+    "evidence": "Reviewed desktop/375px Inbox captures and current viewport queue/context layout, explicit native source states and compose identity; current six-probe AC02 uses real draft/feed HTTP and actual mounted hook retaining text/focus through incoming observation and version conflict.",
+    "local_remaining": "None for the inspected local inbox layout/status/focus contract; full provider mailbox behavior is separately bounded under AC03/LB-UX-48.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real mailbox latency/delivery unverified."
+    "production_historical_remaining": "Real mailbox latency/delivery unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-46": {
     "local_verdict": "PARTIAL",
     "evidence": "Shared visible account/profile impact/actions, named bindings and menus58 role visibility",
     "local_remaining": "Every empty/test/archived account/profile state and mobile drawer keyboard lifecycle not exhaustively covered.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Existing account lifecycle states unverified."
+    "production_historical_remaining": "Existing account lifecycle states unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-47": {
     "local_verdict": "PASS",
     "evidence": "Field routing and ID owners inspected; current native source/service/cursor/release paths traced before review; no replacement dispatch engine",
     "local_remaining": "None for local implementation/service ownership mapping.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production multi-writer reconciliation remains deployment work."
+    "production_historical_remaining": "Production multi-writer reconciliation remains deployment work.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-48": {
     "local_verdict": "PARTIAL",
-    "evidence": "22 communications checks actual Gmail/canonical/GHL/site/form transaction triggers; native checkpoint mirror and local projector",
-    "local_remaining": "Full missed native-provider callback/cursor expiry/backfill/restart acceptance not executed; automatic bounded projector has no worker caller.",
+    "evidence": "Native SQL trigger/canonical/GHL/site/form transaction checks plus fresh AC03 actual Gmail poller outage/replay/cursor-expiry and AC08 separate-process warm uncertain-send/Sent-evidence reconciliation; all external effects denied.",
+    "local_remaining": "Expired-cursor full native historical resync/backfill and cross-source missed-event reconciliation remain unproven; no full backfill is implemented by the Gmail incremental reader.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual account/cursor/watch recovery needs authorized non-production provider exercise before production cutover."
+    "production_historical_remaining": "Actual account/cursor/watch recovery needs authorized non-production provider exercise before production cutover.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-49": {
     "local_verdict": "PASS",
     "evidence": "Maintained SDK 1.32.3 actual client protocol 2025-11-25; Q05; UI/MCP 7->8 one winner, proposal scope/replay/receipt rollback/session/CSRF/origin/grant/object/account revoke",
     "local_remaining": "None for supported individual-session local company/inbox MCP contract; service-principal flow not claimed or required by the individual-or-service criterion.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real external client connection/configuration not enabled; deployment is existing tenant boundary."
+    "production_historical_remaining": "Real external client connection/configuration not enabled; deployment is existing tenant boundary.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-50": {
-    "local_verdict": "PARTIAL",
-    "evidence": "SQL receipt capture plus processLocal->nativeProjection->upkeep; versioned apply/undo/newer touch/protected opt-out tests",
-    "local_remaining": "Routine background processing has no worker caller; upkeep is admin-triggered locally rather than automatic.",
+    "local_verdict": "PASS",
+    "evidence": "Actual queue-manager caller and isolated crm-local-upkeep capability inspected; coordinator record89 real DB cases exercise routine apply/replay/concurrent ticks/pause/identity review/protected suppression/guarded undo. Current source policy locks and source account version checks remain enforced.",
+    "local_remaining": "None for locally supported authorized deterministic last-touch upkeep. Queue/profile/field policy remain opt-in; unattended deployed cadence is external verification, not a missing local caller.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Operational allowlist/policy enablement and provider rollout remain unverified."
+    "production_historical_remaining": "Deployed queue/profile/field-policy enablement and unattended cadence not observed; no provider or policy was enabled.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-51": {
     "local_verdict": "PARTIAL",
-    "evidence": "Guided setup stores goal/offer and fixed sender/channel/timezone/stop policy; future review binds audience/content/version and sends zero",
-    "local_remaining": "Future approval is content-only held; no end-to-end future exact-recipient adoption/release flow.",
+    "evidence": "Current guided setup, exact audience content review and immutable future pair tested; freshness and late restrictive consent invalidate approval; save/content approval retain zero provider effects.",
+    "local_remaining": "No guided future exact-recipient adoption/release; state remains content_approved_held/releaseEligible=false. Website/canonical read-side readiness can be unknown.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No live campaign execution authorized."
+    "production_historical_remaining": "No live campaign execution authorized.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "implementation"
   },
   "LB-UX-52": {
     "local_verdict": "PARTIAL",
     "evidence": "Native checkpoint mirror in reader transactions, SQL source receipt/account capture, health/review/actions and stale-field resolution tests",
     "local_remaining": "Complete watch expiry/lag/permissions/provider drift/feedback-loop reconciliation across sources is not certified.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual provider state/lag/cutover requires provider exercise."
+    "production_historical_remaining": "Actual provider state/lag/cutover requires provider exercise.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-53": {
     "local_verdict": "PARTIAL",
-    "evidence": "Fresh full chain has 25 registered rebuild migrations; 11 independent groups, SDK, communications, operations and evidence/capture audit",
-    "local_remaining": "AC02/03/07/08/11/12/13/14/16/17 remaining local matrices prevent complete all-AC signoff.",
+    "evidence": "All 85 IDs individually re-adjudicated at de7dda3; fresh Q01-Q11, targeted six runtime probes and focused delta suites, reviewed coordinator SDK/browser/102-field-upkeep evidence and schema-only precommit rollback. Registered rebuild migrations now total 27.",
+    "local_remaining": "AC01/03/07/08/09/11/12/13/17 retain scoped gaps. Precommit schema rollback does not establish interrupted identity migration or committed data recovery.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical named records/live inbox/provider parity and deployment cutover not performed."
+    "production_historical_remaining": "Historical named records/live inbox/provider parity and deployment cutover not performed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-54": {
     "local_verdict": "PARTIAL",
-    "evidence": "Canonical 13 navigation/legacy context, same company ID/editor, saved-view intake back/forward assertions",
-    "local_remaining": "All five dirty-editor entry paths and filter restoration are not independently traced.",
+    "evidence": "Canonical route inventory/source retained; flows85 exercises same company editor/cancel/single save and nondefault company filter return/reopen. company-return uses same-origin dashboard history state; prior intake tab/Back/Forward and saved-layout assertions retained.",
+    "local_remaining": "The five dirty-editor entry paths in AC13 are not all exercised; one filtered list return is now proven.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical legacy deep-link inventory unverified."
+    "production_historical_remaining": "Historical legacy deep-link inventory unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "LB-UX-55": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Ledger/current-scope reconstruction; operations and Q11 revocation; native in-app period generation/DST/replay/pause in merged71, startup timer wired",
-    "local_remaining": "Four-role scheduled summary/export population parity and complete month/late-correction matrix not fully exercised.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh operations actual run handlers prove admin/manager/agent population equality across live view, immutable in-app summary and frozen CSV; merchant denied, slot concurrent replay fenced, private ownership and disabled owner revoke execution/read/download. AC14 persisted month/DST/correction ledger and existing period/DST generation assertions pass.",
+    "local_remaining": "None for local recorded-history/report/export/in-app-summary contract. Production pre-capture history and deployed schedule cadence remain unverified; external delivery remains off.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Pre-install historical reconstruction unavailable by explicit coverage policy; production summaries unobserved."
+    "production_historical_remaining": "Pre-install historical reconstruction unavailable by explicit coverage policy; production summaries unobserved.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "LB-UX-56": {
     "local_verdict": "PARTIAL",
-    "evidence": "Five department queries/presets, 13 mapped destinations, six-view campaign, actual role browser logs/captures",
-    "local_remaining": "Complete connected campaign release and every role journey/state remain open; touch evidence pending.",
+    "evidence": "Current mapped shell/five Home presets, full campaign editor, source-linked report populations and role-safe pages; flows85 five-role browser, 13-destination geometry, filtered return, phone tools and merchant touch support inspected.",
+    "local_remaining": "Guided campaign future release remains absent and complete five department journeys in AC17 remain unexecuted. Touch support evidence is now present.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No production parity claim."
+    "production_historical_remaining": "No production parity claim.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "DOC-01": {
     "local_verdict": "PASS",
     "evidence": "Q03 ready operation exact task/source; strict typed return link and merged71 evidence; intake drawer back/forward tests",
     "local_remaining": "None for reproduced synthetic booking/task/source mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original 7141/693AFF94 not read."
+    "production_historical_remaining": "Original 7141/693AFF94 not read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-02": {
     "local_verdict": "PASS",
     "evidence": "Q03 linked/unlinked staff test exact admin/manager access and unrelated role denial; merged71 scope fixtures",
     "local_remaining": "None for reproduced synthetic authorized exact-review mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original 7147/5ABFF2E6 existence/provenance not read."
+    "production_historical_remaining": "Original 7147/5ABFF2E6 existence/provenance not read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-03": {
     "local_verdict": "PASS",
     "evidence": "Merged71 synthetic reviewed company/owner/evidence/agent disposition, prepare replay and reopened onboarding retirement",
     "local_remaining": "None for reproduced local incomplete-win handoff safeguards.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original MIN CHEN identity/handoff owner not verified."
+    "production_historical_remaining": "Original MIN CHEN identity/handoff owner not verified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-04": {
     "local_verdict": "PASS",
     "evidence": "Production classification/owner predicates and exact task scope; merged71 scoped reads and role filters; no reclassification performed",
     "local_remaining": "None for reproduced local classification/filter-access policy.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Liberty QA Geo origin must be independently authorized and reviewed."
+    "production_historical_remaining": "Liberty QA Geo origin must be independently authorized and reviewed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-05": {
     "local_verdict": "PASS",
     "evidence": "Q01/Q02 and inspected share57 browser/HTTP traces create private deal, grant/delegate/accept/complete/revoke and deny saved/open session",
     "local_remaining": "None for local explicit limited-sharing journey.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Existing real reps/manager not changed or tested."
+    "production_historical_remaining": "Existing real reps/manager not changed or tested.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-06": {
     "local_verdict": "PASS",
     "evidence": "alerts59 43 fake-SMTP checks, actual general/equipment writer retains frozen submitted name/company and protected field safe summary",
     "local_remaining": "None for local content/idempotent interception contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original EABECB47 and actual inbox receipt/delivery timing not remeasured."
+    "production_historical_remaining": "Original EABECB47 and actual inbox receipt/delivery timing not remeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-07": {
     "local_verdict": "PASS",
     "evidence": "Q03 and merged71 exact linked staff-test task/evidence; source drawer continuity with strict request ID",
     "local_remaining": "None for synthetic scoped inquiry/task round-trip mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original 7161/EABECB47 not read."
+    "production_historical_remaining": "Original 7161/EABECB47 not read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-08": {
-    "local_verdict": "PARTIAL",
-    "evidence": "alerts59 43 assertions include every implemented producer, fake SMTP once, retries/unknown hold/escaping; Scott-only authorized recipient",
-    "local_remaining": "All requested qualification/owner/deadline fields per every route not exhaustively source-to-envelope compared.",
+    "local_verdict": "PASS",
+    "evidence": "Current public producer freeze/allowlist and actual alert projection inspected; record89 passes nine public kinds plus partner applications/introduction/referrals/merchant application safe fields, original message, owner/deadline/source typed links. alert88-log passes 43 fake SMTP content/claim/idempotence/retry/uncertain outcome assertions; Scott-only recipient preserved.",
+    "local_remaining": "None for locally implemented source-to-envelope/CRM queue contract. Actual per-form live inbox receipt and 60-second arrival target are external verification, not asserted by intercepted SMTP.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Every-route actual inbox receipt, <=60s arrival and fallback monitoring require authorized provider pass."
+    "production_historical_remaining": "Live form-to-authorized-inbox arrival, timestamps/provider IDs and 60-second target remain unmeasured; Scott-only external staff recipient remains the authorized override.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-09": {
     "local_verdict": "PASS",
     "evidence": "Merged71 owner options test deduplicates whitespace/case, includes legacy non-agent owners, exact rep scope and blank/null unassigned; current Pipeline list/board filters",
     "local_remaining": "None for synthetic owner-option and unassigned-population defect.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original Scott two-deal population not read."
+    "production_historical_remaining": "Original Scott two-deal population not read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-10": {
     "local_verdict": "PASS",
     "evidence": "Q08 actual ownership request/approval/denial/replay; named scoped record/staff pickers and queue cohorts",
     "local_remaining": "None for supported local task handoff mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Original task 7161 state and linked-owner context not read."
+    "production_historical_remaining": "Original task 7161 state and linked-owner context not read.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-11": {
     "local_verdict": "PASS",
     "evidence": "Q02 whole deal/contact snapshots unchanged; operations limited summary grants, manager revocation and file/full-record denial",
     "local_remaining": "None for local collaboration-versus-assignment policy.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Existing compensation/underwriting records unmodified/unverified."
+    "production_historical_remaining": "Existing compensation/underwriting records unmodified/unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "DOC-12": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Merged71 provision/login binding/readiness/stale rejection; operations user/agent impacts and named active staff lookup",
-    "local_remaining": "Complete pending/expired invitation activation/disabled/rebound actual login matrix not exercised locally.",
+    "local_verdict": "PASS",
+    "evidence": "Current visible provision/binding controls retained; fresh actual provision/invitation/password/Passport lifecycle test covers pending/expired/reissued/consumed, activation, persisted session, chosen-password login and disabled session/login/continuation/resend denial with fake mail only.",
+    "local_remaining": "None for local actionable separate login/profile and activation lifecycle contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual invitation email and activation not sent/performed."
+    "production_historical_remaining": "No real staff invitation, password, session or account was changed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC01": {
     "local_verdict": "PARTIAL",
-    "evidence": "Q09 native identity replay plus native SQL canonical/Gmail association and independent same-subject native IDs in communications tests",
-    "local_remaining": "Canonical native identity convergence is verified; the combined dual-provider callback-to-one-timeline-and-one-task journey is not executed end-to-end.",
+    "evidence": "Final candidate actual targeted runtime: Real Gmail-evidence and canonical writers retain two native observations -> one canonical event; replay is one event; distinct same-subject message remains separate; concurrent retained work command produces one task.",
+    "local_remaining": "This proves native observation/canonical identity and idempotent local work; automatic dual-provider callback -> one UI timeline/task journey remains open.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual dual-provider callbacks and historical native ID reconciliation unmeasured."
+    "production_historical_remaining": "Actual dual-provider callbacks and historical native ID reconciliation unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC02": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Current draft/feed/selection code and source-specific failure browser states inspected",
-    "local_remaining": "Two tabs plus intervening incoming reply/read/resolve/focus/draft/send-once scenario not executed as one trace.",
+    "local_verdict": "PASS",
+    "evidence": "Final candidate actual targeted runtime: Two HTTP draft reads, first save/stale second-tab409; new incoming observation before resolving old work stays unread/actionable; no send. Actual mounted draft hook retains unsaved text and DOM focus across a background rerender/other-tab save and real 409; no automatic reload or send.",
+    "local_remaining": "None for local incoming-observation/read-resolve, persisted draft conflict, actual mounted-hook focus/text and no-send contract. This combines real HTTP simulated tabs with JSDOM; it is not a native mailbox browser/provider certification.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live mailbox timing unmeasured."
+    "production_historical_remaining": "Live mailbox timing unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC03": {
     "local_verdict": "PARTIAL",
-    "evidence": "Communications rollback/restart/checkpoint CAS, native SQL receipt and checkpoint mirror tests pass",
-    "local_remaining": "Actual reader expired-cursor/full backfill/lost callback/restart/stale badge scenario not fully exercised.",
+    "evidence": "Final candidate actual targeted runtime: Actual Gmail poller with fake metadata transport: outage holds cursor100; next poll rereads100 and commits evidence before110; duplicate replay stays one evidence; expired404 retains110 and durably reports needs_resync in reader and mirrored health.",
+    "local_remaining": "Full native historical backfill is not implemented by this reader; expired cursor intentionally requires resync. Sales/GHL/provider restart and stale UI badge remain open.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Native provider account/cursor recovery remains unmeasured."
+    "production_historical_remaining": "Native provider account/cursor recovery remains unmeasured.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC04": {
     "local_verdict": "PASS",
     "evidence": "SDK actual Client UI/MCP version7 race exactly one8/one conflict/one audit, validation/denial, retained proposal and browser safe diff",
     "local_remaining": "None for local versioned shared-service mutation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real client production scopes/configuration not enabled."
+    "production_historical_remaining": "Real client production scopes/configuration not enabled.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC05": {
     "local_verdict": "PASS",
     "evidence": "Q roles/share revoke; SDK record/field/count/session scope; operations two merchants/orgs, file/token/withdrawal/internal notes and session revoke",
     "local_remaining": "None for exercised local privacy contracts.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real production document caches/grants/tenant deployment not inspected."
+    "production_historical_remaining": "Real production document caches/grants/tenant deployment not inspected.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC06": {
     "local_verdict": "PASS",
     "evidence": "Communications active v1 remains byte-for-byte while draft paused v2 approved against actual preview/hash/setup; no provider calls",
     "local_remaining": "None for pinned v1/independent content approval/publish-zero contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Live adoption/release is separate and was not exercised."
+    "production_historical_remaining": "Live adoption/release is separate and was not exercised.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC07": {
-    "local_verdict": "PENDING",
-    "evidence": "Existing release owner remains authoritative; guided previews expose suppression reasons",
-    "local_remaining": "No suppression-after-preview immediately-before-claim provider-boundary fixture executed.",
+    "local_verdict": "PARTIAL",
+    "evidence": "Final candidate actual targeted runtime: Real warm runtime revalidates after admission: newly DNC recipient has no transport call/receipt and recorded block, while another recipient is independently accepted by fake transport.",
+    "local_remaining": "Suppression-before-call is proven in the request-specific warm owner with an eligible positive control. The required previewed cold-campaign recipient at its release claim remains unexecuted.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "No live dispatch permitted."
+    "production_historical_remaining": "No live dispatch permitted.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC08": {
     "local_verdict": "PARTIAL",
-    "evidence": "Uncertain-send review/dead letter and fake SMTP post-dispatch unknown outcome hold; retries never send blindly in those fixtures",
-    "local_remaining": "Campaign provider-accepted lost-response/restart/reconcile scenario not fully executed.",
+    "evidence": "Final candidate actual targeted runtime: Fake acceptance then thrown response leaves uncertain receipt. Separate Node process proves restart makes zero sends. Actual Gmail Sent evidence settles once, creates one outbound event and advances one step; evidence replay is duplicate.",
+    "local_remaining": "Warm lane acceptance-loss/receipt ownership only; campaign/SFP release and real provider inbox evidence remain open.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Actual provider evidence unobserved."
+    "production_historical_remaining": "Actual provider evidence unobserved.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC09": {
     "local_verdict": "PARTIAL",
     "evidence": "Adopted sent SQL list/totals/export exact population tests two attempts/one recipient, late bounce/reply, date scope, seed replay and manager owner",
     "local_remaining": "Shared sent list/totals/export population passes; exact source/card/work population parity is not executed across every requested surface.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical send lineage and provider delivery/reply observations unverified."
+    "production_historical_remaining": "Historical send lineage and provider delivery/reply observations unverified.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC10": {
     "local_verdict": "PASS",
     "evidence": "Operations atomic user handoff/deactivation audit-failure rollback/replay, frozen stale archive dependency, distinct Trash/restore duplicate conflict/history/pause",
     "local_remaining": "None for tested local account/recovery conflict contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real account obligations and production rollback not exercised."
+    "production_historical_remaining": "Real account obligations and production rollback not exercised.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC11": {
     "local_verdict": "PARTIAL",
     "evidence": "Reviewed identity conflict/archive preserving later edits, local full-chain migrations and source scopes inspected",
     "local_remaining": "Interrupted full identity migration with multiple DBA/MID sets and rollback ID/balance/link comparisons not fully rehearsed.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical company/MID ambiguity requires review."
+    "production_historical_remaining": "Historical company/MID ambiguity requires review.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC12": {
     "local_verdict": "PARTIAL",
-    "evidence": "Real editor cancel/save/12 Tab containment/focus return/640x400 reflow; 65 saved-view assertions; 375px captures reviewed",
-    "local_remaining": "Touch trace and complete long-label/validation/announcements/zoom matrix across target screens pending.",
+    "evidence": "Flows85 actual keyboard containment/focus return/640x400 reflow, five-role narrow layout, real merchant touch-open; fresh mounted search keyboard and actual hook draft/focus, plus prior saved-view checks.",
+    "local_remaining": "Long-label validation errors and announced status remain unexercised; touch and draft/focus portions are now locally proven.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Assistive-technology employee walkthrough not performed."
+    "production_historical_remaining": "Assistive-technology employee walkthrough not performed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC13": {
     "local_verdict": "PARTIAL",
-    "evidence": "Same company ID/editor/save/cancel observed; intake source survives tab/back/forward and saved view presentation persists",
-    "local_remaining": "All five entry paths with dirty editor/nondefault filters and one-save/return-state trace missing.",
+    "evidence": "Flows85 source/assertions and passing trace prove same company ID/editor, cancel leaves version unchanged, one save increments once, nondefault filtered company return and reopen; prior intake tab/Back/Forward state retained.",
+    "local_remaining": "The remaining four entry paths with dirty fields/nondefault filters are unexecuted; filtered Companies list path is proven.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Historical link inventory not replayed."
+    "production_historical_remaining": "Historical link inventory not replayed.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   },
   "AC14": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Operations recorded ledger/reopen/owner change scoped IDs/pre-coverage denial; reducer deduplicates event IDs",
-    "local_remaining": "Month boundary/correction/duplicate/late event equation matrix not independently exercised in full.",
+    "local_verdict": "PASS",
+    "evidence": "Final candidate actual targeted runtime: Persisted month-boundary baseline/win/reopen/correction/late owner events, DST repeated hour, half-open closing exclusion and duplicated reducer input reconcile opening+in-out=closing under actual report scope; ledger update refused.",
+    "local_remaining": "Production history before capture remains unavailable. This fixture tests the persisted event population/reducer and actual scoped report, not historical production balances.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Pre-capture history explicitly unavailable."
+    "production_historical_remaining": "Pre-capture history explicitly unavailable.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC15": {
     "local_verdict": "PASS",
     "evidence": "Q10 plus operations duplicate source revisions, negative-cent correction, original superseded row retained, unknown MID quarantined and role denial Independent Q10 also verifies separate CAD -250-cent and USD 35-cent reconciled totals.",
     "local_remaining": "None for local exact source/period/currency import/revision contract.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Real currency/source/MID reconciliation not validated."
+    "production_historical_remaining": "Real currency/source/MID reconciliation not validated.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC16": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Q11 and operations saved export scope/version revocation; merged71 in-app weekly/DST/replay/pause; source timer wired",
-    "local_remaining": "Four-role scheduled-summary/view/export ID parity including actual execution/download needs full trace.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh operations actual registered run handlers execute admin/manager/agent exact view-summary-frozen-CSV IDs, merchant denial, repeated/concurrent due slots; private cross-account, ownership-revoked and disabled-owner execution/replay/read/download denied. Q11 actual session account-version revocation also passes.",
+    "local_remaining": "None for local authorized population and stale-grant execution/download contract; real timed/provider delivery is not claimed or required by this local fixture.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production schedule execution and real populations unobserved."
+    "production_historical_remaining": "Production schedule execution and real populations unobserved.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "none"
   },
   "AC17": {
     "local_verdict": "PARTIAL",
-    "evidence": "Merged68 actual five-role browser traces and 13 destinations/eight viewport geometry; Q role checks and capture review",
-    "local_remaining": "Complete five department end-to-end journeys/suppression/evidence plus touch matrix not fully traced.",
+    "evidence": "Flows85 actual five sessions and mapped screens/legacy destinations, private scope/suppression assertions, merchant touch support, phone dock/tools and narrowed geometry; each role trace/capture inspected with explicit fixture limits.",
+    "local_remaining": "The log covers role navigation and bounded workflows, not complete Sales/Marketing/Operations/Support/Finance journeys including every suppression/evidence/exception step.",
     "production_historical_verdict": "NOT_PERFORMED",
-    "production_historical_remaining": "Production parity not established."
+    "production_historical_remaining": "Production parity not established.",
+    "reviewed_application": "de7dda3",
+    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "gap_type": "scenario_or_coverage"
   }
 }

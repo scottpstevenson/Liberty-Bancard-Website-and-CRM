@@ -10,19 +10,23 @@ pre=(evidence/'pre').read_bytes()
 post=(evidence/'post').read_bytes()
 log=(evidence/'revert-log').read_text()
 sql=(evidence/'revert.sql').read_text()
-entries=json.loads((root/'migrations/meta/_journal.json').read_text())['entries']
+# This is historical precommit evidence, not proof for later added migrations.
+source_revision='f075f01'
+read_source=lambda path:subprocess.check_output(['git','show',f'{source_revision}:{path}'],cwd=root,text=True)
+entries=json.loads(read_source('migrations/meta/_journal.json'))['entries']
 coverage=[]
 for entry in entries:
     tag=entry['tag']
     if not 412 <= int(tag.split('_')[0]) <= 440:
         continue
-    source=(root/'migrations'/f'{tag}.sql').read_text()
+    source=read_source(f'migrations/{tag}.sql')
     # Supplied script concatenates migration sources, removing Drizzle breakpoints.
     normalize=lambda s:re.sub(r'\s+', ' ', s.replace('--> statement-breakpoint','')).strip()
     coverage.append({'migration':tag,'source_body_present':normalize(source) in normalize(sql)})
 summary={
     'qa_sha':subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
     'application_candidate':'f075f01',
+    'migration_source_revision':source_revision,
     'read_only_sources':[str(evidence/n) for n in ['pre','post','revert-log','revert.sql']],
     'pre_bytes':len(pre),'post_bytes':len(post),'pre_post_byte_identical':pre==post,
     'log_begins_transaction':log.splitlines()[0]=='BEGIN',

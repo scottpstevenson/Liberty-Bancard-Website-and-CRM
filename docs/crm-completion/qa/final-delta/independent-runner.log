@@ -1,0 +1,2 @@
+{"script":"scripts/migrate.ts","exit":0}
+{"script":"scripts/qa/test-crm-independent.ts","exit":0}
