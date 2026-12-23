@@ -16,3 +16,9 @@ insert into contacts(id,business_id,website,company_name,email,title,state,first
 (6,2,'mock.test','Shop','sue@mock.test','Owner','FL','Sue','Hall','11 Main','Miami');
 update contacts set opted_out_email=true where id=3;
 update contacts set archived_at=now() where id=5;
+create table staff_test_records(source_kind text,source_id text);
+alter table contacts add phone text, add phone_type text, add management_type text, add is_decision_maker boolean, add monthly_volume text, add estimated_processing_volume text, add volume_confidence text, add email_validation_updated_at timestamp, add last_contacted_at timestamp, add updated_at timestamp;
+alter table businesses add vertical text, add industry_primary text, add free_enrichment_completed_at timestamp, add free_enrichment_evidence jsonb, add do_not_visit boolean, add updated_at timestamp;
+update contacts set vertical='Auto Repair',monthly_volume='$100,000',phone_type='direct',phone='3051234567',management_type='independent',email_status='valid',email_validation_updated_at=now() where id=1;
+update businesses set free_enrichment_completed_at=now(), free_enrichment_evidence='{"contactPageEmailCount":1}' where id=1;
+alter table contacts add last_contact_channel text, add call_attempts integer;

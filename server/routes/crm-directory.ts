@@ -1,3 +1,4 @@
+import { merchantSummary, merchantPage, merchantQueues } from "../services/merchant-opportunities";
 import type { Express } from "express";
 import { pool } from "../db";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -5,6 +6,26 @@ import { directoryPage, directoryFilters, saveDirectory } from "../services/crm-
 
 export function registerDirectory(app: Express) {
   const path = "/api/admin/crm-directory";
+  app.get(path+"/merchants", isDashboardUser, requireRole("admin"), async (req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    const {queue="ranked",industry="",region="",search="",page="0"}=req.query;
+    if(typeof queue!=="string" || !Object.hasOwn(merchantQueues,queue)
+      || typeof page!=="string" || !/^\d{1,5}$/.test(page)
+      || [industry,region,search].some(v=>typeof v!=="string" || v.length>100)) {
+      return res.status(400).json({message:"Invalid merchant filters"});
+    }
+    try {
+      const sql = `select (select json_agg(g) from (${merchantSummary}) g) as groups,
+        (select json_agg(item) from (${merchantPage(queue as keyof typeof merchantQueues)}) item) as items`;
+      const {rows:[data]}=await pool.query(sql,[industry,region,search,Number(page)*50]);
+      res.json({ready:true,groups:data.groups??[],items:data.items??[]});
+    } catch(error:any) {
+      if(error.code==="42P01" && error.message.includes("merchant_opportunities_v1"))
+        return res.json({ready:false,groups:[],items:[]});
+      console.error("Merchant inventory error",error.code);
+      res.status(500).json({message:"Could not load merchant inventory"});
+    }
+  });
   app.get(path, isDashboardUser, requireRole("admin"), async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const { view = "priority", page = "0" } = req.query;
