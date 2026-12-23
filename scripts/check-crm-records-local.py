@@ -31,6 +31,8 @@ try:
     fixture = base / "schema.sql"
     fixture.write_text("\n".join(statements))
     patches = sorted(path for path in (root / "migrations").glob("04[12][0-9]_*.sql") if 412 <= int(path.name[:4]) <= 419)
+    if "--qa-followup" in sys.argv[1:]:
+        patches += [root / "migrations/0420_communications_recovery.sql",root / "migrations/0422_communication_upkeep.sql"]
     # Only the dispatcher column from 0163 is needed; its chargeback/residual changes are outside this fixture.
     retry_column=base / "dispatcher-column.sql"
     retry_column.write_text((root / "migrations/0163_revenue_command_dispatch_recovery.sql").read_text().split("ALTER TABLE chargeback_submission_commands")[0])
@@ -39,7 +41,7 @@ try:
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")
     print("PASS isolated schema and 0412–0419 applied twice", flush=True)
-    test_script="scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
+    test_script="scripts/test-crm-qa-followup.ts" if "--qa-followup" in sys.argv[1:] else "scripts/test-saved-view-store.ts" if "--saved-views" in sys.argv[1:] else "scripts/test-crm-records-workspace.ts"
     run([str(root / "node_modules/.bin/tsx"), test_script])
 finally:
     if started:

@@ -68,6 +68,8 @@ export type BackgroundProfile = "off" | "core" | "full" | "selective" | "ghl-syn
  * This mapping is the authoritative source for selective-mode queue selection.
  */
 export const WORKER_CAPABILITY_GROUPS = {
+  /** Deterministic local projections only; no source ingestion, providers, sends or matching. */
+  "crm-local-upkeep": ["crm-local-upkeep"],
   /** Durable command dispatch: deal stage effects, chargebacks, statement upload */
   "critical-commands": [
     "deal-stage-effects",

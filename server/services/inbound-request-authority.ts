@@ -1,3 +1,4 @@
+import {publicIntakeAlertContext} from "../../shared/intake-safe-summary";
 /**
  * CRO-05A inbound request authority.
  *
@@ -339,6 +340,7 @@ export async function claimInboundRequest(input: {
       sourceCategory: input.sourceCategory,
       sourceType: input.sourceType,
       sourceClass: policy.sourceClass,
+      attributionRefs:policy.sourceClass==='privacy_request'?null:publicIntakeAlertContext(input.sourceCategory,input.sourceType,input.payload),
       callerScope: input.callerScope,
       actorType: input.actorType,
       actorId: input.actorId || null,

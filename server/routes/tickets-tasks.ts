@@ -1,3 +1,4 @@
+import {readHomeTaskPriorities,readHomeAttention} from "../services/home-priorities";
 import { contactReadPredicate } from "../services/revenue-read-authority";
 import type { Express } from "express";
 import { strictRecordId, taskEditCommand, ticketEditCommand, taskCreateCommand,ticketCreateCommand } from "@shared/work-item-commands";
@@ -22,20 +23,9 @@ export async function authorizeTicketScope(req: any, res: any, ticket: { contact
 }
 
 export function registerTicketsTasksRoutes(app: Express) {
-  app.get("/api/home/priorities", isDashboardUser, async (req,res)=>{
-    try {
-      const actor=req.user as {role:string;email?:string;id:string};
-      if(!actor.email?.trim()) return res.status(409).json({message:"Assignment identity unavailable"});
-      const now=new Date();
-      const result=await db.select({id:tasks.id,title:tasks.title,company:contacts.companyName,contactId:tasks.contactId,
-        dueDate:tasks.dueDate,overdue:sql<boolean>`coalesce(${tasks.dueDate}<now(),false)`})
-        .from(tasks).leftJoin(contacts,eq(contacts.id,tasks.contactId))
-        .where(and(taskReadPredicate({actor,asOf:now,timezone:APP_TIMEZONE,states:["open","in_progress"]}),
-          sql`coalesce(${tasks.canonicalAssignee},${tasks.assignedTo}) in (${actor.email},${actor.id})`))
-        .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(5);
-      res.set("Cache-Control","no-store").json(result);
-    }catch(error){serverError(res,error)}
-  });
+  app.get('/api/home/attention',isDashboardUser,async(req,res)=>{try{res.set('Cache-Control','no-store').json(await readHomeAttention(bindWorkActor(req.user)));}catch(error){serverError(res,error);}});
+  app.get('/api/home/priorities/summary',isDashboardUser,async(req,res)=>{try{res.set('Cache-Control','no-store').json(await readHomeTaskPriorities(bindWorkActor(req.user)));}catch(error){if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});serverError(res,error);}});
+  app.get('/api/home/priorities',isDashboardUser,async(req,res)=>{try{const result=await readHomeTaskPriorities(bindWorkActor(req.user));res.set('Cache-Control','no-store').json(result.items);}catch(error){if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});serverError(res,error);}});
   app.get("/api/task-options", isDashboardUser, async (req,res)=>{
     try {
       const actor=req.user as {role:string;email?:string;id:string};

@@ -1,4 +1,4 @@
-import {DepartmentWork} from "./DepartmentWork";
+import {HomeAttention} from "./HomeAttention";
 import {useEffect,useState} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
 import {buildAppointmentWindowHref,reportDrilldowns} from "@/lib/crm-destination-state";
@@ -48,7 +48,7 @@ export function DepartmentHome({role}:{role:string}){
   </div>;
 }
 
-type Priority={id:number;title:string;company:string|null;contactId:number|null;dueDate:string|null;overdue:boolean};
+type Priority={id:number;title:string;company:string|null;contactId:number|null;dueDate:string|null;priority:string|null;overdue:boolean};
 type CalendarItem={id:string;startTime:string|number;status:string;title:string;contactName:string};
 function Upcoming(){
   const [now,setNow]=useState(()=>Date.now());
@@ -75,19 +75,19 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
   const search=useSearch();
   const current=["admin","manager"].includes(role)?department(search):"Sales";
   const links=libertyNavigation(role).flatMap(a=>a.items.map(item=>({...item,area:a.name})));
-  const work=useCrmQuery<Priority[]>({queryKey:["/api/home/priorities"],refetchInterval:60000});
+  const work=useCrmQuery<{items:Priority[];totalOpen:number;overdueCount:number;asOf:string;scope:string}>({queryKey:["/api/home/priorities/summary"],refetchInterval:60000});
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
-      {["admin","manager"].includes(role)&&<DepartmentWork key={current} department={current}/>}
+      <HomeAttention key={current} department={current}/>
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
-          work.isLoading?<p>Loading priorities…</p>:!work.data?.length?<p>No open tasks assigned to you.</p>:
-          <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
-            <tbody>{work.data.slice(0,5).map(row=><tr key={row.id}>
-              <td><Link href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}</Link></td>
+          work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
+          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · {work.data.totalOpen} open · Showing up to 5, overdue first, then priority and deadline.</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
+            <tbody>{work.data.items.map(row=><tr key={row.id}>
+              <td><Link href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority} priority</small>}</Link></td>
               <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}</td>
               <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?new Date(row.dueDate).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"No date"}</span></td>
-            </tr>)}</tbody></table></div>}
+            </tr>)}</tbody></table></div></div>}
       </section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
