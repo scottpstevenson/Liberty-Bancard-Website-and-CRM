@@ -781,6 +781,9 @@ app.use((req, _res, next) => {
         log(`[BackgroundProfile] ${_bgProfile} — DailyMaintenanceScheduler not started`);
       } else if (!certificationDenyMode) {
         startDailyMaintenanceScheduler();
+        const {reportTimer,publishLocalPeriods}=await import("./services/department-periods");
+        reportTimer.start();
+        void publishLocalPeriods().catch(()=>console.error("In-app reporting startup check failed"));
       } else {
         log("[Certification] Daily maintenance scheduler disabled in provider deny mode");
       }

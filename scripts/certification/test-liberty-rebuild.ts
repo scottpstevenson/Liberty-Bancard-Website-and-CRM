@@ -394,6 +394,25 @@ try{
     assert.equal(report.status,200,JSON.stringify(report.body));assert.equal(report.body.reconciles,true);
   }
   console.log("PASS scoped movement reconciliation, finance permissions and zero-effect health");
+  const {publishLocalPeriods,completedPeriod}=await import("../../server/services/department-periods");
+  const scheduleId=randomUUID();
+  const spring=completedPeriod(new Date("2026-03-09T05:00:00Z"),false);
+  assert.equal(spring.closing.getTime()-spring.opening.getTime(),23*3600000);
+  const fall=completedPeriod(new Date("2026-11-02T06:00:00Z"),false);
+  assert.equal(fall.closing.getTime()-fall.opening.getTime(),25*3600000);
+  const future=new Date(Date.now()+15*86400000);
+  await one("insert into crm_report_requests(id,user_id,account_version,definition,cadence) values ($1,$2,1,$3,'weekly')",[scheduleId,h.userId("agent"),JSON.stringify({from:capture.toISOString(),to:new Date().toISOString(),stage:"",pipeline:"sales",owner:""})]);
+  assert.equal(await publishLocalPeriods(future),1);
+  assert.equal(await publishLocalPeriods(future),0);
+  const schedulePath="/api/department-reports/schedules";
+  const upcoming=(await read("agent",schedulePath)).body.items[0];
+  assert.equal(upcoming.id,scheduleId);assert.ok(upcoming.closing);
+  assert.equal((await read("other",schedulePath)).body.items.length,0);
+  const pauseSchedule=(role:string)=>h.request(role,"POST","/api/operations/report-schedule",{id:scheduleId,paused:true},true,{"X-Operations-Actor":h.userId(role),"X-Operations-Version":"1"});
+  assert.equal((await pauseSchedule("other")).status,409);
+  assert.equal((await pauseSchedule("agent")).status,200);
+  assert.equal(await publishLocalPeriods(new Date(future.getTime()+7*86400000)),0);
+  console.log("PASS in-app weekly generation, DST boundaries, replay, scoped access and pause");
   const sender=await one("insert into contacts(first_name,last_name,email,phone,company_name,assigned_to,record_class) values('Morgan','Reed','morgan@cedar.example.test','2025550188','Cedar Market',$1,'production') returning id",[h.email("agent")]);
   const letter=await one("insert into audit_logs(action,entity_type,entity_id,details) values('inbound_email_received','contact',$1,$2) returning id",[sender.id,JSON.stringify({subject:"Terminal delivery window",body:"Can we schedule the installation for Thursday morning?"})]);
   const inboxPath="/api/inbox/items?channel=all&filter=all&limit=60";

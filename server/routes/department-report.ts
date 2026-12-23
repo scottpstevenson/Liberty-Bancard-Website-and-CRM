@@ -1,3 +1,4 @@
+import {reportTimer,listLocalPeriods,changeLocalSchedule} from "../services/department-periods";
 import type {Express,Response} from "express";
 import {randomUUID} from "node:crypto";
 import {sql} from "drizzle-orm";
@@ -16,6 +17,13 @@ export function operationsFailure(res:Response,e:unknown){
  serverError(res,e);
 }
 export function registerDepartmentReports(app:Express){
+ app.get("/api/department-reports/schedules",isDashboardUser,async(req,res)=>{try{
+  res.set("Cache-Control","private, no-store").json(await listLocalPeriods(bindWorkActor(req.user)));
+ }catch(e){operationsFailure(res,e)}});
+ app.post("/api/operations/report-schedule",isDashboardUser,async(req,res)=>{try{
+  const b=z.object({id:z.string().uuid(),paused:z.boolean()}).strict().parse(req.body);
+  res.json(await changeLocalSchedule(bindWorkActor(req.user),b.id,b.paused));
+ }catch(e){operationsFailure(res,e)}});
  app.get("/api/department-reports/movement",isDashboardUser,async(req,res)=>{try{
   res.set("Cache-Control","private, no-store").json(await readDepartmentReport(bindWorkActor(req.user),departmentReportQuery.parse(req.query)));
  }catch(e){operationsFailure(res,e)}});
@@ -29,7 +37,7 @@ export function registerDepartmentReports(app:Express){
    await tx.execute(sql`INSERT INTO crm_report_requests(id,user_id,account_version,definition,cadence) VALUES(${id}::uuid,${u.id},${u.accountVersion},${JSON.stringify(b.definition)}::jsonb,${b.cadence})`);
    await auditChange({userId:u.id,action:"report_request_saved",entityType:"report",entityKey:id,details:{cadence:b.cadence,delivery:"in_app",providerEffects:false}},tx);return id;
   });
-  res.status(201).json({id,delivery:"in_app",schedulerEnabled:false,downloadUrl:`/api/department-reports/requests/${id}/export`});
+  res.status(201).json({id,delivery:"in_app",schedulerEnabled:b.cadence!=="once"&&reportTimer.isRunning(),downloadUrl:`/api/department-reports/requests/${id}/export`});
  }catch(e){operationsFailure(res,e)}});
  for(const suffix of ["","/export"])app.get(`/api/department-reports/requests/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
   const report=await readRequestedReport(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));

@@ -3031,6 +3031,13 @@
       "when": 1800400330043,
       "tag": "0423_native_communication_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 433,
+      "version": "7",
+      "when": 1800400330044,
+      "tag": "0440_scoped_report_periods",
+      "breakpoints": true
     }
   ]
 }
