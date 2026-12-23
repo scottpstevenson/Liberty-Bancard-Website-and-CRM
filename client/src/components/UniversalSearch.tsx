@@ -1,3 +1,4 @@
+import {companyOrigin} from "@/lib/company-return";
 import { useState, useEffect, useRef } from "react"
 import { libertyNavigation } from "@/lib/liberty-navigation";
 import { useAuth } from "@/hooks/use-auth";
@@ -181,7 +182,7 @@ export default function UniversalSearch() {
     setQuery("");
     setSelectedIndex(-1);
     setAdvancedResults(null);
-    setLocation(href);
+    setLocation(href, href.startsWith("/dashboard/companies/") ? {state:companyOrigin()} : {});
   }
 
   async function handleAdvancedSearch() {

@@ -1,3 +1,4 @@
+import {companyReturn} from "@/lib/company-return";
 import {CompanyIdentityRelationships} from "@/components/crm/CompanyIdentityRelationships";
 import {CompanyRecordEditor} from "@/components/crm/CompanyRecordEditor";
 import "@/styles/crm-domain-design.css";
@@ -251,7 +252,7 @@ function CompanyWorkspace() {
       <CompanyRecordEditor company={company}/>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
-        <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard/contacts-leads?tab=companies")} data-testid="btn-back-company">
+        <Button variant="ghost" size="sm" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company">
           <ArrowLeft className="h-4 w-4 mr-1" /> Back
         </Button>
       } />

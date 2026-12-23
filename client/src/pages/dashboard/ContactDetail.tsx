@@ -1,3 +1,4 @@
+import {companyOrigin} from "@/lib/company-return";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
@@ -2920,7 +2921,7 @@ function ContactDetailRecord() {
                       <Building2 className="h-4 w-4 text-muted-foreground" />
                       <button
                         className="font-medium text-left hover:text-primary hover:underline"
-                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`)}
+                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`, {state:companyOrigin()})}
                         data-testid={`link-company-detail-${cc.id}`}
                       >
                         {company?.legalName || `Company #${cc.companyId}`}

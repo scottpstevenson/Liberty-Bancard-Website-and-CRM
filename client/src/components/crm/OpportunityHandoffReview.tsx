@@ -1,3 +1,5 @@
+import {Link} from "wouter";
+import {companyOrigin} from "@/lib/company-return";
 import {useEffect,useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {useCrmQuery} from '@/hooks/use-crm-query';
@@ -15,7 +17,7 @@ export function OpportunityHandoffReview({dealId}:{dealId:number}){
  if(read.isError||!read.data)return <p role="alert" className="text-sm">Handoff evidence unavailable. <Button variant="ghost" onClick={()=>void read.refetch()}>Retry</Button></p>;
  const d=read.data,stale=!!captured&&(captured.updatedAt!==d.updatedAt||captured.version!==d.reviewVersion);
  return <section className="rounded-lg border p-4 space-y-3"><h3 className="font-semibold">Opportunity identity and handoff</h3><p className="text-sm">Type: {d.opportunityType?.replaceAll('_',' ')||'Needs review'} · {d.reviewed?'Identity review recorded':'Review required'}</p><p className="text-xs text-muted-foreground">{d.note}</p>
- {d.companyId&&<a className="text-sm underline" href={`/dashboard/companies/${d.companyId}`}>Open exact company #{d.companyId}</a>}
+ {d.companyId&&<Link state={companyOrigin()} className="text-sm underline" href={`/dashboard/companies/${d.companyId}`}>Open exact company #{d.companyId}</Link>}
  {!!d.blockers.length&&<ul className="list-disc pl-5 text-sm space-y-1">{d.blockers.map(item=><li key={item}>{item}</li>)}</ul>}
  {stale&&<p role="alert" className="text-sm">The opportunity changed while this review was open. <Button variant="ghost" onClick={()=>{setLocation('');setEvidence('');setCaptured({version:d.reviewVersion,updatedAt:d.updatedAt});}}>Review current evidence and reset choices</Button></p>}
  {d.management&&!d.opportunityType&&<details><summary className="text-sm font-medium cursor-pointer py-2">Review opportunity type</summary><Label htmlFor={`opportunity-type-reason-${dealId}`}>Source evidence and classification reason</Label><Textarea id={`opportunity-type-reason-${dealId}`} minLength={10} maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/><div className="flex flex-wrap gap-2 mt-2">{(['merchant','partner_recruitment'] as const).map(type=><Button key={type} variant="outline" size="sm" disabled={stale||!captured||mutate.isPending||reason.trim().length<10} onClick={()=>mutate.mutate({suffix:'type',body:{expectedUpdatedAt:captured!.updatedAt,type,reason}})}>{type==='merchant'?'Confirm merchant opportunity':'Move early opportunity to partner recruitment'}</Button>)}</div></details>}

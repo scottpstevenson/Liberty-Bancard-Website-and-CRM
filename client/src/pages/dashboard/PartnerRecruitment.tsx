@@ -1,3 +1,4 @@
+import {companyOrigin} from "@/lib/company-return";
 import {useState} from "react";
 import {Link} from "wouter";
 import {useCrmQuery} from "@/hooks/use-crm-query";
@@ -27,7 +28,7 @@ export default function PartnerRecruitment(){
   {!query.data.rows.length&&<p className="rounded-lg border p-5">No opportunities in this view. Review an early sales opportunity in <Link href="/dashboard/pipeline" className="underline">Sales</Link> to classify it as partner recruitment.</p>}
   {query.data.rows.map(r=><article key={r.id} className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
     <div className="mr-auto min-w-0 break-words"><h2 className="font-semibold">{r.name}</h2><p>{r.stage} · {r.owner||"Unassigned"}</p>
-    {r.companyId&&<Link className="underline" href={"/dashboard/companies/"+r.companyId}>View company</Link>}</div>
+    {r.companyId&&<Link state={companyOrigin()} className="underline" href={"/dashboard/companies/"+r.companyId}>View company</Link>}</div>
     {recruitmentOptions(r.stage).map(next=><Button disabled={busy} key={next} variant={next==="Declined"?"outline":"default"} onClick={()=>void move(r,next)}>{next==="Declined"?"Decline":"Move to "+next}</Button>)}
   </article>)}
   <div className="flex items-center gap-2"><Button variant="outline" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button>Page {page}<Button variant="outline" disabled={page*25>=total} onClick={()=>setPage(page+1)}>Next</Button></div></>}

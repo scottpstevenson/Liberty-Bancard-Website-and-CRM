@@ -532,7 +532,12 @@ try{
               await b.screenshot("create-"+kind);
             }
             assert.deepEqual(failures,[]);
-            await b.navigate("/dashboard/companies/"+company.id);
+            const companyList="/dashboard/contacts-leads?tab=companies&companyQuery="+encodeURIComponent(h.prefix);
+            const companyLink='main a[href="/dashboard/companies/'+company.id+'"]';
+            await b.navigate(companyList);
+            await b.waitFor(/Search legal name/);
+            await b.waitFor(new RegExp(h.prefix+" Workspace"));
+            await b.click(companyLink);
             await b.waitFor(/Related work/);
             await b.click(".crm-related-work > summary");
             await b.waitFor(/Recent deals/);
@@ -563,6 +568,17 @@ try{
             assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
             console.log("PASS company editor cancel, single save and record continuity");
 
+            await b.click('[data-testid="btn-back-company"]');
+            await b.waitFor(/Search legal name/);
+            await b.waitFor(new RegExp(h.prefix+" Workspace"));
+            assert.equal(await b.evaluate('document.getElementById("company-directory-search").value'),h.prefix);
+            assert.equal(await b.evaluate('new URLSearchParams(location.search).get("companyQuery")'),h.prefix);
+            await b.click(companyLink);
+            await b.waitFor(/Related work/);
+            assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
+            await b.click(".crm-related-work > summary");
+            await b.waitFor(/Recent deals/);
+            console.log("PASS filtered company list return and reopen");
             await b.click('[aria-label="Related work"] a[href*="pipeline"]');
             await b.waitFor(/Sales Pipeline/);
             assert.match(await b.evaluate("location.search"),/id=\d+/);
