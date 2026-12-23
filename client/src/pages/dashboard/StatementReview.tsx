@@ -1,3 +1,4 @@
+import {ReviewCompanyLinks} from "@/components/crm/ReviewCompanyLinks";
 import { EMPTY_CALC_INPUTS, type CalcInputs } from "@shared/public-cost-calculator";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState,useEffect } from "react";
@@ -392,6 +393,9 @@ function StatementOperationsPanel() {
                       <p className="font-semibold text-sm">{selectedReview.contactName || `Review #${selectedReview.id}`}</p>
                       {selectedReview.companyName && (
                         <p className="text-xs text-muted-foreground">{selectedReview.companyName}</p>
+                      )}
+                      {selectionCurrent && canOpenWebsiteRequests && selectedReview.dealId && selectedReview.contactId && (
+                        <ReviewCompanyLinks dealId={selectedReview.dealId} contactId={selectedReview.contactId}/>
                       )}
                       {selectedReview.documentName && (
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
