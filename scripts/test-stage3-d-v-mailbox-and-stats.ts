@@ -132,15 +132,15 @@ try {
   await q(`INSERT INTO deals(contact_id,pipeline,stage,record_class,owner) VALUES($1,'sales','New Lead','production',$2)`, [linked, agent.email]);
   await q(`INSERT INTO deals(contact_id,pipeline,stage,record_class,owner,archived_at) VALUES($1,'sales','New Lead','production',$2,NOW())`, [forbiddenArchivedDeal, agent.email]);
   const agentStats = await h.request("agent", "GET", "/api/dashboard/stats");
-  check(agentStats.status === 200 && agentStats.body.contacts.total - baseline.agent === 3,
-    `agent stats add exactly assigned + unassigned + linked-to-owned-deal (+${agentStats.body.contacts.total - baseline.agent})`);
-  check(/linked to a deal they own/.test(agentStats.body.populations.contacts.label), "the label still states the owned-deal branch, and the number now matches it");
+  check(agentStats.status === 200 && agentStats.body.contacts.total - baseline.agent === 1,
+    `agent stats add exactly the contact directly assigned to this agent (+${agentStats.body.contacts.total - baseline.agent})`);
+  check(/only contacts assigned to them/.test(agentStats.body.populations.contacts.label), "the label explicitly describes assigned-only contact access");
   const search = { search: `${tag}-stat-` };
   const agentList = await readPeople(agent, { limit: 100, offset: 0, recordClass: "production", ...search });
   const listed = new Set(agentList.data.map((r: any) => Number(r.id)));
-  check(listed.size === 3 && [assigned, unassigned, linked].every(id => listed.has(id)) && ![forbiddenNoDeal, forbiddenArchivedDeal].some(id => listed.has(id)),
-    `the agent's People list (${[...listed].join(",")} vs ${[assigned, unassigned, linked, forbiddenNoDeal, forbiddenArchivedDeal].join(",")}) contains the same three fixtures and excludes foreign, archived-deal, archived and non-production rows`);
-  check(await readContactPopulationCount(agent, { recordClass: "production", ...search }) === 3, "the shared count reader agrees with the list for the same filters");
+  check(listed.size === 1 && listed.has(assigned) && ![unassigned,linked,forbiddenNoDeal, forbiddenArchivedDeal].some(id => listed.has(id)),
+    `the agent's People list (${[...listed].join(",")} vs ${[assigned, unassigned, linked, forbiddenNoDeal, forbiddenArchivedDeal].join(",")}) contains only the assigned fixture and excludes foreign, archived-deal, archived and non-production rows`);
+  check(await readContactPopulationCount(agent, { recordClass: "production", ...search }) === 1, "the shared count reader agrees with the list for the same filters");
   check(await stats("admin") - baseline.admin === 5 && await stats("manager") - baseline.manager === 5,
     "admin and manager stats count all five production, non-archived fixtures");
   check(await readContactPopulationCount(admin, { recordClass: "production", ...search }) === 5, "admin count reader agrees for the same filters");
@@ -182,12 +182,12 @@ try {
     "distribution total equals the canonical contact count reader for identical actor and filters");
   check(adminLife.body.total! - lifeBaseline.admin.body.total! === 5 && managerLife.body.total! - lifeBaseline.manager.body.total! === 5,
     "admin and manager distributions add exactly the five production, non-archived, non-QA fixtures (legacy QA, archived and nonproduction excluded)");
-  check(agentLife.body.total! - lifeBaseline.agent.body.total! === 3,
-    "agent distribution adds exactly assigned + unassigned + linked-to-owned-deal; foreign, archived-deal, archived, nonproduction and QA rows are excluded");
+  check(agentLife.body.total! - lifeBaseline.agent.body.total! === 1,
+    "agent distribution adds exactly the contact directly assigned to this agent; foreign, archived-deal, archived, nonproduction and QA rows are excluded");
   const engagedDelta = (a: any, b: any) => (a.body.distribution.ENGAGED ?? 0) - (b.body.distribution.ENGAGED ?? 0);
   const prospectDelta = (a: any, b: any) => (a.body.distribution.PROSPECT ?? 0) - (b.body.distribution.PROSPECT ?? 0);
   check(engagedDelta(adminLife, lifeBaseline.admin) === 4 && prospectDelta(adminLife, lifeBaseline.admin) === 1
-    && engagedDelta(agentLife, lifeBaseline.agent) === 2 && prospectDelta(agentLife, lifeBaseline.agent) === 1,
+    && engagedDelta(agentLife, lifeBaseline.agent) === 1 && prospectDelta(agentLife, lifeBaseline.agent) === 0,
     "per-state counts move only by the in-scope fixtures");
   const merchantLife = await h.request("merchant", "GET", "/api/analytics/lifecycle-distribution");
   check(merchantLife.status === 401 || merchantLife.status === 403, `merchant lifecycle read stays denied (${merchantLife.status})`);
