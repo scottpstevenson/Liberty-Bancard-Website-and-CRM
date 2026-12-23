@@ -253,7 +253,7 @@ function CompanyWorkspace() {
       <CompanyRecordEditor company={company}/>
       {canManageMa&&<RecordChangeActions kind="company" ids={[company.id]}/>}
       <p className="text-sm">Owner: {company.stewardName??"Needs owner review"}</p>
-      <p className="text-sm text-muted-foreground">Local master: {company.localState??'active'}. Archive retains all relationships and history. Restore resumes no work.</p>
+      <p className="text-sm text-muted-foreground">Company status: {company.localState??'active'}. Archive retains all relationships and history. Restore resumes no work.</p>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
         <Button variant="ghost" size="sm" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company">

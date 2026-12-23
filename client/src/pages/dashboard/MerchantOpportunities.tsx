@@ -1,3 +1,4 @@
+import {PageTitle} from "@/components/ui/page-header";
 import {useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
@@ -88,7 +89,7 @@ export default function MerchantOpportunities(){
   const control="min-w-0 max-w-full rounded-md border bg-background px-3 py-2";
   return <CrmPage className="space-y-5 text-sm">
     <a href="/dashboard/contacts-leads?tab=people" className="text-muted-foreground">← People</a>
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Merchant Opportunities</h1>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><PageTitle className="text-2xl font-semibold">Merchant Opportunities</PageTitle>
       <p className="text-muted-foreground">{groups.length?"Saved "+new Date(groups[0].saved).toLocaleString():"CRM inventory"} · Internal review only</p></div>
       {data&&<Button disabled={build.isPending} onClick={()=>build.mutate()}>{build.isPending?"Updating…":data.ready?"Refresh scores":"Build scores"}</Button>}</header>
     {build.isError&&<p role="alert">Could not confirm refresh. Check the saved time before retrying.</p>}

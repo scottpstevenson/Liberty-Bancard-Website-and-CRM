@@ -1,3 +1,4 @@
+import {PageTitle} from "@/components/ui/page-header";
 import {companyOrigin} from "@/lib/company-return";
 import {useState} from "react";
 import {Link} from "wouter";
@@ -21,7 +22,7 @@ export default function PartnerRecruitment(){
   finally{setBusy(false);}
  }
  return <section className="space-y-4 p-4 md:p-6">
-  <header><h1 className="text-2xl font-semibold">Partner recruitment</h1><p className="text-sm text-muted-foreground">Review potential partners separately from merchant deals and partner referrals.</p></header>
+  <header><PageTitle className="text-2xl font-semibold">Partner recruitment</PageTitle><p className="text-sm text-muted-foreground">Review potential partners separately from merchant deals and partner referrals.</p></header>
   <div className="flex flex-wrap gap-2">{["",...recruitmentStages].map(s=><Button key={s} variant={stage===s?"default":"outline"} aria-pressed={stage===s} onClick={()=>{setStage(s);setPage(1)}}>{s||"All stages"} {query.data&&!query.isError?counts.filter(c=>!s||c.stage===s).reduce((n,c)=>n+c.total,0):"—"}</Button>)}</div>
   <p role="status">{message}</p>
   {query.isError?<p role="alert">Could not load recruitment. <Button onClick={()=>query.refetch()}>Retry</Button></p>:!query.data?<p role="status">Loading opportunities…</p>:<>
