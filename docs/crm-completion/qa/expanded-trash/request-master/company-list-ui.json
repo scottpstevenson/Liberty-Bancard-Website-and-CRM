@@ -1,0 +1,47 @@
+{
+  "method": "Independent actual component DOM events and real local HTTP/session/CSRF/database; no mocked results",
+  "checks": [
+    "Active Company row exposes management Edit and Delete to Trash controls",
+    "Row Edit opens actual shared editor and cancels",
+    "Row Trash uses real named HTTP impact, mandatory reason and cancel leaves exact source/state unchanged",
+    "Existing private rep read rights retained without new Edit/Delete grants",
+    "Connected Company row made zero provider calls"
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/records/companies?q=&after=0&state=active",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/records/local-changes/preview",
+      "body": {
+        "kind": "company",
+        "ids": [
+          2
+        ],
+        "patch": {
+          "retention": "trashed"
+        },
+        "reason": "Review exact retained company row",
+        "expectedActorId": "stage3b-2179fcaf-6760-472d-8212-9db0ec18dfce-admin",
+        "expectedAccountVersion": 1
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/records/companies?q=&after=0&state=active",
+      "status": 200
+    }
+  ],
+  "captures": {
+    "namedImpact": "CompaniesBusiness relationships, accountable work and reviewed inventory identities.Search legal name, DBA or company IDLocal master stateActive mastersArchived mastersAll retained masters2 matching companies · Authorized production children. Workspace steward is the creator, not inferred business ownership.Authorized company relationshipsCompanyWorkspace stewardClassificationOpen opportunitiesContactsLast deal updateNext actionIndependent retained masterCompany #1Edit recordDelete to TrashNeeds reviewproduction0112/23/2026No open task recordedMounted row action companyCompany #2Edit recordDelete to TrashNeeds reviewproduction01None recordedNo open task recordedFirst pageNext pageLocal company and location archiveArchive is separate from Delete to Trash. This list shows archived masters only. Original master rows and relationships remain retained. Restore resumes no work and grants no access.Archived master type CompaniesLocationsFirst pageNext archive pageReview company changes1 exact selected records. Up to 200 per change. Clear selection to choose another set.Use Edit details for company fields. Contact roles and unlink controls remain on the contact; business identity and parent changes use their reviewed relationship panels. Restore an archived or trashed master before editing or adding links.Field to changeChoose a field…Local CRM master stateNew local crm master stateChoose a value…ArchiveRestore Archive to ActiveDelete to TrashRestore from Trash to prior stateReason for Archive, Delete to Trash or restoreReview exact retained company rowArchive and Delete to Trash are separate local states. Both retain relationships and history. Trash restores the prior Active or Archived state. Resolve named scheduled or open targets through their current controls; no work is cancelled or resumed, and no access is granted.Calculate impact preview1 matched · 1 eligible · 0 blockedLocal CRM Archive and Delete to Trash are distinct, reversible states. Trash restores to its prior Active or Archived state. All relationships, child records, original files, messages, MIDs and financial history are retained. Named open/scheduled targets must be resolved through their current authorities first. Archive does not cancel linked work or suppress contacts; restore resumes nothing and grants no access. Separately owned discovery inventory is retained.Mounted row action company · #2Local CRM master state: active → trashedOwner retained: stage3b-2179fcaf-6760-472d-8212-9db0ec18dfce-agentcontacts: 1 · opportunities: 0 · memberships: 1 · hierarchy: 0 · workspace links: 0 · relationship reviews: 0 · commercial mapping: 0 · financial history: 0 · tasks: 0 · tickets: 0 · documents: 0 · applications: 0 · merchant accounts: 0 · enrollments: 0 · outbound messages: 0 · workflow runs: 0 · boarding outbox: 0 · stage effects: 0Named retained relationships and scheduled targets (2)Row Member · contacts #2 · production · Retained unchangedContact #2 · employee · memberships #2 · retained · Retained unchangedDelete to Trash: review the exact prior and resulting state above. No permanent deletion is available.Linked records and recorded messages are retained. Ownership and delivery actions use their dedicated review controls.Confirm Delete to TrashCancelClose"
+  }
+}

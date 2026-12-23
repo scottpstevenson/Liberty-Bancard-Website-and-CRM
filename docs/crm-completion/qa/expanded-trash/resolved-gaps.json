@@ -1,0 +1,21 @@
+{
+  "application": "bbd81f90e6d87c9cbac7ad6acd192149d0b1f684",
+  "gaps": [
+    {
+      "ID": "LB-UX-38",
+      "observedAt": "3e5ddd9",
+      "gap": "Active CompanyDirectory list lacked Edit/Actions",
+      "fixedAt": "d56be23",
+      "independentEvidence": "Five actual component/real HTTP checks, named impact, cancel and private-rep no-new-grant; coordinator settled phone capture inspected",
+      "verdict": "RESOLVED"
+    },
+    {
+      "ID": "LB-UX-41",
+      "gap": "Draft queued-work cancellation semantics and stale recovery/preview guards",
+      "fixedAt": "49f0b15 /969c3ec",
+      "independentEvidence": "Final updated8 HTTP/DB and6 connected component assertions pass atbbd81f9; new content catalog assertions included",
+      "verdict": "RESOLVED"
+    }
+  ],
+  "remainingMaterialLocalBlockers": []
+}

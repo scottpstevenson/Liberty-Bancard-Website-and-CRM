@@ -1,5 +1,10 @@
 {
-  "sha": "c200583114be40bd8f27cc11ced90bd72ebbacc3",
+  "sha": "3e5ddd910310e7e7cff79c66547ac246b89c4839",
+  "requiredSchemaMigrations": [
+    "0443",
+    "0444",
+    "0446"
+  ],
   "results": [
     {
       "id": "WT-task",
@@ -27,11 +32,5 @@
       "evidence": "Zero provider and blocked external attempts, including native-linked Task round-trip."
     }
   ],
-  "externalCalls": 0,
-  "requiredSchemaMigrations": [
-    "0443",
-    "0444",
-    "0446"
-  ],
-  "migrationApplication": "All registered in current candidate; runner fallback applied none"
+  "externalCalls": 0
 }

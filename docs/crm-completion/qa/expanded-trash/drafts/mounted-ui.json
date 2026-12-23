@@ -1,0 +1,245 @@
+{
+  "method": "Actual mounted component, DOM events, real registered HTTP/session/CSRF/database; no mocked results",
+  "checks": [
+    "No-props mount defaults to Trash",
+    "Real impact, explicit acknowledgement, committed response loss and same-command retry move campaign once",
+    "Actual restore control returns unapproved draft and discloses no resumed work",
+    "Sequence Delete to Trash and restore remain paused through actual UI/HTTP owners",
+    "Removed editable step is discoverable in Trash and restored with original body and ID",
+    "Connected UI made zero provider requests"
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign&state=available&after=0",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/preview",
+      "body": {
+        "kind": "campaign",
+        "id": 3,
+        "operation": "trash",
+        "reason": "Reviewed exact synthetic UI Trash change"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "campaign",
+        "id": 3,
+        "operation": "trash",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "e430ca557e03981de9948602177dc38074ec6083d2d2992b1a6d093eebfa13a2",
+        "confirmed": true,
+        "commandId": "08000ed3-c69d-4350-aa2a-d7a018e0dd03"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "campaign",
+        "id": 3,
+        "operation": "trash",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "e430ca557e03981de9948602177dc38074ec6083d2d2992b1a6d093eebfa13a2",
+        "confirmed": true,
+        "commandId": "08000ed3-c69d-4350-aa2a-d7a018e0dd03"
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign&state=available&after=0"
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign&state=trashed&after=0",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/preview",
+      "body": {
+        "kind": "campaign",
+        "id": 3,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "campaign",
+        "id": 3,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "93706f80242a44ebf81f93a2d31f0744de1c4dc6e90bbca9232b11ec644268ae",
+        "confirmed": true,
+        "commandId": "62df0383-35e3-4db3-855c-b4ec718e30d7"
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign&state=trashed&after=0"
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=sequence&state=trashed&after=0"
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=sequence&state=available&after=0",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/preview",
+      "body": {
+        "kind": "sequence",
+        "id": 2,
+        "operation": "trash",
+        "reason": "Reviewed exact synthetic UI Trash change"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "sequence",
+        "id": 2,
+        "operation": "trash",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "0b3c11bcaa9526cba2e2c5c308bf1bcee5b06e13d46040f66d5c9708a28f85d6",
+        "confirmed": true,
+        "commandId": "9268c3dc-5a57-4706-afec-a96664139fb2"
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=sequence&state=available&after=0",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=sequence&state=trashed&after=0",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/preview",
+      "body": {
+        "kind": "sequence",
+        "id": 2,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "sequence",
+        "id": 2,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "9a8db0c76a5dba6eb6b1ba84cb9fce67f4c6d968860de6d00182eac82b828223",
+        "confirmed": true,
+        "commandId": "aad05dcc-a463-44ea-8fe7-5f3631c5430e"
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=sequence&state=trashed&after=0",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "url": "/api/campaign-steps/3",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign_step&state=trashed&after=0",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/preview",
+      "body": {
+        "kind": "campaign_step",
+        "id": 3,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change"
+      },
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "url": "/api/communications/draft-trash/confirm",
+      "body": {
+        "kind": "campaign_step",
+        "id": 3,
+        "operation": "restore",
+        "reason": "Reviewed exact synthetic UI Trash change",
+        "fingerprint": "948c001084fe6b06581d15b06d3790f153a97c0bddb55f3fdfcc89a16a91fa35",
+        "confirmed": true,
+        "commandId": "a1a36b60-4ca5-4616-a741-f8e778f97e57"
+      },
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/auth/user",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "url": "/api/communications/draft-trash?kind=campaign_step&state=trashed&after=0"
+    }
+  ],
+  "captures": {
+    "impact": "Draft Delete to Trash & restoreTrash is separate from archive. Eligible local drafts and their relationships remain retained. Future local work stops. Restore returns a campaign to draft or a sequence to paused; old approvals and schedules do not resume. Sent, released, pinned or provider-linked objects cannot be deleted here.Draft type CampaignsSequencesRemoved campaign stepsShow Retained drafts to reviewIn TrashTrash local draft · campaign #1 · draftReview Delete to Trash Trash local draftEditable step undo · campaign #2 · draftReview Delete to Trash Editable step undoUI isolated campaign · campaign #3 · draftReview Delete to Trash UI isolated campaignFirst pageNext draft pageDelete to Trash: UI isolated campaignReasonReview exact impactEligible for this local change.steps: 0 retainedpackages: 0 retainedmessages: 0 retainedruns: 0 retainedpreviews: 0 retainedNo permanent deletion, linked-record deletion or provider action. Restore resumes no scheduled work.I reviewed this exact draft and its retained dependenciesDelete to Trash",
+    "responseLoss": "Draft Delete to Trash & restoreTrash is separate from archive. Eligible local drafts and their relationships remain retained. Future local work stops. Restore returns a campaign to draft or a sequence to paused; old approvals and schedules do not resume. Sent, released, pinned or provider-linked objects cannot be deleted here.Draft type CampaignsSequencesRemoved campaign stepsShow Retained drafts to reviewIn TrashTrash local draft · campaign #1 · draftReview Delete to Trash Trash local draftEditable step undo · campaign #2 · draftReview Delete to Trash Editable step undoUI isolated campaign · campaign #3 · draftReview Delete to Trash UI isolated campaignFirst pageNext draft pageDelete to Trash: UI isolated campaignReasonReview exact impactEligible for this local change.steps: 0 retainedpackages: 0 retainedmessages: 0 retainedruns: 0 retainedpreviews: 0 retainedNo permanent deletion, linked-record deletion or provider action. Restore resumes no scheduled work.I reviewed this exact draft and its retained dependenciesDelete to TrashUnexpected end of JSON input",
+    "trashed": "Draft Delete to Trash & restoreTrash is separate from archive. Eligible local drafts and their relationships remain retained. Future local work stops. Restore returns a campaign to draft or a sequence to paused; old approvals and schedules do not resume. Sent, released, pinned or provider-linked objects cannot be deleted here.Draft type CampaignsSequencesRemoved campaign stepsShow Retained drafts to reviewIn TrashTrash local draft · campaign #1 · draftReview Delete to Trash Trash local draftEditable step undo · campaign #2 · draftReview Delete to Trash Editable step undoUI isolated campaign · campaign #3 · draftReview Delete to Trash UI isolated campaignFirst pageNext draft pageUI isolated campaign: Moved to Trash. No work resumed.",
+    "restored": "Draft Delete to Trash & restoreTrash is separate from archive. Eligible local drafts and their relationships remain retained. Future local work stops. Restore returns a campaign to draft or a sequence to paused; old approvals and schedules do not resume. Sent, released, pinned or provider-linked objects cannot be deleted here.Draft type CampaignsSequencesRemoved campaign stepsShow Retained drafts to reviewIn TrashUI isolated campaign · campaign #3 · trashedReview restore UI isolated campaignFirst pageNext draft pageUI isolated campaign: Restored for review. No work resumed.",
+    "stepUndo": "Draft Delete to Trash & restoreTrash is separate from archive. Eligible local drafts and their relationships remain retained. Future local work stops. Restore returns a campaign to draft or a sequence to paused; old approvals and schedules do not resume. Sent, released, pinned or provider-linked objects cannot be deleted here.Draft type CampaignsSequencesRemoved campaign stepsShow Retained drafts to reviewIn TrashUI removed original step · campaign_step #3 · Removed from editable draftReview restore UI removed original stepFirst pageNext draft pageUI removed original step: Restored for review. No work resumed."
+  }
+}

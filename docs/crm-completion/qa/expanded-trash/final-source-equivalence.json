@@ -1,0 +1,38 @@
+{
+  "application": "bbd81f90e6d87c9cbac7ad6acd192149d0b1f684",
+  "unchangedAuthorities": [
+    {
+      "path": "server/routes/work-trash.ts",
+      "blob": "652b1358ad5c41b70aacc42cb2b7014ccc72eb2b",
+      "unchangedFrom": "3e5ddd9"
+    },
+    {
+      "path": "server/services/work-trash.ts",
+      "blob": "f34acd941b7b860e56c295291ac064146aefd68e",
+      "unchangedFrom": "3e5ddd9"
+    },
+    {
+      "path": "server/services/intake-trash.ts",
+      "blob": "f2dcb13a8a865f287d1a532056494d7745142fc2",
+      "unchangedFrom": "3e5ddd9"
+    },
+    {
+      "path": "server/services/records-master-retention.ts",
+      "blob": "a00dfa430da7073b788fa4e1b9791e9045ab12ac",
+      "unchangedFrom": "3e5ddd9"
+    },
+    {
+      "path": "server/services/operations-recovery.ts",
+      "blob": "f6065c2aee249b924b398e8861c5b1ca5b789c76",
+      "unchangedFrom": "3e5ddd9"
+    },
+    {
+      "path": "server/routes/operations-recovery.ts",
+      "blob": "78b8bcf454299a3c2300ff37dab64efc173eef32",
+      "unchangedFrom": "3e5ddd9"
+    }
+  ],
+  "companyRowUI": "Executed d56be23 directory source is identical; shared editor adds only Cancel testid in final delta",
+  "changedDraft": "Fresh registered0445 source and Content workspace exclusion run atbbd81f9 with updated HTTP and connected DOM checks",
+  "notClaimed": "Not every historical criterion fixture was rerun"
+}

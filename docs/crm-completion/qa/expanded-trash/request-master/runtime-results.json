@@ -1,6 +1,6 @@
 {
-  "sha": "18bbfbdbe6095672afe6a64c88405e1b2ecdc95e",
-  "privateExtraMigrations": [
+  "sha": "d56be23074b8f5d7c18db645f1a3e3c2898a2bbc",
+  "requiredSchemaMigrations": [
     "0443",
     "0446"
   ],
@@ -24,6 +24,11 @@
       "id": "RM-location",
       "verdict": "PASS",
       "evidence": "Actual manager/admin Active and Archived Trash round-trips, prior-state restore, role/inventory denial, immutable source graph/financials, replay, stale and named open-task refusal."
+    },
+    {
+      "id": "RM-COMPANY-LIST",
+      "verdict": "PASS",
+      "evidence": "Actual CompanyDirectory row Edit/Trash controls, real named impact, cancel/no mutation and owning-rep grant boundary pass."
     },
     {
       "id": "RM-EGRESS",

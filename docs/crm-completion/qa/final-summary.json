@@ -1,12 +1,14 @@
 {
-  "application": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
-  "underlyingCombined": "3b95d12 + c912fb1",
+  "application": "bbd81f90e6d87c9cbac7ad6acd192149d0b1f684",
+  "underlyingCombined": "bbd81f9: d56be23 Company list/content catalog plus49f0b15 draft cancellation and final test/evidence delta",
   "allCriteria": 85,
-  "localPass": 84,
-  "originalCriterionPartial": 1,
+  "localPass": 85,
+  "originalCriterionPartial": 0,
   "pending": 0,
-  "requestedScopeException": [
-    "LB-UX-38"
+  "partialIDs": [],
+  "requestedScopeException": [],
+  "supersededScopeException": [
+    "LB-UX-38 archive-only baseline"
   ],
   "scopedImplementationPassIncludingException": 85,
   "humanSignoffExternal": [
@@ -18,7 +20,20 @@
     "pending": 0
   },
   "original27AccountedFor": 27,
+  "expandedTrashAssertionGroups": {
+    "serverPass": 24,
+    "contacts": 6,
+    "requestsAndMasters": 5,
+    "work": 5,
+    "drafts": 8,
+    "connectedComponentChecksPass": 11,
+    "companyRow": 5,
+    "draftPanel": 6
+  },
+  "currentRegressionGroups": 11,
   "liveEffects": 0,
   "productionRolloutApproval": false,
-  "finalCoordinatorBuildMatrixTypecheck": "Owned separately by coordinator, not counted as this independent run"
+  "finalCoordinatorBuildMatrixTypecheck": "Separate coordinator ownership; not claimed as this independent execution",
+  "pendingWorkerDelta": null,
+  "materialLocalBlockers": []
 }
