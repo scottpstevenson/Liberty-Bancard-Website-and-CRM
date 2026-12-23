@@ -1,3 +1,4 @@
+import {SearchRecordSelection} from "@/components/crm/SearchRecordSelection";
 /**
  * MI-08: Full-screen Business Detail Page
  * Route: /dashboard/lead-ops/business/:id
@@ -289,6 +290,7 @@ export function BusinessDetailPage() {
 
       {/* Body */}
       <div className="p-4 md:p-6 max-w-7xl mx-auto">
+        <SearchRecordSelection type="location" businessId={businessId}/>
         {isLoading && (
           <div className="grid md:grid-cols-2 gap-6">
             {Array.from({ length: 6 }).map((_, i) => (

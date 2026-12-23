@@ -1,3 +1,6 @@
+import {z} from "zod";
+import {searchWorkspaceEntities} from "../services/workspace-search-entities";
+import {WorkCommandError} from "../services/work-item-command";
 import { registerLibertyMcp } from "./liberty-mcp";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -14,10 +17,27 @@ const taskSelectionHref = (id: number) => `/dashboard/tasks-appointments?tab=tas
 
 export function registerSearchRoutes(app: Express) {
   registerLibertyMcp(app);
+  // Search selections reuse the same role/record projection as discovery; no raw MID detail endpoint.
+  app.get("/api/search/records/:type/:id",isDashboardUser,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    try{
+      const type=z.enum(["location","mid"]).parse(req.params.type),id=z.coerce.number().int().positive().max(2147483647).parse(req.params.id);
+      const businessId=req.query.businessId===undefined?undefined:z.coerce.number().int().positive().max(2147483647).parse(req.query.businessId);
+      const [record]=await searchWorkspaceEntities(bindWorkActor(req.user),"",{type,id,businessId});
+      res.json(record);
+    }catch(error){
+      if(error instanceof WorkCommandError)return void res.status(error.status).json({message:"Search record unavailable"});
+      if(error instanceof z.ZodError)return void res.status(400).json({message:"Invalid search selection"});
+      serverError(res,error);
+    }
+  });
   // === UNIVERSAL SMART SEARCH ===
   app.get("/api/search", isDashboardUser, async (req, res) => {
+    res.set("Cache-Control","no-store");
     try {
-      const q = (req.query.q as string || "").toLowerCase().trim();
+      if(req.query.q!==undefined&&typeof req.query.q!=="string")return res.status(400).json({message:"Use a single search query."});
+      const rawQuery=(typeof req.query.q==="string"?req.query.q:"").trim();
+      const q=rawQuery.toLowerCase();
       if (!q || (q.length < 2 && !/^[1-9]\d*$/.test(q))) return res.json({ results: [] });
 
       const user = req.user as any;
@@ -27,10 +47,10 @@ export function registerSearchRoutes(app: Express) {
         return res.json({ results: [] });
       }
       if(q.length>250)return res.status(400).json({message:"Use a shorter search."});
-      const [{contacts,deals,tickets,tasks:allTasks,prospects},companies]=await Promise.all([
-        searchWorkspace(user,{q},true),searchCompanies(bindWorkActor(user),{q,limit:5})
+      const [{contacts,deals,tickets,tasks:allTasks,prospects},companies,entities]=await Promise.all([
+        searchWorkspace(user,{q},true),searchCompanies(bindWorkActor(user),{q,limit:5}),searchWorkspaceEntities(bindWorkActor(user),rawQuery)
       ]);
-      const results: Array<{ type: string; id: number; title: string; subtitle: string; href: string }> = [];
+      const results: Array<{ type: string; id: number|string; title: string; subtitle: string; href: string }> = [];
 
       const {searchShares}=await import("./collaboration");
       for(const share of await searchShares(bindWorkActor(user),q)){
@@ -62,7 +82,8 @@ export function registerSearchRoutes(app: Express) {
         results.push({ type: "prospect", id: p.id, title: p.companyName || "Unknown", subtitle: `${p.vertical || "Unknown"} - ${p.score || "unscored"}`, href: "/dashboard/prospects" });
       });
 
-      res.set("Cache-Control","no-store").json({results,coverage:{perTypeLimit:5,note:"Up to five matches by type. Use advanced search for more results."}});
+      results.push(...entities);
+      res.set("Cache-Control","no-store").json({results,coverage:{perTypeLimit:5,note:"Up to five matches per type. Conversation results include saved messages and site chats."}});
     } catch (err: any) {
       serverError(res, err);
     }
