@@ -1,18 +1,18 @@
-Liberty Bancard CRM | Local application revision 23b4114fe8d44c2124ec53f281f2d3365c7a2b84
+Liberty Bancard CRM | Local application revision bbd81f90e6d87c9cbac7ad6acd192149d0b1f684
 TypeScript compilation passed. The manager and agent menus and sharing flows were checked locally. Other logs retain their own scope.
 Disposable PostgreSQL and Redis, synthetic sessions, no production acceptance.
 
 
-verified133-integrity
+verified150-integrity
   WARN: Duplicate when=1780400000000: [0020_document_status, 0020_multi_location_fk] — historical; new entries must use a strictly higher value
   WARN: Duplicate when=1781100000000: [0024_deal_analysis_status, 0025_statement_proposals] — historical; new entries must use a strictly higher value
-✓ Migration integrity check PASSED (1192 checks, 2 warning(s))
+✓ Migration integrity check PASSED (1204 checks, 2 warning(s))
 
-verified133-rollback
+verified150-rollback
 ROLLBACK
 identical schema
 
-verified133-walk
+verified150-walk
 PASS merchant scope, idempotency, conflict and field projection
 PASS atomic deal reassignment, stale selection rollback and idempotent receipt
 PASS current owner options include legacy addresses, deduplicate case and whitespace, isolate reps and include blank owners in unassigned
@@ -20,6 +20,7 @@ PASS named rep lookup, access control and stale binding rejection
 PASS saved filter ownership and audited agent changes
 PASS concurrent company edits from version 7 produce version 8, one conflict and one audit entry
 PASS ownership review, role denial, fenced assignment, duplicate approval and replay
+PASS closed request Trash, owner denial, replay, stale restore, preserved submission and task
 PASS admin-only reporting and privacy links, staff test linked through intake operations excluded
 PASS all five department work queries and rep denial
 PASS staff-only department queues, source filters before pagination and unchanged Scott recipient
@@ -43,6 +44,7 @@ PASS Finance Home to exact quarantine line and correction history
 PASS Executive Home to exact movement period, authorized company and back
 PASS company editor cancel, single save and record continuity
 PASS filtered company list return and reopen
+PASS browser request delete, Trash center and restore
 PASS browser cancellation and local restore
 PASS phone dock, contact tools and assigned open work
 DEVICE 375 Home 646 0 /dashboard
@@ -159,11 +161,11 @@ PASS onboarding identity, local checklist, replay and changed business rejection
 PASS reopened sales deal retires pending onboarding without delivery
 PASS Liberty CRM focused acceptance
 
-alert133-log
+alert150-log
 PASS All SMTP was intercepted; zero provider/network attempts
 PASS 43 team intake checks
 
-share133-check
+share150-check
 PASS create through deal endpoint, prevent spoofed assignment and reopen
 PASS explicit single-record grant, role fences, strict projection, replay, search and manager visibility
 PASS accept before completion, audit, no reassignment, manager revoke, stale link and command denial
@@ -173,7 +175,7 @@ PASS restored QA identities cannot revive old grants
 PASS decline and expiry exclude later acceptance
 PASS owner share, phone accept and complete, open-session and saved-link removal
 
-menus133-results
+menus150-results
 ROLE RESULT manager [] []
 ROLE RESULT agent [] []
 
@@ -221,6 +223,29 @@ PASS 102 focused CRM QA checks; no provider calls
 
 search87
 PASS LB-UX-33 mounted UI: grouped keyboard destination, expiry/focus/actor fencing, off-page selection, denied refresh and conflicting selection
+
+visual149-check
+PASS HTTP Trash authority, atomic bulk, replay, retained graph, state distinction and restore
+PASS company list edit, Delete to Trash and cancel 1440
+PASS keyboard Trash journeys 1440
+PASS company list edit, Delete to Trash and cancel 375
+PASS keyboard Trash journeys 375
+
+queue146-check
+PASS Current manager ownership and agent denial apply to preview/list/commands
+PASS Changed scheduled dependencies invalidate preview atomically
+PASS Response-loss retry commits once; original rows retained, approval invalidated, pending message cancelled; DB guards block generic activation, cascade/step delete and stale dispatch
+PASS Restore returns unapproved draft; frozen preview expires, pending queue is cancelled, items excluded, and stale queue work cannot resume
+PASS Ordinary editable-step DELETE requires retained full snapshot; foreign manager refused; undo restores original ID/body/order, invalidates approval and replays once
+PASS Manager-owned paused sequence Trash stops future enrollment; restore never resumes it; stripping hold and sequence-less stale send claims are refused
+PASS Live campaigns, sent/native rows and provider-linked sequences are ineligible without touching their history
+PASS Zero provider/network effects; only task-owned disposable state changed
+PASS mounted UI No-props mount defaults to Trash
+PASS mounted UI Real impact, explicit acknowledgement, committed response loss and same-command retry move campaign once
+PASS mounted UI Actual restore control returns unapproved draft and discloses no resumed work
+PASS mounted UI Sequence Delete to Trash and restore remain paused through actual UI/HTTP owners
+PASS mounted UI Removed editable step is discoverable in Trash and restored with original body and ID
+PASS mounted UI Connected UI made zero provider requests
 
 sdk131
 {"result":"PASS","sdk":"@modelcontextprotocol/sdk@1.32.3","protocol":"2025-11-25","checks":["real SDK initialize/list/call","individual sessions","scoped counts and fields","read-only and unauthorized principals","UI/MCP version race","lost-response idempotent replay","atomic receipt rollback","CSRF/origin/session/protocol guards","live grant/object/account revocation"],"externalCalls":0}

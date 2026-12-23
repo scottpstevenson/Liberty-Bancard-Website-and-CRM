@@ -1,24 +1,22 @@
 # Liberty Bancard CRM review
 
-Local build `23b4114fe8d44c2124ec53f281f2d3365c7a2b84` on December 23, 2026. No publication, production migration, email, campaign release, or live provider write was performed.
+Local build `bbd81f90e6d87c9cbac7ad6acd192149d0b1f684` on December 23, 2026. No publication, production migration, email, campaign release, or live provider write was performed.
 
 | Source | Reviewed | Passed locally | Open |
 | --- | ---: | ---: | ---: |
-| Workbook | 56 | 55 | 1 |
+| Workbook | 56 | 56 | 0 |
 | Word review | 12 | 12 | 0 |
-| Combined | 68 | 67 | 1 |
+| Combined | 68 | 68 | 0 |
 
 The [finding register](findings.csv) identifies evidence, the remaining work and any external verification separately for each item. A local pass covers the criterion and scope shown. Counts exclude the [17 cross-feature scenarios](acceptance.csv), with 17 passed locally.
 
-## Original requirement changed by the approved scope
+## Deletion and retention
 
-LB-UX-38
-
-The original Delete to Trash requirement in LB-UX-38 differs from Matt’s selected local archive and restore policy. The company and location controls retain related records, check dependencies, and allow restoration. Permanent deletion is disabled.
+Eligible contacts, deals, companies, locations, tasks, tickets, RFIs, closed requests and local campaign and sequence drafts use recoverable Trash. Record permissions and dependency checks apply. Submitted originals, documents, ledger history and linked records stay intact. Restoring records does not restart stopped outreach. There is no permanent purge or remote deletion.
 
 For LB-UX-32, the guide implementation and keyboard checks are complete. A human content owner has yet to approve the material, and a new employee has yet to perform the training walkthrough. These are external acceptance steps.
 
-The independent reviewer recorded 84 of 85 original criteria satisfied locally. This includes 67 of 68 findings and 17 of 17 cross-feature scenarios. Applying the requested scope to the one exception accounts for all 85 implementation criteria. The local gate still reports the original #38 exception.
+The independent reviewer recorded 85 of 85 criteria satisfied locally, including 68 findings and 17 cross-feature scenarios.
 
 ## Walkthrough
 
@@ -28,7 +26,7 @@ The [local check record](local-checks.txt) lists the exercised browser routes, v
 
 - Keep the 13 Liberty workspaces, including separate Partners and Service.
 - Restrict rep access to their own records unless explicitly shared. Check access again on reopen, revocation and download.
-- Keep archive and restore local. Disable permanent deletion and avoid deleting GoHighLevel opportunities.
+- Keep Trash, archive and restore local. Disable permanent deletion and avoid deleting GoHighLevel opportunities.
 - Keep department queues inside Liberty. Scott is the sole staff intake email recipient.
 - Hold external campaign release. Audience eligibility and content review alone never authorize sending.
 
