@@ -265,6 +265,7 @@ export function CrmDataTable<Row extends { id: string | number }>({
   return (
     <div className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={0}
       data-page={page} data-page-size={pageSize} data-total-availability={totalAvailability} data-cursor={cursor ?? undefined}>
+      <p className="crm-table-scroll-cue">Scroll sideways for additional columns →</p>
       <div className={mobileCard ? containerResponsive ? "crm-worklist-table" : "hidden md:block" : undefined}
         data-testid={testId ? `${testId}-desktop` : undefined}>
       <table className="w-full border-collapse text-left text-sm crm-data-table">

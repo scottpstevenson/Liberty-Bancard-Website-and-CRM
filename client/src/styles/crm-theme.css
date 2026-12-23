@@ -916,3 +916,23 @@
 .crm-pipeline-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .crm-pipeline-header-actions > button { flex-shrink: 0; }
 .crm-pipeline-header-actions > [data-testid="production-scope-note"] { flex: 1 0 100%; max-width: 100%; }
+
+/* Staff lists keep existing commands while exposing every labelled field as a phone card. */
+.crm-table-scroll-cue { margin: 0; padding: 6px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.crm-staff-table { min-width: 0; }
+.crm-staff-table .crm-record-table { min-width: max-content; }
+.crm-staff-table thead { position: sticky; top: 0; z-index: 4; background: hsl(var(--card)); }
+.crm-staff-table :is(td,th)[data-column="actions"] { position: sticky; right: 0; z-index: 2; min-width: 112px; background: hsl(var(--card)); box-shadow: -1px 0 hsl(var(--border)); }
+.crm-staff-table thead [data-column="actions"] { z-index: 5; }
+.crm-staff-table :is([data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[data-label="Status"],[data-label="Priority"]),
+.crm-table-scroll :is(time,[data-column="updated"],[data-column="follow-up"],[data-column="created-at"],[data-column="due-date"],[data-testid^="badge-"]) { white-space: nowrap; overflow-wrap: normal; }
+@media(max-width:767px) {
+ .crm-staff-table .crm-record-table { min-width: 0; display: block; }
+ .crm-staff-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+ .crm-staff-table tbody { display: grid; gap: 12px; padding: 12px; }
+ .crm-staff-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; border: 1px solid hsl(var(--border)); border-radius: var(--crm-surface-radius); padding: 12px; }
+ .crm-staff-table tbody td { display: block !important; min-width: 0; height: auto; padding: 0; text-align: left; overflow-wrap: anywhere; }
+ .crm-staff-table tbody td::before { content: attr(data-label); display: block; color: hsl(var(--muted-foreground)); font-size: 12px; margin-bottom: 3px; }
+ .crm-staff-table tbody td:is([data-label="Title"],[data-label="Subject"],[data-label="Organization"],[data-label="Actions"],[data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[colspan]) { grid-column: 1 / -1; }
+ .crm-staff-table tbody td[data-column="actions"] { position: static; box-shadow: none; }
+}

@@ -1,3 +1,4 @@
+import {StaffTable} from "@/components/crm/StaffTable";
 import {PartnerWorkspace} from "@/components/crm/PartnerWorkspace";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
@@ -437,7 +438,7 @@ export default function PartnerOrgs() {
       {/* Orgs table */}
       <Card>
         <CardContent className="p-0 overflow-x-auto">
-          <Table className="min-w-[900px]">
+          <StaffTable className="min-w-[900px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Organization</TableHead>
@@ -544,7 +545,7 @@ export default function PartnerOrgs() {
                 ))
               )}
             </TableBody>
-          </Table>
+          </StaffTable>
         </CardContent>
       </Card>
 
