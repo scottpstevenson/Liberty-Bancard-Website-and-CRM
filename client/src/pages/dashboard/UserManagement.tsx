@@ -1,4 +1,7 @@
 import {CrmDetailDrawer} from "@/components/crm/CrmPresentation";
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {DirectoryTableTools,useDirectoryState} from "@/components/crm/DirectoryTableTools";
 import {UserOperationsActions} from "@/components/crm/UserOperationsActions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,7 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2, ShieldCheck, ShieldOff, RotateCcw, Monitor, Trash2, LogOut, Clock, MapPin } from "lucide-react";
-import { useState } from "react";
+import { Fragment,useState } from "react";
 import { Input } from "@/components/ui/input";
 
 interface AdminUser {
@@ -209,8 +212,8 @@ function SessionsPanel({ userId, currentUserId }: { userId: string; currentUserI
 
 export default function UserManagement() {
   const [inviteOpen,setInviteOpen]=useState(false);
-  const [directorySearch,setDirectorySearch]=useState("");
-  const [directoryView,setDirectoryView]=useState("active");
+  const directory=useDirectoryState("users");
+  const [directoryView,setDirectoryView]=useUrlParam("users_view","active",v=>["active","test","retired","all"].includes(v)?v:undefined);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -218,9 +221,11 @@ export default function UserManagement() {
   const [expandedSessionsUserId, setExpandedSessionsUserId] = useState<string | null>(null);
   const [rep, setRep] = useState({ firstName: "", lastName: "", email: "" });
 
-  const { data: users, isLoading, isError: usersError, refetch: retryUsers } = useQuery<AdminUser[]>({
-    queryKey: ["/api/admin/users"],
+  const { data: directoryPage, isLoading, isError: usersError, refetch: retryUsers } = useCrmQuery<{items:AdminUser[];total:number}>({
+    queryKey: ["/api/admin/users",directory.params.toString(),directoryView],
+    queryFn:async({signal})=>(await apiRequest("GET","/api/operations/users-directory?"+directory.params+"&view="+directoryView,undefined,undefined,signal)).json(),
   });
+  const users=directoryPage?.items;
 
   const { data: mfaSettings } = useQuery<MfaSettings>({
     queryKey: ["/api/admin/mfa-settings"],
@@ -369,6 +374,8 @@ export default function UserManagement() {
               <Button type="submit" disabled={inviteMutation.isPending}>Send invitation</Button>
             </form>
           </CrmDetailDrawer>
+              <label className="block">Accounts<select aria-label="User account status" className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>{setDirectoryView(e.target.value);directory.setPage(1)}}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
+              <DirectoryTableTools state={directory} total={directoryPage?.total??0} tableId="table-users" columns={["Name","Email","Role","Auth provider","Verified","2FA","Virtual terminal","Joined","Actions"]} sorts={["name","email","joined","last_active"]}/>
           {usersError ? <div role="alert"><p>Account list unavailable. No account state can be inferred.</p><Button onClick={() => void retryUsers()}>Retry accounts</Button></div> : isLoading ? (
             <div className="space-y-3" data-testid="skeleton-loading">
               {Array.from({ length: 5 }).map((_, i) => (
@@ -377,8 +384,6 @@ export default function UserManagement() {
             </div>
           ) : (
             <div className="space-y-4">
-              <label className="block">Search accounts<Input value={directorySearch} onChange={e=>setDirectorySearch(e.target.value)} aria-label="Search user accounts" placeholder="Name, email or team"/></label>
-              <label className="block">Accounts<select aria-label="User account status" className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
               <Table data-testid="table-users">
                 <TableHeader>
                   <TableRow>
@@ -394,8 +399,8 @@ export default function UserManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users?.filter(u=>{if(![u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(' ').toLowerCase().includes(directorySearch.toLowerCase()))return false;const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
-                    <>
+                  {users?.map((u) => (
+                    <Fragment key={u.id}>
                       <TableRow
                         key={u.id}
                         data-testid={`row-user-${u.id}`}
@@ -511,9 +516,9 @@ export default function UserManagement() {
                           </TableCell>
                         </TableRow>
                       )}
-                    </>
+                    </Fragment>
                   ))}
-                  {(!users || users.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??" ");return [u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(" ").toLowerCase().includes(directorySearch.toLowerCase())&&(directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test)}).length === 0) && (
+                  {(!users || users.length === 0) && (
                     <TableRow>
                       <TableCell colSpan={9} className="text-center text-muted-foreground" data-testid="text-no-users">
                         No accounts match this view. Change the account filter or search.

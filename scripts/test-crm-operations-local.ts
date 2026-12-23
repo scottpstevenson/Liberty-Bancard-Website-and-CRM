@@ -334,8 +334,16 @@ if(!process.argv.includes("--child")){
    const directoryOne=await request('admin','GET','/api/operations/users-directory?q=fixture-directory.invalid&view=all&sort=email&page=1'),directoryTwo=await request('admin','GET','/api/operations/users-directory?q=fixture-directory.invalid&view=all&sort=email&page=2');
    assert.equal(directoryOne.status,200,JSON.stringify(directoryOne.body));assert.equal(directoryOne.body.total,57);assert.equal(directoryOne.body.items.length,50);assert.equal(directoryTwo.body.items.length,7);assert.equal(new Set([...directoryOne.body.items,...directoryTwo.body.items].map((u:any)=>u.id)).size,57);assert.equal(directoryOne.body.items[0].email,'directory-001@fixture-directory.invalid');assert.ok(!JSON.stringify(directoryOne.body).includes('passwordHash'));
    assert.equal((await request('manager','GET','/api/operations/users-directory')).status,403);assert.equal((await request('admin','GET','/api/operations/users-directory?sort=invalid')).status,400);
-   await pool.query(`INSERT INTO users(id,email,role) VALUES('directory-manager','directory-manager@fixture-directory.invalid','manager')`);
+   await pool.query(`INSERT INTO users(id,email,role) VALUES('directory-manager','staff@managers.invalid','manager')`);
    const directoryAgents=await request('directory-manager','GET','/api/operations/agents-directory?q=Directory%20test&page=2&sort=email');assert.equal(directoryAgents.status,200,JSON.stringify(directoryAgents.body));assert.equal(directoryAgents.body.total,57);assert.equal(directoryAgents.body.items.length,7);assert.equal((await request('a','GET','/api/operations/agents-directory')).status,403);
+   await pool.query(`UPDATE users SET account_state='deactivated' WHERE id='directory-user-1'; INSERT INTO crm_staff_directory(user_id,is_test,updated_by) VALUES('directory-user-2',true,'admin')`);
+   assert.equal((await request('admin','GET','/api/operations/users-directory?q=fixture-directory.invalid&view=active')).body.total,55);
+   assert.equal((await request('admin','GET','/api/operations/users-directory?q=fixture-directory.invalid&view=retired')).body.total,1);
+   assert.equal((await request('admin','GET','/api/operations/users-directory?q=fixture-directory.invalid&view=test')).body.total,1);
+   await pool.query(`UPDATE agents SET status='inactive' WHERE email='directory-1@fixture-directory.invalid'; INSERT INTO agents(first_name,last_name,email,territory) VALUES('Directory','Test','profile@example.test','Directory test')`);
+   assert.equal((await request('directory-manager','GET','/api/operations/agents-directory?q=Directory%20test&view=active')).body.total,56);
+   assert.equal((await request('directory-manager','GET','/api/operations/agents-directory?q=Directory%20test&view=archived')).body.total,1);
+   assert.equal((await request('directory-manager','GET','/api/operations/agents-directory?q=Directory%20test&view=test')).body.total,1);
    console.log('PASS LB34 user/agent directories: server search/sort before 50-row pages, exact whole-population counts, private principal roles, no credential fields and invalid-sort denial');
    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}

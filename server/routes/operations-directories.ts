@@ -26,13 +26,13 @@ export function registerOperationsDirectories(app:Express){
   });res.set('Cache-Control','private, no-store').json({...result,page:q.page,pageSize:50,filters:q,selectionPolicy:'This directory has individual account controls. No all-matching bulk mutation is supported.'});
  }catch(e){operationsFailure(res,e)}});
  app.get('/api/operations/agents-directory',requireRole('admin','manager'),async(req,res)=>{try{
-  const q=common.extend({sort:z.enum(['name','email','territory','joined']).default('name')}).strict().parse(req.query);
+  const q=common.extend({view:z.enum(['active','test','archived','all']).default('active'),sort:z.enum(['name','email','territory','joined']).default('name')}).strict().parse(req.query);
   const order={name:sql`lower(last_name),lower(first_name),id`,email:sql`lower(email),id`,territory:sql`lower(coalesce(territory,'')),id`,joined:sql`created_at DESC NULLS LAST,id`}[q.sort];
   const result=await db.transaction(async tx=>{
    await operationsPrincipal(tx,bindWorkActor(req.user),['admin','manager']);
-   return (await tx.execute(sql`WITH matched AS MATERIALIZED(SELECT a.* FROM agents a WHERE strpos(lower(concat_ws(' ',a.id,a.first_name,a.last_name,a.email,a.territory)),lower(${q.q}))>0)
+   return (await tx.execute(sql`WITH matched AS MATERIALIZED(SELECT a.* FROM agents a WHERE strpos(lower(concat_ws(' ',a.id,a.first_name,a.last_name,a.email,a.territory)),lower(${q.q}))>0 AND (${q.view}='all' OR (${q.view}='active' AND a.status='active' AND NOT a.email~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') OR (${q.view}='test' AND a.email~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') OR (${q.view}='archived' AND a.status IS DISTINCT FROM 'active')))
    SELECT statement_timestamp() AS "asOf",(SELECT count(*)::int FROM matched) AS total,
-    (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM(SELECT id,first_name AS "firstName",last_name AS "lastName",email,phone,role,status,territory,commission_split_percent AS "commissionSplitPercent",manager_id AS "managerId",user_id AS "userId",hire_date AS "hireDate",vesting_months AS "vestingMonths",notes,total_deals AS "totalDeals",total_revenue AS "totalRevenue",created_at AS "createdAt" FROM matched ORDER BY ${order} LIMIT 50 OFFSET ${(q.page-1)*50})p) AS items`)).rows[0];
+    (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM(SELECT id,first_name AS "firstName",last_name AS "lastName",email,phone,role,status,territory,commission_split_percent AS "commissionSplitPercent",manager_id AS "managerId",user_id AS "userId",hire_date AS "hireDate",vesting_months AS "vestingMonths",notes,total_deals AS "totalDeals",total_revenue AS "totalRevenue",created_at AS "createdAt",updated_at AS "updatedAt" FROM matched ORDER BY ${order} LIMIT 50 OFFSET ${(q.page-1)*50})p) AS items`)).rows[0];
   });res.set('Cache-Control','private, no-store').json({...result,page:q.page,pageSize:50,filters:q,selectionPolicy:'Individual agent controls only. Financial history is retained; no bulk removal or provider action.'});
  }catch(e){operationsFailure(res,e)}});
 }
