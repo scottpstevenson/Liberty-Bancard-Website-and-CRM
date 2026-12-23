@@ -936,3 +936,10 @@
  .crm-staff-table tbody td:is([data-label="Title"],[data-label="Subject"],[data-label="Organization"],[data-label="Actions"],[data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[colspan]) { grid-column: 1 / -1; }
  .crm-staff-table tbody td[data-column="actions"] { position: static; box-shadow: none; }
 }
+
+.liberty-stat > a:first-child { display: flex; flex-direction: column; gap: 8px; }
+.liberty-stat > a:first-child > span:first-child { margin-bottom: 0; line-height: 20px; }
+.portal-tab-strip { padding: 4px; scroll-padding-inline: 8px; scrollbar-width: thin; }
+.portal-tab-strip > [role="tab"] { flex-shrink: 0; min-height: 44px; padding-inline: 14px; white-space: nowrap; }
+.crm-user-management > [data-testid="card-user-management"] > div:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.crm-user-management [aria-invalid="true"] { border-color: hsl(var(--destructive)); }

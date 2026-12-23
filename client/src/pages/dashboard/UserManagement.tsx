@@ -1,3 +1,6 @@
+import {RepInvitationForm} from "@/components/crm/RepInvitationForm";
+import {StaffTable} from "@/components/crm/StaffTable";
+import {CrmPageHeader} from "@/components/crm/CrmPresentation";
 import {CrmDetailDrawer} from "@/components/crm/CrmPresentation";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useCrmQuery} from "@/hooks/use-crm-query";
@@ -328,7 +331,8 @@ export default function UserManagement() {
   };
 
   return (
-    <div className="space-y-6" data-testid="page-user-management">
+    <div className="crm-user-management space-y-6" data-testid="page-user-management">
+      <CrmPageHeader headingLevel={2} title="User Management" description="Manage staff access, account state and invitations. Activity history stays attributed to its original author."/>
       <details><summary className="min-h-11 cursor-pointer py-2 font-medium">Account security controls</summary><Card data-testid="card-mfa-enforcement">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -361,18 +365,13 @@ export default function UserManagement() {
 
       <Card data-testid="card-user-management">
         <CardHeader>
-          <CardTitle data-testid="text-user-management-title">User Management</CardTitle><Button className="w-fit" data-testid="button-add-user" onClick={()=>setInviteOpen(true)}>Add user / invite rep</Button>
+          <CardTitle data-testid="text-user-management-title">People and access</CardTitle><Button className="w-fit" data-testid="button-add-user" onClick={()=>setInviteOpen(true)}>Add user / invite rep</Button>
         </CardHeader>
         <CardContent>
           <CrmDetailDrawer open={inviteOpen} onOpenChange={open=>{setInviteOpen(open);if(!open)setRep({firstName:"",lastName:"",email:""})}} dirty={!!(rep.firstName||rep.lastName||rep.email)} saving={inviteMutation.isPending} title="Invite a sales rep" description="Create a dashboard login using the existing account invitation service.">
             <p className="text-sm">This creates a staff login. Manage the rep’s commercial profile and commission split under Agents.</p>
             <p className="text-sm text-muted-foreground">Provisioning or resending may send an account invitation when SMTP is configured. This does not activate outreach.</p>
-            <form className="grid gap-3 sm:grid-cols-3" onSubmit={event => { event.preventDefault(); inviteMutation.mutate(undefined); }}>
-              <Input aria-label="Rep first name" required maxLength={100} value={rep.firstName} onChange={e => setRep({ ...rep, firstName: e.target.value })} placeholder="First name" />
-              <Input aria-label="Rep last name" required maxLength={100} value={rep.lastName} onChange={e => setRep({ ...rep, lastName: e.target.value })} placeholder="Last name" />
-              <Input aria-label="Rep email" required type="email" maxLength={190} value={rep.email} onChange={e => setRep({ ...rep, email: e.target.value })} placeholder="Email" />
-              <Button type="submit" disabled={inviteMutation.isPending}>Send invitation</Button>
-            </form>
+            <RepInvitationForm value={rep} onChange={setRep} pending={inviteMutation.isPending} error={inviteMutation.error?.message} onSubmit={()=>inviteMutation.mutate(undefined)}/>
           </CrmDetailDrawer>
               <label className="block">Accounts<select aria-label="User account status" className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>{setDirectoryView(e.target.value);directory.setPage(1)}}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
               <DirectoryTableTools state={directory} total={directoryPage?.total??0} tableId="table-users" columns={["Name","Email","Role","Auth provider","Verified","2FA","Virtual terminal","Joined","Actions"]} sorts={["name","email","joined","last_active"]}/>
@@ -384,7 +383,7 @@ export default function UserManagement() {
             </div>
           ) : (
             <div className="space-y-4">
-              <Table data-testid="table-users">
+              <StaffTable data-testid="table-users">
                 <TableHeader>
                   <TableRow>
                     <TableHead data-testid="th-name">Name</TableHead>
@@ -526,7 +525,7 @@ export default function UserManagement() {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
+              </StaffTable>
             </div>
           )}
         </CardContent>
