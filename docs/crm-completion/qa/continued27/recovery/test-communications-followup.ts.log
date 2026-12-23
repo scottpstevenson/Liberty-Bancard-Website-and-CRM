@@ -1,11 +1,11 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_761ac85ed70847b90f3927a1c2e5fe6f_http_fixture_c87b91791b5740c9b72901a148612437_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_388ec60b41614e26b2f424ee71251d71
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_0a166a34a3935d8dca98a83a3f63f7ab_http_fixture_757ad0e5ed3d414fbb02035ce726dbd9_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_da0ecd89b68e4191b577651bd838ae2b
 [CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
 [CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
-(node:57258) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:63770) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '2f212615-49b9-4aa3-8885-21f4a378ba83',
+  correlationId: '22251f42-76c6-4f12-b16b-cb4a109543a9',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',

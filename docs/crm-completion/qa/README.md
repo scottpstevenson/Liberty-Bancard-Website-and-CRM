@@ -1,6 +1,6 @@
 # Independent combined CRM review
 
-Reviewed application: **de7dda366b525e19b4095ccdf7ca27ee096477df**, December 23, 2026, on `codex/crm-qa`. Authorized integration merges preserve the earlier QA history. This is bounded independent local adjudication, not production rollout approval. QA changed tests/documentation only; no live services, email, production data, publication, full suite, repository build/typecheck or shared dependencies.
+Reviewed application: **f2330c73a5c59e2e1ae0158dfef5abb3340323ca**, December 23, 2026, on `codex/crm-qa`. Authorized integration merges preserve the earlier QA history. This is bounded independent local adjudication, not production rollout approval. QA changed tests/documentation only; no live services, email, production data, publication, full suite, repository build/typecheck or shared dependencies.
 
 ## All 85 dispositions
 
@@ -8,12 +8,22 @@ Reviewed application: **de7dda366b525e19b4095ccdf7ca27ee096477df**, December 23,
 
 | Group | Locally satisfied | Local partial | Local pending |
 |---|---:|---:|---:|
-| LB-UX-01–56 | 29 | 27 | 0 |
+| LB-UX-01–56 | 38 | 18 | 0 |
 | DOC-01–12 | 12 | 0 | 0 |
-| AC01–17 | 8 | 9 | 0 |
-| Total | **49** | **36** | **0** |
+| AC01–17 | 10 | 7 | 0 |
+| Total | **60** | **25** | **0** |
 
-Local satisfied ACs: **AC02, AC04, AC05, AC06, AC10, AC14, AC15, AC16**. Partial means the row has proven local work plus its specific remaining requirement; it is not automatically a product defect. All DOC local mechanisms pass with original named/historical records and live receipts separately unverified. Scott-only external staff email, private reps with limited explicit sharing, existing staff rights, local archive/restore and disabled permanent deletion remain the authorized boundaries.
+Local satisfied ACs: **AC02, AC03, AC04, AC05, AC06, AC10, AC11, AC14, AC15, AC16**. Partial means the row has proven local work plus its specific remaining requirement; it is not automatically a product defect. All DOC local mechanisms pass with original named/historical records and live receipts separately unverified. Scott-only external staff email, private reps with limited explicit sharing, existing staff rights, local archive/restore and disabled permanent deletion remain the authorized boundaries.
+
+## Incremental open-finding review at f2330c7
+
+[continued27/open27.csv](continued27/open27.csv) evaluates the exact 27 previously open findings. Fresh evidence now satisfies nine of those findings (01/08/09/24/27/30/34/48/52), plus AC03 and AC11. Counts are **60 locally satisfied, 25 partial, 0 pending**. Exact runtime/fixture boundaries remain per ID. The later sections retain the earlier de7dda3 snapshot detail where explicitly dated; obsolete gaps there are superseded by this paragraph and the current CSV.
+
+Identity parity, reviewed hierarchy/interrupted migration/later-edit-preserving rollback, seven Company facets, all six Pipeline saved-sort keys and complete server-side processing cohorts, immutable acquisition occurrences, connector cards, local workflow replay and native scan/restart/catch-up are independently exercised. Current Q01–Q11 pass. Sales/Finance/Executive browser observations and the other two departments are recorded separately from synthetic setup.
+
+**Current reproduced defect:** native Needs reply incorrectly treats a same-thread failed outbound attempt as a reply. Exact account/source/thread isolation passes, but that item disappears from Needs reply while still unanswered. LB-UX-12 remains partial for this concrete reason; the original missing-native-filter gap is superseded.
+
+The main ledger is updated incrementally at the coordinator's request. Marketing release and full Operations business progression remain open. No release approval or complete AC17 claim is inferred.
 
 ## Fresh targeted checks
 

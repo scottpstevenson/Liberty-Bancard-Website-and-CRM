@@ -1,13 +1,13 @@
 {
   "LB-UX-01": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Q01/Q03; records/operations classification predicates; merged71 production/test exact task and company checks",
-    "local_remaining": "Cross-surface classification ID parity for applications/documents/reports is not fully exercised.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh real HTTP classification probe passes after c26207a. Independently executed 31 records checks compare exact production/test/demo/synthetic/unknown/archived document, application and Pipeline/report IDs and retain excluded history.",
+    "local_remaining": "Original historical candidate provenance remains external; no remaining local scope-parity gap in the tested contracts.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical candidate provenance requires authorized production read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-02": {
     "local_verdict": "PASS",
@@ -15,8 +15,8 @@
     "local_remaining": "None for local source-state contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live mailbox freshness and actual messages remain unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-03": {
@@ -25,8 +25,8 @@
     "local_remaining": "Every contact/company/deal timeline and ambiguous-match journey not fully exercised.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Named Yamisko task/source requires authorized historical read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-04": {
@@ -35,8 +35,8 @@
     "local_remaining": "None for local ownership review and queue contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No production handoff executed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-05": {
@@ -45,8 +45,8 @@
     "local_remaining": "None for local saved accountability contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Business first-response targets and historical coverage require operational validation.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-06": {
@@ -55,8 +55,8 @@
     "local_remaining": "Not all Business/Enrichment/Audience/Delivery panels received independent timed-out/stale browser faults.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual provider availability not measured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-07": {
@@ -65,29 +65,29 @@
     "local_remaining": "None for implemented local Companies directory/search scope.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production inventory completeness unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-08": {
-    "local_verdict": "PARTIAL",
-    "evidence": "records-company-workspace evidence/snapshot conflict and reversible link; no domain auto-merge; reviewed relationships",
-    "local_remaining": "Parent hierarchy and interrupted full migration dry-run/rollback preserving newer edits not fully certified.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh 31-case records execution passes reviewed batch dry run, competing proposals, interrupted second insert rollback, durable rerun, later company/business edits preserved, exact multiple MID rows unchanged, changed-link rollback refusal, parent edge/CAS/cycle/archive and role denial.",
+    "local_remaining": "Historical relationship truth remains external; local reviewed hierarchy and reversible migration contract now exercised.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical DBA/MID relationships require human provenance review.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-09": {
-    "local_verdict": "PARTIAL",
-    "evidence": "CompanyDetail visible versioned editor, related work and identity relationships; company-work capture",
-    "local_remaining": "All specified company facets and full related-record drawer contexts remain incomplete/unverified.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh actual registered Company facets test passes seven projections, exact totals, hidden sibling/role denial and restricted count handling; current source serves shared tabs/read-only drawer and independently rendered company in five journeys.",
+    "local_remaining": "Historical association completeness remains external; current named facets and authorized association context are supported locally.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical association completeness unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-10": {
     "local_verdict": "PASS",
@@ -95,8 +95,8 @@
     "local_remaining": "None for supported personal/named-share local view lifecycle.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Existing production saved views may need obsolete-column review.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-11": {
@@ -105,19 +105,19 @@
     "local_remaining": "None for tested shared company editor contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No production edits performed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-12": {
     "local_verdict": "PARTIAL",
-    "evidence": "Current source/worklist filters add CRM source, owner, unassigned/team, unread/needs-reply and company selection before filtered counts; 25 communications assertions plus actual inbox route inspected. Native mailbox identities and rights stay separate.",
-    "local_remaining": "CRM work filters are supported; equivalent native Gmail/Sales assignment/company context and complete last-reply/record context are not delivered by these controls.",
+    "evidence": "New native CRM context SQL/filter controls inspected and independently executed with actual canonical writers: exact source/account/message/thread, contact/company/deal, owner/team, unknown-vs-unassigned and cross-thread/mailbox isolation pass. New negative assertion reproduces failed-send needs-reply error.",
+    "local_remaining": "A same-thread outbound communication_events row with status=failed becomes lastReplyDirection=outbound and removes an unanswered inbound item from Needs reply. Fix the observed-reply census; do not retain the old blanket missing-native-filters claim.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real mailbox mapping/history unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "implementation_or_scenario"
   },
   "LB-UX-13": {
     "local_verdict": "PASS",
@@ -125,8 +125,8 @@
     "local_remaining": "None for local durable identity/projection contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical cross-source backfill and real native callbacks need reconciliation.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-14": {
@@ -135,8 +135,8 @@
     "local_remaining": "None for exercised local visibility/revocation boundaries.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual production grants, caches and protected files not inspected.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-15": {
@@ -145,8 +145,8 @@
     "local_remaining": "None for local dated sent-population reconciliation.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Provider-delivery evidence and historical lineage completeness unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-16": {
@@ -155,8 +155,8 @@
     "local_remaining": "Canonical exact-recipient binding and website-lane readiness remain explicitly unobserved; eligibleNow stays unavailable for those populations. This is no longer a blanket missing eligibility implementation.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live sending readiness not tested.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-17": {
@@ -165,8 +165,8 @@
     "local_remaining": "None for supported local intake drawer/source contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original receipt answers and classifications need authorized historical review.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-18": {
@@ -175,8 +175,8 @@
     "local_remaining": "Complete analyst progression with a retained synthetic uploaded file and response-loss UI retry is not independently covered.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original statement usability and analyst outcomes unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-19": {
@@ -185,8 +185,8 @@
     "local_remaining": "None for local reviewed merchant handoff and reopening policy.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Eleve #2611/#2619 and actual MIDs require historical review.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-20": {
@@ -195,8 +195,8 @@
     "local_remaining": "None for local distinct opportunity pipeline contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Existing production opportunity-type assignments unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-21": {
@@ -205,8 +205,8 @@
     "local_remaining": "Uniform metric/date/timezone/source/as-of contract is not proven for every existing report; current tested populations reconcile.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical source coverage and event provenance remain unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-22": {
@@ -215,8 +215,8 @@
     "local_remaining": "None for supported local own-task plus at-most-three attention queues/calendar contract; no arbitrary mailbox response SLA is inferred.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Employee usability timing and real work distribution unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-23": {
@@ -225,19 +225,19 @@
     "local_remaining": "Inspected disclosure patterns work; every normal-work screen has not been checked for permissioned diagnostics and duplicate technical navigation.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Operational usability validation remains outstanding.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-24": {
-    "local_verdict": "PARTIAL",
-    "evidence": "SQL workflow observations distinguish configured/published/paused from unknown/failed and recorded success",
-    "local_remaining": "Workflow heartbeat/credential/owner evidence and per-record explicit idempotent replay remain incomplete.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh operations registered handlers pass active staff owner CAS, actual worker heartbeat evidence, distinct configured/runtime/unknown states, current run definition evidence, stale replay preview refusal, one local effect/retained receipt on replay, and provider-action exclusion.",
+    "local_remaining": "None for supported local workflow evidence and explicit idempotent replay. Unobserved provider credentials remain Unknown and external actions stay with existing dispatch authority; no live replay is claimed.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual workflow executions not observed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-25": {
     "local_verdict": "PASS",
@@ -245,8 +245,8 @@
     "local_remaining": "None for tested local service workflow and queue scope.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live service inventory/SLA performance unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-26": {
@@ -255,19 +255,19 @@
     "local_remaining": "Approval remains content_approved_held with releaseEligible=false. Complete guided future-recipient adoption/release remains absent.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No live campaign/provider execution authorized.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-27": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Operations exact finance correction, two touches/influenced separation, unmatched amounts and single opportunity lineage",
-    "local_remaining": "Local first/influenced revenue contract passes; complete inquiry-to-boarding/live-merchant occurrence funnel is not implemented as historical event-time reconstruction.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh operations suite with migration0441 executes immutable inquiry/reviewed opportunity/application/boarding/live occurrence capture, unmatched coverage, first/influenced distinct touches, historical knowledge-time correction/retraction, original retention and pre-capture/role denial. Finance journey independently proves exact cents, duplicate import and adjustment lineage.",
+    "local_remaining": "None for supported local post-capture occurrence/attribution/reconciled-lineage contract. Pre-capture historical truth and live processor events are external, not manufactured.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Current checkpoints are not a historical event-time conversion funnel; real attribution coverage unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-28": {
     "local_verdict": "PASS",
@@ -275,8 +275,8 @@
     "local_remaining": "None for exercised local merchant home/service/file isolation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real merchant/equipment/tracking data and delivery unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-29": {
@@ -285,19 +285,19 @@
     "local_remaining": "None for exercised local partner workspace/privacy contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production agreements/commissions/organization relationships unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-30": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Fresh actual processor registry/portal render checks cover purpose, owner, configured/connected distinction, read/write, freshness, safe failure/recovery and unused IDs; source SettingsIntegrations caller inspected.",
-    "local_remaining": "Processor cards are covered; equivalent purpose/owner/read-write/recovery coverage is not established for all other connector cards.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh processor and non-processor render checks plus current Settings/native health callers verify purpose, team owner, direction, configured-vs-connected, observed/unavailable freshness/success, safe errors/recovery and unused-ID wording across GHL/sender/Proxycurl/ZeroBounce/Gmail/SMTP; existing user state and invitation authority retained.",
+    "local_remaining": "None for local integration card and configuration/connection distinction. Actual live connectivity remains unobserved; no provider probe or security change was made.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live integrations and login state unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-31": {
     "local_verdict": "PASS",
@@ -305,8 +305,8 @@
     "local_remaining": "None for supported local finance reconciliation/read-scope contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual currencies/periods/financial obligations and earnings unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-32": {
@@ -315,8 +315,8 @@
     "local_remaining": "Content review remains explicitly pending; new employee completion timing absent.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Department content-owner approval and staff training validation required.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-33": {
@@ -325,19 +325,19 @@
     "local_remaining": "None for supported local scoped saved-source search and exact selections. Remote history not saved locally is not claimed.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production search inventory relevance/completeness unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-34": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Contacts saved multi-column sort is now validated and applied by actual server readPeople before paging; review86 and inspected certification assertions compare first/second page IDs. Fresh search/Q checks, prior 65 saved-presentation checks, and source retain configurable columns/density/frozen selections.",
-    "local_remaining": "Pipeline still invokes sortSavedRows after fetching/filtering loaded rows. Server sort parity for large Pipeline populations remains missing; Contacts gap is resolved.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh independent actual HTTP probe executes all six saved fields in both directions, exact name/numeric compound pages, 30-day idle/decline and 29-day unknown exclusion, role/revoked-owner counts and empty-offset totals. Independent operations suite additionally passes 507-row boundary and complete cohorts.",
+    "local_remaining": "Old saved-name SQL and loaded-signal gaps are resolved in current candidate. Retained frozen bulk/presentation checks support local table contract; no current reproduced sort/count defect remains.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production scale/performance and inventory cardinalities unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "implementation"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-35": {
     "local_verdict": "PARTIAL",
@@ -345,8 +345,8 @@
     "local_remaining": "Long-label validation-error and status-announcement behavior across the specified employee screens has not been exercised. No additional assistive-technology matrix is imposed.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production walkthrough not authorized/performed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-36": {
@@ -355,8 +355,8 @@
     "local_remaining": "None for tested local user impact/edit/deactivation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No real account or owner migration executed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-37": {
@@ -365,8 +365,8 @@
     "local_remaining": "None for supported local profile/login/dependency policy.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real commission balances and historical roster assignments unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-38": {
@@ -375,8 +375,8 @@
     "local_remaining": "Consistent named impact/Edit/Actions across every location/request/campaign-draft surface not fully implemented/certified.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production retained record dependencies unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-39": {
@@ -385,8 +385,8 @@
     "local_remaining": "Contact/deal freeze/archive/trash/restore is verified; supported bulk field editing and equivalent object-wide reassignment/retry flows are not all covered.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production volume and account churn unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-40": {
@@ -395,8 +395,8 @@
     "local_remaining": "None for authorized local recoverability scope; permanent deletion intentionally excluded.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production retention/recovery inventory and historical conflicts unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-41": {
@@ -405,8 +405,8 @@
     "local_remaining": "Contact/deal recovery and account impact pass; one shared dependency-aware change UI and all entity/scheduled-target effects are not fully covered.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live provider originals remain untouched; production dependency graph unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-42": {
@@ -415,8 +415,8 @@
     "local_remaining": "None for inspected local shell/navigation/reflow contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Full product usability evaluation not measured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-43": {
@@ -425,8 +425,8 @@
     "local_remaining": "None for inspected local compact table contract; eight visible rows is not an acceptance requirement.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production record volume and name distribution unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-44": {
@@ -435,8 +435,8 @@
     "local_remaining": "None for inspected local record/intake hierarchy.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real-data information hierarchy requires user validation.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-45": {
@@ -445,8 +445,8 @@
     "local_remaining": "None for the inspected local inbox layout/status/focus contract; full provider mailbox behavior is separately bounded under AC03/LB-UX-48.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real mailbox latency/delivery unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-46": {
@@ -455,8 +455,8 @@
     "local_remaining": "Every empty/test/archived account/profile state and mobile drawer keyboard lifecycle not exhaustively covered.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Existing account lifecycle states unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-47": {
@@ -465,19 +465,19 @@
     "local_remaining": "None for local implementation/service ownership mapping.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production multi-writer reconciliation remains deployment work.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-48": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Native SQL trigger/canonical/GHL/site/form transaction checks plus fresh AC03 actual Gmail poller outage/replay/cursor-expiry and AC08 separate-process warm uncertain-send/Sent-evidence reconciliation; all external effects denied.",
-    "local_remaining": "Expired-cursor full native historical resync/backfill and cross-source missed-event reconciliation remain unproven; no full backfill is implemented by the Gmail incremental reader.",
+    "local_verdict": "PASS",
+    "evidence": "Existing actual native SQL/canonical/GHL/site/form and warm uncertain-send proofs retained. New independent Gmail native recovery uses metadata-only fake transport, injected page-two outage, separate Node-process resume at durable token, exact old/concurrent native ID set and incremental cursor200->210. No provider effects or scan-granted readiness. Sales protocol mapping remains IMAP.",
+    "local_remaining": "None for locally exercised durable ingestion/recovery contracts. Real native accounts, provider scope/history and deployed cadence remain external verification.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual account/cursor/watch recovery needs authorized non-production provider exercise before production cutover.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-49": {
     "local_verdict": "PASS",
@@ -485,8 +485,8 @@
     "local_remaining": "None for supported individual-session local company/inbox MCP contract; service-principal flow not claimed or required by the individual-or-service criterion.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real external client connection/configuration not enabled; deployment is existing tenant boundary.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-50": {
@@ -495,8 +495,8 @@
     "local_remaining": "None for locally supported authorized deterministic last-touch upkeep. Queue/profile/field policy remain opt-in; unattended deployed cadence is external verification, not a missing local caller.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Deployed queue/profile/field-policy enablement and unattended cadence not observed; no provider or policy was enabled.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-51": {
@@ -505,29 +505,29 @@
     "local_remaining": "No guided future exact-recipient adoption/release; state remains content_approved_held/releaseEligible=false. Website/canonical read-side readiness can be unknown.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No live campaign execution authorized.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "implementation"
   },
   "LB-UX-52": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Native checkpoint mirror in reader transactions, SQL source receipt/account capture, health/review/actions and stale-field resolution tests",
-    "local_remaining": "Complete watch expiry/lag/permissions/provider drift/feedback-loop reconciliation across sources is not certified.",
+    "local_verdict": "PASS",
+    "evidence": "Versioned source health/review/current-field conflict/loop-safe local projection proofs retained; new independent paginated metadata recovery survives separate-process restart and exact catch-up, clears both reader and mirrored account error while preserving readiness holds. Current UI exposes native scan separately from send/release and reports unobserved fields explicitly.",
+    "local_remaining": "None for supported local account observations, guarded reconciliation and drift/conflict contracts. Actual watch/permissions/lag/provider connectivity are observed only when native evidence exists; production observations are not asserted.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual provider state/lag/cutover requires provider exercise.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "LB-UX-53": {
     "local_verdict": "PARTIAL",
-    "evidence": "All 85 IDs individually re-adjudicated at de7dda3; fresh Q01-Q11, targeted six runtime probes and focused delta suites, reviewed coordinator SDK/browser/102-field-upkeep evidence and schema-only precommit rollback. Registered rebuild migrations now total 27.",
-    "local_remaining": "AC01/03/07/08/09/11/12/13/17 retain scoped gaps. Precommit schema rollback does not establish interrupted identity migration or committed data recovery.",
+    "evidence": "All 85 IDs retained; all 27 open findings separately mapped and current real HTTP/browser/native restart/population/migration proofs in continued27. Fresh Q01-Q11 pass at f2330c7. AC03/AC11 local gaps are resolved; initial document/Pipeline defects were reproduced and independently rechecked after owner fixes.",
+    "local_remaining": "AC01/07/08/09/12/13/17 and remaining implementation rows are still bounded; current failed-send Needs reply defect remains open. Current migration deployment/precommit coverage is separate from local reviewed-link rollback.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical named records/live inbox/provider parity and deployment cutover not performed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "implementation_or_scenario"
   },
   "LB-UX-54": {
     "local_verdict": "PARTIAL",
@@ -535,8 +535,8 @@
     "local_remaining": "The five dirty-editor entry paths in AC13 are not all exercised; one filtered list return is now proven.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical legacy deep-link inventory unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "LB-UX-55": {
@@ -545,19 +545,19 @@
     "local_remaining": "None for local recorded-history/report/export/in-app-summary contract. Production pre-capture history and deployed schedule cadence remain unverified; external delivery remains off.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Pre-install historical reconstruction unavailable by explicit coverage policy; production summaries unobserved.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "LB-UX-56": {
     "local_verdict": "PARTIAL",
-    "evidence": "Current mapped shell/five Home presets, full campaign editor, source-linked report populations and role-safe pages; flows85 five-role browser, 13-destination geometry, filtered return, phone tools and merchant touch support inspected.",
-    "local_remaining": "Guided campaign future release remains absent and complete five department journeys in AC17 remain unexecuted. Touch support evidence is now present.",
+    "evidence": "Five distinct staff sessions execute Sales/Marketing/Operations/Finance/Executive HTTP journeys. Source-served real browsers execute all five destination traces; Finance exact period/line/focus and Executive exact interval/report/company passed. Current Sales render retains company after owner fix; long-draft conflict exposes role=alert and opener focus passes after animation-aware wait.",
+    "local_remaining": "Complete campaign paired publication/release and actual analysis/underwriting business steps remain unexecuted/held. AC17 is not passed from navigation alone; keep each remaining step explicit.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No production parity claim.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "implementation_or_scenario"
   },
   "DOC-01": {
     "local_verdict": "PASS",
@@ -565,8 +565,8 @@
     "local_remaining": "None for reproduced synthetic booking/task/source mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original 7141/693AFF94 not read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-02": {
@@ -575,8 +575,8 @@
     "local_remaining": "None for reproduced synthetic authorized exact-review mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original 7147/5ABFF2E6 existence/provenance not read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-03": {
@@ -585,8 +585,8 @@
     "local_remaining": "None for reproduced local incomplete-win handoff safeguards.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original MIN CHEN identity/handoff owner not verified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-04": {
@@ -595,8 +595,8 @@
     "local_remaining": "None for reproduced local classification/filter-access policy.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Liberty QA Geo origin must be independently authorized and reviewed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-05": {
@@ -605,8 +605,8 @@
     "local_remaining": "None for local explicit limited-sharing journey.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Existing real reps/manager not changed or tested.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-06": {
@@ -615,8 +615,8 @@
     "local_remaining": "None for local content/idempotent interception contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original EABECB47 and actual inbox receipt/delivery timing not remeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-07": {
@@ -625,8 +625,8 @@
     "local_remaining": "None for synthetic scoped inquiry/task round-trip mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original 7161/EABECB47 not read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-08": {
@@ -635,8 +635,8 @@
     "local_remaining": "None for locally implemented source-to-envelope/CRM queue contract. Actual per-form live inbox receipt and 60-second arrival target are external verification, not asserted by intercepted SMTP.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live form-to-authorized-inbox arrival, timestamps/provider IDs and 60-second target remain unmeasured; Scott-only external staff recipient remains the authorized override.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-09": {
@@ -645,8 +645,8 @@
     "local_remaining": "None for synthetic owner-option and unassigned-population defect.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original Scott two-deal population not read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-10": {
@@ -655,8 +655,8 @@
     "local_remaining": "None for supported local task handoff mechanism.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Original task 7161 state and linked-owner context not read.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-11": {
@@ -665,8 +665,8 @@
     "local_remaining": "None for local collaboration-versus-assignment policy.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Existing compensation/underwriting records unmodified/unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "DOC-12": {
@@ -675,8 +675,8 @@
     "local_remaining": "None for local actionable separate login/profile and activation lifecycle contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No real staff invitation, password, session or account was changed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC01": {
@@ -685,8 +685,8 @@
     "local_remaining": "This proves native observation/canonical identity and idempotent local work; automatic dual-provider callback -> one UI timeline/task journey remains open.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual dual-provider callbacks and historical native ID reconciliation unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC02": {
@@ -695,19 +695,19 @@
     "local_remaining": "None for local incoming-observation/read-resolve, persisted draft conflict, actual mounted-hook focus/text and no-send contract. This combines real HTTP simulated tabs with JSDOM; it is not a native mailbox browser/provider certification.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live mailbox timing unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC03": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Final candidate actual targeted runtime: Actual Gmail poller with fake metadata transport: outage holds cursor100; next poll rereads100 and commits evidence before110; duplicate replay stays one evidence; expired404 retains110 and durably reports needs_resync in reader and mirrored health.",
-    "local_remaining": "Full native historical backfill is not implemented by this reader; expired cursor intentionally requires resync. Sales/GHL/provider restart and stale UI badge remain open.",
+    "local_verdict": "PASS",
+    "evidence": "Actual Gmail incremental outage/expired cursor proof plus new native metadata recovery: fail during page2, separate OS-process restart resumes exact durable page, exact qa-old-1/qa-old-2/qa-during-scan IDs reconcile, cursor anchor200 catches arrival through210 and reader/mirrored stale error clears only after catch-up.",
+    "local_remaining": "None for local metadata checkpoint/backfill/restart/stale-state contract. This does not assert real provider mailbox completeness, body ingestion beyond existing native readers or live OAuth interoperability.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Native provider account/cursor recovery remains unmeasured.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "AC04": {
     "local_verdict": "PASS",
@@ -715,8 +715,8 @@
     "local_remaining": "None for local versioned shared-service mutation contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real client production scopes/configuration not enabled.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC05": {
@@ -725,8 +725,8 @@
     "local_remaining": "None for exercised local privacy contracts.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real production document caches/grants/tenant deployment not inspected.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC06": {
@@ -735,8 +735,8 @@
     "local_remaining": "None for pinned v1/independent content approval/publish-zero contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Live adoption/release is separate and was not exercised.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC07": {
@@ -745,8 +745,8 @@
     "local_remaining": "Suppression-before-call is proven in the request-specific warm owner with an eligible positive control. The required previewed cold-campaign recipient at its release claim remains unexecuted.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "No live dispatch permitted.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC08": {
@@ -755,8 +755,8 @@
     "local_remaining": "Warm lane acceptance-loss/receipt ownership only; campaign/SFP release and real provider inbox evidence remain open.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Actual provider evidence unobserved.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC09": {
@@ -765,8 +765,8 @@
     "local_remaining": "Shared sent list/totals/export population passes; exact source/card/work population parity is not executed across every requested surface.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical send lineage and provider delivery/reply observations unverified.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC10": {
@@ -775,19 +775,19 @@
     "local_remaining": "None for tested local account/recovery conflict contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real account obligations and production rollback not exercised.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC11": {
-    "local_verdict": "PARTIAL",
-    "evidence": "Reviewed identity conflict/archive preserving later edits, local full-chain migrations and source scopes inspected",
-    "local_remaining": "Interrupted full identity migration with multiple DBA/MID sets and rollback ID/balance/link comparisons not fully rehearsed.",
+    "local_verdict": "PASS",
+    "evidence": "Fresh 31-case actual records DB execution includes two reviewed business/DBA proposals, shared-email contacts and multiple MID rows; interrupted second link insert atomically rolls back, rerun/response loss retains stable link counts, manual competing proposal conflict is explicit, rollback preserves newer company/business edits and exact contacts/MIDs, and changed links block stale rollback.",
+    "local_remaining": "None for local reviewed identity migration/rerun/rollback contract. Historical relationship truth and production balances remain external.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical company/MID ambiguity requires review.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "none"
   },
   "AC12": {
     "local_verdict": "PARTIAL",
@@ -795,8 +795,8 @@
     "local_remaining": "Long-label validation errors and announced status remain unexercised; touch and draft/focus portions are now locally proven.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Assistive-technology employee walkthrough not performed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC13": {
@@ -805,8 +805,8 @@
     "local_remaining": "The remaining four entry paths with dirty fields/nondefault filters are unexecuted; filtered Companies list path is proven.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Historical link inventory not replayed.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "scenario_or_coverage"
   },
   "AC14": {
@@ -815,8 +815,8 @@
     "local_remaining": "Production history before capture remains unavailable. This fixture tests the persisted event population/reducer and actual scoped report, not historical production balances.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Pre-capture history explicitly unavailable.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC15": {
@@ -825,8 +825,8 @@
     "local_remaining": "None for local exact source/period/currency import/revision contract.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Real currency/source/MID reconciliation not validated.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC16": {
@@ -835,18 +835,18 @@
     "local_remaining": "None for local authorized population and stale-grant execution/download contract; real timed/provider delivery is not claimed or required by this local fixture.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production schedule execution and real populations unobserved.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
     "gap_type": "none"
   },
   "AC17": {
     "local_verdict": "PARTIAL",
-    "evidence": "Flows85 actual five sessions and mapped screens/legacy destinations, private scope/suppression assertions, merchant touch support, phone dock/tools and narrowed geometry; each role trace/capture inspected with explicit fixture limits.",
-    "local_remaining": "The log covers role navigation and bounded workflows, not complete Sales/Marketing/Operations/Support/Finance journeys including every suppression/evidence/exception step.",
+    "evidence": "Five distinct staff sessions execute Sales/Marketing/Operations/Finance/Executive HTTP journeys. Source-served real browsers execute all five destination traces; Finance exact period/line/focus and Executive exact interval/report/company passed. Current Sales render retains company after owner fix; long-draft conflict exposes role=alert and opener focus passes after animation-aware wait.",
+    "local_remaining": "Sales, Marketing, Operations, Finance and Executive are the approved five departments. Actual trace distinguishes synthetic source/review checkpoints from executed browser actions. Paired Marketing release, complete Operations analysis/underwriting and remaining return-state/failure steps are still open.",
     "production_historical_verdict": "NOT_PERFORMED",
     "production_historical_remaining": "Production parity not established.",
-    "reviewed_application": "de7dda3",
-    "evidence_boundary": "Fresh targeted final-delta logs plus retained prior independent proofs; coordinator evidence independently inspected, not relabeled as own execution. Final-delta manifest records each snapshot.",
-    "gap_type": "scenario_or_coverage"
+    "reviewed_application": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
+    "evidence_boundary": "Current independent Q01-Q11 plus continued27 per-run runtime/browser/records/recovery evidence; unaffected earlier proofs retained with their own snapshots. Source-only matches are not execution passes.",
+    "gap_type": "implementation_or_scenario"
   }
 }
