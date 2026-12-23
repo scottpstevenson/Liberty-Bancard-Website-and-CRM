@@ -6,9 +6,20 @@ import {privateStage3Browser} from './fixtures/private-stage3-browser';
 import {applyCertificationProviderDenyBoundary} from './certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
 let vite:import('vite').ViteDevServer|undefined;
-const layoutOnly=process.argv.includes('--layout');
-const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':'');
+let devSocketServer:import('node:http').Server|undefined;
+const layoutOnly=process.argv.includes('--layout'),coldOnly=process.argv.includes('--cold-audience');
+const output='generated-artifacts/crm-design-followup'+(layoutOnly?'-layout':coldOnly?'-cold-audience':'');
+let coldDelay:'normal'|'headers'|'body'='normal';
+const coldReadTrace:Array<{mode:string;headersSent:boolean;closedEarly?:boolean;elapsedMs?:number}>=[];
 const h=await stage3BHttpFixture(async app=>{
+ // Fault the actual registered cold-lead read, including a partially delivered JSON body.
+ app.use('/api/contacts/cold-leads',(req,res,next)=>{
+  if(coldDelay==='normal')return next();const mode=coldDelay,started=Date.now(),row={mode,headersSent:false,closedEarly:false,elapsedMs:0};coldReadTrace.push(row);
+  let timer:ReturnType<typeof setTimeout>;
+  res.once('close',()=>{clearTimeout(timer);row.closedEarly=!res.writableEnded;row.elapsedMs=Date.now()-started});
+  if(mode==='headers'){timer=setTimeout(next,12000);return}
+  const originalJson=res.json.bind(res);res.json=((body:unknown)=>{if(res.statusCode!==200)return originalJson(body);const payload=JSON.stringify(body);res.type('json');res.write(payload.slice(0,1));row.headersSent=true;timer=setTimeout(()=>res.end(payload.slice(1)),12000);return res}) as typeof res.json;next();
+ });
  for(const [file,name] of [['contacts','registerContactsRoutes'],['deals','registerDealsRoutes'],['crm-operations','registerCrmOperationsRoutes'],['search','registerSearchRoutes'],['admin','registerAdminRoutes'],['operations-admin','registerOperationsAdmin'],['tickets-tasks','registerTicketsTasksRoutes'],['notifications','registerNotificationsRoutes'],['lead-ops','registerLeadOpsRoutes'],['canonical-enrichment','registerCanonicalEnrichmentRoutes'],['sent-email','registerSentEmailRoutes'],['analytics','registerAnalyticsRoutes'],['acquisition','registerAcquisitionRoutes'],['department-report','registerDepartmentReports']]){
   const mod=await import('../server/routes/'+file);if(typeof mod[name]!=='function')throw new Error(file+': missing '+name);mod[name](app);
  }
@@ -16,7 +27,12 @@ const h=await stage3BHttpFixture(async app=>{
  app.get('/api/content-workspace/packages/design-fixture',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({packageKey:'design-fixture',versionId:'design-fixture-v1',contentHash:'fixture',vertical:'Synthetic browser fixture',campaignId:999991,sequenceId:999991,campaignStatus:'draft',sequenceStatus:'paused',startedJourneys:0,activeEnrollments:0,editable:false,refusals:['Read-only fixture'],steps:[]})});
  app.get('/api/campaigns/999991/audience-preview',(req,res)=>{if(!req.isAuthenticated())return res.sendStatus(401);res.json({status:'done',previewId:1,result:{eligibleCount:2,blockedCount:1,blockReasons:{fixture_exclusion:1},queueable:2,alreadyQueued:0}})});
  app.use('/api',(_req,res)=>res.status(501).json({message:'Unregistered isolated fixture service'}));
- vite=await (await import('vite')).createServer({configFile:path.resolve('vite.config.ts'),appType:'custom',cacheDir:path.resolve(output,'vite-cache'),server:{middlewareMode:true,host:'127.0.0.1',hmr:false},plugins:[{name:'private-design-fixture',resolveId(id){if(id==='/src/design-fixture.tsx')return '\0design-fixture.tsx'},async load(id){if(id!=='\0design-fixture.tsx')return;const source=`
+ // Vite's default 24678 socket is shared across worktrees even with hmr:false.
+ // Own a loopback ephemeral socket rather than attaching to another worker's port.
+ devSocketServer=(await import('node:http')).createServer((_req,res)=>res.writeHead(404).end());
+ await new Promise<void>(resolve=>devSocketServer!.listen(0,'127.0.0.1',resolve));
+ const socketPort=(devSocketServer.address() as import('node:net').AddressInfo).port;
+ vite=await (await import('vite')).createServer({configFile:path.resolve('vite.config.ts'),appType:'custom',cacheDir:path.resolve(output,'vite-cache'),server:{middlewareMode:true,host:'127.0.0.1',watch:null,hmr:{server:devSocketServer,host:'127.0.0.1',clientPort:socketPort}},plugins:[{name:'private-design-fixture',resolveId(id){if(id==='/src/design-fixture.tsx')return '\0design-fixture.tsx'},async load(id){if(id!=='\0design-fixture.tsx')return;const source=`
 import React from 'react';import {useAuth} from '@/hooks/use-auth';import {createRoot} from 'react-dom/client';import {QueryClientProvider} from '@tanstack/react-query';import {queryClient} from '@/lib/queryClient';import {HelmetProvider} from 'react-helmet-async';import {TooltipProvider} from '@/components/ui/tooltip';import {BusinessesTab} from '@/pages/dashboard/LeadOpsCenter';import Canonical from '@/pages/dashboard/CanonicalEnrichment';import Operations from '@/pages/dashboard/OperationsReport';import {GuidedPackageWorkspace} from '@/components/communications/GuidedPackageWorkspace';import {SentPopulationReport} from '@/components/communications/SentPopulationReport';import {TechnicalDetails} from '@/components/crm/TechnicalDetails';import {WorkflowHelp} from '@/components/crm/WorkflowHelp';import {DataState} from '@/components/ui/data-state';import '@/index.css';
 function AuthStamp(){const {user}=useAuth();return <output>Authenticated fixture role: {user?.role??"loading"}</output>}
 const kind=location.pathname.split('/').at(-1);const component=kind==='business'?<BusinessesTab userRole="admin"/>:kind==='enrichment'?<Canonical embedded/>:kind==='operations'?<Operations/>:kind==='audience'?<GuidedPackageWorkspace packageKey="design-fixture" families={[]} canPublish={true} onClose={()=>{}}/>:kind==='delivery'?<SentPopulationReport/>:<><WorkflowHelp role="admin" openTour={()=>{}}/><TechnicalDetails text="DIAGNOSTIC_FIXTURE_CODE" testId="fixture-technical"/><DataState query={{data:[1],dataUpdatedAt:Date.now()-600000}} source="Recorded fixture snapshot" scope="Synthetic only" isEmpty={()=>false}><p>Fixture snapshot</p></DataState></>;
@@ -57,7 +73,24 @@ try{
   await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid^=company-related-contact-]")'),true);
   await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active humans/);await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Add New Agent/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('Math.round(document.querySelector("[role=dialog]").getBoundingClientRect().width)'),430);await browser.screenshot('agent-full-width-phone');
-  evidence.push({phoneWidth:430,drawerHeight:900,readableNonoverlappingTabs:true,offscreenFacetReachable:true,nativeTabsContained:12,escapeFocusReturned:true,agentPhoneWidth:430});assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);console.log('PASS focused phone layout: nonoverlapping facet labels, full viewport drawers, native keyboard containment and focus return');
+  await browser.click('[role=dialog] form > div:last-child > button[type=button]');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid=button-add-agent]")'),true);
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await browser.navigate('/__design/disclosure');await browser.waitFor(/Authenticated fixture role: admin/);await browser.click('[data-testid=button-tour-help]');await browser.waitFor(/Workflow guides/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('workflow-guides-settled');
+  assert.equal(await browser.evaluate('document.querySelectorAll("[role=dialog] details").length'),5);await browser.click('[role=dialog] details:nth-child(2) summary');await browser.waitFor(/Last approved review: pending/);await browser.screenshot('workflow-guide-company');
+  evidence.push({phoneWidth:430,drawerHeight:900,readableNonoverlappingTabs:true,offscreenFacetReachable:true,nativeTabsContained:12,escapeFocusReturned:true,agentPhoneWidth:430,agentFooterCancelReachable:true,agentFocusReturned:true,guidesVisuallySettled:5});assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);console.log('PASS focused phone layout: nonoverlapping facet labels, full viewport drawers, native keyboard containment and focus return');
+ }else if(coldOnly){
+  await h.pool.query("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class,lead_source,created_at) VALUES('Cold','Synthetic audience','+15555550777',$1,'production','manual',NOW()-INTERVAL '90 days')",[h.email('agent')]);
+  const target='/dashboard/outbound-center?tab=prospects';
+  await browser.navigate(target);await browser.waitFor(/Cold Synthetic audience/);
+  for(const mode of ['headers','body'] as const){
+   coldDelay=mode;const started=Date.now(),requestStart=browser.requests.length;await browser.navigate(target);await browser.waitFor(/Source: Cold-lead audience/);await browser.waitFor(/Failed to load data/);
+   const elapsed=Date.now()-started;assert.ok(elapsed>=9000&&elapsed<16000);assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'Unavailable');
+   const currentRead=()=>browser!.requests.slice(requestStart).find(r=>r.url.startsWith('/api/contacts/cold-leads?'));
+   for(let n=0;n<40&&!currentRead()?.failed;n++)await new Promise(r=>setTimeout(r,25));
+   assert.equal(currentRead()?.failed,'net::ERR_ABORTED','native fetch/body read is aborted, not just hidden behind a watchdog');if(mode==='body')assert.equal(currentRead()?.status,200,'headers arrived before the JSON body stalled');assert.equal(coldReadTrace.at(-1)?.headersSent,mode==='body');await browser.screenshot('cold-'+mode+'-timeout');
+   coldDelay='normal';await browser.click('[data-testid=datastate-retry]');await browser.waitFor(/Cold Synthetic audience/);assert.equal(await browser.evaluate('document.querySelector("[data-testid=text-cold-leads-total]").innerText'),'1');
+   evidence.push({coldAudience:mode,elapsedMs:elapsed,realRegisteredHandler:true,bodyStarted:mode==='body',browserFetchAborted:true,serverCancellationAsserted:false,retryReturnedExactTotal:1});
+  }
+  assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);assert.ok(browser.requests.every(r=>r.method==='GET'||r.method==='POST'&&r.url==='/api/contacts/confirmation-status/batch'));console.log('PASS actual ColdLeads/Audience: pre-header and partial JSON body timeouts abort the browser read and recover exact population');
  }else{
  await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design');
  await browser.waitFor(/Design Journey Company/);
@@ -167,4 +200,4 @@ await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,de
  assert.equal(h.externalCalls(),0);console.log('PASS browser follow-up: five canonical company journeys, five read panels, bounded timeout, staff drawers, guides and role-gated disclosure');
 
  }
-}finally{await mkdir(output,{recursive:true});await writeFile(output+"/trace.json",JSON.stringify({evidence,requests:browser?.requests,exceptions:browser?.exceptions,externalCalls:h.externalCalls()},null,2));await browser?.close();await vite?.close();await h.close()}
+}finally{await mkdir(output,{recursive:true});await writeFile(output+"/trace.json",JSON.stringify({evidence,coldReadTrace,requests:browser?.requests,exceptions:browser?.exceptions,externalCalls:h.externalCalls()},null,2));await browser?.close();await vite?.close();await new Promise<void>(resolve=>devSocketServer?devSocketServer.close(()=>resolve()):resolve());await h.close()}
