@@ -39,7 +39,7 @@ function scan(file:string) {
   for(const name of imports){const dependency=resolve(file,name);if(dependency)scan(dependency);}
 }
 for(const route of routes)if(route.componentPolicy?.source && fs.existsSync(route.componentPolicy.source))scan(route.componentPolicy.source);
-for(const file of ["client/src/components/crm/MerchantOperationsNav.tsx","client/src/pages/dashboard/ReportingHub.tsx",
+for(const file of ["client/src/components/crm/LibertyNavigation.tsx","client/src/pages/dashboard/ReportingHub.tsx",
   "client/src/pages/dashboard/ContactDetail.tsx","client/src/pages/mobile/MobileInbox.tsx","client/src/pages/mobile/MobilePipeline.tsx"])scan(file);
 fs.mkdirSync("docs/certification/stage3-c4",{recursive:true});
 fs.writeFileSync("docs/certification/stage3-c4/source-inventory.json",JSON.stringify({
