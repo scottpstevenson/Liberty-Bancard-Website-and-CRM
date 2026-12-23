@@ -1,0 +1,25 @@
+Bounded communications QA follow-up
+Baseline: 24ef90c6a09644246a87d1988c17e1026a2ae429
+Branch: codex/crm-communications
+
+Executed checks
+- node_modules/.bin/tsx scripts/test-crm-communications.ts: EXIT 0, 25 focused checks passed.
+- Syntax transpilation: 14 changed TS/TSX modules passed. This is not a repository typecheck.
+- git diff --check: passed.
+- git merge-base --is-ancestor 71414a20 codex/crm-compatibility-final-1223: passed. Release branch was not changed.
+- No repository tsc, Vite, full suite, provider execution, publication or release.
+
+LB-UX-16
+The authorized sequence facts now count current candidate memberships independently of historical enrollment and attempts. They expose read-only preflight eligibility, per-sequence hold reasons, waiting/unknown states, observation time and bounded coverage. The existing promotional execution refusal remains effective. Obsolete deferral markers do not become current holds. Missing optional GHL IDs are not introduced as a blanket failure.
+Fixtures execute the real PostgreSQL census. Positive/timeout policy decisions use explicit synthetic read-only probes; the default promotional refusal is exercised directly. Unknown or truncated reads keep eligibleNow null rather than reporting zero. The preflight number is explicitly not send authorization or a capacity reservation. Canonical email whose exact dispatch binding cannot be certified read-only remains unknown; native website-lane readiness is also explicitly not observed by this projection.
+
+LB-UX-12
+New isolated controls and a shared validated contract drive CRM source, assigned-to-me, unassigned, department/team, unread/needs-reply and company filters. Server source/work filtering occurs after existing record authorization and before filtered counts. Cursor query identity includes the filters. The source selector prevents unrelated source readers from running. A small queue mount/request-wiring hunk connects the isolated component; preserve coordinator-owned presentation refinements when integrating it.
+The focused filter checks cover stable native identities, owner versus display identity, known unassigned versus unknown context, team/department, company-ID membership and invalid selector inputs. Gmail and Sales retain native account rights and searches. Applying these work filters selects the CRM worklist; native mailbox assignment/company parity is not asserted. Needs-reply retains the CRM's existing unread-and-intent definition; it is not a universal mailbox reply classifier. Whole-mailbox UI/provider acceptance and combined browser walkthrough remain with the coordinator.
+
+LB-UX-26/51
+Migration 0427 binds durable content review to all frozen preview members, exact address mutation generations and token hashes, recorded decision IDs and current restrictive consent state. Count/membership mismatch is refused. Reviewed members are immutable. Read and retry revalidate audience freshness; later opt-out makes prior review non-current. Approval remains content_approved_held and does not set campaign launch approval, activate a sequence, consume a preview, enroll, queue or send.
+The actual create/review/read services accept a caller-owned transaction for the local rehearsal. The fixture creates a future pair, freezes a synthetic exact recipient, rejects incomplete membership, approves content, applies and detects late canonical withdrawal, rejects frozen-member modification, and rolls the entire rehearsal back. Campaign, sequence, enrollment, review, outbound and settings rows match their pre-rehearsal snapshots. Recipient and preview fixtures are synthetic; this does not certify real-provider qualification, release execution, claim-time capacity or UI/MCP parity.
+
+Integration
+Apply 0427_reviewed_exact_audience.sql after the previously delivered 0420-0426 migrations. No migration journal, package, CommsHub, SettingsIntegrations or shared certification script was edited. Existing approval rows without exact-audience bindings become non-current until reviewed again. Exact review currently caps at 5000 frozen members and readiness inspection at 2000 current memberships, with explicit non-exact coverage beyond the bound.

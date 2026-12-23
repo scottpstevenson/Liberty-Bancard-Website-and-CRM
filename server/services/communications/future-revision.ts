@@ -19,12 +19,13 @@ export const futureRevisionInput=z.object({
 const rows=(result:any):any[]=>result?.rows??[];
 /** Creates independently approvable paired content. Does not promote a package
  * to current, modify home rows, enroll, activate, schedule or dispatch. */
-export async function createFutureCampaignRevision(actor:WorkActor,raw:unknown){
+type FutureTx=Parameters<Parameters<typeof db.transaction>[0]>[0];
+export async function createFutureCampaignRevision(actor:WorkActor,raw:unknown,existingTx?:FutureTx){
   const input=futureRevisionInput.parse(raw);
   const checked=validatePackageTouches(input.touches,{bookingAvailable:resolveSalesBooking(process.env).available});
   if(!checked.ok)throw new CommunicationError(422,'FUTURE_REVISION_CONTENT_INVALID');
   const digest=createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return db.transaction(async tx=>{
+  const execute=async(tx:FutureTx)=>{
     const [principal]=await tx.select(workPrincipalFields).from(users).where(eq(users.id,actor.id)).for('share');
     if(!principal || principal.role!=='admin' || principal.accountState!=='active' || principal.authEpoch!==actor.authEpoch ||
       principal.accountVersion!==actor.accountVersion)throw new CommunicationError(404,'COMMUNICATION_CONTEXT_UNAVAILABLE');
@@ -74,5 +75,6 @@ export async function createFutureCampaignRevision(actor:WorkActor,raw:unknown){
       after:{packageVersionId:version.id,campaignId:campaign.id,sequenceId:sequence.id},
       details:{commandId:input.commandId,futureRecipientsOnly:true,providerEffects:0,approvalRequired:true}},tx);
     return {revisionId:String(saved.id),packageVersionId:String(version.id),campaignId:campaign.id,sequenceId:sequence.id,replayed:false,providerEffects:0};
-  });
+  };
+  return existingTx?execute(existingTx):db.transaction(execute);
 }
