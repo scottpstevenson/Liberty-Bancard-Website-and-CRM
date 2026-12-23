@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import { isDashboardUser } from "../replit_integrations/auth";
 import { searchCompanies, readCompanyMembers } from "../services/company-authority";
+import { commandInboxWork,inboxWorkFields } from "../services/inbox-work-command";
 import { bindWorkActor, WorkCommandError } from "../services/work-item-command";
 
 // Session and CSRF middleware are shared with the dashboard. Until the client and
@@ -20,6 +21,10 @@ const tools = [
 export function registerLibertyMcp(app:Express) {
   if (process.env.LIBERTY_MCP_READ_ENABLED!=="true" || !process.env.APP_URL) return;
   const origin=new URL(process.env.APP_URL).origin;
+  const localWrites=process.env.LIBERTY_MCP_LOCAL_WRITE_ENABLED==="true";
+  const localWorkTool={name:"inbox_work_edit",description:"Edit authorized internal inbox assignment, status or staff notes. Never sends or books.",
+    annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false},
+    inputSchema:{type:"object",properties:{sourceKey:{type:"string",minLength:1,maxLength:1024},fields:z.toJSONSchema(inboxWorkFields)},required:["sourceKey","fields"],additionalProperties:false}};
   app.get("/api/liberty/mcp",isDashboardUser,(_req,res)=>{res.sendStatus(405);});
   app.post("/api/liberty/mcp",isDashboardUser,async(req,res)=>{
     res.set("Cache-Control","no-store");
@@ -37,7 +42,7 @@ export function registerLibertyMcp(app:Express) {
     }
     if(req.get("mcp-protocol-version")!==version)return res.status(400).json({message:"Unsupported protocol version"});
     if(method==="ping")return result({});
-    if(method==="tools/list")return result({tools});
+    if(method==="tools/list")return result({tools:localWrites?[...tools,localWorkTool]:tools});
     if(method!=="tools/call")return error(-32601,"Method not found");
     try{
       const actor=bindWorkActor(req.user);
@@ -48,11 +53,15 @@ export function registerLibertyMcp(app:Express) {
       }else if(params?.name==="company_members"){
         const args=z.object({companyId:z.number().int().positive().max(2147483647)}).strict().parse(params.arguments);
         output=(await readCompanyMembers(actor,args.companyId)).map(({id,firstName,lastName,role})=>({id,firstName,lastName,role}));
+      }else if(params?.name==="inbox_work_edit" && localWrites){
+        const args=z.object({sourceKey:z.string().min(1).max(1024),fields:inboxWorkFields}).strict().parse(params.arguments);
+        const captured=bindWorkActor(req.user,args.fields.expectedActorId,args.fields.expectedAccountVersion);
+        output=await commandInboxWork({actor:captured,sourceKey:args.sourceKey,operation:"edit",fields:args.fields});
       }else return error(-32602,"Unknown tool");
-      return result({content:[{type:"text",text:JSON.stringify(output)}]});
+      return result({content:[{type:"text",text:JSON.stringify(output)}],structuredContent:{receipt:output}});
     }catch(err){
       if(err instanceof z.ZodError)return error(-32602,"Invalid tool arguments");
-      if(err instanceof WorkCommandError)return result({isError:true,content:[{type:"text",text:"Company unavailable"}]});
+      if(err instanceof WorkCommandError)return result({isError:true,structuredContent:{code:err.status===409?"CONFLICT":"UNAVAILABLE",status:err.status},content:[{type:"text",text:err.status===409?"The record or retained command changed. Reload before retrying.":"Context unavailable"}]});
       return error(-32603,"Read unavailable");
     }
   });

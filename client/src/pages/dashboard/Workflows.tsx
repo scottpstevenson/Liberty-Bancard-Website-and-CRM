@@ -93,7 +93,7 @@ export default function Workflows() {
   const [editClassification, setEditClassification] = useState("");
   const [editActions, setEditActions] = useState<ActionDef[]>([]);
 
-  const { data: workflows, isLoading, isError, refetch } = useQuery<Workflow[]>({ queryKey: ["/api/workflows"] });
+  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string}}>>({ queryKey: ["/api/workflows"] });
   // Run history is server-paged and searchable: one bounded page is read at a time, never the whole table.
   // Tab, search, status, page and the opened run are validated URL parameters (reload and Back/Forward keep them).
   const [activeTab, setActiveTab] = useUrlParam<string>("wf_tab", "workflows", raw => (["workflows", "runs"].includes(raw) ? raw : undefined));
@@ -453,12 +453,14 @@ export default function Workflows() {
                                 </Badge>
                               )}
                               <span className="text-xs text-muted-foreground">{wfActions.length} action{wfActions.length !== 1 ? "s" : ""}</span>
+                              <Badge variant="outline">Runtime: {wf.observation?.runtime ?? "Unknown"}</Badge>
+                              <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? new Date(wf.observation.lastSuccessAt).toLocaleString() : "Not observed"}</span>
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">{wf.retiredAt ? "Retired · history retained" : wf.enabled ? "Active" : "Disabled"}</span>
+                            <span className="text-xs text-muted-foreground">{wf.retiredAt ? "Retired · history retained" : wf.enabled ? "Published" : "Paused"}</span>
                             <Switch
                               checked={!!wf.enabled}
                               disabled={!!wf.retiredAt || toggleMutation.isPending}

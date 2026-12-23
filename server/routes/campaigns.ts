@@ -1,3 +1,4 @@
+import { readSequenceFacts } from "../services/communications/sequence-facts";
 import { assertCampaignTemplateSupported } from "../services/campaign-merge-fields";
 import type { Express, Request, Response } from "express";
 import { canMutateOwnedCampaignObject as canMutateOwned, type OwnershipActor } from "../services/campaign-ownership";
@@ -783,12 +784,11 @@ export function registerCampaignsRoutes(app: Express) {
       for (const row of avgResult.rows) {
         avgMap.set(Number(row.sequence_id), Number(row.avg_delay_days));
       }
-      const sent = await pool.query(
-        "SELECT sequence_id, count(*)::int AS sent FROM outbound_send_log WHERE sequence_id = ANY($1::int[]) AND channel = 'email' AND sent_at IS NOT NULL GROUP BY sequence_id", [seqIds]);
-      const sentById = new Map(sent.rows.map(row=>[Number(row.sequence_id),Number(row.sent)]));
+      const facts=await readSequenceFacts(pool,seqIds);
       const enriched = sequences.map((s: any) => ({
-        totalSent: sentById.get(s.id) ?? 0,
         ...s,
+        totalSent: facts.get(s.id)?.acceptedAttempts ?? 0,
+        runtimeFacts:facts.get(s.id),
         avgDelayDays: avgMap.get(s.id) ?? null,
       }));
       res.json(enriched);

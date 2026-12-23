@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2 } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient, protectedContextToken } from "@/lib/queryClient";
 import { getApiErrorMessage } from "@/lib/ghlTruth";
 import { useToast } from "@/hooks/use-toast";
 import { FinalEmailPreview, type FinalMessagePreview } from "./MessageFinalPreview";
@@ -41,7 +42,7 @@ function parseApiBody(e: unknown): { code?: string; message?: string; detail?: u
   if (start < 0) return {};
   try { return JSON.parse(raw.slice(start)); } catch { return {}; }
 }
-const draftKey = (s: PackageEditState) => `package-draft:${s.packageKey}:${s.versionId}:${s.contentHash}`;
+const draftKey = (s: PackageEditState) => `package-draft:${protectedContextToken()}:${s.packageKey}:${s.versionId}:${s.contentHash}`;
 const asTouches = (s: PackageEditState): Touch[] => s.steps.map((t) => ({ subject: t.subject, body: t.body, delayDays: t.delayDays }));
 
 /** Editor for one current package: the campaign and sequence steps are one list, published together. */
@@ -59,6 +60,22 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
   const [confirm, setConfirm] = useState(false);
   const [adopt, setAdopt] = useState("");
 
+  const futureCommand = useRef<{payload:string;id:string}|null>(null);
+  const [futureName,setFutureName]=useState("");
+  const [futureReceipt,setFutureReceipt]=useState<{campaignId:number;sequenceId:number;packageVersionId:string}|null>(null);
+  const futureRevision=useMutation({
+    mutationFn:async()=>{
+      const payload={packageKey,expectedVersionId:state.data!.versionId,expectedContentHash:state.data!.contentHash,
+        touches,name:futureName.trim()};
+      const serialized=JSON.stringify(payload);
+      if(futureCommand.current?.payload!==serialized)futureCommand.current={payload:serialized,id:crypto.randomUUID()};
+      return (await apiRequest("POST","/api/communications/future-revisions",{...payload,commandId:futureCommand.current.id})).json();
+    },
+    onSuccess:receipt=>{setFutureReceipt(receipt);toast({title:"Future revision created",description:"Separate draft campaign and paused sequence created. Existing journeys remain on their original steps. Nothing was sent."});},
+  });
+  const stepInput=useRef<HTMLInputElement>(null);
+  const firstFocus=useRef(true);
+  useEffect(()=>{if(firstFocus.current){firstFocus.current=false;return;}stepInput.current?.focus();},[selected]);
   const s = state.data;
   // Seed once per package version: restore this browser's saved draft for exactly this version, else the live steps.
   useEffect(() => {
@@ -198,7 +215,7 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
             <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
               <div className="space-y-1">
                 <Label htmlFor="pkg-subject">Subject</Label>
-                <Input id="pkg-subject" value={t.subject} onChange={(e) => edit(selected, { subject: e.target.value })} data-testid="input-step-subject" />
+                <Input ref={stepInput} id="pkg-subject" value={t.subject} onChange={(e) => edit(selected, { subject: e.target.value })} data-testid="input-step-subject" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="pkg-delay">Days after previous touch</Label>
@@ -236,6 +253,17 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
         </AlertDescription></Alert>
       )}
 
+      <section className="space-y-2 border-t pt-3" aria-label="Future campaign revision">
+        <h3 className="text-sm font-semibold">Create a future revision</h3>
+        <p className="text-xs text-muted-foreground">Preserve this version and all existing journeys. Create separate draft and paused runtime rows with these edited steps. Review audience, sender and approval independently before any future release.</p>
+        <Label htmlFor="future-revision-name">New revision name</Label>
+        <Input id="future-revision-name" maxLength={120} value={futureName} onChange={e=>setFutureName(e.target.value)}/>
+        <Button variant="outline" className="min-h-11" disabled={futureRevision.isPending || !futureName.trim() || invalidLocal || stale || !!futureReceipt} onClick={()=>futureRevision.mutate()}>
+          {futureRevision.isPending?"Creating revision…":"Save as future revision"}
+        </Button>
+        {futureRevision.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(futureRevision.error,"Future revision unavailable. Retry retains the same command.")}</p>}
+        {futureReceipt&&<p role="status" className="text-sm">Created campaign #{futureReceipt.campaignId}, paused sequence #{futureReceipt.sequenceId}, package {futureReceipt.packageVersionId}. Independent approval and release are required.</p>}
+      </section>
       <div className="flex flex-wrap items-center gap-3 border-t pt-3">
         <label className="flex items-center gap-2 text-sm min-h-11">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} disabled={blocked || !dirty} data-testid="checkbox-confirm-publish" />

@@ -35,6 +35,8 @@ import { useMessageDraft } from "@/hooks/use-message-draft";
 import { CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState } from "@/lib/inbox-source";
 import { buildInboxWorkspaceHref, inboxWorkspaceState } from "@/lib/crm-destination-state";
+import { InternalConversationWork } from "@/components/communications/InternalConversationWork";
+import { UnifiedConversationQueue } from "@/components/communications/UnifiedConversationQueue";
 import SentEmail from "./SentEmail";
 import SalesInbox from "./SalesInbox";
 import ScottGmail from "./ScottGmail";
@@ -579,9 +581,11 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         )}
       </ScrollArea>
 
+      {item.contactId && <InternalConversationWork key={item.id} sourceKey={item.id}/>}
       {/* Reply input */}
       {canReply && (
         <div className="p-4 border-t border-border shrink-0">
+          <p className="mb-2 text-xs text-muted-foreground"><Badge variant="outline">Customer-visible reply draft</Badge> Channel: {CHANNEL_META[item.channel]?.label ?? item.channel} · Sender identity must be verified before release.</p>
           <div className="mb-3 rounded-md p-3 text-sm" data-crm-paused="true" role="status">
             {outbound.reason} Your draft is saved only when you choose Save draft.
           </div>
@@ -595,11 +599,6 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               className="resize-none min-h-[70px] text-sm"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                }
-              }}
               aria-label={`Draft reply for ${CHANNEL_META[item.channel]?.label ?? item.channel}`}
               data-testid="thread-reply-input"
             />
@@ -712,10 +711,13 @@ export default function CommsHub() {
   const showSent = user?.role === "admin" || user?.role === "manager";
   const showSales = user?.role === "admin";
   const showGmail = showSales && user?.email?.toLowerCase() === SCOTT_GMAIL_ADDRESS;
-  const requested = new URLSearchParams(locationSearch).get("view");
-  const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
+  const params = new URLSearchParams(locationSearch);
+  const requested = params.get("view");
+  const crmSelected = requested === "inbox" || ["thread","channel","filter","search","tab"].some(key => params.has(key));
+  const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : crmSelected ? "inbox" : "queue";
   const tabs = [
-    { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub" },
+    { view: "queue", label: "All conversations", icon: Inbox, href: "/dashboard/comms-hub" },
+    { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub?view=inbox" },
     ...(showGmail ? [{ view: "gmail", label: "Scott’s Gmail", icon: Mail, href: "/dashboard/comms-hub?view=gmail" }] : []),
     ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
     { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
@@ -723,15 +725,13 @@ export default function CommsHub() {
 
   return (
     <>
-      {showSent && (
-        <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] flex-wrap gap-1 border-b px-4 pt-2 md:px-6">
-          {tabs.map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
+      <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] flex-wrap gap-1 border-b px-4 pt-2 md:px-6">
+          {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
             className={cn("inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
           </Link>)}
-        </nav>
-      )}
-      {view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
+      </nav>
+      {view === "queue" ? <UnifiedConversationQueue /> : view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
     </>
   );
 }
