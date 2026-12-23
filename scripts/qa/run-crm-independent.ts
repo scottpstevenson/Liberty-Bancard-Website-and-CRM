@@ -1,6 +1,6 @@
 /** Independent, bounded acceptance run. Private DB/Redis, clean environment, no live providers. */
 import {spawn} from 'node:child_process';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import os from 'node:os';
 import pg from 'pg';
@@ -13,7 +13,11 @@ const recovery=process.argv.includes('--recovery');
 const designTail=process.argv.includes('--design-tail');
 const canonical=process.argv.includes('--canonical-release');
 const timeline=process.argv.includes('--timeline');
-const output='docs/crm-completion/qa'+(timeline?'/continued27/timeline':canonical?'/continued27/canonical':designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
+const cold=process.argv.includes('--adopted-cold');
+const pairedSuppression=process.argv.includes('--paired-suppression');
+const coldCase=process.argv.find(arg=>arg.startsWith('--case='))?.slice(7)??'positive';
+if(!['positive','uncertain','expiry','suppression'].includes(coldCase))throw Error('UNKNOWN_LOCAL_COLD_CASE');
+const output='docs/crm-completion/qa'+(cold?'/continued27/adopted-cold/'+(pairedSuppression?'paired-suppression':coldCase):timeline?'/continued27/timeline':canonical?'/continued27/canonical':designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -23,8 +27,9 @@ const run=async(script:string,env:NodeJS.ProcessEnv)=>{
     const timer=setTimeout(()=>child.kill('SIGTERM'),journeys?600000:180000);
     child.on('error',reject);child.on('exit',c=>{clearTimeout(timer);resolve(c??1)});
   });
-  writeFileSync(`${output}/${script.split('/').pop()}.log`,log.join(''));
   console.log(JSON.stringify({script,exit:code}));
+  try{writeFileSync(`${output}/${script.split('/').pop()}.log`,log.join(''));}
+  catch(error){console.error('QA_ARTIFACT_WRITE_FAILED',error instanceof Error?error.message:String(error));console.error(log.join('').slice(-6000));throw error;}
   return code;
 };
 const cluster=await launchLocalPostgres16();
@@ -40,14 +45,21 @@ try{
   redis=await launchSfp2060DisposableRedis(env);
   Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix});
   await admin.connect();
+  // Limit WAL only inside this freshly created, launcher-owned cluster.
+  await admin.query("ALTER SYSTEM SET max_wal_size='64MB'");
+  await admin.query("ALTER SYSTEM SET min_wal_size='32MB'");
+  await admin.query('SELECT pg_reload_conf()');
   const name='test_crm_qa_'+randomUUID().replaceAll('-','');
   await admin.query(`CREATE DATABASE "${name}"`);
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+  if(cold)Object.assign(env,{CRM_COLD_CASE:coldCase,CRM_COLD_RESULT_DIR:output});
+  if(pairedSuppression){if(!cold||coldCase!=='suppression')throw Error('PAIRED_SUPPRESSION_REQUIRES_SUPPRESSION_CASE');env.CRM_COLD_SUPPRESSION_COMPANION='1';}
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(journeys&&process.argv.includes('--browser'))env.CRM_QA_JOURNEY_BROWSER='1';
   if(journeys&&process.argv.includes('--sales-browser'))Object.assign(env,{CRM_QA_JOURNEY_BROWSER:'1',CRM_QA_BROWSER_DEPARTMENT:'Sales'});
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run(timeline?'scripts/qa/test-timeline-work.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
+  if(cold){const target=new pg.Client({connectionString:url});await target.connect();try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));}finally{await target.end();}}
+  const code=await run(cold?'scripts/qa/test-adopted-cold-provider.ts':timeline?'scripts/qa/test-timeline-work.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

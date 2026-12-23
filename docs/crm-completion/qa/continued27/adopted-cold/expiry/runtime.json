@@ -1,0 +1,171 @@
+{
+  "scenario": "expiry",
+  "provider": {
+    "account": "sales@meetlibertybancard.com",
+    "accepted": [],
+    "attempts": 0
+  },
+  "steps": [],
+  "sourceContact": {
+    "id": 1,
+    "sourceCategory": "csv_import",
+    "recordClass": "unknown"
+  },
+  "classification": {
+    "executed": true,
+    "eventId": 1
+  },
+  "nativePreview": {
+    "id": 1,
+    "campaign_id": 2,
+    "status": "done",
+    "eligible_count": 1,
+    "total_in_verticals": 1,
+    "blocked_count": 0,
+    "block_reasons": {},
+    "sample_contacts": [
+      {
+        "id": 1,
+        "name": "Adopted Recipient",
+        "email": "5ff07621-4041-4d0d-909d-b380e9c5749a@recipient.fixture.test",
+        "vertical": "Automotive"
+      }
+    ],
+    "target_verticals": [],
+    "targeting_hash": "7096a3ee55aa0513",
+    "requested_by": "stage3b-c24e015e-ae90-4540-93e8-764bb3142758-admin",
+    "created_at": "2026-12-23T19:19:23.136Z",
+    "completed_at": "2026-12-23T19:19:23.193Z",
+    "expires_at": "2026-12-23T20:19:23.193Z",
+    "consumed_at": null,
+    "readiness_threshold": null,
+    "readiness_model_version": 1,
+    "readiness_breakdown": {
+      "queueable": 1,
+      "alreadyQueued": 0,
+      "readinessThreshold": null,
+      "excludedByReadiness": 0,
+      "readinessSubReasons": {
+        "null_score": 0,
+        "stale_score": 0,
+        "below_threshold": 0
+      },
+      "blockedByContactability": 0,
+      "readinessModelVersionUsed": 1
+    },
+    "cr04_cohort_run_id": null,
+    "cr04_policy_version": 1,
+    "cr04_dependency_fingerprint": "bcbe09af304944995a776407507324b20f9bdfd4939c6e9349735313840464cb"
+  },
+  "executionQualification": {
+    "id": "e55a79eb-d2b0-46f7-a4f4-012b677f13e4",
+    "contactId": 1,
+    "channel": "email",
+    "purpose": "marketing_outreach",
+    "policyVersion": 1,
+    "taxonomyVersion": "cr04-reasons-v1",
+    "decision": "unavailable",
+    "qualified": false,
+    "qualificationBoundary": "execution",
+    "outboundAuthorized": false,
+    "reasonCodes": [
+      "DEPENDENCY_UNAVAILABLE"
+    ],
+    "dependencyFingerprint": "eba76c0956ffdc0ec0845cd76f178137dded244f015028131e009b3d41e9c14e",
+    "authorityFingerprint": "f20345974734d20cdf06fa5575349cdafd04d447b434573bcb8875c21f856b1b",
+    "decidedAt": "2026-12-23T19:19:23.199Z",
+    "expiresAt": "2026-12-23T19:34:23.199Z",
+    "sequenceId": null,
+    "commercialResolutionSnapshotId": null
+  },
+  "prepared": {
+    "revisionId": "ac39deb4-d55a-4c16-92fa-c1a0f9f2c35a",
+    "results": [
+      {
+        "contactId": 1,
+        "replayed": false,
+        "blocked": false,
+        "intentId": "ef385519-e8a2-4f93-ac3a-7e28ed949a57",
+        "enrollmentId": 1,
+        "preparationState": "ready_held",
+        "reasonCode": "READY_HELD_OUTBOUND_NOT_AUTHORIZED",
+        "decision": {
+          "id": "a3bf09c1-7fc9-4ee3-b507-5e5f651b1e5f",
+          "contactId": 1,
+          "channel": "email",
+          "purpose": "marketing_outreach",
+          "policyVersion": 1,
+          "taxonomyVersion": "cr04-reasons-v1",
+          "decision": "blocked",
+          "qualified": false,
+          "qualificationBoundary": "execution",
+          "outboundAuthorized": false,
+          "reasonCodes": [
+            "SEQUENCE_INCOMPATIBLE"
+          ],
+          "dependencyFingerprint": "0bd925e61eef620391ef46656ce15317ee729a22d19f81aad2dd8c08f47a5951",
+          "authorityFingerprint": "f62447cf90e1300a374013879085151abbdfe065dce65933af8013a4d80f29dc",
+          "decidedAt": "2026-12-23T19:19:23.287Z",
+          "expiresAt": "2026-12-23T19:34:23.287Z",
+          "sequenceId": 2,
+          "commercialResolutionSnapshotId": null
+        },
+        "outboundAuthorized": false,
+        "receiptProjectionChanged": false
+      }
+    ],
+    "nextOffset": null,
+    "providerEffects": 0,
+    "releaseEligible": false
+  },
+  "release": {
+    "releaseId": "ab3e2a9e-eb52-4975-b953-da1f79484ccd",
+    "commandKeyHash": "5db455699c033bcd459332eea65ff62989bf7e9360486c52fa4ad134bcee2073",
+    "snapshotHash": "c6224d328fad5430d5d37830c7a99cec88b70527bc0e795f338fdc3643a54f7e",
+    "enrollmentIds": [
+      1
+    ],
+    "releasedBy": "stage3b-c24e015e-ae90-4540-93e8-764bb3142758-admin",
+    "releasedAt": "2026-12-23T19:19:23.450Z",
+    "admissionClosesAt": "2026-12-23T20:19:23.450Z",
+    "journeyExpiresAt": "2027-01-16T19:19:23.450Z",
+    "admissionClosedAt": null,
+    "journeyEndedAt": null,
+    "revokedBy": null,
+    "revokedAt": null,
+    "firstEmailCtaRevision": "booking-and-statement-review-v1"
+  },
+  "expiryAsOf": "2026-12-23T20:19:24.450Z",
+  "expiry": {
+    "admissionsClosed": 1,
+    "unsentReturnedToHeld": 1,
+    "journeysEnded": 0
+  },
+  "worker": {
+    "processed": 0,
+    "errors": 0
+  },
+  "membership": {
+    "status": "paused",
+    "current_step": 0,
+    "next_action_at": null,
+    "metadata": {
+      "programId": "f9d78096-6740-4912-9c7c-6e81c7732002",
+      "preparationState": "ready_held",
+      "outboundAuthorized": false,
+      "canonicalPreparationId": "ef385519-e8a2-4f93-ac3a-7e28ed949a57",
+      "canonicalReleaseHistory": []
+    }
+  },
+  "attempts": [],
+  "audit": [
+    {
+      "action": "contact_created",
+      "details": null
+    }
+  ],
+  "providerDirectory": "/var/folders/xp/qsctmxjn5r14ysn3v2zwx56h0000gn/T/crm-local-provider-JmkNYC",
+  "verdict": "PASS_NO_PROVIDER_AFTER_EXPIRY",
+  "qaSource": "9ab3d70",
+  "qaExecution": "Independent fresh full-chain fixture; final SMTP transport is a durable local fake; external I/O denied"
+}
