@@ -1,3 +1,4 @@
+import {requestSalesMetadataRecovery} from '../services/communications/sales-recovery-command';
 import {commandFutureAdoption,prepareFutureAudience,futureAudienceRelease} from '../services/communications/future-adoption';
 import {CanonicalReleaseError} from '../services/sfp-canonical-release';
 import {recoverGmailMetadata} from '../services/communications/gmail-metadata-recovery';
@@ -27,6 +28,10 @@ export function registerCommunicationsWorkspace(app:Express){
   app.get('/api/communications/health',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{return res.json({accounts:await store.health(bindWorkActor(req.user)),asOf:new Date().toISOString(),scope:'local_recovery',providerEffects:0});}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/sales-recovery',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await requestSalesMetadataRecovery(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
   });
   app.get('/api/communications/gmail-recovery',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');

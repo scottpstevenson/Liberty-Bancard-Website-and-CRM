@@ -1,3 +1,4 @@
+import {operationalReportContract} from "@shared/operational-report-contract";
 import {syntheticQaIdentitySql} from "@shared/synthetic-qa-identity";
 import {sql} from "drizzle-orm";
 import {z} from "zod";
@@ -54,7 +55,7 @@ export async function readFinanceReview(actor:WorkActor,period:string,existingTx
    WHERE b.period=${period} ORDER BY b.source,l.source_key,l.revision`)).rows;
   const active=rows.filter(r=>!r.superseded);
   const totals=(state:string)=>exactCurrencyTotals(active.filter(r=>r.state===state) as unknown as Array<{currency:string;amountCents:string}>);
-  return {rows,reconciled:totals("reconciled"),quarantined:totals("quarantined"),period,source:"reviewed source revisions",asOf:new Date().toISOString(),classification:"reconciled_local_import",paymentExecution:"not_observed"};
+  return {contract:operationalReportContract({kind:'finance',asOf:new Date().toISOString(),ownerScope:'staff reviewed source lines',sampleSize:active.length,filters:{period},snapshot:'single_statement'}),rows,reconciled:totals("reconciled"),quarantined:totals("quarantined"),period,source:"reviewed source revisions",asOf:new Date().toISOString(),classification:"reconciled_local_import",paymentExecution:"not_observed"};
  };
  return existingTx?execute(existingTx):db.transaction(execute);
 }

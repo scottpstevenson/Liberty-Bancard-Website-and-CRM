@@ -1,0 +1,9 @@
+[canonical release authority certification] disposable database confirmed: test_crm_qa_c34c2fb6692f440884f1bc1014272fa8
+(node:68892) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[Coordinator] Hold added: key="sequences" reason="release_pending" source="unpause-transition" epoch=1 holdId=9c77d83b-ec53-49e9-b818-dcf875d709f3
+[Coordinator] QueueManager not set — skipping physical reconciliation
+[Coordinator] Hold added: key="post-enrichment-enrollment" reason="release_pending" source="unpause-transition" epoch=2 holdId=ab04e312-8df7-44c9-8468-01ed7f1dd751
+[Coordinator] QueueManager not set — skipping physical reconciliation
+[Coordinator] Staged release approved: 1 release_pending holds cleared by admin:test
+PASS canonical release authority (49 checks)

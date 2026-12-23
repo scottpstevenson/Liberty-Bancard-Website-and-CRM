@@ -1,14 +1,14 @@
 /** Independent, bounded acceptance run. Private DB/Redis, clean environment, no live providers. */
 import {spawn} from 'node:child_process';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import os from 'node:os';
 import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 
-const critical=false;
-const output='artifacts/communications/followup';
+const critical=false,canonical=process.argv.includes('--canonical');
+const output='artifacts/communications/followup'+(canonical?'/canonical':'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -41,6 +41,10 @@ try{
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
   if(critical)env.CRM_QA_CRITICAL_RESULT_PATH=`${output}/runtime-results.json`;
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run('scripts/qa/test-communications-followup.ts',env);
+  if(canonical){
+    const target=new pg.Client({connectionString:url});await target.connect();
+    try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));}finally{await target.end();}
+  }
+  const code=await run(canonical?'scripts/certification/test-canonical-release-authority.ts':'scripts/qa/test-communications-followup.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

@@ -20,6 +20,8 @@ export const SALES_MESSAGE_HEADERS = ["From", "Subject", "Message-ID", "In-Reply
 type FolderCursor = { uidValidity: string; lastUid: number; caughtUp: boolean };
 type ReaderState = {
   recoveryVersion?: number;
+  historyScope?: 'recent_14_days'|'all_metadata';
+  fullRecovery?: boolean;
   folders?: Record<string, FolderCursor>;
   lastSuccessAt?: string;
   lastError?: string | null;
@@ -70,9 +72,9 @@ export async function readSalesImapStatus() {
   const state = row?.value;
   const fresh = state?.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
   return {
-    state: state?.lastError ? "error" as const : !fresh ? "stale" as const
+    state: state?.lastError==='FULL_METADATA_RECOVERY_REQUESTED'?"catching_up" as const:state?.lastError ? "error" as const : !fresh ? "stale" as const
       : state?.recoveryVersion === RECOVERY_VERSION && state.caughtUp ? "current" as const : "catching_up" as const,
-    lastSuccessAt: state?.lastSuccessAt ?? null,
+    lastSuccessAt: state?.lastSuccessAt ?? null,historyScope:state?.historyScope??'recent_14_days',fullRecovery:state?.fullRecovery===true,
   };
 }
 
@@ -108,11 +110,14 @@ export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesI
 
   const persist = async (state: ReaderState) => {
     await db.transaction(async tx=>{
+      // Same account-before-native-state order as authorized recovery commands.
+      await tx.execute(sql`SELECT 1 FROM crm_communication_accounts WHERE source='sales' AND account_id=${config.account} FOR UPDATE`);
       const result=await tx.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
         WHERE key = ${config.key} AND value->>'lease' = ${token} RETURNING key`);
       if(result.rows.length)await mirrorNativeReadCheckpoint(tx,'sales',config.account,{cursor:state.folders?JSON.stringify(state.folders):null,lastSuccessAt:state.lastSuccessAt??null,lastError:state.lastError??null});
     });
   };
+  const historyScope=previous.historyScope??'recent_14_days';
   const folders: Record<string, FolderCursor> = Object.assign(Object.create(null),
     previous.recoveryVersion === RECOVERY_VERSION ? previous.folders : undefined);
   const client = deps.client(config);
@@ -132,7 +137,7 @@ export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesI
         const now = new Date();
         const since = new Date(now.getTime() - MF_RECOVERY_DAYS * 86_400_000);
         const uids = highWater > lastUid
-          ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid ? {} : { since }) }, { uid: true })
+          ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid||historyScope==='all_metadata' ? {} : { since }) }, { uid: true })
           : [];
         if (!Array.isArray(uids)) throw new Error("Mailbox search failed");
         const page = uids.filter(uid => uid > lastUid && uid <= highWater).sort((a, b) => a - b).slice(0, PAGE_SIZE);
@@ -184,13 +189,13 @@ export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesI
     const caughtUp = paths.every(path => folders[path]?.caughtUp);
     const currentFolders = Object.fromEntries(paths.map(path => [path, folders[path]]));
     const lastPoll: PollResult = { ...tally, status: "polled" };
-    await persist({ recoveryVersion: RECOVERY_VERSION, folders: currentFolders, caughtUp,
+    await persist({ recoveryVersion: RECOVERY_VERSION,historyScope,fullRecovery:historyScope==='all_metadata'&&!caughtUp, folders: currentFolders, caughtUp,
       lastSuccessAt: new Date().toISOString(), lastError: null, lastPoll });
     if (tally.scanned) console.info("[SFP Mailforge IMAP] Read completed", lastPoll);
     return lastPoll;
   } catch {
     const lastPoll: PollResult = { ...tally, status: "error" };
-    await persist({ recoveryVersion: RECOVERY_VERSION, folders, lastSuccessAt: previous.lastSuccessAt,
+    await persist({ recoveryVersion: RECOVERY_VERSION,historyScope,fullRecovery:previous.fullRecovery, folders, lastSuccessAt: previous.lastSuccessAt,
       caughtUp: false, lastError: "MAILFORGE_IMAP_READ_FAILED", lastPoll });
     console.warn("[SFP Mailforge IMAP] Read failed. Sales sends require a successful poll.");
     return lastPoll;
