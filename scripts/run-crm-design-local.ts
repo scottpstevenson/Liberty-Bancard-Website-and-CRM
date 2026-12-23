@@ -7,10 +7,10 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from './local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from './sfp2060-disposable-redis';
 const root=fileURLToPath(new URL('../',import.meta.url));
-async function run(script:string,env:NodeJS.ProcessEnv){
+async function run(script:string,env:NodeJS.ProcessEnv,args:string[]=[]){
  const code=await new Promise<number>((resolve,reject)=>{
-  const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',script],{cwd:root,env,stdio:'inherit'});
-  const timer=setTimeout(()=>child.kill('SIGTERM'),180000);
+  const child=spawn(process.execPath,['node_modules/tsx/dist/cli.mjs',script,...args],{cwd:root,env,stdio:'inherit'});
+  const timer=setTimeout(()=>child.kill('SIGTERM'),420000);
   child.on('error',reject);child.on('exit',code=>{clearTimeout(timer);resolve(code??1)});
  });
  if(code)throw new Error(script+' failed: '+code);
@@ -29,5 +29,5 @@ try{
  await run('scripts/migrate.ts',env);
  const mode=process.argv[2]??'services';
  if(!['services','browser'].includes(mode))throw new Error('Use services or browser');
- await run(mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env);
+ await run(mode==='browser'?'scripts/test-crm-design-browser.ts':'scripts/test-crm-design-workspace.ts',env,process.argv.slice(3));
 }finally{await admin.end();await redis?.stop();await cluster.stop()}

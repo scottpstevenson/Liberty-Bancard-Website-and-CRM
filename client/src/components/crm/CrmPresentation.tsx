@@ -363,7 +363,7 @@ export function IntegrationStatus({ configured, enabled, executionState, lastSuc
   </section>;
 }
 
-export function CrmDetailDrawer({ open, onOpenChange, title, description, children, dirty = false, fullWidthMobile = false, footer, saving = false, presentation="drawer" }: {
+export function CrmDetailDrawer({ open, onOpenChange, title, description, children, dirty = false, footer, saving = false, presentation="drawer" }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -373,7 +373,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   saving?: boolean;
   presentation?: "drawer" | "workspace";
   footer?: ReactNode;
-  /** Opt in when a detail workflow needs the full phone viewport. */
+  /** Compatibility option: phone drawers now consistently fill the viewport. */
   fullWidthMobile?: boolean;
 }) {
   const mobile = useIsMobile();
@@ -385,7 +385,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   };
   return (
     <Sheet open={open} onOpenChange={requestOpenChange}>
-      <SheetContent aria-modal="true" style={presentation==="workspace" || (fullWidthMobile && mobile) ? { width: "100vw", maxWidth: "none" } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
+      <SheetContent aria-modal="true" style={presentation==="workspace" || mobile ? { width: "100vw", maxWidth: "none",...(mobile?{height:"100dvh",maxHeight:"100dvh"}:{}) } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
         <SheetHeader className="border-b p-4 pr-16 text-left">
           <SheetTitle>{title}</SheetTitle>
           {description && <SheetDescription>{description}</SheetDescription>}
