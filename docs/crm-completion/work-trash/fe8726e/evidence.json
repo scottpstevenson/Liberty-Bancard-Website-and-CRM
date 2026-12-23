@@ -1,0 +1,261 @@
+{
+  "sha": "fe8726e26a351b82a4cd1bb985f0547db942c9cd",
+  "base": "627cf7c",
+  "scope": "Actual Work screens and local Trash panel; migrated isolated database, real Passport/CSRF and object guards. Minimal CSS, no full App shell.",
+  "steps": [
+    {
+      "step": "task-local-trash-preview",
+      "url": "/dashboard/tasks-appointments?taskId=1",
+      "text": "TasksServiceRFIsWork Trash\nTasks\nTask filtersAll SourcesAllAny due dateAny ownerGenerate tasksNew Task\n\nSelected task #1\n\nKeep remote task and original deadline\n Clear selection\nPending\nNormal\nDue:\nDec 24, 2026, 2:50 PM EST\nOwner:\nstage3b-860220f9-2ac2-450d-b731-09052d00e158-agent@example.test\nOpen Contact #1\nRequest ownership review\n\nTask source: manual\n\nSource relationship review queue\nOperations handoff · Task #1\n\nThe task needs one recorded opportunity and matching contact before this handoff can be opened.\n\nNo website request is recorded for this task.\n\nDelete to Trash Start task Edit task\nArchived views\nOwnership reviews\nReview unassigned ownership\n\nTool capability observation unavailable; execution is disabled.\n\nShowing 1 of 1 loaded tasks. Times use America/New York business time (EST), not your device zone.\n\n\tTitle\tAssigned To\tDue Date\tPriority\tStatus\tRelated\tActions\n\t\nKeep remote task and original deadline\nOwner: stage3b-860220f9-2ac2-450d-b731-09052d00e158-agent@example.testDue: Dec 24, 2026, 2:50 PM ESTContact #1\n\tstage3b-860220f9-2ac2-450d-b731-09052d00e158-agent@example.test\t\nDec 24, 2026, 2:50 PM EST\n\t\nNormal\n\t\nPending\n\t\nContact #1\n\t\nStart taskDelete to Trash\nDelete local work to Trash\n\nTrash removes work from active lists. It keeps status, owner, deadlines and evidence for restoration. Close and Archive are separate actions. Remote records stay untouched. Nothing cascades.\n\n1 eligible · 0 blocked\n\nKeep remote task and original deadline #1: Ready\n\nLocal Trash only. Status, owner, deadlines, evidence and remote records are retained. No cascade. All selected rows must remain eligible.\n\nConfirm Delete to TrashReview againCloseClose"
+    },
+    {
+      "step": "task-retained-command-replay",
+      "url": "/dashboard/tasks-appointments?taskId=1",
+      "text": "TasksServiceRFIsWork Trash\nTasks\nTask filtersAll SourcesAllAny due dateAny ownerGenerate tasksNew Task\n\nTask #1 is missing or outside your access.\n\nNo other task is shown in its place.\n\n Clear selection\nArchived views\nOwnership reviews\nReview unassigned ownership\n\nTool capability observation unavailable; execution is disabled.\n\nShowing 0 of 0 loaded tasks. Times use America/New York business time (EST), not your device zone.\n\n\tTitle\tAssigned To\tDue Date\tPriority\tStatus\tRelated\tActions\n\n\nNo tasks yet\n\nNo tasks are assigned to you or visible to your role. Create one to start tracking work and deadlines.\n\n Create Task"
+    },
+    {
+      "step": "authorized-local-trash",
+      "url": "/local-work-trash",
+      "text": "TasksServiceRFIsWork Trash\nWork Trash\n\nDeleted tasks, cases and RFIs stay here until restored. Restore preserves their recorded status. Remote systems and Archive are separate.\n\nObject type \nAll work\nTasks\nService cases\nRFIs\nRefresh Trash\n\ntask #1 · Keep remote task and original deadline · Retained status: pending\n\nReview reversible local task deletion · 12/23/2026, 2:51:00 PM\n\nRestore\n\ntask #2 · Linked case blocker · Retained status: pending\n\nSynthetic local Trash acceptance · 12/23/2026, 2:50:58 PM\n\nRestore\n\ntask #3 · Legacy local bulk Trash · Retained status: pending\n\nDelete selected tasks to local Trash · 12/23/2026, 2:50:58 PM\n\nRestore\n\nticket #1 · Keep case evidence · Retained status: Closed\n\nSynthetic local Trash acceptance · 12/23/2026, 2:50:58 PM\n\nRestore\n\nrfi #1 · Keep RFI response · Retained status: Responded\n\nSynthetic local Trash acceptance · 12/23/2026, 2:50:58 PM\n\nRestore"
+    },
+    {
+      "step": "case-restored-without-reopening",
+      "url": "/local-work-trash",
+      "text": "TasksServiceRFIsWork Trash\nWork Trash\n\nDeleted tasks, cases and RFIs stay here until restored. Restore preserves their recorded status. Remote systems and Archive are separate.\n\nObject type \nAll work\nTasks\nService cases\nRFIs\nRefresh Trash\n\ntask #1 · Keep remote task and original deadline · Retained status: pending\n\nReview reversible local task deletion · 12/23/2026, 2:51:00 PM\n\nRestore\n\ntask #2 · Linked case blocker · Retained status: pending\n\nSynthetic local Trash acceptance · 12/23/2026, 2:50:58 PM\n\nRestore\n\ntask #3 · Legacy local bulk Trash · Retained status: pending\n\nDelete selected tasks to local Trash · 12/23/2026, 2:50:58 PM\n\nRestore\n\nrfi #1 · Keep RFI response · Retained status: Responded\n\nSynthetic local Trash acceptance · 12/23/2026, 2:50:58 PM\n\nRestore"
+    },
+    {
+      "step": "restored-case-native-detail",
+      "url": "/dashboard/support-hub?tab=tickets&id=1",
+      "text": "TasksServiceRFIsWork Trash\nSupport Tickets (1)\n Export current pageNew Ticket\nAll statusesAssigned to me\nPreviousPage 1 · 1 matching ticket · Sort applies to all matchesNext\nArchived viewsSave Filter\nService queue \nAll tickets\nUrgent\nSLA breached\nUnassigned\nWaiting on merchant\n\tID\tSubject\tCategory\tPriority\tStatus\tSLA Deadline\tComments\tAssigned To\tCreated\n\t#1\tKeep case evidence\nCustomer contact · Last merchant reply Not recorded\n\nNext action: Needs triage\n\nMerchant milestone Next action / escalate\nDelete to Trash\n\tOther\t\nNormal\n\tClosed\t\nN/A\n\t💬 1\tstage3b-860220f9-2ac2-450d-b731-09052d00e158-agent@example.test\t12/23/2026\nTicket #1\nSubject\nKeep case evidence\nDelete to Trash\nDescription\nSynthetic retained description\nCategory\nOther\nPriority\nNormal\nAI Classify & Suggest Response\nStatus\nClosed\nAssigned To\nCancelSave Changes\nConversation\n1\nS\nSyntheticDec 23, 2:50 PM\nInternal\n\nRetained internal case evidence\n\nQuick Replies\nExternal reply\nSend Reply\nClose"
+    },
+    {
+      "step": "rfi-delete-separate-from-close",
+      "url": "/dashboard/rfis",
+      "text": "TasksServiceRFIsWork Trash\nRequests for Information\n\nTrack and manage information requests across teams\n\nNew RFI\n0\nOpen\n0\nIn Progress\n0\nResponded\nFilter:\nAll (0)Open (0)In Progress (0)Waiting on Merchant (0)Responded (0)Closed (0)\n\nCounts describe returned authorized local RFI records; status filtering is local to that collection. No shared snapshot clock, period or native delivery receipt is supplied.\n\nNo RFIs Found\n\nCreate your first Request for Information to get started.\n\nCreate RFI"
+    }
+  ],
+  "guards": {
+    "localOnly": true,
+    "remoteTaskUnchanged": true,
+    "ownerDeadlineStatusPreserved": true,
+    "closedCaseNotReopened": true,
+    "rfiResponseRetained": true,
+    "linkedTaskBlocksCaseTrash": true,
+    "noCascade": true,
+    "staleBulkAtomic": true,
+    "privateTrashHidden": true,
+    "currentOwnershipRechecked": true,
+    "csrf": true,
+    "trashedEditAndChildWriteBlocked": true,
+    "defaultListsAndExactReadsExclude": true,
+    "oneCommittedReplay": true,
+    "providerCalls": 0
+  },
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/1",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/records/tasks/1/relationships",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/1/evidence",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/preview",
+      "method": "POST",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/confirm",
+      "method": "POST",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/confirm",
+      "method": "POST",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/1",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 404
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 200
+    },
+    {
+      "url": "/api/records/tasks/1/relationships",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 404
+    },
+    {
+      "url": "/api/operations/tasks/1/context",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 404
+    },
+    {
+      "url": "/api/tasks/1/evidence",
+      "method": "GET",
+      "documentId": "1FD1DEB1AC79D59B52F8C6DA2A337D0D",
+      "status": 404
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash",
+      "method": "GET",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/preview",
+      "method": "POST",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/confirm",
+      "method": "POST",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash",
+      "method": "GET",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash",
+      "method": "GET",
+      "documentId": "2244193FFF0918743F9F293F2A1BE058",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=ticket&archived=false",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tickets/queue?state=all&sla=all&view=all&owner=any&q=&status=&sorts=%5B%5D&page=1",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts?limit=500",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 501
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 501
+    },
+    {
+      "url": "/api/tickets/1",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 200
+    },
+    {
+      "url": "/api/tickets/1/comments",
+      "method": "GET",
+      "documentId": "E2FA968B7A470B9D44D51720255D8DD8",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "8C5690C40FD859F5AE4213777358559E",
+      "status": 200
+    },
+    {
+      "url": "/api/rfis",
+      "method": "GET",
+      "documentId": "8C5690C40FD859F5AE4213777358559E",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/preview",
+      "method": "POST",
+      "documentId": "8C5690C40FD859F5AE4213777358559E",
+      "status": 200
+    },
+    {
+      "url": "/api/work-trash/confirm",
+      "method": "POST",
+      "documentId": "8C5690C40FD859F5AE4213777358559E",
+      "status": 200
+    },
+    {
+      "url": "/api/rfis",
+      "method": "GET",
+      "documentId": "8C5690C40FD859F5AE4213777358559E",
+      "status": 200
+    }
+  ],
+  "exceptions": []
+}
