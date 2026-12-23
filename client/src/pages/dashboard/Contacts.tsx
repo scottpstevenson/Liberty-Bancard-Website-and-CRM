@@ -2,6 +2,9 @@ import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
+import {SavedContactsTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {sortSavedRows} from "@shared/saved-view-presentation";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { savedContactKeys } from "@shared/liberty-saved-view";
@@ -744,8 +747,9 @@ export default function Contacts() {
     }
     setIsDialogOpen(open);
   };
-  const filteredContacts = contacts;
-  const sortedContacts = contacts;
+  const savedContactLayout=useSavedViewLayout("contact");
+  const filteredContacts=sortSavedRows("contact",contacts??[],savedContactLayout);
+  const sortedContacts=filteredContacts;
 
   const summaryLoading = facetsLoading;
   const emailHealthSummary = facetsError || !facetsResult ? undefined : {
@@ -1821,7 +1825,7 @@ export default function Contacts() {
                     : "Select all"}
                 </span>
               </div>
-              <CrmDataTable
+              <SavedContactsTable
                 caption="Contacts in the current view" pinIdentity density="standard" className="crm-contact-record-table"
                 containerResponsive
                rows={sortedContacts ?? []}

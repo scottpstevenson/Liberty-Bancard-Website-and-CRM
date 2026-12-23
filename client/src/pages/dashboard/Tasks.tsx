@@ -1,3 +1,6 @@
+import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {sortSavedRows} from "@shared/saved-view-presentation";
 import {HandoffInbox} from "@/components/crm/RecordHandoffs";
 import {OwnershipQueue} from "@/components/work/OwnershipQueue";
 import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
@@ -441,7 +444,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     updateTaskMutation.mutate({ id: task.id, ...workCommands.edit(task, updates) });
   };
 
-  const filteredTasks = tasks?.filter((t) => {
+  const savedTaskLayout=useSavedViewLayout("task");
+  const unsortedTasks = tasks?.filter((t) => {
     if (filterStatus === "open" ? (t.status !== "pending" && t.status !== "in_progress") : (filterStatus !== "all" && t.status !== filterStatus)) return false;
     if (filterDue === "overdue" && !isOverdueTask(t, new Date())) return false;
     if (filterOwner === "mine" && !(workOwner(t) && (workOwner(t)===user?.email || workOwner(t)===user?.id))) return false;
@@ -449,6 +453,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (cohort.requestTasks !== "all" && !(requestCohortIds?.has(t.id))) return false;
     return true;
   }) || [];
+  const filteredTasks=sortSavedRows("task",unsortedTasks,savedTaskLayout);
   const requestCohortMissing = requestCohortIds ? [...requestCohortIds].filter((id) => !tasks?.some((t) => t.id === id)).length : 0;
   const unassignedSummary = summarizeUnassigned(tasks ?? [], t => isOverdueTask(t, new Date()));
   const canClaim = canClaimUnassignedWork(user?.role);
@@ -900,7 +905,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         Showing {filteredTasks.length} of {tasks?.length ?? 0} loaded tasks. {cohort.issues[0]?.reason} {businessZoneNote()}
       </p>
       <div className="crm-dense-worklist overflow-x-auto border rounded-md" data-testid="tasks-table">
-        <Table>
+        <SavedViewTable entity="task">
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
@@ -1085,7 +1090,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             );
             })}
           </TableBody>
-        </Table>
+        </SavedViewTable>
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {serverError} from '../utils/server-error';
 import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
 import {readCompanyDirectory,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
-import {readWorkspaceViews,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
+import {readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
 import {readIntakeAccountability,saveIntakeAccountability} from '../services/records-intake-accountability';
 import {searchRecordsStaff,readOwnershipQueue,requestOwnershipReview,readOwnershipReviews,decideOwnershipReview} from '../services/records-ownership-review';
 const id=(raw:unknown)=>z.coerce.number().pipe(localId).parse(raw);
@@ -45,6 +45,7 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   const b=z.object({expectedVersion:localId,archived:z.boolean(),commandId:z.string().uuid()}).strict().parse(r.body);
   return archiveCompanyIdentity(actor(r),id(r.params.id),b.expectedVersion,b.archived,b.commandId);
  }));
+ app.post('/api/records/views',isDashboardUser,wrap(r=>createWorkspaceView(actor(r),savedViewCreate.parse(r.body))));
  app.get('/api/records/views',isDashboardUser,wrap(r=>{
   const b=z.object({entityType:z.enum(['contact','task','deal','ticket']),archived:z.enum(['true','false']).optional()}).parse(r.query);
   return readWorkspaceViews(actor(r),b.entityType,b.archived==='true');

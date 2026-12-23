@@ -122,7 +122,7 @@ export function adminAreaForTab(tab: typeof adminTabs[number]): typeof adminArea
 }
 export const intakeViews = ["forms", "merchants", "applications", "introductions", "referrals"] as const;
 export const intakeViewLabels = {forms:"Form submissions", merchants:"Merchant applications", applications:"Agent & partner applications", introductions:"Partner introductions", referrals:"Merchant referrals"} as const;
-const intakeRouteKeys = ["merchantReferralPage", "tab", "status", "formPage", "formType", "formStatus", "ref", "intake", "days", "appStatus", "appPath", "appProfession", "appOwner", "appPage", "application", "introState", "introPage", "introduction"];
+const intakeRouteKeys = ["reviewKind", "reviewId", "sourceKind","merchantReferralPage", "tab", "status", "formPage", "formType", "formStatus", "ref", "intake", "days", "appStatus", "appPath", "appProfession", "appOwner", "appPage", "application", "introState", "introPage", "introduction"];
 
 export function retainedSelectionUrl<T extends string>(path:string,search:string,hash:string,key:string,
   allowed:readonly T[],value:T,legacyKey?:string,resetPaging=true) {
@@ -328,7 +328,9 @@ export function c4WorkspaceUrl<T extends string>(
  * source ID and a valid `from`) and the explicitly named selection keys survive; arbitrary or stale query state does
  * not. The caller pushes the result so Back/Forward restore the previous selection. */
 export function typedTabUrl(path: string, search: string, hash: string, selection: Record<string, string | null>): string {
-  const params = safeParams(search, safeContextKeys);
+  const drawerKeys=['reviewKind','reviewId','sourceKind','ref'];
+  const params = safeParams(search, [...safeContextKeys,...(path==='/dashboard/intake'?drawerKeys:[])]);
+  if(path==='/dashboard/intake'&&selection.ref!==undefined&&selection.ref!==new URLSearchParams(search).get('ref'))for(const key of ['reviewKind','reviewId','sourceKind'])params.delete(key);
   for (const [key, value] of Object.entries(selection)) if (value !== null) params.set(key, value);
   return destinationUrl(path, params, hash);
 }
@@ -807,4 +809,15 @@ export function contentWorkspaceUrl(path: string, search: string, hash: string, 
     if (value) params.set(key, value);
   }
   return destinationUrl(path, params, hash);
+}
+
+/** Full source identity is independent of queue paging and human short references. Invalid/conflicting links never select a fallback. */
+export function intakeDrawerSelection(search:string){
+ const p=new URLSearchParams(search),kinds=p.getAll('reviewKind'),ids=p.getAll('reviewId');
+ if(kinds.length!==1||ids.length!==1)return null;
+ const kind=kinds[0],id=ids[0];
+ if(!['forms','merchants','applications','introductions','referrals','merchant_referrals'].includes(kind))return null;
+ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+ if(['forms','applications','introductions'].includes(kind)?!uuid.test(id):!(/^[1-9]\d{0,9}$/.test(id)&&Number(id)<=2147483647))return null;
+ return {kind,id};
 }

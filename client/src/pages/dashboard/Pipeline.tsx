@@ -1,4 +1,7 @@
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {sortSavedRows,defaultSavedLayout} from "@shared/saved-view-presentation";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
@@ -1640,6 +1643,8 @@ function PipelineWorkspace() {
   // #450 — Kanban / list view toggle
   const [showBoardTools,setShowBoardTools]=useState(false);
   const [viewMode, setViewMode] = useState<"kanban" | "list">(()=>window.matchMedia("(max-width:767px)").matches?"list":"kanban");
+  const savedPipelineLayout=useSavedViewLayout("deal");
+  useEffect(()=>{if(savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
   // #450 — List sort
   const [listSortField, setListSortField] = useState<"stage" | "volume" | "updatedAt" | "owner">("updatedAt");
   const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30); // #1443 — period toggle for rep summary bar
@@ -2526,7 +2531,7 @@ function PipelineWorkspace() {
         return at - bt;
       });
     }
-    return filtered;
+    return sortSavedRows("deal",filtered,savedPipelineLayout,{name:deal=>getDealCardIdentity(deal,deal.contactId).primary});
   };
 
   // Closed and parked stages are counted but held back until asked for; an exactly selected deal keeps its own stage visible.
@@ -3142,24 +3147,25 @@ function PipelineWorkspace() {
       {/* #450 — Flat list view of deals */}
       {viewMode === "list" && (() => {
         const allVisibleDeals = (stagePin.stage ? [stagePin.stage] : displayStages).flatMap(s => getDealsByStage(s));
-        const sorted = [...allVisibleDeals].sort((a, b) => {
+        const legacySorted = [...allVisibleDeals].sort((a, b) => {
           if (listSortField === "volume") return ((b as any).totalVolume || 0) - ((a as any).totalVolume || 0);
           if (listSortField === "stage") return (a.stage || "").localeCompare(b.stage || "");
           if (listSortField === "owner") return ((a as any).owner || "").localeCompare((b as any).owner || "");
           return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
         });
+        const sorted=sortSavedRows("deal",legacySorted,savedPipelineLayout,{name:deal=>getDealCardIdentity(deal,deal.contactId).primary});
         return (
           <div className="space-y-2" data-testid="pipeline-list-view">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1">
-              <span>Sort</span>
+              <span>{savedPipelineLayout.sorts.length?"Saved-view order active — edit or reset it to use these controls":"Sort"}</span>
               {([["updatedAt","Recent"], ["stage","Stage"], ["volume","Volume"], ["owner","Owner"]] as const).map(([k, label]) => (
-                <button key={k} onClick={() => setListSortField(k as any)}
+                <button key={k} disabled={!!savedPipelineLayout.sorts.length} title={savedPipelineLayout.sorts.length?"Edit or reset the saved-view sort first":undefined} onClick={() => setListSortField(k as any)}
                   className={`px-2 py-0.5 rounded border ${listSortField === k ? "bg-secondary border-primary text-primary" : "border-border"}`}
                   data-testid={`sort-list-${k}`}
                 >{label}</button>
               ))}
             </div>
-            <CrmDataTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
+            <SavedDealsTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
               className="crm-pipeline-record-table" testId="pipeline-deals" onRowClick={openDealDetail}
               columns={[
                 {id:"name",label:"Deal",render:deal=><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"

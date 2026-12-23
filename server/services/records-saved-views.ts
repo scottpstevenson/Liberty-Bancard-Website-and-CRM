@@ -1,10 +1,18 @@
 import {sql} from 'drizzle-orm';
 import {z} from 'zod';
 import {savedView} from '../../shared/liberty-saved-view';
-import {viewLayout} from '../../shared/crm-records-contracts';
+import {viewLayout,normalizeViewLayout} from '../../shared/crm-records-contracts';
 import {db} from '../db';
 import {recordsActor,recordsCommand,recordRows} from './records-command';
 import {WorkCommandError,type WorkActor} from './work-item-command';
+export const savedViewCreate=z.object({name:z.string().trim().min(1).max(90),entityType:z.enum(['contact','task','deal','ticket']),filters:z.record(z.string(),z.unknown()),layout:viewLayout,commandId:z.string().uuid()}).strict();
+/** Filters and presentation are one atomic, replay-safe personal view creation. */
+export async function createWorkspaceView(actor:WorkActor,input:z.infer<typeof savedViewCreate>){
+ savedView.parse(input);
+ if(normalizeViewLayout(input.entityType,input.layout).needsReview)throw new WorkCommandError('Choose supported columns, sorting and presentation for this workspace.',400);
+ return recordsCommand(actor,input.commandId,'saved_view_create',input,async tx=>recordRows(await tx.execute(sql`INSERT INTO saved_filters(user_id,name,entity_type,filters,layout)
+  VALUES(${actor.id},${input.name},${input.entityType},${JSON.stringify(input.filters)}::jsonb,${JSON.stringify(input.layout)}::jsonb) RETURNING id,version`))[0]);
+}
 export const savedViewEdit=z.object({commandId:z.string().uuid(),expectedVersion:z.number().int().positive(),name:z.string().trim().min(1).max(90).optional(),
  pinned:z.boolean().optional(),layout:viewLayout.optional(),archived:z.boolean().optional(),filters:z.record(z.string(),z.unknown()).optional()}).strict();
 export async function readWorkspaceViews(actor:WorkActor,entityType:string,archived=false){
@@ -21,6 +29,7 @@ export async function editWorkspaceView(actor:WorkActor,id:number,input:z.infer<
   const row=recordRows(await tx.execute(sql`SELECT * FROM saved_filters WHERE id=${id} AND user_id=${actor.id} FOR UPDATE`))[0];
   if(!row)throw new WorkCommandError('Saved view unavailable',404);
   if(row.version!==input.expectedVersion)throw new WorkCommandError('Saved view changed. Reload before saving.',409);
+  if(input.layout&&normalizeViewLayout(row.entity_type,input.layout).needsReview)throw new WorkCommandError('Choose supported columns, sorting and presentation for this workspace.',400);
   if(input.filters)savedView.parse({entityType:row.entity_type,filters:input.filters});
   return recordRows(await tx.execute(sql`UPDATE saved_filters SET name=${input.name??row.name},pinned=${input.pinned??row.pinned},
    filters=${JSON.stringify(input.filters??row.filters)}::jsonb,layout=${JSON.stringify(input.layout??row.layout)}::jsonb,

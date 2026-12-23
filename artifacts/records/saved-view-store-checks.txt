@@ -1,0 +1,3 @@
+PASS isolated schema and 0412–0419 applied twice
+PASS 12 focused saved-view store checks; no provider calls
+Synthetic fixture and logs retained at /tmp/lb-records-q2u1_lgy
