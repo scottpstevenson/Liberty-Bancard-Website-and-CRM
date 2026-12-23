@@ -1,3 +1,4 @@
+import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
@@ -882,7 +883,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         onShowUnassigned={() => { setCohort("all", "all", "unassigned"); setSelectedTaskIds(new Set()); setSelectAll(false); }}
         onShowAll={() => { setCohort(filterStatus, filterDue, "all"); setSelectedTaskIds(new Set()); setSelectAll(false); }}
       />
-      <p role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason">{aiCapability.reason}</p>
+      <div role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason"><p>{aiCapability.blocked?"AI task suggestions are unavailable. Your task list is still available.":"AI suggestions are available."}</p>{aiCapability.blocked&&<TechnicalDetails text={aiCapability.reason} testId="task-ai-details"/>}</div>
       {cohort.requestTasks !== "all" && (
         <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="work-request-cohort">
           <Badge variant="secondary" data-testid="work-request-cohort-label">{requestCohortLabel}</Badge>

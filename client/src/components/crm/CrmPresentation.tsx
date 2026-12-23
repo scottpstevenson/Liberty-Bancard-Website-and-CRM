@@ -1,4 +1,4 @@
-import { useEffect,useId, type ReactNode, type HTMLAttributes } from "react";
+import { useEffect,useId,useRef, type ReactNode, type HTMLAttributes } from "react";
 import { Link } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -179,8 +179,10 @@ export function CrmAreaNav({ entries, current, className,label="CRM areas" }: {
   className?: string;
   label?:string;
 }) {
+  const rail=useRef<HTMLElement>(null);
+  useEffect(()=>{const node=rail.current,selected=node?.querySelector<HTMLElement>('[aria-current="page"]');if(node&&selected&&node.scrollWidth>node.clientWidth)node.scrollLeft=Math.max(0,selected.offsetLeft-node.clientWidth/2+selected.offsetWidth/2)},[current]);
   return (
-    <nav aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
+    <nav ref={rail} aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (
         <Link key={entry.href} href={entry.href} aria-current={current === entry.href ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-4 text-sm", current === entry.href ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>
