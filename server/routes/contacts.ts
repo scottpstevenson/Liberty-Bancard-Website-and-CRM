@@ -34,7 +34,7 @@ import { ingestBusinessFromContact } from "../services/sdr/dedupe";
 import { isGhlConfigured } from "../services/ghl";
 import { normalizeGhlId } from "../utils/normalize";
 import { syncContactToGhl } from "../services/ghl-sync";
-import { writeContact, updateContactLocalFirst, stripProvenanceFields } from "../services/contact-writer";
+import { writeContact, updateContactLocalFirst, stripProvenanceFields, ContactWriteConflictError } from "../services/contact-writer";
 import { assignNextRep } from "./toolkit";
 import { parse } from "csv-parse/sync";
 import path from "path";
@@ -1078,12 +1078,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Not found" });
       // Agent-scope ownership guard: mirrors the write-path guard on PUT /contacts/:id.
-      // Only fires when assigned_to is explicitly set to a different rep — unassigned
-      // contacts remain readable by all agents (common state for in-flight leads).
+      // Unassigned contacts are management-only; exact ownership is required.
       const _getRole = (req.user as any)?.role;
       const _getEmail = (req.user as any)?.email;
       const _assignedTo = (contact as any).assignedTo as string | null | undefined;
-      if (_getRole === "agent" && _assignedTo && _assignedTo !== _getEmail) {
+      if (_getRole === "agent" && (!_assignedTo || _assignedTo.trim().toLowerCase() !== _getEmail?.trim().toLowerCase())) {
         return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_CONTACT" });
       }
       res.json(contact);
@@ -1094,7 +1093,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
 
   app.put("/api/contacts/:id", isDashboardUser, async (req, res) => {
     try {
-      const contactId = Number(req.params.id);
+      const contactId = z.coerce.number().int().positive().parse(req.params.id);
+      const expectedVersion=z.number().int().positive().parse(req.body?.expectedVersion);
       const existing = await storage.getContact(contactId);
       if (!existing) return res.status(404).json({ message: "Not found" });
 
@@ -1102,8 +1102,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const _putRole = (req.user as any)?.role;
       const _putEmail = (req.user as any)?.email;
       const _assignedTo = (existing as any).assignedTo as string | null | undefined;
-      if (_putRole === "agent" && _assignedTo && _assignedTo !== _putEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_CONTACT" });
+      if (_putRole === "agent" && (!_assignedTo || _assignedTo.trim().toLowerCase() !== _putEmail?.trim().toLowerCase())) {
+        return res.status(404).json({message:"Contact unavailable"});
       }
 
       const contactDateSchema = z.object({
@@ -1126,6 +1126,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // assignedTo is a privileged field — only the role-guarded PATCH /assign endpoint
       // may write it. Strip it here so agents/reps cannot bypass the guard via PUT.
       delete (strippedBody as any).assignedTo;
+      delete (strippedBody as any).expectedVersion;
+      delete (strippedBody as any).editVersion;
       // lifecycleState and lifecycleStateUpdatedAt are managed exclusively by
       // LifecycleService. Strip them here so no client can bypass the transition
       // guard, validation, or history insertion via this generic update path.
@@ -1148,7 +1150,17 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           ? false : !!(strippedBody as any).vertical;
       }
       const body = strippedBody;
-      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null });
+      const {pinActor}=await import('../services/company-authority');
+      const {WorkCommandError}=await import('../services/work-item-command');
+      let principal:Awaited<ReturnType<typeof pinActor>>;
+      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null },{
+        field:'editVersion',expectedValue:expectedVersion,
+        beforeLockCheck:async tx=>{principal=await pinActor(tx,bindWorkActor(req.user));},
+        authorityCheck:async(_tx,before)=>{
+          if(before.archivedAt || principal.role==='agent'&&(!before.assignedTo||before.assignedTo.trim().toLowerCase()!==principal.email?.trim().toLowerCase()))throw new WorkCommandError('Contact unavailable',404);
+          return true;
+        },
+      });
       if (!updated) return res.status(404).json({ message: "Not found" });
 
       // ── Lifecycle side-effect: status change may indicate lifecycle advance ──
@@ -1246,6 +1258,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const statusCode = updated._ghlSyncFailed ? 202 : 200;
       res.status(statusCode).json(updated);
     } catch (err: any) {
+      if(err instanceof ContactWriteConflictError)return res.status(409).json({message:"This contact changed. Reload it and review your edits before saving again.",code:"CONTACT_EDIT_CONFLICT"});
+      if(err?.status===404)return res.status(404).json({message:"Contact unavailable"});
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       if (err instanceof DateValidationError) return res.status(400).json({ message: err.message, field: err.field });
       if (isUniqueEmailViolation(err)) {

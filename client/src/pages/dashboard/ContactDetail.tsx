@@ -1344,6 +1344,7 @@ function ContactDetailRecord() {
   const noteIntents=useRetainedLocalIntent();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const [isEditing, setIsEditing] = useState(false);
+  const [editExpectedVersion,setEditExpectedVersion]=useState<number>();
 
   const { data: agentsList } = useQuery<Agent[]>({
     queryKey: ["/api/agents"],
@@ -1855,6 +1856,7 @@ function ContactDetailRecord() {
       setEditDealId(null);
       setEditDealFields({ name: "", offerPath: "" });
     }
+    setEditExpectedVersion(contact.editVersion);
     setIsEditing(true);
   };
 
@@ -1864,15 +1866,21 @@ function ContactDetailRecord() {
   };
 
   const saveEdit = async () => {
+    const completed:string[]=[];
     try {
       // assignedTo routes through the validated PATCH /assign endpoint.
       // All other fields go through the generic PUT.
-      // Assignment is done FIRST — if the user lacks permission it fails before
-      // any other fields are persisted, avoiding a partial-save state.
+      // The profile version is checked first. Later failures report the exact
+      // committed steps; reload before retrying a partially saved draft.
       const { assignedTo: newAssignedTo, ...otherFields } = editFields;
       const originalAssignedTo = (contact as any).assignedTo ?? null;
       const canAssign = user?.role === "admin" || user?.role === "manager";
 
+      // #1443 — Merge supportedVerticals back into tags as "vertical:X" prefixed entries
+      const currentTags = (contact.tags ?? []).filter((t: string) => !t.startsWith("vertical:"));
+      const newTags = [...currentTags, ...editSupportedVerticals.map(v => `vertical:${v}`)];
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:editExpectedVersion!, ...otherFields, tags: newTags });
+      completed.push("contact fields");
       if (canAssign && newAssignedTo !== originalAssignedTo) {
         const csrfToken = await getCsrfToken();
         const assignRes = await fetch(`/api/contacts/${contactId}/assign`, {
@@ -1888,12 +1896,9 @@ function ContactDetailRecord() {
           const err = await assignRes.json().catch(() => ({}));
           throw new Error(err.message || "Failed to assign contact");
         }
+        completed.push("owner assignment");
       }
 
-      // #1443 — Merge supportedVerticals back into tags as "vertical:X" prefixed entries
-      const currentTags = (contact.tags ?? []).filter((t: string) => !t.startsWith("vertical:"));
-      const newTags = [...currentTags, ...editSupportedVerticals.map(v => `vertical:${v}`)];
-      await updateContact.mutateAsync({ id: contactId, ...otherFields, tags: newTags });
 
       // Save deal name + offerPath if a deal was selected for editing.
       // A failure here is surfaced to the user — we must not exit edit mode or toast success
@@ -1914,7 +1919,7 @@ function ContactDetailRecord() {
       finishEdit();
       toast({ title: "Contact updated" });
     } catch (err: any) {
-      toast({ title: "Failed to update contact", description: err?.message, variant: "destructive" });
+      toast({ title: "Failed to update contact", description:completed.length?`Saved ${completed.join(" and ")}. Remaining changes were not confirmed. Reload and review before retrying. ${err?.message??""}`:err?.message, variant: "destructive" });
     }
   };
 
@@ -1924,7 +1929,7 @@ function ContactDetailRecord() {
     const currentTags = contact.tags ?? [];
     if (currentTags.includes(tag)) { setTagInput(""); return; }
     try {
-      await updateContact.mutateAsync({ id: contactId, tags: [...currentTags, tag] });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: [...currentTags, tag] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
       setTagInput("");
     } catch {
@@ -1935,7 +1940,7 @@ function ContactDetailRecord() {
   const removeTag = async (tag: string) => {
     const currentTags = contact.tags ?? [];
     try {
-      await updateContact.mutateAsync({ id: contactId, tags: currentTags.filter(t => t !== tag) });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: currentTags.filter(t => t !== tag) });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
     } catch {
       toast({ title: "Failed to remove tag", variant: "destructive" });

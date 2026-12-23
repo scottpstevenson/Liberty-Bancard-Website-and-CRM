@@ -111,7 +111,7 @@ export function LocationsTab({ contact }: LocationsTabProps) {
   const markParentMutation = useMutation({
     mutationFn: async (isParent: boolean) => {
       const res = await apiRequest("PUT", `/api/contacts/${contact.id}`, {
-        isParentAccount: isParent,
+        isParentAccount: isParent,expectedVersion:contact.editVersion,
       });
       return res.json();
     },

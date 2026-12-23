@@ -114,7 +114,8 @@ export interface ContactWriterHookPolicy {
   suppressProviderProjection: true;
   /** Optional caller-owned database authority check, evaluated inside the
    * contact/source-event transaction immediately before any mutation. */
-  authorityCheck?: (tx: any) => Promise<boolean>;
+  beforeLockCheck?: (tx:any) => Promise<void>;
+    authorityCheck?: (tx: any, before:Contact) => Promise<boolean>;
 }
 
 export interface ActorCtx {
@@ -565,7 +566,8 @@ export async function updateContactLocalFirst(
     field: keyof Contact;
     expectedValue: unknown;
     expectedEmailGeneration?: number;
-    authorityCheck?: (tx: any) => Promise<boolean>;
+    beforeLockCheck?: (tx:any) => Promise<void>;
+    authorityCheck?: (tx: any, before:Contact) => Promise<boolean>;
   },
   hookPolicy?: ContactWriterHookPolicy,
   transaction?: any,
@@ -584,6 +586,7 @@ export async function updateContactLocalFirst(
   const changedKeys = Object.keys(safeUpdates) as Array<keyof typeof safeUpdates>;
   const hasReadinessChange = changedKeys.some(k => READINESS_DEPENDENT_FIELDS.includes(k as any));
   const updateInsideTransaction = async (tx: any) => {
+    await compareAndSet?.beforeLockCheck?.(tx);
     // Mailbox lock protocol: any email change takes the per-mailbox advisory lock (address being left and address
     // being taken, sorted) BEFORE the contact row lock, the same order as writeContact, storage.updateContact and
     // Data Health apply. The current address is read without a lock first; if it changed while we waited, the new
@@ -601,7 +604,7 @@ export async function updateContactLocalFirst(
       await lockContactMailboxes(tx, [before.email]);
     }
     if (compareAndSet) {
-      if (compareAndSet.authorityCheck && !(await compareAndSet.authorityCheck(tx))) {
+      if (compareAndSet.authorityCheck && !(await compareAndSet.authorityCheck(tx,before))) {
         throw new ContactWriteConflictError();
       }
       const actual = (before as any)[compareAndSet.field];

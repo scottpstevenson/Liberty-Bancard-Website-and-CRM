@@ -345,6 +345,7 @@ function DealQuickEditSheet({
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [contactId, setContactId] = useState<number | null>(null);
+  const [contactEditVersion,setContactEditVersion]=useState<number>();
 
   // Reset edits on the exact protected context; no prior entity placeholders.
   useEffect(() => {
@@ -362,6 +363,7 @@ function DealQuickEditSheet({
         const c=contactRead.data;
         if(!open || contactRead.isError || !c || c.id!==deal?.contactId || hydratedContext.current===contextKey)return;
         hydratedContext.current=contextKey;
+        setContactEditVersion(c.editVersion);
         setContactFields({
           firstName: c.firstName ?? "",
           lastName: c.lastName ?? "",
@@ -419,6 +421,7 @@ function DealQuickEditSheet({
       // Nullable columns: send null to explicitly clear.
       if (contactId) {
         const contactPayload: Record<string, unknown> = {
+          expectedVersion:contactEditVersion,
           // NOT NULL — only update when non-empty (validation guarantees this for email/phone)
           firstName: contactFields.firstName.trim() || undefined,
           lastName: contactFields.lastName.trim() || undefined,

@@ -263,6 +263,7 @@ function MobileContactRecord() {
   const [selectedOutcome, setSelectedOutcome] = useState("");
   const [callNotes, setCallNotes] = useState("");
   const [editing, setEditing] = useState(false);
+  const [editExpectedVersion,setEditExpectedVersion]=useState<number>();
   const [editForm, setEditForm] = useState<Record<string, string>>({});
 
   const contactId = Number(params.id);
@@ -317,7 +318,7 @@ function MobileContactRecord() {
 
   const updateMutation = useMutation({
     mutationFn: async (data: Record<string, string>) => {
-      const res = await apiRequest("PUT", `/api/contacts/${contactId}`, data);
+      const res = await apiRequest("PUT", `/api/contacts/${contactId}`, {...data,expectedVersion:editExpectedVersion});
       if (!res.ok) throw new Error("Update failed");
       return res.json();
     },
@@ -346,6 +347,7 @@ function MobileContactRecord() {
   });
 
   function startEdit() {
+    setEditExpectedVersion(contact?.editVersion);
     setEditForm({
       firstName: contact?.firstName || "",
       lastName: contact?.lastName || "",

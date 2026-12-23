@@ -1,0 +1,13 @@
+# PR17 records corrections
+
+Base: 3300ba6. This worker owns the assigned records corrections only. Migration registration, combined TypeScript/build/CI, final review and the draft PR remain coordinator-owned. No production/provider operations or permanent-delete work are included.
+
+## 6 — Contact update contract
+
+Confirmed versionless PUT and agent access to unassigned contacts. Added migration 0447: database-maintained contact `edit_version`, incremented on every update, including other writers. Generic PUT requires `expectedVersion`; the existing contact writer pins the current actor, locks the contact, checks ownership/current version and commits through its existing audit/projection path. Missing version returns 400; stale version returns 409; unassigned/former-owner edits return 404. Assignment, consent, provenance and lifecycle remain governed separately.
+
+Updated the shared API type, update hook, ContactDetail and Contacts quick/bulk actions, Pipeline editor, Locations tab and mobile editor. Open editors retain the version of their displayed draft. The old bulk lifecycle caller was sending an ignored generic field while claiming success; it now calls the dedicated lifecycle override route. ContactDetail reports completed profile/assignment steps explicitly if a later step fails and asks for reload/review before retry; it does not claim atomic multi-object save.
+
+Behavioral regression: `tsx scripts/qa/run-pr17-records.ts` creates its own disposable database/Redis namespace with providers blocked. Before: missing-version assertion failed (200 instead of 400). After: eight actual HTTP/PostgreSQL assertions passed, including concurrent same-version writes (one 200, one 409), winner preservation and former-owner refusal. Twelve changed modules transpiled without syntax diagnostics; this is not centralized semantic TypeScript or full CI. Logs remain disposable and untracked.
+
+Status: implemented and focused checks passed. Full shared-editor consolidation and field history are tracked under the later assigned Records findings; centralized checks remain pending.

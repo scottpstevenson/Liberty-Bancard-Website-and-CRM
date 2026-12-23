@@ -71,6 +71,7 @@ export type ImportExecution = typeof importExecutions.$inferSelect;
 export type InsertImportExecution = typeof importExecutions.$inferInsert;
 
 export const contacts = pgTable("contacts", {
+  editVersion: integer("edit_version").notNull().default(1),
   id: serial("id").primaryKey(),
   lifecycleVersion:integer("lifecycle_version").notNull().default(1),
   firstName: text("first_name").notNull(),
@@ -262,6 +263,7 @@ export const contacts = pgTable("contacts", {
 ]);
 
 export const insertContactSchema = createInsertSchema(contacts).omit({
+  editVersion: true,
   id: true,
   // BT-06: classification is authority-managed and never client supplied.
   recordClass: true,
