@@ -1,3 +1,4 @@
+import {workflowRecoveryGuidance} from '../../../shared/workflow-recovery-guidance';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { workflowRuntime } from './contracts';
@@ -32,9 +33,10 @@ export async function readWorkflowObservations(){
       lastRunAt:row.last_run_at ? new Date(row.last_run_at).toISOString():null,
       lastSuccessAt:row.last_success_at ? new Date(row.last_success_at).toISOString():null,
       lastOutcome:problems?'blocked':row.status,credentials:localOnly?'valid':'unobserved',heartbeatAt:row.heartbeat_at},Date.now(),15*60*1000),
-      configured:row.retired_at?'Paused':!actions.length?'Draft':row.enabled?'Published':'Paused',
+      configured:row.retired_at?'Retired':!actions.length?'Draft':row.enabled?'Published':'Paused',
       heartbeatAt:row.heartbeat_at??null,heartbeatSource:'sla-worker.checkWaitingWorkflows',credentials,
       credentialSource:localOnly?'Definition contains only local task/audit actions':'No current provider credential verification is recorded',
+      blockedSteps:workflowRecoveryGuidance(row.log),
       reason:problems?'A recorded action needs review.':localOnly?'Local actions require no provider credentials.':'Provider credentials remain unobserved.',owner:row.owner}];
   }));
 }

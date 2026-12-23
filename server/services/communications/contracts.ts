@@ -83,9 +83,9 @@ export function messagePopulation(facts: AttemptFact[], from: string, until: str
 }
 export function workflowRuntime(input: {enabled:boolean; retired:boolean; lastRunAt:string|null; lastSuccessAt:string|null;
   lastOutcome:string|null; credentials:'valid'|'expired'|'unobserved'; heartbeatAt:string|null}, now:number, maxLagMs:number) {
-  const configured=input.retired ? 'Paused' : input.enabled ? 'Published' : 'Paused';
+  const configured=input.retired ? 'Retired' : input.enabled ? 'Published' : 'Paused';
   const observed=input.heartbeatAt ? Date.parse(input.heartbeatAt) : NaN;
-  const runtime=input.credentials==='expired' || ['failed','blocked'].includes(input.lastOutcome ?? '') ? 'Failed' :
+  const runtime=input.retired ? 'Stopped' : input.credentials==='expired' || ['failed','blocked'].includes(input.lastOutcome ?? '') ? 'Failed' :
     input.credentials==='unobserved' || !Number.isFinite(observed) ? 'Unknown' : now-observed>maxLagMs ? 'Stale' : 'Healthy';
   return {configured,runtime,lastSuccessAt:input.lastSuccessAt,lastRunAt:input.lastRunAt};
 }
