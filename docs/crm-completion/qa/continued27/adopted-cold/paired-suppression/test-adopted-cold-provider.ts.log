@@ -1,0 +1,31 @@
+[Adopted cold real-worker fake-provider probe] disposable Redis namespace confirmed: ci_sfp2060_b81e3622ae7f50587ead1d8ac3d1471c_
+[Adopted cold real-worker fake-provider probe] disposable database confirmed: test_crm_qa_e16b54b5f16a4647917fd6745b859001
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_b81e3622ae7f50587ead1d8ac3d1471c_http_fixture_05ba6f0754f943c0853a1457cc17a173_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_e16b54b5f16a4647917fd6745b859001
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:93466) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: 'a6957af6-fc3a-4555-af53-c4f239dcce05',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+[Readiness] Failed to enqueue recalculation for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[LeadScoringTrigger] Queue unavailable — deferred scoring for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[ContactWriter] Lead scoring enqueued for contact 1: deferred
+[Readiness] Failed to enqueue recalculation for contact 2: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[LeadScoringTrigger] Queue unavailable — deferred scoring for contact 2: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[ContactWriter] Lead scoring enqueued for contact 2: deferred
+[OutboundControlService] Seeded control row: state=paused epoch=1
+[Coordinator] Global-outbound holds transitioned to release_pending for 19 keys
+[Coordinator] Staged release approved: 1 release_pending holds cleared by stage3b-cedfd86d-9b8a-4be3-8cfe-54acd8633e92-admin
+[SequenceWorker] EXPLAIN due-work query: Index Scan ✓
+Index Scan using seq_enrollments_status_next_action_idx on sequence_enrollments  (cost=0.14..8.19 rows=1 width=4)
+  Index Cond: ((next_action_at IS NOT NULL) AND (next_action_at <= now()))
+[SMTP] Email sent to fd2*** from sales@meetlibertybancard.com — messageId: <lbw.7af7fd460403dd93e5a044347902e8c0@libertybancard.com>
+{"event":"sequence_worker_run_complete","duration_ms":174,"enrollments_processed":2,"enrollments_due_total":0,"errors":0,"ran_at":"2026-12-23T19:25:19.885Z"}
+PASS paired suppression: blocked recipient has zero attempts and a recorded DNC reason; the second qualified released recipient is accepted once.

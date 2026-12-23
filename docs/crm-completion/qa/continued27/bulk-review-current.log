@@ -1,0 +1,36 @@
+PASS isolated schema and 0412–0419 applied twice
+PASS Frozen filter stores exact authorized matching IDs
+PASS Lost freeze response replays exact selection
+PASS Per-record apply reports one committed and one stale failed row
+PASS Late filter match is never added to frozen selection
+PASS Lost apply response replays exact attempt receipt
+PASS Failed-only preview excludes completed row
+PASS Retry disclosure names the excluded completed ID
+{"event":"db:transaction_query","connectionId":"d8aa6e3d-760a-4d3b-94a0-2805869a4fff","backendId":93615,"backendIdSource":"protocol","protocolBackendId":93615,"checkoutId":"5b6d463d-169c-477b-bd0f-b00358399c61","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"99d040b39d410de1","queryKind":"query","executionMs":0.7863330000000133,"sqlState":"P0001","transactionOpen":true,"failure":{"causes":[{"sqlState":"P0001","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":0,"waiting":0},"ts":"2026-12-23T19:25:32.991Z"}
+PASS Authority failure is retained as an individual failed row
+PASS Fresh review retries only remaining failed row through original command identity
+PASS Failed-only retry preserves newer edits to the already completed row
+PASS Failed row receives intended reviewed metadata
+PASS Completed row audit is never duplicated by retry
+PASS Reload reconciles actual durable row receipts after later failed-only retry
+PASS Another manager cannot read a private frozen plan
+PASS Private rep cannot invoke management bulk authority
+PASS Unsupported contact pipeline filter is rejected explicitly
+PASS Shared impact transfers contact through current bulk Assign authority
+PASS Contact handoff never silently transfers linked deal ownership
+PASS Work handoff preview respects linked opportunity ownership blocker
+PASS Frozen opportunity filter supports explicit owner handoff
+PASS Frozen deal handoff uses current sales owner authority
+PASS Shared impact work handoff uses fenced work command once linked owners agree
+PASS Work handoff advances existing fence and stores eligible staff identity
+PASS Shared unlink preview names exact recorded company and association
+PASS Shared impact unlinks through existing company membership authority
+PASS Association unlink retains contact target exactly
+PASS Association unlink retains company target exactly
+PASS Unlink retains the other contact relationship
+PASS Concurrent attempts reconcile the same successful row receipt
+PASS Concurrent attempts commit and audit a frozen row exactly once
+PASS Changed account version cannot reuse retained plan
+PASS No provider calls
+PASS 32 frozen bulk/handoff/unlink checks
+Synthetic fixture and logs retained at /tmp/lb-records-ougil2if

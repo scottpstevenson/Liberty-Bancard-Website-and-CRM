@@ -3,10 +3,8 @@
 [DB Migrate] Completed fresh 0109 snapshot with 0076_outbound_launch_foundation.
 [DB Migrate] Completed fresh 0109_fearless_starhawk with 0106_deferred_ghl_enrollments.
 [DB Migrate] Baselined 109 pre-existing migration(s) — only new migrations will be applied.
-{"event":"db:long_checkout","connectionId":"c69b1bad-c874-417e-a3cb-c81a57106224","backendId":92082,"backendIdSource":"protocol","protocolBackendId":92082,"checkoutId":"d79472b1-f936-45fa-bc2b-36e8666bd7c6","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":21.714500000000044,"checkoutDurationMs":4964.345625,"transactionOpen":false,"inFlight":0,"idleMs":4960.0895,"lastQuery":{"queryHash":"8f3fba2c7b3ac173","queryKind":"advisory_lock","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:20:56.534Z"}
 [DB Migrate] All Drizzle journal migrations up to date.
 [DB Migrate] Phase 3 preconditions verified (0 conflicts, 0 legacy rows). Applying 0054_sla_task_stalling_unique_index...
 [DB Migrate] Phase 3 index 'tasks_sla_stalling_active_unique' applied successfully. SLA worker will use conflict-safe ON CONFLICT path.
 [DB Migrate] Test schema complete; optional Knowledge content/embedding bootstrap not invoked.
 [migrate] Done.
-{"event":"db:connection_release","connectionId":"c69b1bad-c874-417e-a3cb-c81a57106224","backendId":92082,"backendIdSource":"protocol","protocolBackendId":92082,"checkoutId":"d79472b1-f936-45fa-bc2b-36e8666bd7c6","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":21.714500000000044,"executionMs":5.159540999999081,"checkoutDurationMs":9423.491624999999,"transactionOpen":false,"sqlState":null,"lastQuery":{"queryHash":"511a43a78b68d9fa","queryKind":"advisory_lock","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:21:00.993Z"}
