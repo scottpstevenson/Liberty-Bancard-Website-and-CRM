@@ -11,7 +11,8 @@ const critical=process.argv.includes('--critical');
 const journeys=process.argv.includes('--journeys');
 const recovery=process.argv.includes('--recovery');
 const designTail=process.argv.includes('--design-tail');
-const output='docs/crm-completion/qa'+(designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
+const canonical=process.argv.includes('--canonical-release');
+const output='docs/crm-completion/qa'+(canonical?'/continued27/canonical':designTail?'/continued27/design-tail':recovery?'/continued27/recovery':journeys?'/continued27':critical?(process.argv.includes('--delta')?'/final-delta/critical':'/critical'):'');
 mkdirSync(output,{recursive:true});
 const run=async(script:string,env:NodeJS.ProcessEnv)=>{
   const log:string[]=[];
@@ -46,6 +47,6 @@ try{
   if(journeys&&process.argv.includes('--browser'))env.CRM_QA_JOURNEY_BROWSER='1';
   if(journeys&&process.argv.includes('--sales-browser'))Object.assign(env,{CRM_QA_JOURNEY_BROWSER:'1',CRM_QA_BROWSER_DEPARTMENT:'Sales'});
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
-  const code=await run(designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
+  const code=await run(canonical?'scripts/certification/test-canonical-release-authority.ts':designTail?'scripts/qa/test-crm-design-tail.ts':recovery?'scripts/qa/test-communications-followup.ts':journeys?'scripts/qa/test-crm-department-journeys.ts':critical?'scripts/qa/test-crm-critical-scenarios.ts':'scripts/qa/test-crm-independent.ts',env);
   process.exitCode=code;
 }finally{await admin.end();await redis?.stop();await cluster.stop();}

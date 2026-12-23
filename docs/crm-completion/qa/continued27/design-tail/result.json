@@ -1,5 +1,5 @@
 {
-  "sha": "5e2c27d3709eac9bcc83c7c40a099ed3456996dd",
+  "sha": "be687e215bb5c35197292849a9747155e439c607",
   "evidence": [
     {
       "id": "LB-UX-46",
@@ -18,281 +18,349 @@
       "id": "LB-UX-06",
       "probe": "cold-leads-delayed-22s",
       "observation": {
-        "hasTimeout": false,
+        "hasTimeout": true,
         "total": "0",
         "pending": false,
-        "text": "Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nMarketing\nMarketing\n/\nCampaigns\n/\nRe-engagement\n⌘K\n+ New\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nGHL is not connected. Messages and activity may be incomplete.\nGHL Settings\nCampaigns\nManage\nAudience\nDelivery\nResults\nRe-engagement\nCold Lead Re-engagement\n\nSourced contacts with no activity for 45+ days and no active deal. Being listed here is not consent or permission to send.\n\nCOLD LEADS\n\n0\n\nAVG DAYS DORMANT\n\n0\n\nAUDIENCE REVENUE\n\nUnavailable\n\nDormancy does not establish revenue or send permission\n\nManual review required. Requests are audited locally as blocked or held. No activation tags, queue jobs or provider enrollment are created. Audience membership is not consent or send permission.\n\tName / Business\tLead Source\tDays Dormant\tLast Activity\tEmail\tPhone\tRep\tAction\n\n\nNo cold leads found\n\nSourced contacts with no active deal and 45+ days of inactivity will appear here."
-      }
+        "text": "Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nMarketing\nMarketing\n/\nCampaigns\n/\nRe-engagement\n⌘K\n+ New\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nGHL is not connected. Messages and activity may be incomplete.\nGHL Settings\nCampaigns\nManage\nAudience\nDelivery\nResults\nRe-engagement\n\nSource: Cold-lead audience · Scope: Authorized dormant sourced contacts · page 1 · Last successful read: 12/23/2026, 1:46:40 PM\n\nCold Lead Re-engagement\n\nSourced contacts with no activity for 45+ days and no active deal. Being listed here is not consent or permission to send.\n\nCOLD LEADS\n\n0\n\nAVG DAYS DORMANT\n\n0\n\nAUDIENCE REVENUE\n\nUnavailable\n\nDormancy does not establish revenue or send permission\n\nManual review required. Requests are audited locally as blocked or held. No activation tags, queue jobs or provider enrollment are created. Audience membership is not consent or send permission.\n\tName / Business\tLead Source\tDays Dormant\tLast Activity\tEmail\tPhone\tRep\tAction\n\n\nNo cold leads found\n\nSourced contacts with no active deal and 45+ days of inactivity will appear here."
+      },
+      "requests": [
+        {
+          "url": "/api/contacts/cold-leads?page=0",
+          "method": "GET",
+          "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
+          "status": 200
+        }
+      ]
     },
     {
       "id": "LB-UX-23",
       "probe": "enrichment-failed-read",
       "visibleText": "Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nSales\nSales\n/\nEnrichment\n⌘K\n+ New\nPipeline\nLeads\nLog a call\nProspecting\nSource prospects\nImports\nReady for outreach\nSDR Hub\nLead intelligence\nLead command center\nData quality\nEnrichment\nLead database\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nGHL is not connected. Messages and activity may be incomplete.\nGHL Settings\nFailed to load data\nThis information could not be refreshed or your access changed. Retry when ready.\n\nSource: Enrichment status · Scope: Selected canonical status view · Last successful read: Not yet available\n\nTry Again\nLIBERTY BANCARD · RECORD INTELLIGENCE\nCanonical Enrichment\n\nOne place to orient across merchant records, source evidence, and exceptions—without blending discovery, validation, enrollment, or sending.\n\nHealth and admin tools\nAwaiting current status\nRefresh status\nPipeline\nBacklog\nRecords\nImports & Sources\nExceptions\nSettings & Health\nStatus could not be loaded\n\nEnrichment status unavailable No stage or recipient readiness has been inferred.\n\nRetry status"
+    },
+    {
+      "id": "LB-UX-23",
+      "probe": "outreach-failed-read",
+      "visibleText": "Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nMarketing\nMarketing\n/\nCampaigns\n/\nCommand\n⌘K\n+ New\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nGHL is not connected. Messages and activity may be incomplete.\nGHL Settings\nCampaigns\nManage\nAudience\nDelivery\nResults\nCommand\nGovernance\nFailed to load data\nThis information could not be refreshed or your access changed. Retry when ready.\n\nSource: Delivery pipeline · Scope: Current authorized aggregate delivery view · Last successful read: Not yet available\n\nTry Again\nPipeline counts could not be loaded\n\nNothing is shown as zero. The counts are unknown until the read succeeds.\n\nTechnical details\nRetry"
     }
   ],
   "requests": [
     {
       "url": "/api/auth/user",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
     },
     {
       "url": "/api/admin/ghl-health",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
-    },
-    {
-      "url": "/api/merchant-applications/pending-count",
-      "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
-      "status": 501
-    },
-    {
-      "url": "/api/notifications/count",
-      "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
-      "status": 501
-    },
-    {
-      "url": "/api/live-chat/sessions?status=active",
-      "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
-      "status": 501
-    },
-    {
-      "url": "/api/tasks/overdue-count",
-      "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
-      "status": 501
-    },
-    {
-      "url": "/api/outreach-queue/count",
-      "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
-      "status": 501
     },
     {
       "url": "/api/operations/users-directory?q=&sort=name&page=1&view=active",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
     },
     {
       "url": "/api/admin/mfa-settings",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
+      "status": 501
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
+      "status": 501
     },
     {
       "url": "/api/operations/users-directory?q=&sort=name&page=1&view=retired",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
     },
     {
       "url": "/api/operations/users-directory?q=&sort=name&page=1&view=test",
       "method": "GET",
-      "documentId": "F63884B5295DAFC3A5BFBF78C914B659",
+      "documentId": "66DCBD3D25FD52AB3890C21B60D9DD4E",
       "status": 200
     },
     {
       "url": "/api/auth/user",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/admin/ghl-health",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/operations/agents-directory?q=&sort=name&page=1&view=active",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
-      "status": 200
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
+      "status": 200,
+      "failed": "net::ERR_ABORTED"
     },
     {
       "url": "/api/agents",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/agent-quotas",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/deals",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/agents/readiness",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/agents/rep-metrics?range=week",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/merchant-applications/pending-count",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/notifications/count",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/live-chat/sessions?status=active",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/tasks/overdue-count",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/outreach-queue/count",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 501
     },
     {
       "url": "/api/operations/agents-directory?q=&sort=name&page=1&view=archived",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/operations/agents-directory?q=&sort=name&page=1&view=test",
       "method": "GET",
-      "documentId": "85C1979A27A60ECFB6DDEDB94B1BE5AE",
+      "documentId": "4FDABE655823F92DE0C34C93C881AFE3",
       "status": 200
     },
     {
       "url": "/api/auth/user",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 200
     },
     {
       "url": "/api/admin/ghl-health",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 200
     },
     {
       "url": "/api/contacts/cold-leads?page=0",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 200
     },
     {
       "url": "/api/merchant-applications/pending-count",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/notifications/count",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/live-chat/sessions?status=active",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/tasks/overdue-count",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/outreach-queue/count",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/live-chat/sessions?status=active",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/live-chat/sessions?status=active",
       "method": "GET",
-      "documentId": "4E1BA48F157240E237CAAA415CF8B1E6",
+      "documentId": "CC5E5D8AA087D523EE37AF3B19F86CFD",
       "status": 501
     },
     {
       "url": "/api/auth/user",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 200
     },
     {
       "url": "/api/admin/ghl-health",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 200
     },
     {
       "url": "/api/canonical-enrichment/status",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 503
     },
     {
       "url": "/api/merchant-applications/pending-count",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 501
     },
     {
       "url": "/api/notifications/count",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 501
     },
     {
       "url": "/api/live-chat/sessions?status=active",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 501
     },
     {
       "url": "/api/tasks/overdue-count",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
       "status": 501
     },
     {
       "url": "/api/outreach-queue/count",
       "method": "GET",
-      "documentId": "443935E0F9AC0064284FD1DD044499C1",
+      "documentId": "4558C58DE07DA2758EC0EFD3127F5539",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach/status",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 503
+    },
+    {
+      "url": "/api/email-signatures",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 501
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 501
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "2A417213A69AFDAA1C3D88146F1B7DBC",
       "status": 501
     }
   ],
