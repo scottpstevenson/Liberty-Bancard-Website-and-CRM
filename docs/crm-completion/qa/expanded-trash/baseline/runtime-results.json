@@ -1,0 +1,38 @@
+{
+  "sha": "627cf7c18dd2b109fdd5e073bb743d136cc204d8",
+  "scope": "Baseline protection and unsupported-kind observations; expanded acceptance not approved",
+  "checks": [
+    {
+      "id": "TR01",
+      "verdict": "PASS",
+      "evidence": "Actual role and missing-CSRF denials; no local transition."
+    },
+    {
+      "id": "TR02",
+      "verdict": "PASS",
+      "evidence": "Archive is separately listed; restore and repeated command return exact retained identity."
+    },
+    {
+      "id": "TR03",
+      "verdict": "PASS",
+      "evidence": "Trash distinct from Archive, linked Deal/Task rows unchanged byte-for-field, same Contact ID restored, receipt replay safe."
+    },
+    {
+      "id": "TR04",
+      "verdict": "PASS",
+      "evidence": "Registered DELETE rejects native-linked Task without local deletion or native transport dispatch. Local Trash for this object remains a new-scope gap."
+    },
+    {
+      "id": "TR05",
+      "verdict": "PASS",
+      "evidence": "Baseline recovery contract rejects Task/Ticket/Company/Location kinds: explicit new-scope gaps, not successful new acceptance."
+    },
+    {
+      "id": "TR06",
+      "verdict": "PASS",
+      "evidence": "No provider, remote-delete or blocked external network attempts."
+    }
+  ],
+  "nativeDeletes": 0,
+  "externalCalls": 0
+}
