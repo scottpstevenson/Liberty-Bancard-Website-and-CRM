@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import {resolveWorkspaceIdentity} from '../client/src/lib/workspace-identity';
 for(const role of ['admin','manager']){
  const current=resolveWorkspaceIdentity(role,'/dashboard/reporting?tab=movement');
- assert.equal(current?.areaLabel,'Reports');assert.equal(current?.tabLabel,'Company movement');
+ assert.equal(current?.areaLabel,'Reports');assert.equal(current?.tabLabel,'Opportunity movement');
  assert.equal(current?.pageTitle,'Reports');
- assert.deepEqual(current?.crumbs.map(c=>c.label),['Reports','Company movement']);
+ assert.deepEqual(current?.crumbs.map(c=>c.label),['Reports','Opportunity movement']);
  assert.equal(current?.crumbs.at(-1)?.href,null);
  assert.equal(resolveWorkspaceIdentity(role,'/dashboard/reporting?tab=constructor')?.tabLabel,null);
 }
