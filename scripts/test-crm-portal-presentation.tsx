@@ -30,3 +30,12 @@ const provider=renderToStaticMarkup(<ProcessorCardMetadata metadata={processorCa
 for(const expected of ["Merchant Operations","Write applications; read status","server process","activation contract","Not used:"])assert.ok(provider.includes(expected),expected);
 assert.equal(processorCardMetadata("mock").owner,"Development");assert.ok(processorCardMetadata("unknown").direction.includes("Unknown"));assert.ok(!safeProcessorError("token=fixture-credential")!.includes("fixture-credential"));
 console.log("PASS LB30 provider purpose/owner/direction/freshness/recovery/unused IDs; mock scope and safe error text");
+
+const {IntegrationCardEvidence}=await import('../client/src/components/crm/IntegrationCardEvidence');
+const {integrationCardDefinitions}=await import('../shared/integration-card-contract');
+for(const kind of [...Object.keys(integrationCardDefinitions),'scott-gmail','mailforge','unknown-provider']){
+ const markup=renderToStaticMarkup(<IntegrationCardEvidence kind={kind} configured lastError="token=fixture-credential"/>);
+ for(const expected of ['Purpose / accountable team','Configured','Not verified by this observation','Read / write direction','Last successful operation','Not observed','Error / resolution'])assert.ok(markup.includes(expected),kind+': '+expected);
+ assert.ok(!markup.includes('fixture-credential'));
+}
+console.log('PASS LB30 all settings and communication connector card definitions: purpose, team owner, configuration/connection separation, direction, unavailable success/freshness and safe recovery');

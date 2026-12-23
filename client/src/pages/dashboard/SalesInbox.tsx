@@ -1,3 +1,4 @@
+import {NativeMailboxWorkFilters,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
 import { DeliveryEvidence, reportLabel, type Evidence } from "./DeliveryEvidence";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageTitle } from "@/components/ui/page-header";
@@ -282,6 +283,7 @@ function MessageReader({ message, back, draft, setDraft }: {
 }
 
 export default function SalesInbox() {
+  const work=useNativeMailboxWorkFilters('sales');
   const [search, setSearch] = useUrlParam("salesSearch", "", raw => raw.length <= 160 ? raw : undefined, { history: "replace" });
   const [draftSearch, setDraftSearch] = useState(search);
   const [selected, setSelected] = useUrlParam("salesMessage", "", raw => messageIdPattern.test(raw) ? raw : undefined);
@@ -307,10 +309,10 @@ export default function SalesInbox() {
   useEffect(() => setDraftSearch(search), [search]);
 
   const inbox = useCrmInfiniteQuery<Page>({
-    queryKey: [inboxKey, "list", search, folder, category],
+    queryKey: [inboxKey, "list", search, folder, category,work.value],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ search, folder, category });
+      const params = new URLSearchParams({ search, folder, category,...work.params });
       if (typeof pageParam === "string") params.set("before", pageParam);
       const response = await apiRequest("GET", `${inboxKey}?${params}`, undefined, undefined, signal);
       return await response.json();
@@ -347,6 +349,7 @@ export default function SalesInbox() {
           <RefreshCw className="size-4" aria-hidden="true" /> Refresh
         </Button>
       </header>
+      <NativeMailboxWorkFilters value={work.value} onChange={value=>{setSelected("");work.set(value);}}/>
       <div role="group" aria-label="Message categories" className={cn("mb-4 flex flex-wrap gap-1 rounded-xl border bg-card p-1.5", selected && "hidden md:flex")}>
         {(Object.keys(categories) as Category[]).map(key => <Button key={key} size="sm" variant={category===key?"default":"ghost"}
           aria-pressed={category===key} className="min-h-10" onClick={()=>{setSelected("");setCategory(key);}}>

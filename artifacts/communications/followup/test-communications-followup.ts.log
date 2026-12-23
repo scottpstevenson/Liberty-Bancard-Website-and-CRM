@@ -1,11 +1,11 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_38bac5ed9bcb34441655c70dc97a7841_http_fixture_a4b28d934ba64d2d863b2a52ef83c359_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_1cb9b5242abb4e2c8a2e7f67c785f5dd
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_5b29d4fee84b76f519d15501c5ffdf5e_http_fixture_25b4779905514ce9b00e7f54eb540f7c_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_6bfb03e78722435196a434061948de7f
 [CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
 [CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
-(node:51534) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:59090) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: 'c3b8d09b-9c91-4ca7-a3ed-e52d5ae3d5ea',
+  correlationId: 'bc4d662d-13fb-439f-8bc1-dd2c7a4a4176',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -14,4 +14,5 @@ Operational diagnostic {
   status: 0
 }
 PASS AC03 / LB-UX-48,52: native metadata scan retains pagination on outage, resumes, captures historical receipts, catches concurrent arrival from pre-scan history anchor; readiness held until incremental catch-up; foreign principal denied.
+PASS AC01 / LB-UX-12: actual Gmail list returns one exact linked native work result, preserves distinct same-subject unlinked message and pagination; two observations retain one canonical event; concurrent HTTP escalation creates one domain task; foreign role denied.
 PASS zero external network attempts

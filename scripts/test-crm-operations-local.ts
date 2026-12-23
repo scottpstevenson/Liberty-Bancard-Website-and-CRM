@@ -21,7 +21,7 @@ if(!process.argv.includes("--child")){
  const {SQL}=await import("drizzle-orm");
  const schema=await import("../shared/schema");
  const {db,pool}=await import("../server/db");
- const tables=["workflows","workflowRuns","followupEffectReceipts","sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const tables=["inboundRequests","workflows","workflowRuns","followupEffectReceipts","sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
  const dialect=new PgDialect();
  try{
   // Real production column types/defaults, without unrelated baseline indexes/FKs.
@@ -288,6 +288,37 @@ if(!process.argv.includes("--child")){
    await pool.query(`UPDATE workflows SET actions='[{"type":"send_ghl_email"}]' WHERE id=$1`,[wid]);
    assert.equal((await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`)).body.eligible,false);
    console.log('PASS workflow evidence, staff ownership CAS, agent denial, stale preview, local replay receipt and provider-action exclusion');
+   // Install the exact proposed migration in this disposable DB, without historical backfill.
+   await pool.query(await readFile(new URL('../migrations/0441_attribution_occurrences.sql',import.meta.url),'utf8'));
+   const captureStart=(await pool.query(`SELECT started_at FROM crm_attribution_coverage`)).rows[0].started_at.toISOString();
+   const inquiryId=randomUUID(),unmatchedId=randomUUID();
+   for(const id of [inquiryId,unmatchedId])await pool.query(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash) VALUES($1::uuid,$1::text,$1::text,'fixture','website_form','estimate_form','sales_request','public','visitor','fixture','fixture')`,[id]);
+   const funnelDeal=(await pool.query(`INSERT INTO deals(contact_id,owner,record_class,inbound_request_id) VALUES($1,'b@example.test','production',$2) RETURNING id,updated_at`,[c2,inquiryId])).rows[0];
+   await pool.query(`UPDATE inbound_requests SET deal_id=$1 WHERE id=$2`,[funnelDeal.id,inquiryId]);
+   const occurred=new Date().toISOString();
+   const appId=(await pool.query(`INSERT INTO merchant_applications(deal_id,contact_id,submitted_at) VALUES($1,$2,$3) RETURNING id`,[funnelDeal.id,c2,occurred])).rows[0].id;
+   await pool.query(`UPDATE deals SET boarding_status='submitted' WHERE id=$1`,[funnelDeal.id]);
+   await pool.query(`INSERT INTO merchant_mids(contact_id,deal_id,mid,status,activated_at) VALUES($1,$2,'fixture-funnel','active',$3)`,[c2,funnelDeal.id,occurred]);
+   await reviewFinanceBatch(admin,{id:randomUUID(),source:'Funnel fixture',period:'2026-12',currency:'USD',lines:[{sourceKey:'funnel-revenue',revision:1,mid:'fixture-funnel',amountCents:'125'}]});
+   const sourceKey='fixture-funnel-first';
+   for(const [key,source] of [[sourceKey,'Search'],['fixture-funnel-influenced','Partner']])assert.equal((await request('admin','POST','/api/attribution/touches',{dealId:funnelDeal.id,sourceKey:key,source,campaign:null,touchedAt:captureStart})).status,200);
+   const reviewedCommand={dealId:funnelDeal.id,expectedUpdatedAt:funnelDeal.updated_at.toISOString(),commandId:randomUUID()};
+   assert.equal((await request('a','POST','/api/operations/attribution/review',reviewedCommand)).status,403);
+   assert.equal((await request('admin','POST','/api/operations/attribution/review',reviewedCommand)).status,200);
+   assert.equal((await request('admin','POST','/api/operations/attribution/review',reviewedCommand)).body.replayed,true);
+   const beforeCorrection=new Date().toISOString(),from=new Date(Date.parse(captureStart)-1000).toISOString(),until=new Date(Date.parse(captureStart)+86400000).toISOString();
+   const funnelPath=(asOf:string)=>'/api/operations/attribution/funnel?'+new URLSearchParams({from,until,asOf});
+   const funnel=await request('admin','GET',funnelPath(beforeCorrection));assert.equal(funnel.status,200,JSON.stringify(funnel.body));
+   const stage=(name:string)=>funnel.body.stages.find((s:any)=>s.stage===name);
+   assert.equal(stage('inquiry').events,2);assert.equal(stage('inquiry').unmatched,1);assert.equal(stage('opportunity_created').opportunities,1);assert.equal(stage('opportunity_reviewed').opportunities,1);assert.equal(stage('live_merchant').opportunities,1);assert.equal(stage('residual_reconciled').opportunities,1);assert.equal(stage('boarding').opportunities,1);
+   const applicationEvent=funnel.body.events.find((e:any)=>e.stage==='application');assert.equal(applicationEvent.firstTouch.source,'Search');assert.equal(applicationEvent.influencedTouches.length,1);
+   await pool.query(`UPDATE merchant_applications SET submitted_at=NULL WHERE id=$1`,[appId]);
+   assert.equal((await request('admin','GET',funnelPath(beforeCorrection))).body.stages.find((s:any)=>s.stage==='application').events,1,'old knowledge retains original occurrence');
+   assert.equal((await request('admin','GET',funnelPath(new Date().toISOString()))).body.stages.find((s:any)=>s.stage==='application').events,0,'new knowledge sees retraction');
+   assert.equal((await request('admin','GET',funnelPath(new Date(Date.parse(captureStart)-1).toISOString()))).status,409);
+   assert.equal((await request('a','GET',funnelPath(new Date().toISOString()))).status,403);
+   await assert.rejects(()=>pool.query(`DELETE FROM crm_attribution_occurrences WHERE id=$1`,[applicationEvent.id]));
+   console.log('PASS attribution capture, inquiry linking, explicit reviewed opportunity, application/boarding/live, unmatched coverage, distinct touch counts, bitemporal correction and pre-capture/role denial');
    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;await new Promise<void>(resolve=>listener.close(()=>resolve()))}
   const {previewAccountImpact,transferAndDeactivate}=await import("../server/services/account-impact");
