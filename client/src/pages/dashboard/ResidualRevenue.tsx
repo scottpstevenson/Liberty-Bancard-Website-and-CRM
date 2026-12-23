@@ -1,3 +1,4 @@
+import {useUrlParam} from "@/hooks/use-url-param";
 import {useReviewTarget} from "@/hooks/use-review-target";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef } from "react";
@@ -1706,12 +1707,9 @@ export default function ResidualRevenue() {
   );
 }
 
-function PayoutsTab() {
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  });
-  const [statusFilter, setStatusFilter] = useState("all");
+export function PayoutsTab() {
+  const [selectedMonth,setSelectedMonth]=useUrlParam("payoutMonth",new Date().toISOString().slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
+  const [statusFilter,setStatusFilter]=useUrlParam("payoutStatus","all",v=>["all","pending","approved","paid"].includes(v)?v:undefined);
   const { toast } = useToast();
 
   const { data: payoutRead, isLoading, isError, refetch } = useQuery<{

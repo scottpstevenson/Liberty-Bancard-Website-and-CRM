@@ -1,3 +1,4 @@
+import {readFinanceJourney} from "../services/finance-journey";
 import {exactCurrencyTotals} from "@shared/finance-review";
 import type {Express} from "express";
 import {sql} from "drizzle-orm";
@@ -10,6 +11,10 @@ import {auditChange} from "../services/audit-change";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {operationsFailure} from "./department-report";
 export function registerFinanceReview(app:Express){
+ app.get('/api/finance-review/lines/:id/journey',requireRole('admin','manager'),async(req,res)=>{try{
+  const id=z.coerce.number().int().positive().safe().parse(req.params.id),period=z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).parse(req.query.period);
+  res.set('Cache-Control','private, no-store').json(await readFinanceJourney(bindWorkActor(req.user),id,period));
+ }catch(e){operationsFailure(res,e)}});
  app.post("/api/finance-review/import",requireRole("admin","manager"),async(req,res)=>{try{res.json(await reviewFinanceBatch(bindWorkActor(req.user),req.body))}catch(e){operationsFailure(res,e)}});
  app.get("/api/finance-review/exceptions",requireRole("admin","manager"),async(req,res)=>{try{
   const periods=await db.transaction(async tx=>{
