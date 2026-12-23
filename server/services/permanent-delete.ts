@@ -44,6 +44,25 @@ async function dependencies(tx:OperationsTx,kind:Kind,id:number|string){
    FROM public.${sql.identifier(tbl)} r WHERE ${sql.identifier(col)}::text=${String(id)}`)).rows;
   if(Number(row.total))links.push({table:tbl,column:col,count:Number(row.total),examples:(row.examples as string[]).filter(Boolean)});
  }
+ // Generic notes, consent subjects, workflows and other historical associations
+ // may reference an object without an FK. Resolve both halves, never a bare ID.
+ const typed=(await tx.execute(sql`
+   SELECT DISTINCT c.relname AS tbl,a.attname AS col,t.attname AS discriminator
+   FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid AND NOT a.attisdropped
+   JOIN pg_attribute t ON t.attrelid=c.oid AND NOT t.attisdropped
+   WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p')
+     AND a.attname ~ '(^|_)(entity|object|subject|target|record|resource)_(record_)?(id|key)$'
+     AND t.attname IN (regexp_replace(a.attname,'_(record_)?(id|key)$','_type'),regexp_replace(a.attname,'_(record_)?(id|key)$','_kind'))
+     AND c.relname NOT IN ('crm_work_trash','crm_deletion_holds','crm_deletion_audit')
+   ORDER BY 1,2,3`)).rows as {tbl:string;col:string;discriminator:string}[];
+ const aliases=[kind,table,kind==='deal'?'opportunity':kind==='location'?'business':kind==='sequence'?'follow_up_sequence':kind];
+ for(const {tbl,col,discriminator} of typed){
+  const [row]=(await tx.execute(sql`SELECT count(*)::int AS total,
+   (array_agg(to_jsonb(r)->>'id' ORDER BY to_jsonb(r)->>'id'))[1:20] AS examples
+   FROM public.${sql.identifier(tbl)} r WHERE ${sql.identifier(col)}::text=${String(id)}
+    AND lower(trim(${sql.identifier(discriminator)}::text)) IN (${sql.join(aliases.map(a=>sql`${a}`),sql`,`)})`)).rows;
+  if(Number(row.total))links.push({table:tbl,column:col,count:Number(row.total),examples:(row.examples as string[]).filter(Boolean)});
+ }
  return links;
 }
 export async function governedDelete(actor:WorkActor,input:z.infer<typeof target>,confirm?:z.infer<typeof confirmation>){
