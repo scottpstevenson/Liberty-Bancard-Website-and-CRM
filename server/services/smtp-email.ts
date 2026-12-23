@@ -1,3 +1,4 @@
+import {canonicalSmtpMessageId} from './communications/canonical-smtp-identity';
 import { sfpFailure } from "./sfp-delivery";
 import crypto from "crypto";
 import nodemailer from "nodemailer";
@@ -534,6 +535,9 @@ async function _sendSmtpEmailInner(params: {
     try{const {bindPhase7FinalEnvelope}=await import('./sequence-ab-authority');await bindPhase7FinalEnvelope({idempotencyKey:params.phase7Attempt.idempotencyKey,to:effectiveTo,subject:effectiveSubject,html:params.html,text:params.text,from:fromAddress,fromHeader:finalFromHeader,replyTo:replyToAddress,headers});}
     catch(e){return {success:false,error:e instanceof Error?e.message:'CRO07_FINAL_ENVELOPE_UNAVAILABLE',outcome:'unsent'};}
   }
+  let messageId:string|undefined;
+  try{messageId=await canonicalSmtpMessageId({contactId:params.contactId,recipient:effectiveTo,sender:fromAddress});}
+  catch(error){return {success:false,outcome:'unsent',error:error instanceof Error?error.message:'CANONICAL_SMTP_IDENTITY_UNAVAILABLE'};}
   try {
     const info = await transport.sendMail({
       // Cold outreach shows the sender policy's person name (Scott Stevenson); the mailbox address is unchanged.
@@ -543,6 +547,7 @@ async function _sendSmtpEmailInner(params: {
       html: params.html,
       text: params.text,
       ...(replyToAddress ? { replyTo: replyToAddress } : {}),
+      ...(messageId?{messageId}:{}),
       ...(params.salesInbox ? {
         messageId: params.salesInbox.messageId,
         inReplyTo: params.salesInbox.inReplyTo,
