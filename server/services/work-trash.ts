@@ -78,16 +78,25 @@ export async function commandWorkTrash(actor:WorkActor,b:WorkTrashIntent,command
   await tx.execute(sql`INSERT INTO crm_work_trash_receipts(actor_id,command_id,intent_hash,result) VALUES(${actor.id},${commandId}::uuid,${intentHash},${JSON.stringify(result)}::jsonb)`);return result;
  }).catch(e=>{if(e?.code==='23505'||e?.cause?.code==='23505')throw new WorkCommandError('Restoration conflicts with an existing active issue. Review both records; nothing changed.',409);throw e;});
 }
-export async function listWorkTrash(actor:WorkActor){return db.transaction(async tx=>{
- const p=await operationsPrincipal(tx,actor),items=[];
- // Return the complete authorized local Trash; inaccessible rows are never disclosed.
- for(const kind of ['task','ticket','rfi'] as const){
-  const table=tables[kind];
-  const rows=await tx.select().from(table).where(sql`EXISTS(SELECT 1 FROM crm_work_trash w WHERE w.object_kind=${kind} AND w.object_id=${table.id} AND w.restored_at IS NULL)`).orderBy(table.id);
-  for(const row of rows){try{await validateLinks(tx,row,p,'production',true);if(p.role==='agent'&&kind!=='task'&&!row.contactId)continue;
-    const intent={kind,operation:'restore' as const,items:[{id:row.id,expectedFence:row.authorityFence}],reason:'Review local restoration',expectedActorId:p.id,expectedAccountVersion:p.accountVersion};
-    const view=await inspect(tx,actor,intent);if(!view.snapshots[0])continue;
-    const state=view.snapshots[0].trash;items.push({kind,id:row.id,label:(row as any).title??(row as any).subject,authorityFence:row.authorityFence,status:row.status,trashedAt:state.trashed_at,reason:state.reason,restorable:!view.blocked});
-   }catch(e){if(!(e instanceof WorkCommandError))throw e;}}
- }return {items,providerEffects:false};
+export async function listWorkTrash(actor:WorkActor,options:{limit?:number;after?:string;kind?:'task'|'ticket'|'rfi';q?:string}={}){return db.transaction(async tx=>{
+ const p=await operationsPrincipal(tx,actor),limit=options.limit??50;
+ const [afterKind,afterId]=(options.after??'rfi:0').split(':'),agent=p.role==='agent';
+ const contact=(id:ReturnType<typeof sql>)=>sql`EXISTS(SELECT 1 FROM contacts trash_contact WHERE trash_contact.id=${id} AND trash_contact.archived_at IS NULL AND trash_contact.record_class='production' AND (${!agent} OR lower(btrim(trash_contact.assigned_to))=lower(btrim(${p.email}::text))))`;
+ const parts=(['rfi','task','ticket'] as const).map(kind=>{
+  const table=tables[kind],name=kind==='rfi'?'rfis':kind==='task'?'tasks':'tickets',r=sql.raw(name);
+  const label=sql.raw(name+'.'+(kind==='task'?'title':'subject'));
+  const authority=kind==='task'?taskReadPredicate({actor:{role:p.role??undefined,email:p.email},asOf:new Date(),timezone:'UTC',includeDeletedForCommand:true}):sql`
+   ((${r}.contact_id IS NULL AND ${!agent}) OR ${contact(sql`${r}.contact_id`)})
+   ${kind==='rfi'?sql`AND (${r}.deal_id IS NULL OR EXISTS(SELECT 1 FROM deals trash_deal WHERE trash_deal.id=${r}.deal_id AND trash_deal.archived_at IS NULL AND trash_deal.record_class='production'
+    AND (${!agent} OR lower(btrim(trash_deal.owner))=lower(btrim(${p.email}::text))) AND (${r}.contact_id IS NULL OR trash_deal.contact_id=${r}.contact_id) AND (trash_deal.contact_id IS NULL OR ${contact(sql`trash_deal.contact_id`)})))`:sql``}`;
+  return sql`(SELECT ${kind}::text kind,${r}.id,${label} label,${r}.authority_fence AS "authorityFence",${r}.status,w.trashed_at AS "trashedAt",w.reason,
+   coalesce(nullif(btrim(concat_ws(' ',u.first_name,u.last_name)),''),u.email,'Unavailable user') AS "deletedBy"
+   FROM ${table} JOIN crm_work_trash w ON w.object_kind=${kind} AND w.object_id=${r}.id AND w.restored_at IS NULL LEFT JOIN users u ON u.id=w.trashed_by
+   WHERE ${!options.kind||options.kind===kind} AND (${kind}::text,${r}.id)>(${afterKind}::text,${Number(afterId)}::integer) AND ${authority}
+    AND strpos(lower(concat_ws(' ',${label},${r}.id::text)),lower(${options.q??''}::text))>0
+   ORDER BY ${r}.id LIMIT ${limit+1})`;
+ });
+ const rows=(await tx.execute(sql`SELECT * FROM (${sql.join(parts,sql` UNION ALL `)}) visible ORDER BY kind,id LIMIT ${limit+1}`)).rows;
+ const items=rows.slice(0,limit),last=items.at(-1);
+ return {items,next:rows.length>limit&&last?last.kind+':'+last.id:null,limit,providerEffects:false};
 });}

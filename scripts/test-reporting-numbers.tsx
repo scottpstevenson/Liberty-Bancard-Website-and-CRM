@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {Router} from 'wouter';
+import Reporting from '../client/src/pages/dashboard/Reporting';
+Object.assign(globalThis,{React});
+const query=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
+query.setQueryData(['/api/analytics/pipeline'],{sales:{total:1,active:0,closedWon:1,closedLost:0,winRate:100,stageDistribution:{'Closed Won':1},newLast30Days:0,wonLast30Days:1,stallingDeals:0},onboarding:{total:0,active:0,completed:0}});
+query.setQueryData(['/api/analytics/support'],{total:0,open:0,resolved:0,slaBreaches:0,avgResolutionHours:null,categoryBreakdown:{},priorityBreakdown:{},meta:{exact:true}});
+query.setQueryData(['/api/analytics/tasks'],{total:0,pending:0,inProgress:0,completed:0,overdue:0,priorityBreakdown:{},meta:{exact:true}});
+const html=renderToStaticMarkup(<Router ssrPath="/dashboard/reporting"><QueryClientProvider client={query}><Reporting/></QueryClientProvider></Router>);
+assert.doesNotMatch(html,/On track|Below target/,'a one-outcome sample must not receive a performance verdict');
+assert.doesNotMatch(html,/open pipeline stages/,'the card counts opportunities, not stage definitions');
+assert.match(html,/open sales opportunities/);query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');
