@@ -979,7 +979,12 @@ export default function Contacts() {
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
       </div>}
-      {user?.role === "admin" && <Directory />}
+      {user?.role === "admin" && <>
+        <a href="/dashboard/merchant-opportunities" className="flex items-center justify-between rounded-lg border p-4 font-semibold hover:bg-muted">
+          Merchant Opportunities <ArrowRight className="h-4 w-4" />
+        </a>
+        <Directory />
+      </>}
       {/* Email Health Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="email-health-stats-bar">
         {/* Total */}

@@ -135,6 +135,7 @@ const Forbidden = lazy(() => import("@/pages/Forbidden"));
 // ─── Dashboard Pages ──────────────────────────────────────────────────────────
 const Overview = lazy(() => import("@/pages/dashboard/Overview"));
 const CompanyDetail = lazy(() => import("@/pages/dashboard/CompanyDetail"));
+const MerchantOpportunities = lazy(() => import("@/pages/dashboard/MerchantOpportunities"));
 const Contacts = lazy(() => import("@/pages/dashboard/Contacts"));
 const Leads = lazy(() => import("@/pages/dashboard/Leads"));
 const Chat = lazy(() => import("@/pages/dashboard/Chat"));
@@ -617,6 +618,9 @@ function Router() {
         {/* Dashboard Routes */}
         <Route path="/dashboard">
           <ProtectedRoute component={Overview} />
+        </Route>
+        <Route path="/dashboard/merchant-opportunities">
+          <ProtectedRoute component={MerchantOpportunities} allowedRoles={["admin"]} />
         </Route>
         <Route path="/dashboard/companies/:id">
           <ProtectedRoute component={CompanyDetail} />

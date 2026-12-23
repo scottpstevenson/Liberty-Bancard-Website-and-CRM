@@ -1,3 +1,4 @@
+import { createMerchants } from "./merchant-opportunities";
 // Versioned, additive migration. Only an explicit admin action builds this snapshot.
 export const createDirectory = String.raw`
 CREATE MATERIALIZED VIEW public.crm_directory_v1 AS
@@ -128,16 +129,18 @@ from locations left join best on company_id=root
 
 import type { Pool } from "pg";
 
-export async function saveDirectory(pool: Pool) {
+export async function saveDirectory(pool: Pool, scheduled=false) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     await client.query("SET LOCAL statement_timeout = '180s'");
     await client.query("SET LOCAL lock_timeout = '4s'");
     const { rows: [state] } = await client.query(
-      "SELECT pg_try_advisory_xact_lock(261222, 912) AS acquired, to_regclass('public.crm_directory_v1') AS saved"
+      "SELECT pg_try_advisory_xact_lock(261222, 912) AS acquired, to_regclass('public.crm_directory_v1') AS saved, to_regclass('public.merchant_opportunities_v1') AS merchants"
     );
-    if (!state.acquired) {
+    if (!state.acquired || (scheduled && (!state.merchants || (await client.query(
+      "select 1 from public.merchant_opportunities_v1 where saved_at>now()-interval '6 hours' limit 1"
+    )).rowCount))) {
       await client.query("ROLLBACK");
       return false;
     }
@@ -147,9 +150,19 @@ export async function saveDirectory(pool: Pool) {
       await client.query(createDirectory);
       await client.query("CREATE UNIQUE INDEX crm_directory_v1_source ON public.crm_directory_v1(kind,source_id)");
     }
+    if (state.merchants) {
+      await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.merchant_opportunities_v1");
+    } else {
+      await client.query(createMerchants);
+      await client.query("CREATE UNIQUE INDEX merchant_sources_v1 ON public.merchant_opportunities_v1(kind,source_id)");
+      await client.query("CREATE UNIQUE INDEX merchant_picks_v1 ON public.merchant_opportunities_v1(host) WHERE pick");
+      await client.query("CREATE INDEX merchant_saved_v1 ON public.merchant_opportunities_v1(saved_at)");
+    }
     const { rows: [check] } = await client.query(`
       SELECT count(*) filter(where kind='contact')=(select count(*) from public.contacts)
         and count(*) filter(where kind='business')=(select count(*) from public.businesses)
+        and count(*)=(select count(*) from public.merchant_opportunities_v1 where score between 0 and 100
+          and (not pick or (queue='reviewable' and included and host is not null)))
         and count(*) filter(where score is null or score not between 0 and 100)=0 as complete
       FROM public.crm_directory_v1`);
     if (!check.complete) throw new Error("Incomplete CRM snapshot");

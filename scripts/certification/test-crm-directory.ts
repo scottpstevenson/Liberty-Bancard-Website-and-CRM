@@ -1,3 +1,4 @@
+import {merchantPage,merchantQueues,merchantSummary} from "../../server/services/merchant-opportunities";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { readFileSync } from "node:fs";
@@ -11,6 +12,16 @@ try {
   assert(await saveDirectory(pool));
   const read=async()=> (await pool.query(directorySummary)).rows[0];
   const first=await read();
+  const scores=async()=> (await pool.query("select * from merchant_opportunities_v1 order by kind,source_id")).rows;
+  const all=await scores();
+  assert.equal(all.length,10);
+  assert.equal(all.filter(r=>r.pick).length,1);
+  assert.equal(all.find(r=>r.pick).score,100);
+  assert.equal(all.find(r=>r.pick).region,"FL");
+  assert.equal(all[0].score,100);
+  assert.equal(all.filter(r=>r.queue==="match review").length,2);
+  assert(!all.some(r=>r.pick && r.reason!=="reviewable"));
+  assert.equal(await saveDirectory(pool,true),false);
   assert.deepEqual([first.contacts,first.businesses,first.locations,first.people,first.priority,first.uncertain],["6","4","3","4","1","2"]);
   assert.equal(first.shared_emails,"1");
   for (const view of Object.keys(directoryFilters) as (keyof typeof directoryFilters)[]) {
@@ -44,5 +55,25 @@ try {
   await saveDirectory(pool);
   assert.equal((await read()).priority,"0");
   assert.equal((await pool.query("select count(*) from contacts where business_id is null")).rows[0].count,"4");
+  assert.equal((await scores()).filter(r=>r.pick).length,0);
+  await pool.query("insert into contacts(id,website,email,company_name,vertical,state,estimated_processing_volume,volume_confidence) values(7,'cafe.test','joe@cafe.test','Cafe','Restaurant','Florida','15k-50k','low'),(8,'demo.test','demo@demo.test','QA','Restaurant','FL',null,null);insert into staff_test_records values ('contacts','8')");
+  await saveDirectory(pool);
+  const picked=(await scores()).filter(r=>r.pick);
+  assert.equal(picked.length,1);
+  assert.equal(picked[0].source_id,7);
+  assert.equal(picked[0].region,'FL');
+  assert.equal(picked[0].volume_points,5);
+  assert.equal(picked[0].industry,'Restaurants');
+  for(const queue of Object.keys(merchantQueues) as (keyof typeof merchantQueues)[]){
+    const sql=merchantPage(queue);
+    const {rows}=await pool.query(sql,["","","",0]);
+    assert(!rows.some(r=>r.kind==="contact" && r.source_id===8));
+    assert.equal((await pool.query(sql,["","","",50])).rows.length,0);
+  }
+  assert.equal((await pool.query(merchantPage("ranked"),["Restaurants","FL","cafe",0])).rows.length,1);
+  assert.equal((await pool.query(merchantPage("ranked"),["Restaurants","CA","",0])).rows.length,0);
+  const totals=(await pool.query(merchantSummary)).rows;
+  assert.equal(totals.reduce((s,r)=>s+Number(r.picks),0),1);
+  assert.equal(totals.reduce((s,r)=>s+Number(r.businesses),0),4);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

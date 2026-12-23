@@ -628,6 +628,14 @@ app.use((req, _res, next) => {
       else if (_bgProfile === "off") {
         log("[BackgroundProfile] off — BullMQ workers not started. Set BACKGROUND_JOB_PROFILE=full to enable.");
       } else {
+      if (_bgProfileAllowsNonBullmqWork && process.env.NODE_ENV === "production") {
+        const { pool } = await import("./db");
+        const { saveDirectory } = await import("./services/crm-directory");
+        const checkInventory = () => void saveDirectory(pool,true).catch(error =>
+          console.error("Merchant refresh failed",error.code));
+        setInterval(checkInventory, 15*60_000).unref();
+        setTimeout(checkInventory, 120_000).unref();
+      }
       await startSfpRuntimeOwnerHeartbeat().catch((runtimeOwnerError: any) => {
         console.warn(`[SFP Runtime] Owner heartbeat setup deferred: ${runtimeOwnerError?.message ?? runtimeOwnerError}`);
       });
