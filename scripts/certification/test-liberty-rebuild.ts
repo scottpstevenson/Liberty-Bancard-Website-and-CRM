@@ -415,6 +415,17 @@ try{
   const health=await read("admin","/api/communications/health");
   assert.equal(health.status,200,JSON.stringify(health.body));assert.equal(health.body.providerEffects,0);
   assert.equal((await read("manager","/api/communications/health")).status,403);
+  const batch=randomUUID();
+  await one("insert into crm_finance_batches(id,source,period,currency,created_by) values($1,'Review fixture','2026-11','USD',$2)",[batch,h.userId("admin")]);
+  const previousLine=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents) values($1,'original',1,'TEST-UNMATCHED',100) returning id",[batch]);
+  const line=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents,replaces_id) values($1,'corrected',2,'TEST-UNMATCHED',205,$2) returning id",[batch,previousLine.id]);
+  const exceptions="/api/finance-review/exceptions";
+  assert.equal((await read("agent",exceptions)).status,403);
+  for(const role of ["admin","manager"]){
+    const queue=await read(role,exceptions);
+    assert.equal(queue.status,200);
+    assert.deepEqual(queue.body.periods,[{period:"2026-11",line:String(line.id),count:1}]);
+  }
   const financePath="/api/finance-review?period=2026-11";
   assert.equal((await read("agent",financePath)).status,403);
   const fin=await read("admin",financePath);
@@ -523,8 +534,17 @@ try{
           for (const [name,label] of Object.entries({Sales:"Pending tasks",Marketing:"Outreach blocked",Operations:"Overdue tickets",Finance:"monthly gross profit",Executive:"Estimated volume"})){
             await b.navigate("/dashboard?department="+name);
             await b.waitFor(new RegExp(label,"i"));
+            if(name==="Finance")await b.waitFor(/1 line to review/);
             if(name==="Executive")await b.waitFor(/Review transitions and companies/);
             await b.screenshot("home-"+name);
+            if(name==="Finance"){
+              await b.click("[data-testid=finance-exception-2026-11]");
+              await b.waitFor(/TEST-UNMATCHED/);
+              assert.ok(await b.evaluate(`document.getElementById("finance-line-${line.id}")?.closest("details")?.open`));
+              assert.equal(await b.evaluate('document.querySelector("main section input[type=month]")?.value'),"2026-11");
+              await b.screenshot("finance-exception");
+              console.log("PASS Finance Home to exact quarantine line and correction history");
+            }
             if(name==="Executive"){
               await b.click("[data-testid=home-movement-link]");
               await b.waitFor(/Home snapshot/);

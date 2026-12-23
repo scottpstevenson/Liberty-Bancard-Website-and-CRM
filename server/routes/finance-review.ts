@@ -11,6 +11,17 @@ import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {operationsFailure} from "./department-report";
 export function registerFinanceReview(app:Express){
  app.post("/api/finance-review/import",requireRole("admin","manager"),async(req,res)=>{try{res.json(await reviewFinanceBatch(bindWorkActor(req.user),req.body))}catch(e){operationsFailure(res,e)}});
+ app.get("/api/finance-review/exceptions",requireRole("admin","manager"),async(req,res)=>{try{
+  const periods=await db.transaction(async tx=>{
+   await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
+   return (await tx.execute(sql`SELECT b.period,count(*)::int AS count,min(l.id)::text AS line
+    FROM crm_finance_lines l JOIN crm_finance_batches b ON b.id=l.batch_id
+    WHERE NOT EXISTS (SELECT 1 FROM crm_finance_reviews r WHERE r.line_id=l.id)
+      AND NOT EXISTS (SELECT 1 FROM crm_finance_lines n WHERE n.replaces_id=l.id)
+    GROUP BY b.period ORDER BY b.period DESC`)).rows;
+  });
+  res.set("Cache-Control","private, no-store").json({periods,asOf:new Date().toISOString()});
+ }catch(e){operationsFailure(res,e)}});
  app.get("/api/finance-review",requireRole("admin","manager"),async(req,res)=>{try{
   res.set("Cache-Control","private, no-store").json(await readFinanceReview(bindWorkActor(req.user),z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).parse(req.query.period)));
  }catch(e){operationsFailure(res,e)}});

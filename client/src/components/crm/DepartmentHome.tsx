@@ -1,3 +1,4 @@
+import {FinanceExceptions} from "./FinanceExceptions";
 import {ExecutiveMovement} from "./ExecutiveMovement";
 import {HomeAttention} from "./HomeAttention";
 import {useEffect,useState} from "react";
@@ -80,6 +81,7 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
       {current==="Executive"&&<ExecutiveMovement/>}
+      {current==="Finance"&&<FinanceExceptions/>}
       <HomeAttention key={current} department={current}/>
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
