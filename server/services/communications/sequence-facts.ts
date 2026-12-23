@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
  * Active enrollment is history/configuration, never current send permission. */
 export async function readSequenceFacts(pool:Pick<Pool,'query'>,ids:number[],options:{now?:Date;probe?:ReadinessProbe;memberLimit?:number}={}){
  if(!ids.length)return new Map<number,any>();
- const result=await pool.query(`SELECT s.id,s.status AS configured_state,s.retired_at,s.trigger_config,s.sequence_family,s.eligible_consent_tiers,s.lifecycle_stages_allowed,
+ const result=await pool.query(`SELECT s.id,s.status AS configured_state,s.retired_at,s.trigger_type,s.trigger_config,s.sequence_family,s.eligible_consent_tiers,s.lifecycle_stages_allowed,
   COALESCE(h.total,0)::int AS historical_enrollments,COALESCE(h.candidates,0)::int AS candidate_memberships,COALESCE(h.held,0)::int AS held_enrollments,h.next_action_at AT TIME ZONE 'UTC' AS next_action_at,
   COALESCE(m.accepted,0)::int AS accepted_attempts,m.last_sent_at,v.id::text AS package_revision
   FROM follow_up_sequences s
@@ -30,7 +30,7 @@ export async function readSequenceFacts(pool:Pick<Pool,'query'>,ids:number[],opt
    const member:ReadinessMember={id:raw.id,sequenceId:raw.sequence_id,status:raw.status,currentStep:raw.current_step??0,
     nextActionAt:raw.next_action_at?new Date(raw.next_action_at).toISOString():null,contactId:raw.contact_id,
     createdAt:raw.created_at?new Date(raw.created_at).toISOString():null,websiteAdmissionId:raw.website_admission_id??null,metadata:raw.metadata??{}};
-   const decision=await observeMembership(member,{id:row.id,status:row.configured_state,retiredAt:row.retired_at,triggerConfig:row.trigger_config,sequenceFamily:row.sequence_family,eligibleConsentTiers:row.eligible_consent_tiers,lifecycleStagesAllowed:row.lifecycle_stages_allowed},now,probe);
+   const decision=await observeMembership(member,{id:row.id,status:row.configured_state,retiredAt:row.retired_at,triggerType:row.trigger_type,triggerConfig:row.trigger_config,sequenceFamily:row.sequence_family,eligibleConsentTiers:row.eligible_consent_tiers,lifecycleStagesAllowed:row.lifecycle_stages_allowed},now,probe);
    if(decision.state==='eligible')eligible++;else if(decision.state==='held')held++;else if(decision.state==='waiting')waiting++;else unknown++;
    if(decision.state==='held'||decision.state==='unknown')reasons[decision.reason]=(reasons[decision.reason]??0)+1;
    if(member.metadata._holdDeferredStep===member.currentStep&&typeof member.metadata._holdDeferredReason==='string'){

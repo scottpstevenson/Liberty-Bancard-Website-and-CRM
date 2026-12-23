@@ -27,7 +27,7 @@ import { serverError } from "../utils/server-error";
 import { GO_LIVE_GATE_STAGES, checkGoLiveReadiness, GoLiveGateError } from "../services/go-live-gate";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { agentOwnershipEmail, authorizeContactAccess, authorizeDealAccess, denyCrmObject, parseStrictPagination } from "../services/crm-object-access";
-import { readRevenueDeals, revenuePredicateSql, dealReadPredicate } from "../services/revenue-read-authority";
+import { savedPipelineOrder, readRevenueDeals, revenuePredicateSql, dealReadPredicate } from "../services/revenue-read-authority";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 
 export function registerDealsRoutes(app: Express) {
@@ -108,7 +108,10 @@ export function registerDealsRoutes(app: Express) {
       if(!parsedFilters.success)return res.status(400).json({message:"Invalid deal scope filters",code:"INVALID_DEAL_FILTERS",correlationId});
       const {includeArchived,noFollowUp,unassigned,pastGoLive,createdLast7Days,wonLast30Days,...dealFilters}=parsedFilters.data;
       if(dealFilters.groupContactId && !await authorizeContactAccess(req,res,dealFilters.groupContactId))return;
-      const result = await readRevenueDeals(req.user as any, { pipeline, limit, offset,...dealFilters,includeArchived:includeArchived==="true",
+      const savedSort=req.query.savedSort;
+      if(savedSort!==undefined && (typeof savedSort!=="string" || !savedPipelineOrder(savedSort)))
+        return res.status(400).json({code:"INVALID_DEAL_SORT",message:"Unsupported saved order",correlationId});
+      const result = await readRevenueDeals(req.user as any, { pipeline, limit, offset,...dealFilters,sort:typeof savedSort==="string"?savedSort:undefined,includeArchived:includeArchived==="true",
         noFollowUp:noFollowUp==="true",unassigned:unassigned==="true",pastGoLive:pastGoLive==="true",wonLast30Days:wonLast30Days==="true",createdLast7Days:createdLast7Days==="true" });
       // REV-05A: Serialize each deal — masks mid and sanitizes boardingLog.
       const { serializeDeal: _serializeDeal2 } = await import("../utils/mask-mid");

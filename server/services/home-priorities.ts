@@ -22,7 +22,7 @@ export async function readHomeTaskPriorities(actor:WorkActor,asOf=new Date()){
   ) SELECT count(*)::int AS "totalOpen",count(*) FILTER(WHERE overdue)::int AS "overdueCount",
    coalesce((SELECT jsonb_agg(row_to_json(top)) FROM (SELECT id,title,company,"contactId","dueDate",priority,overdue FROM visible
     ORDER BY overdue DESC,severity DESC,due_sort ASC NULLS LAST,id LIMIT 5) top),'[]'::jsonb) AS items FROM visible`)).rows[0];
-  return {...result,asOf:asOf.toISOString(),scope:'Assigned to me; open authorized production tasks. Overdue first, then priority and deadline.'};
+  return {...result,items:result.items,asOf:asOf.toISOString(),scope:'Assigned to me; open authorized production tasks. Overdue first, then priority and deadline.'};
  });
 }
 /** Each card uses the same production/role cohort as its destination, not a capped browser sample. */

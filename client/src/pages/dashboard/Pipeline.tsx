@@ -1,7 +1,7 @@
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
-import {sortSavedRows,defaultSavedLayout} from "@shared/saved-view-presentation";
+import {defaultSavedLayout} from "@shared/saved-view-presentation";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useTour } from "@/components/tour/TourContext";
@@ -1690,7 +1690,8 @@ function PipelineWorkspace() {
   const wonLast30Days = new URLSearchParams(search).get("won")==="30d";
   const createdLast7Days = new URLSearchParams(search).get("created") === "7d";
   const clearCreatedCohort = () => { const params = new URLSearchParams(search); params.delete("created"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
-  const dealScopeFilters={pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
+  const savedSort=savedPipelineLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
+  const dealScopeFilters={...(savedSort?{savedSort}:{}),pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
     noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
     ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(verticalFilter?{vertical:verticalFilter}:{}),
     ...(offerPathFilter?{offerPath:offerPathFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
@@ -2508,6 +2509,7 @@ function PipelineWorkspace() {
       }
       return true;
     });
+    if(savedSort)return filtered;
 
     if (sortMode === "urgency") {
       // #1199 — Urgency = volume score + go-live proximity score
@@ -2531,7 +2533,7 @@ function PipelineWorkspace() {
         return at - bt;
       });
     }
-    return sortSavedRows("deal",filtered,savedPipelineLayout,{name:deal=>getDealCardIdentity(deal,deal.contactId).primary});
+    return filtered;
   };
 
   // Closed and parked stages are counted but held back until asked for; an exactly selected deal keeps its own stage visible.
@@ -3153,7 +3155,8 @@ function PipelineWorkspace() {
           if (listSortField === "owner") return ((a as any).owner || "").localeCompare((b as any).owner || "");
           return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
         });
-        const sorted=sortSavedRows("deal",legacySorted,savedPipelineLayout,{name:deal=>getDealCardIdentity(deal,deal.contactId).primary});
+        const visibleIds=new Set(allVisibleDeals.map(d=>d.id));
+        const sorted=savedSort?(deals??[]).filter(d=>visibleIds.has(d.id)):legacySorted;
         return (
           <div className="space-y-2" data-testid="pipeline-list-view">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1">

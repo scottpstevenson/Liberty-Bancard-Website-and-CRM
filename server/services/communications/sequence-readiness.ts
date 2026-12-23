@@ -1,6 +1,6 @@
 import {classifyCr06SequencePurpose,decideCr06PromotionalLifecycle} from '../cr06-promotional-lifecycle-decision';
 export interface ReadinessMember {id:number;sequenceId:number;status:string;currentStep:number;nextActionAt:string|null;contactId:number|null;createdAt:string|null;websiteAdmissionId:number|null;metadata:Record<string,any>;}
-export interface ReadinessSequence {id:number;status:string;retiredAt:unknown;triggerConfig:unknown;sequenceFamily:string|null;eligibleConsentTiers?:string[]|null;lifecycleStagesAllowed?:string[]|null;}
+export interface ReadinessSequence {id:number;status:string;retiredAt:unknown;triggerType:string;triggerConfig:unknown;sequenceFamily:string|null;eligibleConsentTiers?:string[]|null;lifecycleStagesAllowed?:string[]|null;}
 export interface ReadinessDecision {state:'eligible'|'held'|'waiting'|'unknown';reason:string;}
 export type ReadinessProbe=(member:ReadinessMember,sequence:ReadinessSequence,now:Date)=>Promise<ReadinessDecision>;
 /** Read-side eligibility is not a dispatch claim or a capacity reservation. */
@@ -63,7 +63,7 @@ export const readMembershipPolicy:ReadinessProbe=async(member,sequence,now)=>{
  const sfp=sequence.sequenceFamily?.startsWith('sfp-v2-cold-')===true;
  if(!(sfp?isSfpColdSmtpConfigured():isSmtpConfigured()))return {state:'held',reason:'smtp_not_configured'};
  const {featureFlags}=await import('../feature-flags');
- if(!canonical&&!featureFlags.OUTREACH_ENABLED)return {state:'held',reason:'outreach_disabled'};
+ if(!canonical&&!featureFlags.LEGACY_OUTREACH_ENABLED)return {state:'held',reason:'outreach_disabled'};
  const emailPause=await storage.getSystemSetting('emailChannelPaused'),coldPause=await storage.getSystemSetting('coldEmailChannelPaused');
  if((emailPause!==false&&emailPause!=='false')||(coldPause!==false&&coldPause!=='false'))return {state:'held',reason:'email_channel_paused'};
  if(canonical)return {state:'unknown',reason:'exact_recipient_binding_revalidation_required'};

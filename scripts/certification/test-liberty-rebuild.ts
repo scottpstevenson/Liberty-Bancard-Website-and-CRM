@@ -311,6 +311,22 @@ try{
   }
   const won=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,closed_at) values($1,$2,'sales','Closed Won','production',now()) returning id",[contact.id,h.email("admin")]);
   assert.ok((await read("admin","/api/deals?pipeline=sales&wonLast30Days=true")).body.data.some((d:any)=>d.id===won.id));
+  const ranked=[] as number[];
+  for(const volume of ["900000000001","2000000000000"]){
+    const ordered=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,total_volume) values($1,$2,'sales','New','production',$3) returning id",[contact.id,h.email("agent"),volume]);
+    ranked.unshift(ordered.id);
+  }
+  for(const role of ["admin","agent"]){
+    const link="/api/deals?pipeline=sales&limit=1&savedSort=volume.desc,name.asc";
+    for(const [offset,id] of ranked.entries()){
+      const page=await read(role,link+"&offset="+offset);
+      assert.equal(page.status,200,JSON.stringify(page.body));
+      assert.equal(page.body.data[0]?.id,id);
+    }
+    assert.equal((await read(role,link+",missing.desc")).status,400);
+  }
+  await one("update deals set archived_at=now() where id=any($1::int[])",[ranked]);
+  console.log("PASS numeric Pipeline saved order across admin and rep pages, invalid keys rejected");
   const old=h.prefix+"-old";
   const oldContact=await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) values($1,'Example','production',$2,'+15553111222',$1||'@example.test') returning id",[old,h.email("agent")]);
   await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) select $1,'Example','test',$2,'+1555311'||lpad(i::text,4,'0'),$1||i||'@example.test' from generate_series(1,505) i",[old,h.email("agent")]);

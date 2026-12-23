@@ -246,7 +246,22 @@ export function savedPeopleOrder(sort: string): string | undefined {
     status: "c.status", lastActivity: "c.updated_at", lastContacted: "c.last_contacted_at",
     owner: "NULLIF(lower(c.assigned_to), '')",
   };
-  const specs = sort.slice(6).split(",");
+  return orderedPage(sort.slice(6),fields,"c.id");
+}
+
+export function savedPipelineOrder(specification:string):string|undefined {
+  // d.total_volume is text. Treat malformed or empty amounts as missing.
+  return orderedPage(specification,{
+    name:"lower(coalesce(nullif(trim(c.company_name),''),nullif(trim(concat_ws(' ',c.first_name,c.last_name)),''),nullif(trim(c.email),''),nullif(trim(c.phone),''),nullif(trim(d.name),''),'Unnamed contact'))",
+    stage:"lower(d.stage)",owner:"nullif(lower(trim(d.owner)),'')",
+    volume:"CASE WHEN trim(d.total_volume) ~ '^[+-]?[0-9]{1,30}([.][0-9]{1,16})?$' THEN trim(d.total_volume)::numeric END",
+    nextFollowUp:"d.next_follow_up",updatedAt:"d.updated_at",
+  },"d.id");
+}
+
+function orderedPage(order:string,fields:Record<string,string>,tieBreaker:string):string|undefined {
+  if(order.length>100)return;
+  const specs=order.split(",");
   if (specs.length > 3) return;
   const parts: string[] = [];
   for (const spec of specs) {
@@ -254,7 +269,7 @@ export function savedPeopleOrder(sort: string): string | undefined {
     if (!match || !Object.hasOwn(fields,match[1])) return;
     parts.push(fields[match[1]] + (match[2] === "desc" ? " DESC" : " ASC") + " NULLS LAST");
   }
-  return [...parts,"c.id ASC"].join(", ");
+  return [...parts,tieBreaker+" ASC"].join(", ");
 }
 
 function orderForPeople(sort?: string): string {
@@ -643,7 +658,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
      FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id
        AND c.archived_at IS NULL ${privileged(user)?"":"AND c.assigned_to="+value(user.email)}
      WHERE ${predicate}
-     ORDER BY d.updated_at DESC NULLS LAST, d.id DESC
+     ORDER BY ${(filters.sort && savedPipelineOrder(filters.sort)) || "d.updated_at DESC NULLS LAST, d.id DESC"}
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     values,
   );

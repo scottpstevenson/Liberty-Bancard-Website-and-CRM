@@ -12,7 +12,7 @@ const safeText=(value:string|null|undefined)=>redactMidPatternsFromText(value)??
 /** Read-only projections. Authorization is applied in SQL before each type's limit. */
 export async function searchWorkspaceEntities(actor:WorkActor,q:string,selection?:{type:"location"|"mid";id:number;businessId?:number}){
  return db.transaction(async tx=>{
-  const principal=await pinActor(tx,actor),staff=["admin","manager"].includes(principal.role);
+  const principal=await pinActor(tx,actor),staff=["admin","manager"].includes(principal.role??"");
   const match=(text:SQL)=>sql`strpos(lower(${text}),lower(${q}::text))>0`;
   const digits=q.replace(/\D/g,"");
   const phoneMatch=(phone:SQL)=>digits.length>=7?sql`strpos(regexp_replace(coalesce(${phone},''),'[^0-9]','','g'),${digits})>0`:undefined;
