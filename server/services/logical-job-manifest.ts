@@ -801,6 +801,17 @@ export const LOGICAL_JOB_MANIFEST: readonly ManifestEntry[] = [
     releaseController: "sunbiz_full_backfill_admin_run_state",
   },
   {
+    logicalKey: "crm-local-upkeep",
+    physicalQueue: QUEUE_NAMES.CRM_LOCAL_UPKEEP,
+    jobNamePattern: "tick",
+    handler: "Update last contact time from applied local receipts under account and field policy",
+    owner: "communications/upkeep-worker.runCommunicationUpkeepTick",
+    effect: "infrastructure",
+    canRunWhileGlobalOutboundPaused: true,
+    backlogSource: "bullmq",
+    releaseController: null,
+  },
+  {
     logicalKey: "website-email-tick",
     physicalQueue: QUEUE_NAMES.WEBSITE_EMAIL,
     jobNamePattern: "tick",
