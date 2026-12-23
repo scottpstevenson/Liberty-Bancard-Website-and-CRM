@@ -25,7 +25,7 @@ try{
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  await run('scripts/migrate.ts',env);
  const local=new pg.Client({connectionString:url});await local.connect();
- try{await local.query(await readFile('migrations/0442_master_record_retention.sql','utf8'))}finally{await local.end()}
+ try{for(const migration of ['migrations/0442_master_record_retention.sql','migrations/0443_master_record_trash.sql'])await local.query(await readFile(migration,'utf8'))}finally{await local.end()}
  Object.assign(env,{RECORDS_BROWSER_FIXTURE_DIRECTORY:directory,RECORDS_BROWSER_FIXTURE_MODE:serve?'serve':'smoke'});
  console.log('Private records browser fixture output: '+directory);
  child=spawn(process.execPath,['--import','tsx','scripts/qa/serve-records-browser-fixture.ts'],{env,stdio:['ignore','pipe','pipe']});

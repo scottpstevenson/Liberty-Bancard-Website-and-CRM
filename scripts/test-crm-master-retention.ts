@@ -80,5 +80,51 @@ try{
   eq(await snapshot(),before,kind+' restore preserves exact original rows and never resumes work');
   eq((await readMasterArchive(admin,kind)).items.length,0,kind+' restored master leaves archive');
  }
+
+ // Delete to Trash is its own state and must round-trip Active and Archived.
+ for(const kind of ['company','location'] as const){
+  const id=kind==='company'?company.id:location.id;
+  const apply=async(retention:string,who=admin)=>{const p=plan(kind,retention),v=await previewLocalRecordChange(who,p);return commitLocalRecordChange(who,{...p,fingerprint:v.fingerprint,commandId:randomUUID(),confirmed:true})};
+  for(const prior of ['active','archived']){
+   if(prior==='archived')await apply('archived');
+   await denied(()=>previewLocalRecordChange(agent,plan(kind,'trashed')),404,kind+' private rep cannot Delete to Trash');
+   await denied(()=>previewLocalRecordChange(admin,{...plan(kind,'trashed'),reason:undefined}),400,kind+' Trash requires human review reason');
+   await c.query(`UPDATE outbound_messages SET status='queued' WHERE id=$1`,[message.id]);
+   const blocked=await previewLocalRecordChange(admin,plan(kind,'trashed'));
+   eq(blocked.blocked,1,kind+' queued target blocks distinct Delete to Trash');
+   eq(blocked.results[0].dependencyDetails.some(d=>d.kind==='outbound_messages'&&d.blocking),true,kind+' Trash names scheduled dependency');
+   await denied(()=>commitLocalRecordChange(admin,{...plan(kind,'trashed'),fingerprint:blocked.fingerprint,commandId:randomUUID(),confirmed:true}),409,kind+' blocked Trash cannot confirm');
+   await c.query(`UPDATE outbound_messages SET status='sent' WHERE id=$1`,[message.id]);
+   before=await snapshot();const p=plan(kind,'trashed'),v=await previewLocalRecordChange(manager,p);
+   const command={...p,fingerprint:v.fingerprint,commandId:randomUUID(),confirmed:true};
+   const receipt=await commitLocalRecordChange(manager,command);eq(await commitLocalRecordChange(manager,command),receipt,kind+' Trash response-loss replay is identical');
+   eq(await snapshot(),before,kind+' Delete to Trash retains exact source graph');
+   const state=await one('SELECT state,restore_state FROM crm_master_record_retention WHERE kind=$1 AND record_id=$2',[kind,id]);
+   eq(state,{state:'trashed',restore_state:prior},kind+' stores distinct Trash with prior '+prior);
+   eq((await readMasterArchive(manager,kind)).items.length,0,kind+' Trash absent from separate archive');
+   const listed=(await readMasterArchive(manager,kind,'',0,'trashed')).items;
+   eq(listed.map(r=>[r.id,r.restoreState]),[[id,prior]],kind+' private Trash inventory discloses exact recovery state');
+   await denied(()=>readMasterArchive(other,kind,'',0,'trashed'),404,kind+' unrelated rep cannot read Trash inventory');
+   await denied(()=>previewLocalRecordChange(agent,plan(kind,'restore')),404,kind+' private rep cannot restore master Trash');
+   eq((await previewLocalRecordChange(admin,plan(kind,'active'))).blocked,1,kind+' Trash cannot bypass explicit recovery through Active');
+   eq((await previewLocalRecordChange(admin,plan(kind,'archived'))).blocked,1,kind+' Trash cannot bypass recovery through Archive');
+   if(kind==='company'){
+    eq((await readCompanyDirectory(admin,'Retained master',0,'all')).items.length,0,'Trash excluded even from normal all-state Companies directory');
+    eq((await readCompanies(agent,id) as any).localState,'trashed','Authorized exact company retains explicit Trash identity');
+    await denied(()=>updateOwnedCompany(agent,id,{notes:'Trash bypass'},1),409,'Trashed company blocks existing editor');
+   }else await denied(()=>previewLocalRecordChange(admin,{kind,ids:[id],patch:{city:'Trash bypass'}}),409,'Trashed location blocks existing metadata editor');
+   const restore=await previewLocalRecordChange(admin,plan(kind,'restore'));
+   eq(restore.results[0].after.retention,prior,kind+' restore preview resolves exact prior state');
+   await c.query(`UPDATE merchant_residuals SET net_revenue=net_revenue::numeric+1 WHERE contact_id=$1`,[person.id]);
+   await denied(()=>commitLocalRecordChange(admin,{...plan(kind,'restore'),fingerprint:restore.fingerprint,commandId:randomUUID(),confirmed:true}),409,kind+' restore after intervening financial edit requires fresh review');
+   before=await snapshot();await apply('restore',manager);
+   eq(await snapshot(),before,kind+' Trash restore preserves intervening graph changes');
+   eq(await one('SELECT state,restore_state FROM crm_master_record_retention WHERE kind=$1 AND record_id=$2',[kind,id]),{state:prior,restore_state:null},kind+' restores '+prior+' without resuming anything');
+   eq((await readMasterArchive(admin,kind,'',0,'trashed')).items.length,0,kind+' restored master leaves Trash');
+   if(prior==='archived')await apply('active');
+  }
+ }
+ eq(Number((await one(`SELECT count(*) FROM audit_logs WHERE action='local_master_trashed'`)).count),4,'Each distinct master Trash transition has one retained audit');
+ eq(Number((await one(`SELECT count(*) FROM audit_logs WHERE action='local_master_restored_from_trash'`)).count),4,'Each master Trash restore has a separate retained audit');
  eq(external,0,'No provider calls');console.log(`PASS ${checks} targeted master-retention checks`);
 }finally{await c.end();await pool.end()}

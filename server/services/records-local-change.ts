@@ -31,7 +31,7 @@ async function inspect(tx:RecordsTx,actor:WorkActor,plan:Plan){
  if(ids.length!==plan.ids.length)throw new WorkCommandError('Each selected record must appear once',400);
  if(p.role==='agent'&&!['contact','deal','task','ticket'].includes(plan.kind))throw new WorkCommandError('Record unavailable',404);
  if((plan.kind==='company'||plan.kind==='location')&&patch.retention){
-  if(!plan.reason)throw new WorkCommandError('Give an evidence-based archive or restore reason of at least ten characters',400);
+  if(!plan.reason)throw new WorkCommandError('Give an evidence-based archive, Delete to Trash or restore reason of at least ten characters',400);
   return inspectMasterRetention(tx,actor,{...plan,kind:plan.kind});
  }
  const table=tables[plan.kind];let scope:SQL=sql`TRUE`;

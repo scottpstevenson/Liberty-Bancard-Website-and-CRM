@@ -3,7 +3,7 @@ import {db} from '../db';
 import {recordsActor,recordRows,recordsHash,type RecordsTx} from './records-command';
 import {auditChange} from './audit-change';
 import {WorkCommandError,type WorkActor} from './work-item-command';
-export const masterRetentionPolicy='Local CRM archive only. All relationships, child records, original files, messages, MIDs and financial history are retained. Named open/scheduled targets must be resolved through their current authorities first. Archive does not cancel linked work or suppress contacts; restore resumes nothing and grants no access. Separately owned discovery inventory is retained.';
+export const masterRetentionPolicy='Local CRM Archive and Delete to Trash are distinct, reversible states. Trash restores to its prior Active or Archived state. All relationships, child records, original files, messages, MIDs and financial history are retained. Named open/scheduled targets must be resolved through their current authorities first. Archive does not cancel linked work or suppress contacts; restore resumes nothing and grants no access. Separately owned discovery inventory is retained.';
 type Kind='company'|'location';
 type Plan={kind:Kind;ids:number[];patch:Record<string,string>;reason?:string};
 const tableFor={company:'companies',location:'businesses'};
@@ -50,23 +50,29 @@ export async function inspectMasterRetention(tx:RecordsTx,actor:WorkActor,plan:P
   }
   let reason:string|null=!root?'Master record unavailable':null;
   if(root&&retention.state===plan.patch.retention)reason=`Local master is already ${retention.state}`;
+  if(root&&retention.state==='trashed'&&plan.patch.retention!=='restore')reason='This master is in Trash. Use Restore from Trash to recover its prior state first.';
+  if(root&&plan.patch.retention==='restore'&&retention.state!=='trashed')reason='Restore from Trash requires a trashed master.';
+  if(root&&plan.patch.retention==='trashed'&&root.record_class!=='production')reason='Resolve the master classification before Delete to Trash.';
+  const target=plan.patch.retention==='restore'?retention.restore_state:plan.patch.retention;
   const blocking=details.filter(d=>d.blocking);
-  if(root&&plan.patch.retention==='archived'&&blocking.length)reason=`Resolve ${blocking.length} named open or scheduled targets through their current authorities before archiving.`;
-  results.push({id,label:root?(root.legal_name??root.canonical_name):'Unavailable record',eligible:!reason,reason,before:{retention:retention.state},after:plan.patch,owner:root?.created_by_user_id??null,dependencies,dependencyDetails:details,recordVersion:retention.version,fence:null,privateFingerprint:recordsHash([root??null,retention,snapshots])});
+  if(root&&['archived','trashed'].includes(plan.patch.retention)&&blocking.length)reason=`Resolve ${blocking.length} named open or scheduled targets through their current authorities before Archive or Delete to Trash.`;
+  results.push({id,label:root?(root.legal_name??root.canonical_name):'Unavailable record',eligible:!reason,reason,before:{retention:retention.state},after:{retention:target},owner:root?.created_by_user_id??null,dependencies,dependencyDetails:details,recordVersion:retention.version,fence:null,privateFingerprint:recordsHash([root??null,retention,snapshots])});
  }
  return {results,fingerprint:recordsHash([plan.kind,plan.patch,plan.reason??'',results]),matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length};
 }
 export async function applyMasterRetention(tx:RecordsTx,actor:WorkActor,plan:Plan,commandId:string,reason:string){
  for(const id of [...plan.ids].sort((a,b)=>a-b)){
   const prior=recordRows(await tx.execute(sql`SELECT * FROM crm_master_record_retention WHERE kind=${plan.kind} AND record_id=${id}`))[0]??null;
-  await tx.execute(sql`INSERT INTO crm_master_record_retention(kind,record_id,state,reason,changed_by) VALUES(${plan.kind},${id},${plan.patch.retention},${reason},${actor.id}) ON CONFLICT(kind,record_id) DO UPDATE SET state=excluded.state,reason=excluded.reason,changed_by=excluded.changed_by,changed_at=now(),version=crm_master_record_retention.version+1`);
-  await auditChange({userId:actor.id,action:'local_master_'+plan.patch.retention,entityType:plan.kind,entityId:id,before:prior,after:{state:plan.patch.retention},details:{commandId,reason,relationshipsRetained:true,providerEffects:false,outreachResumed:false}},tx);
+  const next=plan.patch.retention==='restore'?prior?.restore_state:plan.patch.retention;
+  const restoreState=next==='trashed'?(prior?.state??'active'):null;
+  await tx.execute(sql`INSERT INTO crm_master_record_retention(kind,record_id,state,restore_state,reason,changed_by) VALUES(${plan.kind},${id},${next},${restoreState},${reason},${actor.id}) ON CONFLICT(kind,record_id) DO UPDATE SET state=excluded.state,restore_state=excluded.restore_state,reason=excluded.reason,changed_by=excluded.changed_by,changed_at=clock_timestamp(),version=crm_master_record_retention.version+1`);
+  await auditChange({userId:actor.id,action:'local_master_'+(plan.patch.retention==='restore'?'restored_from_trash':next),entityType:plan.kind,entityId:id,before:prior,after:{state:next,restoreState},details:{commandId,reason,relationshipsRetained:true,providerEffects:false,outreachResumed:false}},tx);
  }
 }
-export async function readMasterArchive(actor:WorkActor,kind:Kind,q='',after=0){
+export async function readMasterArchive(actor:WorkActor,kind:Kind,q='',after=0,state:'archived'|'trashed'='archived'){
  return db.transaction(async tx=>{
   await recordsActor(tx,actor,true);const name=kind==='company'?'legal_name':'canonical_name';
-  const rows=recordRows(await tx.execute(sql`SELECT m.record_id AS id,m.version,m.changed_at AS "archivedAt",m.reason,r.${sql.raw(name)} AS name FROM crm_master_record_retention m JOIN ${sql.raw(tableFor[kind])} r ON r.id=m.record_id WHERE m.kind=${kind} AND m.state='archived' AND m.record_id>${after} AND strpos(lower(r.${sql.raw(name)}),lower(${q}))>0 ORDER BY m.record_id LIMIT 26`));
+  const rows=recordRows(await tx.execute(sql`SELECT m.record_id AS id,m.version,m.changed_at AS "archivedAt",m.reason,m.state,m.restore_state AS "restoreState",r.${sql.raw(name)} AS name FROM crm_master_record_retention m JOIN ${sql.raw(tableFor[kind])} r ON r.id=m.record_id WHERE m.kind=${kind} AND m.state=${state} AND m.record_id>${after} AND strpos(lower(r.${sql.raw(name)}),lower(${q}))>0 ORDER BY m.record_id LIMIT 26`));
   return {items:rows.slice(0,25),nextCursor:rows.length>25?rows[24].id:null,policy:masterRetentionPolicy};
  });
 }

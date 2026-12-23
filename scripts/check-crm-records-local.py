@@ -32,6 +32,7 @@ try:
     fixture.write_text("\n".join(statements))
     patches = sorted(path for path in (root / "migrations").glob("04[12][0-9]_*.sql") if 412 <= int(path.name[:4]) <= 419)
     patches.append(root / "migrations/0442_master_record_retention.sql")
+    patches.append(root / "migrations/0443_master_record_trash.sql")
     if "--qa-followup" in sys.argv[1:]:
         patches += [root / "migrations/0420_communications_recovery.sql",root / "migrations/0422_communication_upkeep.sql"]
     # Only the dispatcher column from 0163 is needed; its chargeback/residual changes are outside this fixture.
