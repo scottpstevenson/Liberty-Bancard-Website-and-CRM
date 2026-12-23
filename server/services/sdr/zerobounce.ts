@@ -10,6 +10,22 @@ export interface ZeroBounceResult {
 }
 
 export type ZeroBounceFetch = (input: string, init?: RequestInit) => Promise<Response>;
+/** Read-only account balance protocol. Callers retain their readiness/pause
+ * gates; recipient validation and its durable dispatch authority are separate. */
+export async function readZeroBounceCredits(apiKey:string,send:ZeroBounceFetch=fetch):Promise<number|null>{
+  if(!apiKey.trim())return null;
+  try{
+    const response=await send('https://api.zerobounce.net/v2/getcredits',{
+      method:'POST',body:new URLSearchParams({api_key:apiKey}),signal:AbortSignal.timeout(8000),
+    });
+    if(!response.ok)return null;
+    const body=await response.json();
+    const raw=body?.Credits??body?.credits;
+    if((typeof raw!=='number'&&typeof raw!=='string')||String(raw).trim()==='')return null;
+    const credits=Number(raw);
+    return Number.isFinite(credits)&&credits>=0?credits:null;
+  }catch{return null;}
+}
 export interface CanonicalZeroBounceDispatch {
   addressClaim: {emailTokenHash:string;claimToken:string};
   operationId: string;
