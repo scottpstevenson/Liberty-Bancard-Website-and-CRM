@@ -1,4 +1,5 @@
-import {Link} from "wouter";
+import {CampaignGuidance} from './CampaignGuidance';
+import {Link} from 'wouter';
 import {ReadStatus} from "@/components/ui/data-state";
 import {SentPopulationReport} from "./SentPopulationReport";
 import {FutureRevisionApproval} from "./FutureRevisionApproval";
@@ -32,6 +33,7 @@ export function GuidedPackageWorkspace(props:ComponentProps<typeof PackageConten
  const s=state.data,index=sections.indexOf(section);
  return <section className="space-y-3 rounded-lg border p-3" aria-label={`${s.vertical} campaign workspace`}>
   <header className="flex flex-wrap items-center gap-2"><h2 className="mr-auto text-lg font-semibold">{s.vertical} campaign workspace</h2><Badge variant="outline">Revision {s.versionId.slice(0,8)}</Badge><Button variant="ghost" className="min-h-11" onClick={props.onClose}>Close workspace</Button></header>
+  <CampaignGuidance campaignId={s.campaignId} sequenceId={s.sequenceId}/>
   <Tabs value={section} onValueChange={v=>setSection(v as typeof section)}>
    <TabsList className="flex h-auto flex-wrap justify-start gap-1">{sections.map(name=><TabsTrigger className="min-h-11" key={name} value={name}>{name}</TabsTrigger>)}</TabsList>
    <h3 ref={heading} tabIndex={-1} className="my-3 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">{section}</h3>

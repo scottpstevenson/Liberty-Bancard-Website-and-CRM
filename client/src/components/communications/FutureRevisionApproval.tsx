@@ -7,7 +7,7 @@ import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
-interface Revision {adoptionState?:string;adoptionVersion?:number;adoptionExpiresAt?:string;id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
+interface Revision {releaseStatus?:{state:string;recipients:number};adoptionState?:string;adoptionVersion?:number;adoptionExpiresAt?:string;id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
 function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promise<unknown>}){
  const [showResults,setShowResults]=useState(false);
  const [confirm,setConfirm]=useState(false),intent=useRef<{payload:string;id:string}|null>(null);
