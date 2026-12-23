@@ -10,6 +10,7 @@ const h=await stage3BHttpFixture(async app=>{
  (await import('../server/routes/analytics')).registerAnalyticsRoutes(app);
  (await import('../server/routes/operations-service-queue')).registerOperationsServiceQueue(app);
  (await import('../server/routes/merchants')).registerMerchantsRoutes(app);
+ (await import('../server/routes/tickets-tasks')).registerTicketsTasksRoutes(app);
 },undefined,{backgroundProfile:'off'});
 const one=async(sql:string,args:unknown[]=[]) => (await h.pool.query(sql,args)).rows[0];
 const checks:string[]=[];
@@ -48,6 +49,15 @@ try{
  const support=await h.request('manager','GET','/api/analytics/support');assert.equal(support.status,200,JSON.stringify(support.body));assert.equal(support.body.total,106);assert.equal(support.body.meta.exact,true);assert.equal(support.body.contract.sampleSize,106);assert.match(support.body.meta.scope,/production/);
  assert.equal((await h.request('agent','GET','/api/analytics/support')).status,403);
  checks.push('Service filters precede full-population paging:105 exact private matches over100+5 with no duplicate or foreign row; management Support total106 excludes unknown roots, retains exact scoped metadata and denies agents');
+ await h.pool.query("INSERT INTO tasks(title,assigned_to,canonical_assignee,source,due_date) SELECT 'Owned next action '||n,$1,$1,'manual',now()+n*interval '1 hour' FROM generate_series(1,6)n",[h.email('manager')]);
+ await one("INSERT INTO tasks(title,assigned_to,canonical_assignee,source) VALUES('Foreign next action',$1,$1,'manual') RETURNING id",[h.email('agent')]);
+ const priorities=await h.request('manager','GET','/api/home/priorities/summary');assert.equal(priorities.status,200,JSON.stringify(priorities.body));assert.equal(priorities.body.totalOpen,6);assert.equal(priorities.body.items.length,5);assert.ok(priorities.body.items.every((r:any)=>r.title.startsWith('Owned next action')));
+ const repPriorities=await h.request('agent','GET','/api/home/priorities/summary');assert.equal(repPriorities.status,200);assert.equal(repPriorities.body.totalOpen,1);assert.equal(repPriorities.body.items[0].title,'Foreign next action');
+ await(await import('./fixtures/pr17-home-worklist')).verifyHomeWorklist(h);
+ checks.push('Home uses the current bounded private PriorityWorkspace owner, exact five-row drill-through, six-row count and real component HTTP/PG rendering');
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);checks.push('Zero external/provider attempts');
  console.log(checks.map(x=>'PASS '+x).join('\n'));
 }finally{writeFileSync(path.join(process.env.PR17_QA_OUTPUT!,'reporting-behavior.json'),JSON.stringify({checks,externalCalls:h.externalCalls()},null,2)+'\n');await h.close();}
+// Reached only after all assertions and awaited fixture cleanup; UI GC timers
+// must not keep a passing isolated process alive.
+process.exit(0);
