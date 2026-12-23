@@ -1,4 +1,6 @@
 /** Targeted real-owner AC probes on a fresh full-chain DB. All transports are local fakes. */
+import * as pathUtils from 'node:path';
+import {privateStage3Browser} from '../fixtures/private-stage3-browser';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
@@ -7,7 +9,34 @@ applyCertificationProviderDenyBoundary({fatal:true});
 process.env.APP_URL='https://liberty.example.test';
 const h=await stage3BHttpFixture(async app=>{
  (await import('../../server/routes/inbox-ownership')).registerInboxOwnershipRoutes(app);
- (await import("../../server/routes/contacts")).registerContactsRoutes(app);
+  (await import("../../server/routes/tickets-tasks")).registerTicketsTasksRoutes(app);
+  (await import("../../server/routes/templates-settings")).registerTemplatesSettingsRoutes(app);
+  (await import("../../server/routes/admin")).registerAdminRoutes(app);
+  (await import("../../server/routes/contacts")).registerContactsRoutes(app);
+  (await import("../../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../../server/routes/crm-directory")).registerDirectory(app);
+  (await import("../../server/routes/campaigns")).registerCampaignsRoutes(app);
+  (await import("../../server/routes/search")).registerSearchRoutes(app);
+  (await import("../../server/routes/routes-revenue")).registerRevenueRoutes(app);
+  (await import("../../server/routes/deals")).registerDealsRoutes(app);
+  (await import("../../server/routes/analytics")).registerAnalyticsRoutes(app);
+  (await import("../../server/routes/partners")).registerPartnersRoutes(app);
+  (await import("../../server/routes/intake-center")).registerIntakeCenterRoutes(app);
+  (await import("../../server/routes/notifications")).registerNotificationsRoutes(app);
+  (await import("../../server/routes/training")).registerTrainingRoutes(app);
+  (await import("../../server/routes/inbox")).registerInboxRoutes(app);
+  (await import("../../server/routes/residuals")).registerResidualsRoutes(app);
+  (await import("../../server/routes/statement-review")).registerStatementReviewRoutes(app);
+  (await import("../../server/routes/toolkit")).registerToolkitRoutes(app);
+  (await import("../../server/routes/workflows")).registerWorkflowsRoutes(app);
+  (await import("../../server/routes/prospects")).registerProspectsRoutes(app);
+  (await import("../../server/routes/lead-ops")).registerLeadOpsRoutes(app);
+  (await import("../../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
+  (await import("../../server/routes/contact-deletion")).registerContactDeletionRoutes(app);
+  app.use("/api",(_req,res)=>res.status(501).json({message:"Reader unavailable in isolated walkthrough"}));
+  const root=pathUtils.resolve("dist/public");
+  app.use((await import("express")).static(root));
+  app.use((_req,res)=>res.sendFile("index.html",{root}));
 },undefined,{backgroundProfile:'off'});
 const q=async(sql:string,args:unknown[]=[]) => (await h.pool.query(sql,args)).rows as any[];
 const one=async(sql:string,args:unknown[]=[]) =>(await q(sql,args))[0];
@@ -43,6 +72,23 @@ try{
  assert.equal((await h.request('manager','POST',url,{...command,commandId:randomUUID()})).status,409);
  assert.equal((await read()).body.events.find((e:any)=>e.id===id).review.taskId,task);
  assert.equal(Number((await one("select count(*) n from tasks where contact_id=$1",[person.id])).n),1);
+ if(process.argv.includes('--browser')){
+  const b=await privateStage3Browser(h.base,h.sessions.get('manager')!.cookie,h.originalFetch,'.local/timeline-work',{realInput:true,startupTimeoutMs:30000});
+  try {
+   const href='/dashboard/contacts/'+person.id+'?area=conversations&section=comm-timeline';
+   await b.navigate(href);
+   await b.waitFor(/Open review task #/);
+   assert.equal(await b.evaluate(`document.querySelectorAll('[data-testid^="comm-event-subject-"]').length`),2);
+   assert.ok((await b.text()).includes('Open review task #'+task));
+   await b.click(`[data-testid="comm-event-row-${id}"] summary`);
+   await b.waitFor(/gmail-evidence:/);
+   await b.screenshot('timeline-receipts');
+   await b.click(`[data-testid="comm-event-row-${id}"] a[href*="taskId="]`);
+   await b.waitFor(/Inbox management review/);
+   await b.screenshot('timeline-review-task');
+   console.log("PASS same-subject messages and source evidence open the single review task in Chromium");
+  } finally {await b.close()}
+ }
  assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
  console.log("PASS duplicate Gmail + CRM receipts, two same-subject timeline events, one review task, retry, role denial");
 }finally{await h.close()}
