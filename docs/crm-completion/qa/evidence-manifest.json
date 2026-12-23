@@ -1,0 +1,268 @@
+{
+  "application_sha": "afe9829b693955e2243081859a8ef8e22a03e08c",
+  "independent_executions": {
+    "runtime-results.json": {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/docs/crm-completion/qa/runtime-results.json",
+      "bytes": 2773,
+      "completed_assertions": [],
+      "process_exit": 0
+    },
+    "sdk-checks.log": {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/docs/crm-completion/qa/sdk-checks.log",
+      "bytes": 4344,
+      "completed_assertions": [
+        "{\"result\":\"PASS\",\"sdk\":\"@modelcontextprotocol/sdk@1.32.3\",\"protocol\":\"2025-11-25\",\"checks\":[\"real SDK initialize/list/call\",\"individual sessions\",\"scoped counts and fields\",\"read-only and unauthorized principals\",\"UI/MCP version race\",\"lost-response idempotent replay\",\"atomic receipt rollback\",\"CSRF/origin/session/protocol guards\",\"live grant/object/account revocation\"],\"externalCalls\":0}"
+      ],
+      "process_exit": 0
+    },
+    "communications-checks.log": {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/docs/crm-completion/qa/communications-checks.log",
+      "bytes": 2597,
+      "completed_assertions": [
+        "PASS Native keys preserve provider, mailbox and thread identity",
+        "PASS Visibility requires record AND mailbox AND current grant on every surface",
+        "PASS Workflow enabled is independent from credential and heartbeat evidence",
+        "PASS Two attempts, one recipient, late bounce/reply keep a single exact population",
+        "PASS Upkeep refuses stale versions, protected fields, foreign owners and loops",
+        "PASS Failed/denied/partial reads never render successful-empty, including stale cache",
+        "PASS verified receipt commits once and divergent replay conflicts",
+        "PASS effect rollback, restart, exact local replay and checkpoint CAS",
+        "PASS local command receipts, payload conflict and revocation before replay",
+        "PASS identity ambiguity and uncertain-send review; bounded failures retain dead letter and local-only replay",
+        "PASS upkeep dry-run/apply/replay/pause/undo; newer local touch and opt-out preserved",
+        "PASS future v2 creates draft/paused paired content; v1 steps and active enrollment unchanged; retries fenced",
+        "PASS future content approval binds stored setup/version/real audience preview; drift blocks approval; launch remains unapproved",
+        "PASS sequence accepted-attempt census covers real email transports without inferring eligibility",
+        "PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct",
+        "PASS native Gmail/canonical writer transaction links durable recovery; GHL rollback and real local projector retain repair work",
+        "PASS real site-chat storage and public form writes retain native links without copying bodies or treating internal intake as customer messages",
+        "PASS native checkpoint mirror rolls back with source transaction and preserves local pause",
+        "PASS real task authority creates one review task; current field conflict resolves once; older source and foreign mailbox remain denied",
+        "PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership",
+        "PASS zero outbound provider calls",
+        "22 focused communication checks passed"
+      ],
+      "process_exit": 0
+    },
+    "operations-checks.log": {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/docs/crm-completion/qa/operations-checks.log",
+      "bytes": 2546,
+      "completed_assertions": [
+        "PASS AC15 exact cents, repeated source revision, correction lineage, unknown MID, finance role denial",
+        "PASS AC14 recorded history, reopen, owner change, exact authorized IDs, pre-coverage denial",
+        "PASS recovery duplicate preview/confirmation parity, deal enrollment conflict and pause, legacy restore marker cleanup",
+        "PASS AC04/10/41 stale dependency rejection, distinct Trash, replay, restore retains history, no enrollment resume",
+        "PASS AC09/15 two touches, independent influenced attribution, unmatched amount, no duplicated opportunity revenue",
+        "PASS LB28 approved service files, other merchant/internal file denial, copied token denial and permission recheck after withdrawal",
+        "PASS AC05 merchant isolation, copied-link denial, internal-note exclusion, idempotent reply, one escalation task, server waiting queue",
+        "PASS LB29 private summary defaults, explicit sharing/revocation, stale version conflicts, no application notes and stale partner session denial",
+        "PASS AC05 two partner organizations, exact membership, cross-organization and staff-workspace denial",
+        "PASS DOC05/11 private summary share, delegated acceptance/completion, revocation, owner and full-record scope unchanged",
+        "PASS LB36/37 profile edit, email epoch fence, last effective admin, inactive agent routing denial, retained dependency impact",
+        "PASS AC16 saved export definition, exact scoped IDs, execution/download version revocation",
+        "PASS AC10 atomic user handoff/deactivation through work authority, replay, stale principal rejection",
+        "CRM operations focused database checks passed; zero provider fetch calls; application auth login and browser review remain integration checks."
+      ],
+      "process_exit": 0
+    },
+    "saved-view-checks.log": {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/docs/crm-completion/qa/saved-view-checks.log",
+      "bytes": 75,
+      "completed_assertions": [
+        "PASS 65 focused saved-view and intake-navigation checks; no provider calls"
+      ],
+      "process_exit": 0,
+      "process_note": "All 65 assertions completed, then process drained outstanding timers and exited 0. No forced termination."
+    }
+  },
+  "coordinator_evidence": {
+    "merged68-walk": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/merged68-walk",
+      "bytes": 59629,
+      "reported_passes": [
+        "PASS merchant scope, idempotency, conflict and field projection",
+        "PASS atomic deal reassignment, stale selection rollback and idempotent receipt",
+        "PASS current owner options include legacy addresses, deduplicate case and whitespace, isolate reps and include blank owners in unassigned",
+        "PASS named rep lookup, access control and stale binding rejection",
+        "PASS saved filter ownership and audited agent changes",
+        "PASS concurrent company edits from version 7 produce version 8, one conflict and one audit entry",
+        "PASS ownership review, role denial, fenced assignment, duplicate approval and replay",
+        "PASS admin-only reporting and privacy links, staff test linked through intake operations excluded",
+        "PASS all five department work queries and rep denial",
+        "PASS staff-only department queues, source filters before pagination and unchanged Scott recipient",
+        "PASS scoped staff review and operation evidence",
+        "PASS atomic local archive, stale rollback, scope, replay, conflict, restore and purge denial",
+        "PASS provider event replay, direction separation and orphan statement denial",
+        "PASS pending company limited to creator and staff, test company excluded",
+        "PASS MCP session, tool allowlist, same-origin guard, scoped reads and revocation",
+        "PASS scoped direct deal and company revocation",
+        "PASS assignment grant, revocation and unassigned suppression",
+        "PASS scoped quick and advanced search beyond 500 records",
+        "PASS ticket cursor under concurrent insert, empty page total and recent win",
+        "PASS private saved filters and ticket KPI ownership",
+        "PASS partner recruitment scope, stage change, stale rejection and no merchant effects",
+        "PASS scoped movement reconciliation, finance permissions and zero-effect health",
+        "PASS in-app weekly generation, DST boundaries, replay, scoped access and pause",
+        "PASS inbox visibility for staff, rep owner, second rep and revocation",
+        "PASS company editor cancel, single save and record continuity",
+        "PASS browser cancellation and local restore",
+        "PASS phone dock, contact tools and assigned open work",
+        "PASS browser admin",
+        "PASS browser manager",
+        "PASS browser agent",
+        "PASS browser merchant",
+        "PASS browser partner",
+        "PASS onboarding identity, local checklist, replay and changed business rejection",
+        "PASS reopened sales deal retires pending onboarding without delivery",
+        "PASS Liberty CRM focused acceptance"
+      ],
+      "exceptions_or_limits": []
+    },
+    "merged71-walk": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/merged71-walk",
+      "bytes": 12040,
+      "reported_passes": [
+        "PASS merchant scope, idempotency, conflict and field projection",
+        "PASS atomic deal reassignment, stale selection rollback and idempotent receipt",
+        "PASS current owner options include legacy addresses, deduplicate case and whitespace, isolate reps and include blank owners in unassigned",
+        "PASS named rep lookup, access control and stale binding rejection",
+        "PASS saved filter ownership and audited agent changes",
+        "PASS concurrent company edits from version 7 produce version 8, one conflict and one audit entry",
+        "PASS ownership review, role denial, fenced assignment, duplicate approval and replay",
+        "PASS admin-only reporting and privacy links, staff test linked through intake operations excluded",
+        "PASS all five department work queries and rep denial",
+        "PASS staff-only department queues, source filters before pagination and unchanged Scott recipient",
+        "PASS scoped staff review and operation evidence",
+        "PASS atomic local archive, stale rollback, scope, replay, conflict, restore and purge denial",
+        "PASS provider event replay, direction separation and orphan statement denial",
+        "PASS pending company limited to creator and staff, test company excluded",
+        "PASS MCP session, tool allowlist, same-origin guard, scoped reads and revocation",
+        "PASS scoped direct deal and company revocation",
+        "PASS assignment grant, revocation and unassigned suppression",
+        "PASS scoped quick and advanced search beyond 500 records",
+        "PASS ticket cursor under concurrent insert, empty page total and recent win",
+        "PASS private saved filters and ticket KPI ownership",
+        "PASS partner recruitment scope, stage change, stale rejection and no merchant effects",
+        "PASS scoped movement reconciliation, finance permissions and zero-effect health",
+        "PASS in-app weekly generation, DST boundaries, replay, scoped access and pause",
+        "PASS inbox visibility for staff, rep owner, second rep and revocation",
+        "PASS onboarding identity, local checklist, replay and changed business rejection",
+        "PASS reopened sales deal retires pending onboarding without delivery",
+        "PASS Liberty CRM focused acceptance"
+      ],
+      "exceptions_or_limits": []
+    },
+    "alerts59-log": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/alerts59-log",
+      "bytes": 5189,
+      "reported_passes": [
+        "PASS Native alert constraints match declared schema",
+        "PASS Migration creates no historical alert backlog",
+        "PASS Application and typed staff alert commit together: referral",
+        "PASS Application and typed staff alert commit together: sales_agent",
+        "PASS Merchant-profile referral writes the fixed-recipient alert",
+        "PASS Standalone partner/affiliate referral writes a staff alert",
+        "PASS Introduction replay retains exactly one staff alert",
+        "PASS Materializing an already-alerted introduction does not duplicate the email",
+        "PASS Concurrent duplicate enqueue is one durable event",
+        "PASS Intake and alert roll back atomically",
+        "PASS Actual merchant writer rolls back intake when alert persistence fails",
+        "PASS Untrusted fields are HTML escaped",
+        "PASS Server-owned subject and CRM link; no customer-supplied URL",
+        "PASS Exact staff intake message obtains a lease while globally paused",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Canonical SMTP refuses altered recipient/content/purpose",
+        "PASS Recipient override cannot redirect the staff capability",
+        "PASS Normal non-production use cannot send live staff alerts",
+        "PASS Ordinary outbound remains blocked; invalid staff messages cause zero SMTP calls",
+        "PASS An epoch change invalidates an in-flight staff lease",
+        "PASS Activation barrier refuses even staff leases",
+        "PASS Missing SMTP configuration waits without dropping events",
+        "PASS Concurrent workers send five distinct intake events exactly once through fake SMTP",
+        "PASS Every intercepted envelope targets only Scott",
+        "PASS Subsequent sweeps do not resend completed events",
+        "PASS Staff alerts never unpause customer/prospect outbound",
+        "PASS Incoming call, text and booking each deliver one staff-only SMTP envelope while globally paused",
+        "PASS Concurrent reuse of the same SMTP claim dispatches exactly once",
+        "PASS Known-unsent SMTP failure retains a retryable event",
+        "PASS Known-unsent event succeeds on a later bounded retry",
+        "PASS Unknown SMTP outcome is retained and never automatically resent",
+        "PASS Crash recovery retries pre-dispatch work and holds post-dispatch ambiguity",
+        "PASS Retries stop after five known-unsent attempts",
+        "PASS Outbound epoch is unchanged after delivery proofs",
+        "PASS general_inquiry retains original submitted identity",
+        "PASS equipment_inquiry retains original submitted identity",
+        "PASS All SMTP was intercepted; zero provider/network attempts",
+        "PASS 43 team intake checks"
+      ],
+      "exceptions_or_limits": []
+    },
+    "share57-check": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/share57-check",
+      "bytes": 2759,
+      "reported_passes": [
+        "PASS create through deal endpoint, prevent spoofed assignment and reopen",
+        "PASS explicit single-record grant, role fences, strict projection, replay, search and manager visibility",
+        "PASS accept before completion, audit, no reassignment, manager revoke, stale link and command denial",
+        "PASS company-only access and automatic revocation on deactivation, archive and reassignment",
+        "PASS follow-up delegation, command binding and permanent revocation on contact archive",
+        "PASS restored QA identities cannot revive old grants",
+        "PASS decline and expiry exclude later acceptance",
+        "PASS owner share, phone accept and complete, open-session and saved-link removal"
+      ],
+      "exceptions_or_limits": []
+    },
+    "menus58-results": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/menus58-results",
+      "bytes": 38956,
+      "reported_passes": [],
+      "exceptions_or_limits": [
+        "TOOL Home Next best action /dashboard/nba Home No control row found \u2014 fail-closed default  Next best a",
+        "ROLE RESULT manager [] []",
+        "ROLE RESULT agent [] []"
+      ]
+    },
+    "views68": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/views68",
+      "bytes": 75,
+      "reported_passes": [
+        "PASS 65 focused saved-view and intake-navigation checks; no provider calls"
+      ],
+      "exceptions_or_limits": []
+    },
+    "sdk70": {
+      "path": "/tmp/liberty-rebuild-test.HtVeAL/sdk70",
+      "bytes": 847,
+      "reported_passes": [],
+      "exceptions_or_limits": [
+        "Error: Private PostgreSQL did not become ready: connect ENOENT /private/tmp/local-rehearsal-NoDVLA/socket/.s.PGSQL.21075"
+      ]
+    }
+  },
+  "inspected_captures": [
+    {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-integration/.local/liberty-walkthrough/company-editor-reflow.jpg",
+      "method": "Viewed full image with view_image; supports visible state only, not runtime/assistive-tech certification."
+    },
+    {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-integration/.local/liberty-walkthrough/screen-375-Inbox.jpg",
+      "method": "Viewed full image with view_image; supports visible state only, not runtime/assistive-tech certification."
+    },
+    {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-integration/.local/liberty-walkthrough/merchant-phone.jpg",
+      "method": "Viewed full image with view_image; supports visible state only, not runtime/assistive-tech certification."
+    },
+    {
+      "path": "/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-integration/.local/liberty-walkthrough/partner-phone.jpg",
+      "method": "Viewed full image with view_image; supports visible state only, not runtime/assistive-tech certification."
+    }
+  ],
+  "boundary": "Fresh independent runtime tests pin this application SHA. Coordinator logs/captures are separately inspected artifacts; their filenames/mtime do not prove immutable build identity. Tests and source assertions were inspected before crediting local criteria. No production evidence is inferred.",
+  "prior_failure": "Supplied sdk70 failed to start its private PostgreSQL cluster. Fresh independent SDK run on this checkout passed; prior log not counted as a pass."
+}

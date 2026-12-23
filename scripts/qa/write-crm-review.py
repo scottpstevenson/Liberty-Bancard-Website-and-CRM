@@ -1,6 +1,4 @@
-"""Serialize the independent review; source anchors are evidence, never acceptance assertions.
-Run from the QA checkout. Original criteria and ID inventory remain coordinator-owned.
-"""
+"""Serialize individually adjudicated review evidence; never infer verdicts from source tokens."""
 import csv
 import json
 import subprocess
@@ -9,171 +7,27 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'docs/crm-completion/qa'
 SHA = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-# Explicit review notes, not inferred from finding a token in source.
-# ID suffix: implementation fact | remaining acceptance boundary
-NOTES = {
-'01': ('Classification authority has explicit use authorization and reviewed command execution; task and search readers apply production predicates.', 'Compare exact authorized ID sets across People, intake, applications, documents, pipeline and reports; historical provenance remains unverified.'),
-'02': ('CommsHub separates loading, failed sources, incomplete empty results and retry; SMS/site/history errors retain distinct messages.', 'Exercise CRM, Gmail and Sales independently with settled failures and last-success information; two-tab focus/draft continuity remains open.'),
-'03': ('Task evidence deduplicates legacy work links and ready intake operations, rejects multiple requests and contact mismatch. Q03 exercises exact linked staff-test reads.', 'Contact/company/deal timeline parity, ambiguous-match workflow and named Yamisko receipt round trip remain unverified.'),
-'04': ('RecordHandoffs calls /api/records/ownership-reviews; no implementation exists in this audited server tree. Q08 exercises actual registered route absence.', 'Implement/integrate request and decision handlers, then verify fenced assignment, role denial and badge populations.'),
-'05': ('Review ownership stamps unassigned requests and preserves existing task deadlines; IntakeTriage displays due time and independent receipt/staff-alert states.', 'Per-request first-response versus task deadlines, received age and reviewed-item next-action enforcement need population tests.'),
-'06': ('useCrmQuery scopes query cache by actor and clears placeholder data; OperationsReport parses its response contract.', 'Inject timeout/stale/failure in Business inventory, Enrichment, Audience, Delivery and Operations panels; source/as-of completeness is unverified.'),
-'07': ('Company authority searches legal name/DBA server-side with keyset cursor and count from the same predicate; Companies are separate from source businesses.', 'Company list owner/lifecycle/last touch/next action/count columns and entry paths require runtime review.'),
-'08': ('Companies schema stores legal name, DBA and one address; company links require explicit authorized contact and company. No automatic domain merge occurs here.', 'Parent/location model and reviewed migration dry run, conflicts, rollback preserving later edits remain unproved.'),
-'09': ('CompanyDetail renders related work, company information, contacts and M&A sections with scoped reads; the header currently exposes Back and sharing.', 'Full company workspace facets, persistent owner/next action, association review drawer and a visible company Edit entry remain incomplete/unverified.'),
-'10': ('SavedFilterBar creates/applies/deletes validated personal views; routes bind creation/deletion to current user.', 'No rename/pin/team-share lifecycle is exposed by these routes; verify complete columns/sort/filter persistence and URL authorization.'),
-'11': ('Company update locks the row but compares no caller version; Q07 reproduces stale overwrite through real PUT handlers.', 'Return a reviewable conflict for a stale company edit, preserve the first save, then retest common editor paths and history.'),
-'12': ('CommsHub has channel/thread selection and draft handling; inbox-work-command versions local assignment/status/notes mutations.', 'One authorized population across native mailboxes, internal notes and record context requires complete UI/provider fixtures.'),
-'13': ('Communication receipt includes provider account, contact, native ID, direction and channel; Q09 tests concurrent replay and distinct accounts/IDs.', 'Full dual Gmail/CRM ingestion, ambiguity queue, association timeline and audited backfill remain open.'),
-'14': ('Object fence and exact readers deny unrelated reps; Q01/Q02/Q03 test real sessions and limited grant revocation.', 'Attachment bytes, snippets, cached URLs, exports and portal notes need full revocation and mixed-role matrix.'),
-'15': ('Sequence report counts steps and memberships in independent lateral censuses, preventing joined-count multiplication.', 'Reconcile attempts, accepted/delivered/bounce/reply with dated sent source, work and exports; no provider evidence collected.'),
-'16': ('Sequence runtime status distinguishes configured SMTP/GHL from not-observed connectivity/delivery and absent per-sequence pause reason.', 'Eligible-now, next action, last send and per-sequence held/readiness facts are not fully certified.'),
-'17': ('IntakeTriage links exact tasks and distinguishes receipt from staff-alert state; intake routes preserve typed source identities.', 'One drawer with all saved answers, matched records, files, timeline, accountable classification review and back state requires UI proof.'),
-'18': ('Statement create verifies contact/deal relationship and retained validated file bytes before creating a received review; command conflict maps to 409.', 'Reproduce retry after response loss with actual retained synthetic file; verify all analyst/proposal states and no duplicate review.'),
-'19': ('Onboarding preparation rechecks source version, company link, owner and target identity before resuming local work.', 'Named historical Eleve records, account/location/MID exclusions and reopened-won reconciliation remain unverified.'),
-'20': ('Navigation separates merchant and partner pipeline destinations; partner organization administration preserves separate models.', 'Exercise merchant/partner stage policies and relationship-type transitions without duplicate contacts.'),
-'21': ('computeRate exposes denominator and null for empty samples; task metrics share task-read-authority.', 'Every metric needs event date/timezone/source/as-of/scope and exact drill-through parity; historical movement is not established by rate helpers.'),
-'22': ('PriorityWorkspace shows up to five actor-assigned tasks, department work and sales calendar availability explicitly.', 'Measure actual role Home journeys, hot inbound/replies/blocked handoffs and exact priority-to-list population parity.'),
-'23': ('ProvenanceNote retains a visible summary and expands diagnostics; department work labels unavailable queues explicitly.', 'Review normal work screens to ensure technical details are consistently permissioned and action/resolution remains visible.'),
-'24': ('Workflows retains triggers, action definitions and workflow runs rather than replacing execution with a new engine.', 'Draft/published/paused versus healthy/stale/failed runtime and idempotent per-record replay need actual state-transition tests.'),
-'25': ('Ticket production/queue route filters open/resolved, breached, owner and search before returning pages; SupportHub keeps cases separate from RFIs/review.', 'Verify header/cell alignment, urgent/waiting views, canonical owner, last reply, single escalation task and resolve audit.'),
-'26': ('Campaigns reuses package content and audience preview; current-package delivery points to canonical release. Package publish refuses started journeys.', 'Single connected Overview/Audience/Content/Sequence/Messages/Results journey and immutable future revision behavior require full UI plus runtime checks.'),
-'27': ('Acquisition exports deliberately leave value/currency blank and disclose provenance limitations; residual projection marks observation currency unknown.', 'First/influenced touch through reviewed opportunity, boarding, live account and reconciled residual must be joined without double counting.'),
-'28': ('MerchantPortal separates account, onboarding, documents and support; portal ticket reader projects only portal-originated cases.', 'Real synthetic merchant UI, secure document access, equipment/milestone/contact visibility and internal-data denial remain unverified.'),
-'29': ('PartnerOrgs has separate organization/user forms and organization performance fields; partner routes retain separate external sessions.', 'Consolidated workspace and portal scope, classifications, terms and commissions need dedicated partner fixtures.'),
-'30': ('IntegrationStatus distinguishes configured/enabled/execution state; UserManagement uses versioned account lifecycle changes.', 'Per-card owner/direction/last success/error remediation and active-human/test filters need actual UI/account-state checks.'),
-'31': ('Money helpers use bigint minor units; residual projection reports stored observations and unknown source currency. Q09 checks exact cents and negative rounding.', 'Mixed currency/period reconciliation, unknown MID quarantine and actual earnings claims require import fixtures.'),
-'32': ('WorkflowHelp supplies five versioned contextual guides with role-filtered links and explicitly pending content review.', 'Named accountable content approval, exact workflow links and new-employee completion timing remain open.'),
-'33': ('Workspace search applies authorized predicates before per-type limits; quick search returns typed canonical links.', 'Exact email/phone/location/conversation coverage, preview facts, keyboard behavior and revocation search leaks require connected UI tests.'),
-'34': ('CrmDataTable supports sort, density, selection, paging and mobile cards; bounded CSV traversal uses keyset pages and fails incomplete streams.', 'Server sort/filter parity and frozen all-matching bulk population, errors, long labels and back context need actual list tests.'),
-'35': ('Q01-Q04 use employee/manager/merchant/partner sessions for selected HTTP boundaries; mounted presentation test exercises real React table actions.', 'Full five employee journeys plus external portal journeys, assistive technology, focus return, zoom, touch, cache revocation and concurrent UI edits remain open.'),
-'36': ('Account lifecycle serializes administrator membership changes, validates target version, increments auth epoch and invalidates sessions/continuations.', 'Owned-object impact/reassignment and last-effective-admin runtime matrix need isolated tests; no deactivation of real users performed.'),
-'37': ('AgentManagement submits expectedUpdatedAt on profile edits and keeps login binding separate from profile data.', 'Dependent merchant/referral/task/commission impact, deactivation routing and retained obligations must be exercised.'),
-'38': ('Local archive implements contact/deal listing and impact preview; work commands use typed task/ticket edit contracts.', 'Consistent object-wide Edit/Actions and dependency explanations across locations, requests and campaign drafts are not certified.'),
-'39': ('Local deal change locks selection, checks ownership/version, records command receipt and audits each changed row in one transaction.', 'All-matching frozen snapshots, supported field bulk edits and partial-row retry semantics need coverage beyond contact/deal archive.'),
-'40': ('Local archive exposes search/type/date/by and restores through existing commands; policy explicitly preserves originals and disables purge.', 'Verify recoverability policy, link-conflict restore and permission distinctions. Permanent deletion is excluded by current authorization.'),
-'41': ('CrmDetailDrawer asks before dirty close; local archive previews dependencies; record commands use separate version fences.', 'Shared change-drawer coverage, handoffs, scheduled-work effects and all entity-specific restore restrictions remain open.'),
-'42': ('Liberty navigation suppresses shell tabs for hubs owning their own tab rows and retains role projections; mounted design check passes.', 'Coordinator-owned desktop/mobile screenshots, gutters, context collapse, title hierarchy and focus order remain unverified.'),
-'43': ('CrmDataTable uses scroll region and sticky header with density/pinned-identity metadata; theme provides responsive table styling.', 'Measure useful rows at agreed desktop sizes with long real-length labels, optional comfortable density and 200% zoom.'),
-'44': ('CrmRecordSummary groups owner/lifecycle/next action; IntakeTriage provides a single source action group and task link.', 'Confirm all actual callers show exactly one Edit and local tab row and retain identity/next action before diagnostics.'),
-'45': ('CommsHub has explicit failed-history states and retry; selected conversation and source identity are separated from feed state.', 'Measure full-height three-region desktop/mobile behavior and prove draft/selection/focus survive incoming reply and resolve.'),
-'46': ('UserManagement has versioned account lifecycle; AgentManagement has timestamp-guarded profile edits and separate login state.', 'Consistent visible row Edit/Actions and accessible mobile drawers, active/test filters and empty-agent guidance need UI proof.'),
-'47': ('Tracker assigns 56 workbook plus 12 document IDs and field-routing maps saved schema columns to proposed owner boundaries.', 'Mapping is documentation, not proof of all callers; review multi-writer contracts and approvals before migrations.'),
-'48': ('Gmail reader commits/applies page evidence before advancing its cursor and marks expired history needs_resync; receipt identities preserve native accounts.', 'Restart/backfill across Gmail/Sales/GHL/forms/chat/calls, durable acknowledgments and uncertain send reconciliation need transport fixtures.'),
-'49': ('Q05 observes only companies_search/company_members on the audited adapter; adapter is handwritten JSON-RPC with a fixed protocol version.', 'Audited commit lacks write tools, maintained SDK/client connection and service-principal scopes. Communications branch has an unmerged opt-in inbox write; not certified here.'),
-'50': ('Generic contact field fence protects consent/suppression/classification/readiness; reviewed ownership only stamps missing ownership.', 'Prove worker actor/source/before-after/undo and safe repeated upkeep across every writer; field fence alone does not prove enforcement.'),
-'51': ('OutboundCenter keeps campaign/sequence/release tools and Campaigns uses existing package/release owners.', 'Goal-to-release connected wizard with draft interruption, timezone, stop rules, future revision and no-send publication remains open.'),
-'52': ('GHL sync-truth returns separate control/runtime/error states with no-store; Gmail reader exposes cursor, success and unapplied evidence.', 'One account-level read/write/lag/conflict worklist and version-aware loop-safe recovery across providers remains unverified.'),
-'53': ('This independent artifact maps every finding and AC to bounded evidence and open work; fresh private migrations and Q checks executed.', 'No broad AC certified. Migration rollback/new-edit preservation, SDK write parity, full role UI, provider delivery and final integrated SHA require final review.'),
-'54': ('liberty-navigation and destination-state centralize canonical areas/query context; design test checks role entries and legacy task selection.', 'Five dirty-editor entry paths, cancel/save once, preserved nondefault filters and browser-history replay remain open.'),
-'55': ('DepartmentWork issues five distinct SQL populations with at most five rows; reporting retains existing financial/operational owners.', 'Historical movement ledger, opening/net/closing equation, exact finance reconciliation and scheduled export/digest revocation are not certified.'),
-'56': ('Five Home department query paths settle in Q04 with restricted-role denial; approved reference itself has 13 employee workspaces, including separate Service.', 'Actual five department UI traces, all primary states, shared editors and source-linked report drill-through require final integrated runtime/screenshot review.'),
-}
-DOC = {
-'01': ('Task evidence includes ready intake operations and existing work links. Q03 proves synthetic operation -> exact task evidence.', '7141/693AFF94 and named customer associations not read; refresh/back round trip remains open.'),
-'02': ('Q03 proves unlinked staff test hidden and exact linked task visible to admin/manager, denied to unrelated/restricted roles.', '7147/5ABFF2E6 existence/provenance and original authorization remain unverified.'),
-'03': ('Onboarding preparation rejects changed company/source/owner; Executive department query exposes incomplete wins.', 'No named MIN CHEN production reads or changes; synthetic reopen/explicit accountable exception remains open.'),
-'04': ('Task selectors are scoped by session role and exact owner; production predicates exclude classified records without reclassifying originals.', 'Liberty QA Geo origin and bound-rep/admin People-to-Work membership remain unverified.'),
-'05': ('Q01/Q02 prove private deal, one limited grant/delegation, accept/complete/revoke, saved grant denial, no deal/contact mutation, exact replay and audit.', 'Open-browser cache revocation, manager counts, files/exports and deactivation need separate fixtures.'),
-'06': ('Staff alert source prefers frozen businessName/submittedName for inquiry schema before contact fallback.', 'Complete/sparse escaped payload and changed-contact fixture plus authorized inbox delivery remain open.'),
-'07': ('Q03 exercises exact linked staff-test evidence through real admin/manager sessions and denial for agent/merchant/partner.', '7161/EABECB47 not accessed; original round trip, diagnostics and queue exclusion require final fixture/historical proof.'),
-'08': ('Alert payload freezes name/company/email/referrer and dispatch tracks sent/uncertain/failed with an idempotent event key; Scott-only recipient is the authorized override.', 'Qualification details/owner/deadline are absent from rendered field list; every route inbox receipt and <=60s arrival are unmeasured.'),
-'09': ('Scoped deals owner-options route derives options from existing deals rather than active agents alone.', 'Compare non-agent/inactive/duplicate-name owners and ownerless deals across list/board and stage filter.'),
-'10': ('Tasks uses named owner/contact/deal/ticket pickers backed by scoped task-options. RecordHandoffs references an absent server API at audited SHA.', 'Q08 handler integration, exactly-once review/approval and old/new owner access remain open.'),
-'11': ('Q02 proves explicit limited collaboration and delegation without changing complete deal/contact rows; revoke blocks saved grant and commands.', 'Underwriting/file restrictions, unrelated company members and existing historical owner eligibility need additional fixtures.'),
-'12': ('UserManagement calls provision/resend rep invitation; AgentManagement separates profile edits from login binding.', 'No real email/account activation performed; no-login/invite/expired/disabled/rebound matrix remains open.'),
-}
-
-NOTES.update({
-'04': ('Records workspace now registers ownership queue/request/decision endpoints. Q08 passes actual review list, request, fenced approval, role denial and replay.', 'Compare queue cohorts/badges and linked-owner handoffs in actual role UI; old missing-handler defect is resolved at 1e56e27.'),
-'05': ('records-intake-accountability versions owner/escalation owner, next action, waiting/pause and response deadline separately from task deadline.', 'Exercise all receipt producers and policy targets; verify received/response/task clocks and reviewed-item next actions in actual UI.'),
-'07': ('records-company-workspace adds scoped company directory counts, steward, last deal update and next task; inventory links remain reviewed, not merged.', 'Exercise exact company entry paths and realistic server-paged columns with all required related counts.'),
-'08': ('Reviewed business/company links preserve independent IDs, evidence and versioned local archive; competing business links serialize and ambiguous identity needs review.', 'Parent hierarchy and complete interrupted migration/dry-run/rollback preserving newer edits remain unverified independently.'),
-'09': ('CompanyDetail now adds general CompanyRecordEditor and reviewed identity relationship component alongside related work and existing company sections.', 'Full workspace facets, owner/next action persistence and all association UI states need actual browser traces.'),
-'10': ('records-saved-views adds versioned rename/pin/layout/archive, explicit named-recipient sharing/revocation and private duplication; original user-bound routes remain.', 'Verify filters/columns/order/sort/URL restoration through each real consumer and recipient authorization; no full team/public-share claim.'),
-'11': ('Q07 on 1e56e27 proves concurrent company version 7->8: one 200, one 409, winning notes retained, one update audit. CompanyRecordEditor retains draft and offers explicit conflict reapply.', 'Old stale-overwrite defect is resolved; dirty/cancel/conflict UI and other object editors still need complete browser acceptance.'),
-'12': ('UnifiedConversationQueue projects permitted native readers with source-preserving keys, paging and independent read states; local work UI reuses commandInboxWork.', 'All-source team/unassigned/company/needs-reply filters and native record context remain incomplete; whole CRM search is loaded-window only.'),
-'13': ('CommunicationRecoveryStore implements receipt/outbox identity and local effect transactions; Q09 verifies existing canonical event replay and distinct accounts/IDs.', 'New store ingest/project callbacks are not connected to native adapters in this snapshot; audited cross-source link resolution/backfill remains open.'),
-'15': ('New messagePopulation contract separates attempts/recipients/observations; sequence-facts independently counts actual accepted transport channels.', 'New exact-population function is not the universal source of all sent cards/reports/exports; independent end-to-end reconciliation remains open.'),
-'16': ('New sequence-facts exposes membership/held history, package revision, next recorded action and accepted-send time; eligible-now remains explicitly unavailable.', 'Dispatch-time eligibility/hold reasons and card-row-population parity still require existing eligibility owner and runtime fixture.'),
-'18': ('IntakeStatementReview opens/creates existing statement review; route verifies contact/deal identity and retained validated file bytes with command conflict handling.', 'Actual retained synthetic file response-loss/retry, analyst progression and proposal-ready states still need independent UI fixture.'),
-'19': ('Reviewed handoff adds opportunity type, company/location/account evidence, owner and agent disposition before onboarding; existing source/version fences remain.', 'Named historical Eleve records and complete synthetic reopen/account/MID eligibility matrix remain unverified.'),
-'20': ('Integrated PartnerRecruitment has distinct stage policies and management-only board; merchant sales/onboarding remain separate pipelines and existing contact IDs.', 'Independently exercise all stage transitions/replay/ownership and relationship-type conversions through actual UI.'),
-'24': ('Workflow observation separates configured Published/Paused from observed Unknown/Failed and unresolved outcomes; existing workflow owner remains.', 'Heartbeat/credential/owner metadata, complete record execution trace and explicit idempotent replay are still incomplete.'),
-'25': ('operations-service routes add local ticket queue views/actions and internal-versus-customer portal reply separation over existing case authority.', 'Independent urgent/waiting/escalation/resolve audit plus header alignment and portal UI/attachment matrix remain open.'),
-'26': ('GuidedPackageWorkspace adds six views and retained paired editor; future-revision command creates draft campaign/paused sequence and preserves prior content/enrollments.', 'Messages/results still link to existing receipts; future approval/adoption/release and campaign-specific exact outcomes not fully integrated/certified.'),
-'27': ('Attribution revenue joins reviewed finance lines to separate first/influenced touches and current application/MID checkpoints without adding influenced amounts twice.', 'Current stored checkpoints are explicitly not historical event-time conversion funnel; full source-to-live-merchant attribution needs independent fixtures.'),
-'28': ('MerchantPortal adds PortalConversation; existing portal ticket projection retains portal-origin ownership and excludes staff notes.', 'Actual merchant login/screens, secure file bytes, equipment/milestones/contact and internal-field denial remain unverified.'),
-'29': ('PartnerWorkspace adds scoped organization administration and local partner operations alongside separate external sessions.', 'Independent organization-versus-person, terms/referrals/commission/portal/test-class matrix and real partner UI remain open.'),
-'31': ('Q10 proves HTTP duplicate import replay, correction with original retained, exact 35-cent reconciled/99-cent quarantine and rep denial; legacy observations still label unknown currency.', 'Mixed-currency/period and ambiguity matrix, payout-versus-observation presentation and actual finance UI remain open.'),
-'33': ('Search now includes canonical record search and shared grants with permission predicates before limits; exact company ID search is supported.', 'Location/conversation/MID coverage, keyboard previews and all role cached-snippet revocations need actual browser tests.'),
-'36': ('account-impact previews owned graph and fingerprints transfer/deactivate atomically via existing account command; sessions/auth continuation revocation remains.', 'Independent concurrent ownership churn, last-effective-admin and replacement-owner failure matrix still needed.'),
-'37': ('AgentImpact adds dependency preview while AgentManagement retains expectedUpdatedAt edits and independent login binding.', 'Independently test routing deactivation and retained commissions/obligations; no earned ledger recalculation authorized.'),
-'38': ('RecoveryActions adds shared contact/deal archive/trash/restore confirmation; company editor and service ticket actions use their existing domain commands.', 'Object-wide parity across locations, requests and campaign drafts remains incomplete/unverified; purge stays disabled.'),
-'39': ('operations-recovery freezes all-matching contact/deal selection, dependency fingerprint and eligible/blocked results; confirm locks/rechecks graph and uses existing atomic commands.', 'Independent concurrent deactivation/archive and all entity bulk-edit/retry matrix remain open.'),
-'40': ('Recovery state distinguishes local archive/trash; restore refuses active duplicate contact email and retains attribution/originals. Permanent deletion remains disabled.', 'Independent restore link conflicts, account churn, recovery policy and UI warnings still needed; no purge authorization.'),
-'41': ('Recovery preview captures dependencies and source fingerprints; account impact and command receipts preserve reviewed ownership effects.', 'Shared UI interaction/cancel/conflict and every entity scheduling/restore restriction still need browser/runtime evidence.'),
-'44': ('CompanyDetail now mounts visible CompanyRecordEditor; IntakeAccountability/StatementReview add local review workflow beside source evidence.', 'Actual identity/owner/next-action hierarchy, one Edit/local tab row and collapsed diagnostics across screens still need screenshots.'),
-'46': ('Integrated UserOperationsActions and AgentImpact surface scoped account/profile impact workflows with existing versioned editors.', 'Consistent right-column actions, mobile drawer focus, active/test states and empty-agent guidance need real UI evidence.'),
-'48': ('New recovery store implements verified receipt transaction, local-effect outbox, checkpoint CAS, retry/dead letter and uncertain hold; existing Gmail/IMAP readers remain authoritative.', 'Production readers/webhooks do not call new ingest/project store here; native account provisioning/cursor reconciliation/cutover and connected recovery remain required.'),
-'49': ('Q05 confirms opt-in inbox_work_edit joins two read tools; it invokes the same commandInboxWork schema/service and returns structured receipt.', 'Adapter remains handwritten fixed-version JSON-RPC without maintained SDK, real negotiated client/service principal and executed full UI/MCP write parity.'),
-'50': ('Communication upkeep implements allowlisted source-linked last touch with policy pause, version fences, replay, before/after and guarded undo.', 'No existing worker calls applyCommunicationUpkeep in this snapshot; connection/owner policy and broad task/summary upkeep remain unverified.'),
-'51': ('Six guided package views retain draft editor and preview, save current or future revision, and show independent release requirement.', 'Goal/offer/sender/timezone/stop-rule editing and future-revision approval/adoption/release are not a completed single flow.'),
-'52': ('Sync health component and routes are integrated, account-scoped recovery facts preserve unknown/unregistered state.', 'Native adapters/account population are not wired into recovery store; end-to-end lag, drift and conflict/feedback-loop recovery remain open.'),
-'53': ('Independent runtime at 1e56e27 passes Q01-Q11, including company race, ownership decisions, finance replay/correction/quarantine and report revocation; all 85 IDs mapped.', 'No broad AC fully certified; actual UI/assistive tech/provider delivery, full migration rollback and connected source ingestion still need final acceptance.'),
-'55': ('Department movement ledger/reducer uses current scope, recorded-time history and coverage start; Q11 verifies scoped IDs/reconciliation and stale saved-report execution/download denial.', 'Requests declare schedulerEnabled=false; daily/weekly automated summaries and historical pre-install reconstruction remain unavailable. Complete month/correction/owner matrix still open.'),
-})
-DOC.update({
-'03': ('Reviewed opportunity handoff requires evidence/owner/company/disposition and distinct partner recruitment; Executive queue exposes incomplete wins.', 'No named MIN CHEN record read; synthetic reopened handoff and explicit accountable exception not independently executed.'),
-'06': ('Staff alerts now include allowlisted submitted summary and frozen inquiry identity; escaped safe-summary contracts preserve protected data boundaries.', 'Independent sparse/escaped/changed-contact and every-form delivery <=60s not executed; no live inbox receipt.'),
-'08': ('Integrated alerts freeze safe qualification summary with existing idempotent outbox; Scott-only recipient and separate department queues preserve authorized routing.', 'Compare each producer payload to actual saved source, deadline/owner and protected exclusions; live inbox arrival/provider recovery not measured.'),
-'10': ('Q08 on 1e56e27 proves registered ownership request/approval, rep denial, replay and exact assignee; named task pickers remain scoped.', 'Old missing-handler defect resolved. Linked ownership transfer and old/new-owner actual UI access still need complete fixture.'),
-'12': ('UserOperationsActions/AgentImpact expose existing invitation/login and account/profile dependencies without changing auth policy.', 'Real invitation activation/expired/disabled/rebound and account UI journeys remain unverified; no real email sent.'),
-})
-runtime = json.loads((OUT/'runtime-results.json').read_text())
-assert runtime['sha'] == SHA, 'Rerun independent acceptance at the current source before regenerating verdicts'
-checks = {r['id']: r for r in runtime['results']}
-rows=[]
-with (ROOT/'docs/crm-completion/findings.csv').open() as f:
-    for item in csv.DictReader(f):
-        ident=item['ID']
-        notes=NOTES[ident[-2:]] if ident.startswith('LB-UX-') else DOC[ident[-2:]]
-        path=item['Existing code']
-        assert (ROOT/path).is_file(), path
-        verdict='PARTIAL'
-        if ident == 'LB-UX-49': verdict='FAIL'
-        rows.append(dict(ID=ident,title=item['Title'],evidence=path+'; '+notes[0],verdict=verdict,remaining=notes[1],sha=SHA,evidence_type='source review; runtime only where Qnn named'))
-assert len(rows)==68 and len({r['ID'] for r in rows})==68
-AC = {
-'01': ('Q09 concurrent communication receipt replay and distinct native-account/ID separation.', 'Dual native Gmail/CRM callbacks, one timeline/task and distinct same-subject display need end-to-end fixture.'),
-'02': ('CommsHub error/draft paths inspected; mobile continuity contract passed.', 'Two live tabs, incoming reply between read/resolve, original focus/draft and send-once remain unexecuted.'),
-'03': ('Gmail cursor/needs_resync implementation and source-specific status inspected.', 'Lost callback, expired cursor, restart full backfill and stale-badge recovery not executed.'),
-'04': ('Q07 confirms company stale overwrite. Q05 observes read-only audited MCP capability.', 'Company conflict and UI/MCP versioned write equivalence fail at audited SHA; no version-8/single-audit proof.'),
-'05': ('Q01/Q02/Q03 exercise exact privacy and revocation on real sessions.', 'Snippets/counts/files/cached URLs/export/token revocation matrix incomplete.'),
-'06': ('Package publication refuses started journeys; sequence command/step locks inspected.', 'Pinned enrollment v1 versus independently approved future v2 and zero-send publish fixture unexecuted.'),
-'07': ('Current package release remains under existing canonical release owner.', 'Suppression immediately before claim and per-recipient revalidation unexecuted.'),
-'08': ('Staff-alert processor retains uncertain outcomes; no live transport used.', 'Provider acceptance/response loss/restart/reconciliation and zero blind retry not executed for campaign delivery.'),
-'09': ('Independent step/membership census and event receipt identity inspected.', 'Two attempts/one recipient/late bounce/reply parity across source/cards/work/export not executed.'),
-'10': ('Account lifecycle and local contact/deal archive/restore transactions inspected; Q02 revocation passes.', 'Concurrent deactivation/bulk archive, ownership handoff, retained obligation and conflicting-link restore unexecuted.'),
-'11': ('Explicit company membership and corroborated identity boundaries inspected; private migrations apply.', 'Two DBA/multiple MID/ambiguous email interrupted migration, rerun and rollback with newer edits not rehearsed.'),
-'12': ('Mounted React table keyboard/action separation test passes; 102 mobile continuity contract checks pass.', 'Actual long-label/validation/keyboard/zoom/touch UI, focus return, announcements and draft retention still open.'),
-'13': ('Navigation roles, canonical destination URLs and legacy task context checked by mounted/pure design test.', 'Five dirty-editor entry paths with filters and cancel/save once not exercised in application UI.'),
-'14': ('Rate contract distinguishes empty denominator; current-state report source inspected.', 'Historical month boundary/reopen/correction/late-owner event ledger reconstruction not demonstrated.'),
-'15': ('Q09 exact cents, negative rounding and excess scale refusal pass; projection flags unknown currency.', 'Duplicate import, adjusted line, unknown MID quarantine, multi-currency obligation reconciliation unexecuted.'),
-'16': ('Bounded keyset exports inspected; limited sharing revoked in Q02.', 'Four report/export/digest scopes with revoke before execution AND download unexecuted.'),
-'17': ('Q01-Q04 test selected role HTTP boundaries and five department reads; approved design/source compared.', 'Five actual role sessions and mapped-screen journey traces, suppression/evidence and final screenshot review remain open.'),
-}
-with (ROOT/'docs/crm-completion/acceptance.csv').open() as f:
-    for item in csv.DictReader(f):
-        ident=item.get('Case') or item.get('ID')
-        evidence,remaining=AC[ident[-2:]]
-        if ident=='AC04': evidence='Q07 concurrent company 7->8: one 200/one 409/one audit. Q05 confirms opt-in MCP inbox write exists.'; remaining='Executed UI/MCP write parity, SDK/client negotiation and safe-diff browser flow remain unverified; old company overwrite resolved.'
-        if ident=='AC10': evidence='Integrated account-impact and frozen recovery graph inspected; Q02 sharing revocation passes.'; remaining='Concurrent deactivation/bulk archive/retained obligation/link-conflict restore remains unexecuted independently.'
-        if ident=='AC14': evidence='New movement ledger/reducer inspected; Q11 current-scope report rebuild reconciles.'; remaining='Month boundary, reopen, duplicate correction and late owner-event historical reconstruction matrix incomplete.'
-        if ident=='AC15': evidence='Q10 actual HTTP duplicate import/correction retains four original/revision rows, reconciles 35 cents, quarantines unknown MID 99 cents, denies rep.'; remaining='Mixed currencies/periods and ambiguous MID/obligation matrix remain open; single-currency bounded fixture is not full acceptance.'
-        if ident=='AC16': evidence='Q11 two rep scopes differ correctly; stale account version denies saved report execution/read and CSV download.'; remaining='All four roles/view/export/digest parity and actual scheduled execution remain incomplete; scheduler is explicitly disabled.'
-        rows.append(dict(ID=ident,title=item.get('Fixture',''),evidence=evidence,verdict='PARTIAL',remaining=remaining,sha=SHA,evidence_type='independent review; bounded executed evidence'))
-assert len(rows)==85 and len({r['ID'] for r in rows})==85
-with (OUT/'independent-review.csv').open('w',newline='') as f:
-    w=csv.DictWriter(f,fieldnames=list(rows[0]),lineterminator='\n');w.writeheader();w.writerows(rows)
-print(f'Wrote {len(rows)} unique IDs at {SHA}; no full-acceptance PASS claims.')
+local = json.loads((OUT/'runtime-results.json').read_text())
+assert local['sha'] == SHA, 'Rerun independent acceptance at current source first'
+assert all(r['verdict'] == 'PASS' for r in local['results']), 'Inspect failures before adjudicating'
+adjudications = json.loads((OUT/'adjudication.json').read_text())
+rows = []
+for filename, key in [('findings.csv', 'ID'), ('acceptance.csv', 'Case')]:
+    with (ROOT/'docs/crm-completion'/filename).open() as source:
+        for item in csv.DictReader(source):
+            ident = item[key]
+            review = adjudications[ident]
+            status = review['local_verdict']
+            assert status in ['PASS', 'PARTIAL', 'PENDING']
+            rows.append(dict(ID=ident, title=item.get('Title') or item.get('Fixture'),
+                verdict='LOCAL_SATISFIED_EXTERNAL_PENDING' if status == 'PASS' else 'LOCAL_GAPS' if status == 'PARTIAL' else 'LOCAL_NOT_EXECUTED',
+                local_verdict=status, evidence=review['evidence'],
+                remaining=review['local_remaining'], production_historical_verdict=review['production_historical_verdict'],
+                production_historical_remaining=review['production_historical_remaining'],
+                sha=SHA, original_criterion=item.get('Criteria') or item.get('Pass condition'),
+                evidence_boundary='Independent executions: Q01-Q11/SDK/communications/operations/saved-view. Coordinator logs/captures separately inspected; see evidence-manifest.json.'))
+assert len(rows) == 85 and {r['ID'] for r in rows} == set(adjudications)
+with (OUT/'independent-review.csv').open('w', newline='') as target:
+    writer=csv.DictWriter(target, fieldnames=list(rows[0]), lineterminator='\n')
+    writer.writeheader(); writer.writerows(rows)
+print(json.dumps({'sha': SHA, 'IDs': len(rows), 'local': {s: sum(r['local_verdict']==s for r in rows) for s in ['PASS','PARTIAL','PENDING']}}))

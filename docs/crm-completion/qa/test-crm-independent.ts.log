@@ -1,10 +1,10 @@
-[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_55ebfeaae50930a62c0f1aed75f141ec_http_fixture_90e28d2ce2e74d709a7682d524cd3a7e_
-[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_7fba18d520154ddeb4e49fd4457b16bf
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_3e49520aef9a9889af075267ea0e4050_http_fixture_51baef07dc364195ba0b7f2d53a847bd_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_2cc89c9f3f35468488362ad0a0c07d98
 [CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
-(node:22992) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(node:34059) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
 (Use `node --trace-deprecation ...` to show where the warning was created)
 Operational diagnostic {
-  correlationId: '2ba2b700-3958-4341-b605-3ddf35e3c3dc',
+  correlationId: '6befc934-f646-49e2-9b94-15a8ae73ee21',
   operation: 'auth_admin_seed',
   errorClass: 'Error',
   reasonCode: 'admin_seed_failed',
@@ -16,10 +16,10 @@ PASS Q01-private-scope Unrelated rep exact deal + share management 404; merchant
 PASS Q02-share-delegate-revoke Real rep sessions: exact replay; accept before complete; owner/agent unchanged; revoked collection, saved grant and mutation denied; four audit rows.
 PASS Q03-staff-source-scope Unlinked staff test hidden; ready typed operation resolves exact request for admin/manager; unrelated/restricted roles denied.
 PASS Q04-department-scope Five actual department SQL reads settle; rep/merchant/partner denied. This is not a five-role UI walkthrough.
-PASS Q05-mcp-capability-boundary Observed two read tools and opt-in local inbox edit; SDK/client and full UI/MCP mutation parity still unverified.
+PASS Q05-mcp-capability-boundary SDK-negotiated per-user session exposes three read tools and the existing opt-in inbox edit. Company writes require separate record/field grants; full UI/MCP acceptance is tested separately.
 PASS Q07-company-stale-edit Concurrent company 7->8 saves: one 200, one 409, winning value retained and exactly one company-update audit.
 PASS Q08-ownership-review-handler Registered review list, actual request and fenced approval pass; rep denied; replay does not reassign twice.
 PASS Q09-event-identity-money Concurrent same-account receipt upserts once; different account/native ID remains distinct; exact decimal cents and negative half rounding verified. Not full ingestion or import acceptance.
-PASS Q10-finance-import-correction Registered finance HTTP import preserves originals; repeated source/period revision adds no obligations; correction totals 35 cents; unknown MID 99 cents quarantined; rep denied.
-PASS Q11-report-current-scope-revocation Report current authorized IDs differ correctly between two reps, movement reconciles, in-app weekly request declares scheduler disabled, account-version change denies execution/read and download.
+PASS Q10-finance-import-correction Registered finance HTTP import preserves originals; repeat adds no obligations; USD correction 35 cents; separate CAD -250 cents; unknown MID USD 99 cents quarantined; rep denied.
+PASS Q11-report-current-scope-revocation Report authorized IDs differ between reps; movement reconciles; in-app weekly request reports worker offline in this workers-off fixture; account-version change denies execution/read and download.
 PASS Q06-provider-effects No attempted external fetch or HTTP(S) calls observed by fixture and certification provider boundary.

@@ -151,8 +151,12 @@ try{
     const report=await h.request('admin','GET','/api/finance-review?period=2026-12');assert.equal(report.status,200);
     assert.deepEqual(report.body.reconciled,[{currency:'USD',amountCents:'35'}]);
     assert.deepEqual(report.body.quarantined,[{currency:'USD',amountCents:'99'}]);assert.equal(report.body.rows.length,4);
+    const cad=await post({...batch,id:randomUUID(),currency:'CAD',lines:[{sourceKey:'one',revision:1,mid,amountCents:'-250'}]});
+    assert.equal(cad.status,200,JSON.stringify(cad.body));
+    const currencies=await h.request('admin','GET','/api/finance-review?period=2026-12');
+    assert.deepEqual(currencies.body.reconciled,[{currency:'CAD',amountCents:'-250'},{currency:'USD',amountCents:'35'}]);
     assert.equal((await h.request('agent','GET','/api/finance-review?period=2026-12')).status,403);
-    return 'Registered finance HTTP import preserves originals; repeated source/period revision adds no obligations; correction totals 35 cents; unknown MID 99 cents quarantined; rep denied.';
+    return 'Registered finance HTTP import preserves originals; repeat adds no obligations; USD correction 35 cents; separate CAD -250 cents; unknown MID USD 99 cents quarantined; rep denied.';
   });
   await check('Q11-report-current-scope-revocation',async()=>{
     const coverage=await one('SELECT started_at FROM crm_movement_coverage');
@@ -169,7 +173,7 @@ try{
       const r=await h.originalFetch(h.base+'/api/department-reports/requests/'+saved.body.id+suffix,{headers:{Cookie:h.sessions.get('agent')!.cookie}});
       assert.ok([401,403,404].includes(r.status),'stale report access denied: '+r.status);
     }
-    return 'Report current authorized IDs differ correctly between two reps, movement reconciles, in-app weekly request declares scheduler disabled, account-version change denies execution/read and download.';
+    return 'Report authorized IDs differ between reps; movement reconciles; in-app weekly request reports worker offline in this workers-off fixture; account-version change denies execution/read and download.';
   });
   await check('Q06-provider-effects',async()=>{
     assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
