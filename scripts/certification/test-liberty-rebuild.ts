@@ -83,11 +83,12 @@ try{
   const patch=(data:unknown)=>h.request("admin","PATCH","/api/agents/"+agent.id,{...(data as object),expectedUpdatedAt:version});
   assert.equal((await patch({userId:"foreign"})).status,400);
   assert.equal((await patch({commissionSplitPercent:101})).status,400);
-  assert.equal((await patch({commissionSplitPercent:34})).status,200);
+  assert.equal((await patch({commissionSplitPercent:34})).status,409);
+  assert.equal((await patch({territory:"Synthetic territory"})).status,200);
   assert.equal((await patch({commissionSplitPercent:35})).status,409);
   const audit=await one("select before_state,after_state from audit_logs where action='agent.update' and entity_id=$1",[agent.id]);
-  assert.equal(audit.before_state.commissionSplitPercent,50);
-  assert.equal(audit.after_state.commissionSplitPercent,34);
+  assert.equal(audit.before_state.territory,null);
+  assert.equal(audit.after_state.territory,"Synthetic territory");
   const optionsUrl="/api/agent-login-options?q="+encodeURIComponent(h.email("agent"));
   assert.equal((await read("agent",optionsUrl)).status,403);
   assert.deepEqual((await read("manager",optionsUrl)).body.items.map((r:any)=>r.id),[h.userId("agent")]);

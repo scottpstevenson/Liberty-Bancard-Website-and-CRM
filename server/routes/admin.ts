@@ -1,4 +1,5 @@
 import {sanitizeAuditPayload} from "../services/audit-sanitizer";
+import {registerAgentSplitApprovalRoutes} from './agent-split-approval';
 import {isUsableSenderIdentity} from "../services/sdr/sender-identity-state";
 import type { Express } from "express";
 import { claimPublicInbound } from "../services/public-inbound-intake";
@@ -33,6 +34,7 @@ import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
 
 export function registerAdminRoutes(app: Express) {
+  registerAgentSplitApprovalRoutes(app);
   registerContactLinkCoverageRoutes(app);
   registerImportLockDiagnosticRoutes(app);
 
@@ -760,6 +762,7 @@ export function registerAdminRoutes(app: Express) {
         const [before]=await tx.select().from(agents).where(eq(agents.id,id.data)).for("update");
         if (!before) return null;
         if ((before.updatedAt?.toISOString() ?? null)!==expectedUpdatedAt) return "stale" as const;
+        if(patch.data.commissionSplitPercent!==undefined&&patch.data.commissionSplitPercent!==before.commissionSplitPercent)return "split" as const;
         if (before.userId && patch.data.email !== undefined && patch.data.email !== before.email) return "linked" as const;
         if(patch.data.managerId!==undefined&&patch.data.managerId!==null){
           if(patch.data.managerId===before.id) return "manager" as const;
@@ -774,6 +777,7 @@ export function registerAdminRoutes(app: Express) {
           beforeState:sanitizeAuditPayload(snapshot(before)),afterState:sanitizeAuditPayload(snapshot(after))});
         return after;
       });
+      if(updated==="split")return res.status(409).json({message:"Commission split changes require a request approved by a different administrator.",code:"SECOND_ADMIN_APPROVAL_REQUIRED"});
       if(updated==="manager") return res.status(409).json({message:"Choose another active manager agent profile."});
       if (updated==="linked") return res.status(409).json({message:"The linked login sets this rep’s email. Review the login before changing it."});
       if (updated==="stale") return res.status(409).json({message:"Another user changed this agent. Reload and review the latest values."});

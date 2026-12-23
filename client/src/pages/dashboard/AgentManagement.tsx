@@ -1,4 +1,5 @@
 import {AgentProfileDeactivation} from "@/components/crm/AgentProfileDeactivation";
+import {AgentSplitApproval} from '@/components/crm/AgentSplitApproval';
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
 import {useUrlParam} from "@/hooks/use-url-param";
@@ -339,9 +340,10 @@ export default function AgentManagement() {
 
   const onSubmit = async (data: AgentFormData) => {
     try {
-      const { hireDate, ...rest } = data;
+      const { hireDate, commissionSplitPercent, ...rest } = data;
       const payload = {
         ...rest,
+        ...(!editingAgent?{commissionSplitPercent}:{}),
         ...(hireDate ? { hireDate: new Date(hireDate).toISOString() } : {}),
       };
       if (editingAgent) { await updateAgent.mutateAsync({ id: editingAgent.id, data: payload }); }
@@ -542,6 +544,7 @@ export default function AgentManagement() {
                 <CrmDetailDrawer open={isDialogOpen} onOpenChange={open=>{if(!open)closeDialog(true);else setIsDialogOpen(true)}} dirty={form.formState.isDirty} saving={createAgent.isPending||updateAgent.isPending} title={editingAgent ? "Edit Agent" : "Add New Agent"} description="Commercial profile settings. A profile does not grant dashboard login access.">
                   {profileProblem&&<><p role="alert">Profile could not be saved. Your draft is retained; review and retry.</p><TechnicalDetails text={profileProblem} testId="agent-profile-problem"/></>}
                   <Form {...form}>
+                    {editingAgent&&<AgentSplitApproval key={editingAgent.id} agentId={editingAgent.id} currentPercent={editingAgent.commissionSplitPercent} updatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} actorId={String(user?.id??'')} isAdmin={user?.role==='admin'}/>}
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={form.control} name="firstName" render={({ field }) => (
@@ -575,7 +578,7 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="commissionSplitPercent" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Split % (Rep receives)</FormLabel>
-                            <FormControl><Input {...field} type="number" min={0} max={100} data-testid="input-commission" /></FormControl>
+                            <FormControl><Input {...field} type="number" min={0} max={100} disabled={!!editingAgent} data-testid="input-commission" /></FormControl>
                             <FormMessage />
                           </FormItem>
                         )} />
