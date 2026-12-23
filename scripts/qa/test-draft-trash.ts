@@ -5,7 +5,7 @@ import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
 process.env.APP_URL='https://liberty.fixture.test';
-const h=await stage3BHttpFixture(async app=>{(await import('../../server/routes/communications-workspace')).registerCommunicationsWorkspace(app);(await import('../../server/routes/campaigns')).registerCampaignsRoutes(app);},undefined,{backgroundProfile:'off'});
+const h=await stage3BHttpFixture(async app=>{(await import('../../server/routes/communications-workspace')).registerCommunicationsWorkspace(app);(await import('../../server/routes/campaigns')).registerCampaignsRoutes(app);(await import('../../server/routes/templates-settings')).registerTemplatesSettingsRoutes(app);},undefined,{backgroundProfile:'off'});
 const q=async(s:string,p:unknown[]=[]) => (await h.pool.query(s,p)).rows;
 const one=async(s:string,p:unknown[]=[]) =>(await q(s,p))[0];
 const evidence:string[]=[];const pass=(s:string)=>{evidence.push(s);console.log('PASS '+s)};
@@ -38,6 +38,7 @@ try{
  assert.equal((await one('SELECT status,scheduled_for FROM outbound_messages WHERE id=$1',[msg.id])).status,'cancelled');
  assert.equal((await one('SELECT status,scheduled_for FROM outbound_messages WHERE id=$1',[msg.id])).scheduled_for,null);
  assert.equal((await h.request('admin','GET','/api/campaigns')).body.some((r:any)=>r.id===c.id),false);
+ const workspace=await h.request('admin','GET','/api/content-workspace/overview');assert.equal(workspace.status,200);assert.equal(Object.values(workspace.body.groups).flat().some((r:any)=>r.assetType==='campaign'&&r.id===c.id),false);
  for(const s of ["UPDATE campaigns SET status='active' WHERE id=$1","DELETE FROM campaigns WHERE id=$1"])await assert.rejects(()=>q(s,[c.id]),/DRAFT_/);
  await assert.rejects(()=>q('DELETE FROM campaign_steps WHERE id=$1',[step.id]),/DRAFT_/);
  await assert.rejects(()=>q("UPDATE outbound_messages SET status='sending' WHERE id=$1",[msg.id]),/DRAFT_/);
@@ -71,6 +72,7 @@ try{
  const en=await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,status,next_action_at) VALUES($1,$2,'active',now()+interval '1 day') RETURNING id",[seq.id,contact.id]);
  await q('UPDATE sequence_enrollments SET next_action_at=now() WHERE id=$1',[en.id]);assert.equal((await preview('sequence',seq.id,'trash','manager')).view.eligible,false);await q("UPDATE sequence_enrollments SET next_action_at=now()+interval '1 day' WHERE id=$1",[en.id]);
  await confirm(await preview('sequence',seq.id,'trash','manager'),'manager');
+ const seqWorkspace=await h.request('admin','GET','/api/content-workspace/overview');assert.equal(seqWorkspace.status,200);assert.equal(Object.values(seqWorkspace.body.groups).flat().some((r:any)=>r.assetType==='sequence'&&r.id===seq.id),false);
  const e=await one('SELECT * FROM sequence_enrollments WHERE id=$1',[en.id]);assert.equal(e.status,'paused');assert.equal(e.next_action_at,null);assert.ok(e.metadata.draftTrashHold);
  await assert.rejects(()=>q("UPDATE sequence_enrollments SET status='active',next_action_at=now() WHERE id=$1",[en.id]),/DRAFT_|TRASHED_/);
  await confirm(await preview('sequence',seq.id,'restore','manager'),'manager');
