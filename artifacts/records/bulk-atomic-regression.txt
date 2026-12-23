@@ -1,2 +1,0 @@
-PASS 27 focused change/task/statement component checks; no provider calls
-Runner: awaited test module then exited after cleanup to avoid retained UI timers.

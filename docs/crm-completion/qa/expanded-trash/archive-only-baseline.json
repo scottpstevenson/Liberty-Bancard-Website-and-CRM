@@ -1,9 +1,0 @@
-{
-  "qaCommit": "c9d0ca1f9faac9a0c1720a9d0847d2e1407a54ec",
-  "application": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
-  "localPass": 84,
-  "localPartial": 1,
-  "historicalScopeException": "LB-UX-38 REQUESTED_ARCHIVE_RESTORE_ONLY",
-  "status": "SUPERSEDED_BY_EXPLICIT_REVERSIBLE_TRASH_SCOPE",
-  "humanSignoff": "LB-UX-32 remains external; no invented approval"
-}

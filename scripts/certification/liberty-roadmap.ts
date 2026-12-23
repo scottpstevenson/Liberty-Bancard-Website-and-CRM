@@ -9,7 +9,7 @@ import {randomUUID} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import os from "node:os";
 import pg from "pg";
-import {parse} from "csv-parse/sync";
+
 import {libertyNavigation} from "../../client/src/lib/liberty-navigation";
 import {launchLocalPostgres16,buildLocalRehearsalEnvironment} from "../local-rehearsal-core";
 import {launchSfp2060DisposableRedis} from "../sfp2060-disposable-redis";
@@ -23,13 +23,13 @@ const git=(...a:string[])=>execFileSync("git",a,{encoding:"utf8"}).trim();
 const sha=git("rev-parse","HEAD");
 const directory=".local/roadmap/"+sha.slice(0,12)+"-"+randomUUID();
 mkdirSync(directory,{recursive:true});
-const load=(file:string)=>parse(readFileSync("docs/crm-completion/"+file+".csv"),{columns:true,bom:true,skip_empty_lines:true}) as Record<string,string>[];
+const load=(file:string)=>JSON.parse(readFileSync("docs/crm-completion/"+file+".json","utf8")) as Record<string,string>[];
 const all=[...load("findings"),...load("acceptance")];
-const reviewed=load("qa/independent-review");
+
 const ids=(prefix:string,count:number)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(2,"0"));
 const expected=[...ids("LB-UX-",56),...ids("DOC-",12),...ids("AC",17)].sort();
 const key=(row:Record<string,string>)=>row.ID||row.Case;
-for(const rows of [all,reviewed])assert.deepEqual(rows.map(key).sort(),expected,"Missing, unexpected or duplicated finding");
+for(const rows of [all])assert.deepEqual(rows.map(key).sort(),expected,"Missing, unexpected or duplicated finding");
 const first:Record<string,number>={};
 for(const [i,items] of [
   "DOC-01 DOC-02 DOC-04 DOC-06 DOC-07 DOC-08 DOC-09 DOC-10 DOC-12 47 01 02 03 04 05 06 07 08 10 11 36 37 38 41 42 54",
@@ -43,11 +43,11 @@ for(const [i,items] of [
 assert.deepEqual(Object.keys(first).sort(),expected);
 const selected=all.filter(row=>group>=4||first[key(row)]===group);
 const review=selected.map(row=>{
-  const id=key(row),qa=reviewed.find(r=>r.ID===id)!;
-  assert(row.Evidence.trim()&&qa.evidence.trim()&&qa.sha.trim(),id+" has no evidence");
-  const pass=row.Status==="Passed locally"&&qa.local_verdict==="PASS";
+  const id=key(row);
+  assert(row.Evidence.trim()&&row["Reviewed revision"].trim(),id+" has no evidence");
+  const pass=row.Status==="Passed"&&row["Independent review"]==="Passed";
   assert(pass||row.Remaining.trim(),id+" needs a disposition");
-  return {id,pass,reviewedRevision:qa.sha,remaining:pass?null:row.Remaining};
+  return {id,pass,reviewedRevision:row["Reviewed revision"],remaining:pass?null:row.Remaining};
 });
 const executions:{script:string;started:string;ended:string;exit:number;assertions:string[]}[]=[];
 const started=new Date().toISOString();

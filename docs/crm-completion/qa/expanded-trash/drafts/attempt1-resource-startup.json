@@ -1,8 +1,0 @@
-{
-  "source": "c200583114be40bd8f27cc11ced90bd72ebbacc3",
-  "exit": 1,
-  "stage": "before migrate child result",
-  "error": "PostgreSQL client connection terminated unexpectedly",
-  "observedFreeDisk": "164 MiB immediately after failure",
-  "disposition": "NOT_EXECUTED; no draft acceptance credited; resource pressure suspected, not attributed to product"
-}

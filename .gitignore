@@ -49,3 +49,9 @@ backups/
 
 # Generated verification output; not application assets.
 /generated-artifacts/
+
+# Local-only CRM review runs
+/artifacts/communications/
+/artifacts/records/
+/docs/crm-completion/qa/
+/docs/crm-completion/evidence/

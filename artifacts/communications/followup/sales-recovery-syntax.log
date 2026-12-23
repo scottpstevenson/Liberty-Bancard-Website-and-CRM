@@ -1,6 +1,0 @@
-PASS syntax server/services/communications/sales-recovery-command.ts
-PASS syntax server/services/sfp-sales-imap-reader.ts
-PASS syntax server/routes/communications-workspace.ts
-PASS syntax client/src/components/communications/SalesMetadataRecovery.tsx
-PASS syntax client/src/components/communications/CommunicationSyncHealth.tsx
-PASS syntax scripts/qa/native-recovery-probe.ts

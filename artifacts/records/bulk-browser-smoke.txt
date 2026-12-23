@@ -1,7 +1,0 @@
-[DealStage] Deal 2 → "Proposal Sent" (trigger: underwriting_manual_approve)
-READY {"base":"http://127.0.0.1:52861","manifest":"/tmp/crm-records-browser-8pOAQA/browser-fixture.json","taskIds":[1,2,3],"documentIds":[null,1,2],"requestIds":["3a000003-1111-4111-8111-111111111111","3a000018-1111-4111-8111-111111111111","3a000019-1111-4111-8111-111111111111"],"underwriting":{"dealId":1,"decisionId":1,"conditionId":1,"url":"http://127.0.0.1:52861/dashboard/underwriting","smokeDealId":2,"smokeDecisionId":2},"providerCalls":0}
-PASS real-session records browser fixture HTTP/source smoke; no provider calls
-Closing task-owned Vite fixture
-Closing task-owned HTTP fixture
-Closed task-owned browser fixture
-Stopped only the task-owned fixture resources. Evidence: /tmp/crm-records-browser-8pOAQA
