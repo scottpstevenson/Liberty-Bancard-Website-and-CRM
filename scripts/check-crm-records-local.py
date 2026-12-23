@@ -36,7 +36,14 @@ try:
     # Only the dispatcher column from 0163 is needed; its chargeback/residual changes are outside this fixture.
     retry_column=base / "dispatcher-column.sql"
     retry_column.write_text((root / "migrations/0163_revenue_command_dispatch_recovery.sql").read_text().split("ALTER TABLE chargeback_submission_commands")[0])
-    for path in [fixture, retry_column] + patches + patches:
+    extras=[]
+    if "--completion" in sys.argv[1:]:
+        # Exact migration-owned read dependencies, without historical backfill.
+        vertical_guard=base / "vertical-read-dependencies.sql"
+        vertical_guard.write_text((root / "migrations/0304_sfp_identity_quarantine.sql").read_text().split("INSERT INTO sfp_identity_quarantines")[0])
+        extras.append(vertical_guard)
+        extras.append(root / "migrations/0421_campaign_future_revisions.sql")
+    for path in [fixture, retry_column] + extras + patches + patches:
         result=subprocess.run(["psql",env["DATABASE_URL"],"-v","ON_ERROR_STOP=1","-f",str(path)],cwd=root,env=env,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")

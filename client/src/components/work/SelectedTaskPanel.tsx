@@ -1,3 +1,5 @@
+import {statementReviewProgress} from '@shared/statement-review-progress';
+import {TaskRecordedRelationships} from './TaskRecordedRelationships';
 import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
 import { Link, useLocation, useSearch } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
@@ -71,6 +73,7 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
           <span className="font-mono">{evidence.request.shortRef}</span>
         </p>
       )}
+      {file&&<p data-testid="statement-review-progress">Statement: {statementReviewProgress(file).label} · Analyst: {file.review.analystName||"Needs authorized assignment"}</p>}
       {file && file.state === "retained" && (
         <p data-testid="task-evidence-file">
           <span className="text-muted-foreground">Retained file: </span>
@@ -200,6 +203,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
         ))}
       </div>
       {["open","in_progress"].includes(task.authorityState??"")&&<OwnershipReviewRequest key={task.id+"."+task.authorityFence} taskId={task.id} expectedFence={task.authorityFence}/>}
+      <TaskRecordedRelationships key={task.id} taskId={task.id}/>
       <TaskEvidenceSection taskId={task.id} workReturn={workReturn} />
       <div className="flex flex-wrap gap-2">
         {action && (

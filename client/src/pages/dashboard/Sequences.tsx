@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useEffect, useRef } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -1036,6 +1037,7 @@ export default function Sequences() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
+                      <RecordChangeActions kind="sequence" ids={[seq.id]}/>
                       <Button
                         size="icon"
                         variant="ghost"

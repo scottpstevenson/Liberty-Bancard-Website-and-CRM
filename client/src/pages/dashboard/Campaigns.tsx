@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useEffect } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
@@ -335,6 +336,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
 
   return (
     <div className="space-y-4 pt-4 border-t">
+      <RecordChangeActions kind="campaign" ids={[campaign.id]}/>
       {isCrmMode && (
         <div className="rounded-md border bg-blue-50/50 dark:bg-blue-950/20 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">

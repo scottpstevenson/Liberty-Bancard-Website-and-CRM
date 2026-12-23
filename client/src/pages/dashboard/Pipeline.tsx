@@ -1,3 +1,4 @@
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
@@ -2951,6 +2952,7 @@ function PipelineWorkspace() {
               </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
+          <RecordChangeActions kind="deal" ids={Array.from(selectedDealIds)} onChanged={()=>setSelectedDealIds(new Set())}/>
           {isManagerOrAdmin && <RecoveryActions kind="deal" ids={Array.from(selectedDealIds)}
             onChanged={n=>{setSelectedDealIds(new Set());toast({title:"Updated "+n+" deals locally"});}}/>}
           <Button

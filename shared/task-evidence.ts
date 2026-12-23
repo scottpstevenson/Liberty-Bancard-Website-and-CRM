@@ -31,7 +31,7 @@ export interface TaskEvidenceFile {
   fileName: string | null;
   fileSize: number | null;
   mimeType: string | null;
-  review: { state: TaskEvidenceReviewState; reviewId: number | null; status: string | null; analystName?: string | null };
+  review: { state: TaskEvidenceReviewState; reviewId: number | null; status: string | null; analystName?: string | null;proposalReady?:boolean };
   /** The held/queued/failed truth of the automatic analysis; never "completed" unless durable evidence names this document. */
   analysis: AnalysisState | null;
 }
@@ -73,6 +73,8 @@ export function parseTaskEvidence(raw: unknown, expectedTaskId: number): TaskEvi
     if (file.documentId !== null && !isId(file.documentId)) return null;
     if (!file.review || !["present", "none", "ambiguous", "unavailable"].includes(file.review.state)) return null;
     if (file.review.reviewId !== null && !isId(file.review.reviewId)) return null;
+    if (file.review.proposalReady !== undefined && typeof file.review.proposalReady !== 'boolean') return null;
+    if (file.review.analystName !== undefined && file.review.analystName !== null && typeof file.review.analystName !== 'string') return null;
   }
   return {
     taskId: expectedTaskId,

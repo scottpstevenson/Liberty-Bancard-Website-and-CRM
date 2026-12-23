@@ -1,3 +1,5 @@
+import {readTaskRelationships,readTaskSourceReviewQueue} from '../services/records-task-context';
+import {localChangePlan,previewLocalRecordChange,commitLocalRecordChange} from '../services/records-local-change';
 import {migrationPlan,previewCompanyMigration,applyCompanyMigration,rollbackCompanyMigration,readCompanyHierarchy,changeCompanyHierarchy,hierarchyChange} from '../services/records-company-migration';
 import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
 import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
@@ -22,7 +24,19 @@ const wrap=(fn:(req:Request)=>Promise<unknown>)=>async(req:Request,res:Response)
   serverError(res,error);}
 };
 const actor=(r:Request)=>bindWorkActor(r.user);
+const intentActor={expectedActorId:z.string().min(1),expectedAccountVersion:localId};
+const bound=(r:Request,b:{expectedActorId:string;expectedAccountVersion:number})=>bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion);
 export function registerRecordsWorkspaceRoutes(app:Express){
+ app.get('/api/records/tasks/:id/relationships',isDashboardUser,wrap(r=>readTaskRelationships(actor(r),id(r.params.id))));
+ app.get('/api/records/task-source-review',isDashboardUser,wrap(r=>readTaskSourceReviewQueue(actor(r),z.coerce.number().int().nonnegative().default(0).parse(r.query.after))));
+ app.post('/api/records/local-changes/preview',isDashboardUser,wrap(r=>{
+  const b=localChangePlan.extend({expectedActorId:z.string().min(1),expectedAccountVersion:localId}).parse(r.body);
+  return previewLocalRecordChange(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
+ }));
+ app.post('/api/records/local-changes/confirm',isDashboardUser,wrap(r=>{
+  const b=localChangePlan.extend({expectedActorId:z.string().min(1),expectedAccountVersion:localId,fingerprint:z.string().length(64),commandId:z.string().uuid(),confirmed:z.literal(true)}).parse(r.body);
+  return commitLocalRecordChange(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
+ }));
  app.post('/api/records/deal-owners',isDashboardUser,wrap(r=>{
   const b=ownerSelection.parse(r.body);
   return changeDealOwners(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
@@ -36,11 +50,11 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);
   return readCompanyDirectory(actor(r),q.q,q.after);
  }));
- app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>previewCompanyMigration(actor(r),migrationPlan.parse(r.body))));
- app.post('/api/records/company-migration/apply',isDashboardUser,wrap(r=>applyCompanyMigration(actor(r),migrationPlan.extend({fingerprint:z.string().length(64),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).parse(r.body))));
- app.post('/api/records/company-migration/rollback',isDashboardUser,wrap(r=>rollbackCompanyMigration(actor(r),z.object({migrationCommandId:z.string().uuid(),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).strict().parse(r.body))));
+ app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>{const b=migrationPlan.extend(intentActor).parse(r.body);return previewCompanyMigration(bound(r,b),b);}));
+ app.post('/api/records/company-migration/apply',isDashboardUser,wrap(r=>{const b=migrationPlan.extend({...intentActor,fingerprint:z.string().length(64),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).parse(r.body);return applyCompanyMigration(bound(r,b),b);}));
+ app.post('/api/records/company-migration/rollback',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,migrationCommandId:z.string().uuid(),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).strict().parse(r.body);return rollbackCompanyMigration(bound(r,b),b);}));
  app.get('/api/records/companies/:id/hierarchy',isDashboardUser,wrap(r=>readCompanyHierarchy(actor(r),id(r.params.id))));
- app.post('/api/records/company-hierarchy',isDashboardUser,wrap(r=>changeCompanyHierarchy(actor(r),hierarchyChange.parse(r.body))));
+ app.post('/api/records/company-hierarchy',isDashboardUser,wrap(r=>{const b=hierarchyChange.extend(intentActor).parse(r.body);return changeCompanyHierarchy(bound(r,b),b);}));
  app.get('/api/records/business-inventory',isDashboardUser,wrap(r=>searchCompanyInventory(actor(r),z.string().trim().max(100).parse(r.query.q??''))));
  app.get('/api/records/companies/:id/identity',isDashboardUser,wrap(r=>readCompanyIdentity(actor(r),id(r.params.id))));
  app.post('/api/records/company-identity/proposals',isDashboardUser,wrap(r=>proposeCompanyIdentity(actor(r),z.object({companyId:localId,businessId:localId,
