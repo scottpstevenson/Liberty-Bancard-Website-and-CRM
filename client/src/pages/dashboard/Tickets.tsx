@@ -700,6 +700,7 @@ export default function Tickets() {
             placeholder="Search tickets…"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
+            aria-label="Search support tickets"
             data-testid="input-ticket-search"
           />
         </div>

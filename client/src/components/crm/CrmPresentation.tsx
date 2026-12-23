@@ -173,13 +173,14 @@ export function ProvenanceNote({ summary, children, className, testId, detailsLa
   );
 }
 
-export function CrmAreaNav({ entries, current, className }: {
+export function CrmAreaNav({ entries, current, className,label="CRM areas" }: {
   entries: Array<{ label: string; href: string; allowed: boolean; reason?: string }>;
   current: string;
   className?: string;
+  label?:string;
 }) {
   return (
-    <nav aria-label="CRM areas" className={cn("flex flex-wrap gap-2", className)}>
+    <nav aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (
         <Link key={entry.href} href={entry.href} aria-current={current === entry.href ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-4 text-sm", current === entry.href ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>
