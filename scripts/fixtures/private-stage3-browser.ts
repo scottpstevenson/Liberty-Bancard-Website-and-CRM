@@ -156,12 +156,18 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
         assert.equal(await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.click();return true})()`),true,selector);
         return;
       }
-      const point=await evaluate(`(async()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>e.getClientRects().length);if(!e)return null;
-        e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      const point=await evaluate(`(async()=>{let e=null;
         let previous=null;
         for(let attempt=0;attempt<24;attempt++){
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-          if(!e.isConnected)return null;
+          if(!e?.isConnected){
+            // Hydration may replace the initial button. Resolve the same selector
+            // again before any input and require two fresh, stable hit tests.
+            e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(el=>el.getClientRects().length);
+            previous=null;
+            if(!e)continue;
+            e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+          }
           const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
           if(x<0||x>=innerWidth||y<0||y>=innerHeight){
             // Native reader hydration can move a footer after its first
