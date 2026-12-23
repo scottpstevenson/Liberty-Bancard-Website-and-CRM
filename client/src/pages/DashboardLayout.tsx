@@ -755,15 +755,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
         <Sidebar className={isEmployeeRole?"liberty-rail":undefined}>
           <SidebarHeader className="p-4 border-b">
             <Link href={isEmployeeRole ? (role==="agent"?"/dashboard/my-day":"/dashboard") : "/"} data-testid="link-sidebar-logo">
-              {isEmployeeCrm ? (
-                <>
-                  {/* Approved inverse wordmark for the dark employee sidebar; the navy one disappears on navy. */}
-                  <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto dark:hidden" data-testid="img-sidebar-logo-light" />
-                  <img src={logoWhite} alt="Liberty Bancard" className="hidden h-8 w-auto dark:block" data-testid="img-sidebar-logo-dark" />
-                </>
-              ) : (
-                <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto" />
-              )}
+              <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto dark:hidden" data-testid="img-sidebar-logo-light" />
+              <img src={logoWhite} alt="Liberty Bancard" className="hidden h-8 w-auto dark:block" data-testid="img-sidebar-logo-dark" />
             </Link>
           </SidebarHeader>
 

@@ -363,11 +363,13 @@ try{
       await b.navigate(role==="partner"?"/partner-portal":role==="merchant"?"/dashboard/merchant-portal":"/dashboard/contacts-leads?tab=companies");
       if(role==="partner"){
         await b.waitFor(/Welcome back, Jordan Parker|Sample Partners/);
+        if(await b.evaluate('!!document.querySelector("[data-testid=button-cookie-reject]")'))await b.click("[data-testid=button-cookie-reject]");
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),0);
       }else if(role==="merchant"){
         await b.waitFor(/Merchant Portal/);
         await b.click('[data-testid="tab-support"]');
         await b.waitFor(/Receipt printer/);
+        await b.waitFor(/Your next milestone/);
       }else{
         await b.waitFor(/Find a tool|No matching companies|[0-9]+ companies/);
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
@@ -489,6 +491,12 @@ try{
         }else if(role==="agent") assert.ok(!b.requests.some(r=>r.url.includes("sms-inbox/unread-count")));
       }
       await b.screenshot(role);
+      if(role==="merchant"||role==="partner"){
+        await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        await new Promise(resolve=>setTimeout(resolve,500));
+        await b.screenshot(role+"-phone");
+        assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),role+" portal horizontal overflow");
+      }
       if(role==="admin"){
         await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
         await b.navigate("/dashboard/support-hub");

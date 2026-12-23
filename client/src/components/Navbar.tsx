@@ -1,3 +1,4 @@
+import logoInverse from "@/assets/logo-white-420.png";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -231,7 +232,8 @@ export function Navbar() {
           <div className="flex h-14 items-center justify-between gap-4 md:h-16">
             {/* Logo */}
             <Link href="/" className="flex min-h-11 shrink-0 items-center" data-testid="link-logo">
-              <img src={logoBlue} alt="Liberty Bancard" width={154} height={32} className="h-7 w-auto max-w-[200px] md:h-9 md:max-w-none" />
+              <img src={logoBlue} alt="Liberty Bancard" width={154} height={32} className="dark:hidden h-7 w-auto max-w-[200px] md:h-9 md:max-w-none" />
+              <img src={logoInverse} alt="Liberty Bancard" width={154} height={32} className="hidden dark:block h-7 w-auto max-w-[200px] md:h-9 md:max-w-none" />
             </Link>
 
             {/* Desktop groups */}
@@ -303,7 +305,8 @@ export function Navbar() {
             <SheetHeader className="shrink-0 border-b border-border px-4 pb-2 pr-14 pt-2">
               <SheetTitle asChild>
                 <Link href="/" className="flex min-h-11 items-center" onClick={closeMobileForNavigation} data-testid="link-mobile-logo">
-                  <img src={logoBlue} alt="Liberty Bancard" width={134} height={28} className="h-7 w-auto max-w-full" />
+                  <img src={logoBlue} alt="Liberty Bancard" width={134} height={28} className="dark:hidden h-7 w-auto max-w-full" />
+                  <img src={logoInverse} alt="Liberty Bancard" width={134} height={28} className="hidden dark:block h-7 w-auto max-w-full" />
                 </Link>
               </SheetTitle>
             </SheetHeader>
