@@ -1,3 +1,4 @@
+import {backfillStoredInbox} from './stored-inbox-sync';
 import {refreshNativeReceiptHealth} from './receipt-health';
 import {createHash} from 'node:crypto';
 import type {Pool} from 'pg';
@@ -12,6 +13,7 @@ export function upkeepCommandId(receiptId:string,sourceVersion:number){
 export async function runCommunicationUpkeepTick(pool:Pool,limit=50){
  if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw new Error('UPKEEP_BATCH_INVALID');
  await refreshNativeReceiptHealth(pool,limit);
+ await backfillStoredInbox(pool,limit);
  const {rows}=await pool.query(`SELECT r.id,r.source,r.account_id,a.version FROM crm_communication_receipts r
   JOIN crm_communication_outbox o ON o.receipt_id=r.id AND o.state='applied'
   JOIN crm_communication_accounts a ON a.source=r.source AND a.account_id=r.account_id AND a.state='active'
