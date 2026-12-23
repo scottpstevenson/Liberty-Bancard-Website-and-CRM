@@ -3,7 +3,7 @@ const require=createRequire(import.meta.url);
 (globalThis as any).__companyHeader={actor:{id:'staff',role:'admin',email:'staff@example.test',accountVersion:1},query:(key:unknown[])=>{
  const path=String(key[0]);const company={id:8,legalName:'Named Company',managementType:'owner_operated',editVersion:1,localState:'active',stewardName:'Casey Owner'};
  const facets=Object.fromEntries(['activity','contacts','opportunities','marketing','documents','accounts','service'].map(k=>[k,{items:[],total:0,restricted:false}]));
- const data=path==='/api/companies/8'?company:path.endsWith('/work')?{opportunities:[{id:3,stage:'New Lead',pipeline:'sales'}],work:[{id:7,title:'Call the recorded contact',status:'open'}],service:[]}:path.endsWith('/facets')?{steward:'Casey Owner',scope:'Recorded company',facets}:[];
+ const data=path.endsWith('/partner-referrals')?{items:[],hasMore:false}:path==='/api/companies/8'?company:path.endsWith('/work')?{opportunities:[{id:3,stage:'New Lead',pipeline:'sales'}],work:[{id:7,title:'Call the recorded contact',status:'open'}],service:[]}:path.endsWith('/facets')?{steward:'Casey Owner',scope:'Recorded company',facets}:[];
  return {data,isLoading:false,isError:false,error:null,refetch:async()=>{}};
 }};
 const mocks:Record<string,string>={
