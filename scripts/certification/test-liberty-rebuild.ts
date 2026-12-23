@@ -387,7 +387,7 @@ try{
     await one("update companies set legal_name='Harbor View Studio',website='harbor.example.test' where id=$1",[company.id]);
     await one("update contacts set first_name='Lee',last_name='Morgan',email='lee@harbor.example.test' where id=$1",[contact.id]);
     const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
-    for(const role of ["admin","manager","agent","merchant","partner"]){
+    for(const role of process.argv.includes("--portals-only")?["merchant","partner"]:["admin","manager","agent","merchant","partner"]){
       const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{realInput:true,startupTimeoutMs:30000});
       await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:role==="admin"?"light":"dark"}]});
       await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -540,6 +540,8 @@ try{
       if(role==="merchant"||role==="partner"){
         await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
         await new Promise(resolve=>setTimeout(resolve,500));
+        await b.waitFor(role==="merchant"?/Your next milestone/:/Welcome back, Jordan Parker|Sample Partners/);
+        assert.ok(!await b.evaluate('document.body.innerText.includes("This view is not in the mobile app")'));
         await b.screenshot(role+"-phone");
         assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),role+" portal horizontal overflow");
       }
@@ -581,7 +583,7 @@ try{
         const sizes=[[375,812,"light"],[812,375,"light"],[768,1024,"dark"],[430,932,"dark"]] as const;
         const wide=[[390,844,"light"],[1366,768,"light"],[1440,900,"dark"],[1920,1080,"light"]] as const;
         for(const [width,height,mode] of (fullScreens ? [...sizes,...wide] : sizes)){
-          await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+          await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<1024});
           await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode},{name:"prefers-reduced-motion",value:"reduce"}]});
           for(const area of nav){
             if(!fullScreens && width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;

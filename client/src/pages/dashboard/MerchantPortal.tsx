@@ -2285,14 +2285,14 @@ export default function MerchantPortal() {
     <div className="space-y-4">
       <div>
         <PageTitle className="text-2xl font-bold" data-testid="text-portal-title">Merchant Portal</PageTitle>
-        <p className="text-sm text-muted-foreground mt-1" data-testid="text-portal-subtitle">
+        <p className="text-sm text-muted-foreground mt-1 break-all" data-testid="text-portal-subtitle">
           {user ? `Welcome, ${user.firstName || user.email}` : "Manage your merchant account"}
         </p>
       </div>
 
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
 
-      <div className="flex gap-0.5 flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
+      <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -2303,8 +2303,8 @@ export default function MerchantPortal() {
               size="sm"
               aria-label={tab.label}
               aria-pressed={isActive}
-              className={`rounded-b-none gap-1.5 shrink-0 ${isActive ? "border-b-2 border-primary font-semibold" : ""}`}
-              onClick={() => setActiveTab(tab.key)}
+              className={`rounded-b-none gap-1.5 shrink-0 min-h-11 ${isActive ? "border-b-2 border-primary font-semibold" : ""}`}
+              onClick={event => {setActiveTab(tab.key);event.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
               data-testid={`tab-${tab.key}`}
             >
               <Icon className="w-4 h-4" />

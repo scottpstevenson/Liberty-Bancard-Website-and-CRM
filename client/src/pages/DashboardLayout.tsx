@@ -392,7 +392,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // A mobile-width browser goes to the equivalent mobile record or workspace (same contact, inbox selection, task list),
   // replacing this history entry so Back does not return here. Views the mobile app cannot reproduce exactly are not
   // swapped for the mobile home page: the address stays and the person chooses (see MobileDestinationNotice).
-  const mobileDestination = isMobile && user && !["admin","manager","agent"].includes(user.role??"") && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
+  // Merchant pages are responsive in place. The employee PWA cannot represent merchant support.
+  const mobileDestination = isMobile && user && !["admin","manager","agent","merchant"].includes(user.role??"") && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
     ? mobileDestinationFor(location, layoutSearch, typeof window !== "undefined" ? window.location.hash : "")
     : null;
   const mobileRedirectHref = mobileDestination?.kind === "redirect" ? mobileDestination.href : null;
@@ -846,15 +847,15 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               <WorkspaceTitle role={role} location={location} search={layoutSearch} fallbackLabel={currentLabel} className="font-display font-semibold text-base sm:text-lg truncate" />
             </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-1 lg:w-auto lg:flex-nowrap sm:gap-2 min-w-0">
-              {isMobile && !isEmployeeRole && mobileDesktopOptOut && (
+              {isMobile && !isEmployeeRole && role!=="merchant" && mobileDesktopOptOut && (
                 <Button variant="ghost" className="h-11 w-11 shrink-0 p-0" aria-label="Use mobile layout" title="Use mobile layout" data-testid="button-use-mobile-layout"
                   onClick={() => { localStorage.removeItem("prefer_desktop"); window.location.reload(); }}>
                   <Smartphone className="h-4 w-4" />
                 </Button>
               )}
-              <div className="liberty-search min-w-0">
+              {isEmployeeRole && <div className="liberty-search min-w-0">
                 <UniversalSearch key={user?.id} />
-              </div>
+              </div>}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 {/* #348 — Online/offline badge */}
                 {!isOnline && (
