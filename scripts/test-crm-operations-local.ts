@@ -287,6 +287,10 @@ if(!process.argv.includes("--child")){
    assert.equal(Number((await pool.query(`SELECT count(*) FROM audit_logs WHERE action='fixture_workflow_replay'`)).rows[0].count),1);
    await pool.query(`UPDATE workflows SET actions='[{"type":"send_ghl_email"}]' WHERE id=$1`,[wid]);
    assert.equal((await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`)).body.eligible,false);
+   await pool.query(`UPDATE workflows SET actions=$1,trigger_type='fixture_capture' WHERE id=$2`,[JSON.stringify(actions),wid]);
+   const automatic=await(await import('../server/services/workflow-executor')).triggerWorkflowsByEvent('fixture_capture',{});
+   assert.equal(automatic.length,1);assert.equal(automatic[0].status,'completed');
+   const captured=(await pool.query(`SELECT input_context,input_pin FROM workflow_runs WHERE id=$1`,[automatic[0].runId])).rows[0];assert.equal(captured.input_context.data.workflowTriggerEvidence.event,'fixture_capture');assert.equal(captured.input_context.data.workflowTriggerEvidence.definitionVersion,2);assert.equal(captured.input_pin,workflowDefinitionPin(actions));
    console.log('PASS workflow evidence, staff ownership CAS, agent denial, stale preview, local replay receipt and provider-action exclusion');
    // Install the exact proposed migration in this disposable DB, without historical backfill.
    await pool.query(await readFile(new URL('../server/sql/crm-attribution-occurrences.sql',import.meta.url),'utf8'));

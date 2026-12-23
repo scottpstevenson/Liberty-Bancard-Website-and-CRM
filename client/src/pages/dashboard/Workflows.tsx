@@ -916,6 +916,7 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
   entries.forEach((e) => { if (typeof e?.step === "number" && e.step > 0) latest.set(`${e.step}:${e.action}`, e); });
   const steps = [...latest.values()].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
   const owed = steps.find((e) => ["failed", "blocked", "queued_no_ghl", "unknown_outcome"].includes(e.status ?? ""));
+  const triggerEvidence=(run.inputContext as {data?:{workflowTriggerEvidence?:{event?:string;definitionVersion?:number;observedAt?:string}}}|null)?.data?.workflowTriggerEvidence;
   const occurrence = (run as unknown as { occurrenceKey?: string | null }).occurrenceKey ?? null;
   // "Next owed step" is reserved for a CURRENT obligation with identity. A completed run, or one with no occurrence
   // identity, can only show a historical record: it is never offered a retry and never described as owed.
@@ -939,6 +940,9 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
         {row("Status", run.status ?? "unknown")}
         {row("Entity", run.entityType ? `${run.entityType} #${run.entityId}` : "None")}
         {row("Occurrence", occurrence ?? "No occurrence identity (older run)", true)}
+        {row("Captured trigger",triggerEvidence?.event??"Not recorded for this run")}
+        {row("Definition version",triggerEvidence?.definitionVersion==null?"Not recorded":String(triggerEvidence.definitionVersion))}
+        {row("Pinned action revision",run.inputPin??"Not recorded",true)}
         {row("Current step", String(run.currentStep ?? 0))}
         {row("Next run", run.nextRunAt ? new Date(run.nextRunAt).toLocaleString() : "None scheduled")}
         {row("Started", run.createdAt ? new Date(run.createdAt).toLocaleString() : "-")}
