@@ -342,7 +342,7 @@ export function DashboardDataAgent() {
         {open ? (
           <ChevronDown className="w-6 h-6" />
         ) : (
-          <Bot className="w-6 h-6" />
+          <BarChart2 className="w-6 h-6" />
         )}
       </button>
     </div>

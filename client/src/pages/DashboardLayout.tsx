@@ -1,3 +1,4 @@
+import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { Ellipsis } from "lucide-react";
@@ -868,9 +869,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     </span>
                   )}
                 </Link>
-                <details className="liberty-utilities" open={!compactHeader}>
-                  <summary aria-label="More actions" title="More actions"><Ellipsis size={20}/></summary>
-                  <div className="liberty-utility-items">
+                <HeaderUtilities compact={compactHeader} persistent={isEmployeeRole?<DashboardDataAgent/>:null}>
                 <ThemeToggle />
                 {["admin", "manager", "agent"].includes(role) && (
                   <WorkflowHelp role={role} openTour={openTour}/>
@@ -889,9 +888,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <Bot className="w-4 h-4" />
                   </Button>
                 )}
-                {isEmployeeRole && <DashboardDataAgent />}
-                  </div>
-                </details>
+                </HeaderUtilities>
                 {isEmployeeRole && <details className="relative liberty-create">
                   <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold">+ New</summary>
                   <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
