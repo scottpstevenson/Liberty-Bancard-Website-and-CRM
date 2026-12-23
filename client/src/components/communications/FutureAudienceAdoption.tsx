@@ -28,6 +28,7 @@ export function FutureAudienceAdoption({revision,onSaved}:{revision:FutureAdopti
    <Button variant="outline" className="min-h-11" disabled={!confirmed||command.isPending} onClick={()=>command.mutate('rollback')}>Roll back unreleased adoption</Button></div>}
   {prepared!==null&&<ul className="max-h-48 overflow-auto divide-y text-sm" aria-label="Recipient preparation results">{prepared.map(item=><li key={item.contactId} className="py-2"><a className="underline" href={'/dashboard/contacts/'+item.contactId}>Contact {item.contactId}</a> · {(item.preparationState??(item.blocked?'Held':'Prepared')).replaceAll('_',' ')}{item.reasonCode&&' · '+item.reasonCode.replaceAll('_',' ')}</li>)}</ul>}
   {snapshot&&<div className="space-y-2"><p className="text-sm">{snapshot.size} exact prepared recipients qualified at preview. Every recipient is checked again by the release owner.</p><Button className="min-h-11" disabled={!confirmed||command.isPending} onClick={()=>command.mutate('release-exact')}>Release these exact held recipients</Button></div>}
+  {command.data?.release&&<p role="status" className="text-sm">Exact release recorded for {command.data.release.enrollmentIds.length} reviewed recipients. Sending remains subject to the runtime gates.</p>}
   {command.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(command.error,'Action could not be confirmed. Refresh this revision; sending remains gated.')}</p>}
  </section>;
 }

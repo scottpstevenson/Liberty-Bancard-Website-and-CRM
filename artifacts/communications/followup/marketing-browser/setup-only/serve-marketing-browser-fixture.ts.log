@@ -1,0 +1,63 @@
+[Adopted cold real-worker fake-provider probe] disposable Redis namespace confirmed: ci_sfp2060_f8fa62ddfd1d847c67cdb27e4acb19b7_
+[Adopted cold real-worker fake-provider probe] disposable database confirmed: test_crm_qa_646bf37cae754e52a1253bfdba365d13
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_f8fa62ddfd1d847c67cdb27e4acb19b7_http_fixture_db47f82f9fba48dd9abd816bf267050f_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_646bf37cae754e52a1253bfdba365d13
+[CanonicalURL] Resolved: https://liberty.example.test (source: APP_URL)
+(node:91854) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '44a238bb-3353-4852-aad0-129ba7887dea',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+[Readiness] Failed to enqueue recalculation for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[LeadScoringTrigger] Queue unavailable — deferred scoring for contact 1: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[ContactWriter] Lead scoring enqueued for contact 1: deferred
+[Readiness] Failed to enqueue recalculation for contact 2: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[LeadScoringTrigger] Queue unavailable — deferred scoring for contact 2: QueueManager not yet initialized — use getQueueManager() from server/index.ts startup, not from route handlers or health probes. This prevents lazy worker initialization from HTTP requests.
+[ContactWriter] Lead scoring enqueued for contact 2: deferred
+[OutboundControlService] Seeded control row: state=paused epoch=1
+[Coordinator] Global-outbound holds transitioned to release_pending for 19 keys
+[Coordinator] Staged release approved: 1 release_pending holds cleared by stage3b-24563502-d818-43a9-87a7-f129385718dc-admin
+READY {"base":"http://127.0.0.1:53564","directory":"/var/folders/xp/qsctmxjn5r14ysn3v2zwx56h0000gn/T/crm-marketing-browser-vNsBsZ","recipients":[{"contactId":1,"email":"f4957aa9-f776-4625-bffa-184b30c2ecb3@recipient.fixture.test","sourceEvent":1,"businessId":1},{"contactId":2,"email":"a945bc50-ee7e-4f72-bf7f-91af048c80c5@recipient.fixture.test","sourceEvent":3,"businessId":2}]}
+Error: ENOSPC: no space left on device, mkdir '/var/folders/xp/qsctmxjn5r14ysn3v2zwx56h0000gn/T/crm-marketing-browser-vNsBsZ/source/cache/deps_temp_dcf083fc'
+    at Object.mkdirSync (node:fs:1370:26)
+    at runOptimizeDeps (/private/tmp/liberty-payarc-production-label-20261222/node_modules/vite/dist/node/chunks/config.js:32186:5)
+    at <anonymous> (/private/tmp/liberty-payarc-production-label-20261222/node_modules/vite/dist/node/chunks/config.js:34372:28)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+{"event":"db:transaction_query","connectionId":"e035e82b-3797-4f14-8d99-f246481b354f","backendId":91894,"backendIdSource":"protocol","protocolBackendId":91894,"checkoutId":"0be9c403-8d40-4a38-95ad-e60209aaddb0","correlationId":null,"normalizedRoute":null,"phase":null,"queryHash":"5ad3c4d398746860","queryKind":"query","executionMs":9.093124999999418,"sqlState":"42703","transactionOpen":false,"failure":{"causes":[{"sqlState":"42703","phase":null,"reasonCode":null,"deadlockEdges":[]}]},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:20:42.168Z"}
+{"event":"db:connection_release","connectionId":"e035e82b-3797-4f14-8d99-f246481b354f","backendId":91894,"backendIdSource":"protocol","protocolBackendId":91894,"checkoutId":"0be9c403-8d40-4a38-95ad-e60209aaddb0","correlationId":null,"normalizedRoute":null,"phase":null,"acquireWaitMs":0.9103329999998095,"executionMs":9.093124999999418,"checkoutDurationMs":11.247167000001355,"transactionOpen":false,"sqlState":"42703","lastQuery":{"queryHash":"5ad3c4d398746860","queryKind":"query","phase":null},"pool":{"total":2,"idle":1,"waiting":0},"ts":"2026-12-23T19:20:42.168Z"}
+/private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45
+    Error.captureStackTrace(err)
+          ^
+
+error: column "adoption_state" does not exist
+    at /private/tmp/liberty-payarc-production-label-20261222/node_modules/pg-pool/index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async q (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/serve-marketing-browser-fixture.ts:29:44)
+    at async state (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/serve-marketing-browser-fixture.ts:93:65)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-communications/scripts/qa/serve-marketing-browser-fixture.ts:109:21) {
+  length: 114,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '54',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3727',
+  routine: 'errorMissingColumn'
+}
+
+Node.js v22.23.2

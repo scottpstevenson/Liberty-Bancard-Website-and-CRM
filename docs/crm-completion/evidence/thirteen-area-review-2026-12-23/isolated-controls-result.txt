@@ -1,0 +1,1 @@
+PASS actual KnowledgeBase native Enter and five contextual guide components; no DB/API/provider requests
