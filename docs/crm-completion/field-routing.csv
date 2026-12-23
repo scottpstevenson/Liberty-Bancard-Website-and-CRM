@@ -1211,6 +1211,9 @@ crm_campaign_revision_reviews,preview_id,server/services/communications/future-r
 crm_campaign_revision_reviews,actor_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
 crm_campaign_revision_reviews,command_id,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
 crm_campaign_revision_reviews,reviewed_at,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,audience_hash,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,audience_size,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
+crm_campaign_revision_reviews,audience_bindings,server/services/communications/future-revision.ts,Bind review to the revision and audience. No automatic send.
 crm_communication_accounts,source,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
 crm_communication_accounts,account_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.
 crm_communication_accounts,owner_user_id,server/services/communications/recovery-store.ts,Preserve canonical event identity and account access. Reconcile ambiguous evidence before retry.

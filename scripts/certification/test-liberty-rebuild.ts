@@ -701,7 +701,24 @@ try{
             const audit=await b.evaluate(`(()=>{const m=document.querySelector('main'),h=document.querySelector('.liberty-top');return {width:innerWidth,main:m?.clientHeight??0,overflow:Math.max(document.documentElement.scrollWidth-innerWidth,m?m.scrollWidth-m.clientWidth:0,h?h.scrollWidth-h.clientWidth:0),text:m?.innerText.slice(0,600),path:location.pathname}})()`);
             console.log("DEVICE",width,area.name,audit.main,audit.overflow,audit.path);
             if(!audit.text||audit.main<115||audit.overflow>2||/Something went wrong|Page Not Found|Unexpected Application Error/i.test(audit.text))problems.push(width+" "+area.name);
+            if(area.name==="Inbox")await b.waitFor(/Terminal delivery window/);
             await b.screenshot("screen-"+width+"-"+area.name);
+            if(area.name==="Inbox"&&width===390){
+              const panel='[data-testid=conversation-filters]';
+              const visible=await b.evaluate(`(()=>{const item=[...document.querySelectorAll("main *")].find(el=>!el.children.length&&el.textContent.includes("Terminal delivery window"));return !!item&&item.getBoundingClientRect().top>0&&item.getBoundingClientRect().bottom<innerHeight-56})()`);
+              assert.ok(visible,"The first conversation should be visible above the mobile dock");
+              await b.click(panel+' summary');
+              await b.set(panel+' input','Cedar Market');
+              await b.screenshot("inbox-filter-phone");
+              await b.click(panel+' button[type=submit]');
+              await b.waitFor(/Applied/);
+              await b.waitFor(/Terminal delivery window/);
+              assert.ok(await b.evaluate('new URLSearchParams(location.search).get("crmQueue")?.includes("Cedar Market")'));
+              await b.click(panel+' summary');
+              await b.click(panel+' button[type=button]');
+              assert.ok(await b.evaluate('!new URLSearchParams(location.search).has("crmQueue")'));
+              console.log("PASS phone Inbox message visibility, apply and clear company filters");
+            }
           }
         }
         assert.deepEqual(problems,[]);
