@@ -22,7 +22,11 @@ async function source(tx:Executor,kind:TeamIntakeSource,id:string){
  if(['application','introduction','inbound','ghl_booking'].includes(kind)?!uuid(id):!(/^[1-9]\d{0,9}$/.test(id)&&Number(id)<=2147483647))return null;
  if(kind==='ghl_booking')return one(tx,sql`SELECT source_type FROM inbound_requests
    WHERE id=${id}::uuid AND source_category='ghl_webhook' AND source_type='appointment_booked'`);
- if(kind==='inbound')return one(tx,sql`SELECT source_type AS company,submitted_email AS email FROM inbound_requests WHERE id=${id}::uuid`);
+ if(kind==='inbound')return one(tx,sql`SELECT coalesce(CASE WHEN r.source_type IN ('general_inquiry','equipment_inquiry') AND r.attribution_refs->>'schema'='wc-inquiry-v1'
+   AND jsonb_typeof(r.attribution_refs->'businessName')='string' THEN nullif(trim(r.attribution_refs->>'businessName'),'') END,
+   nullif(trim(c.company_name),'')) AS company,coalesce(CASE WHEN r.source_type IN ('general_inquiry','equipment_inquiry')
+   AND r.attribution_refs->>'schema'='wc-inquiry-v1' AND jsonb_typeof(r.attribution_refs->'submittedName')='string'
+   THEN nullif(trim(r.attribution_refs->>'submittedName'),'') END,concat_ws(' ',c.first_name,c.last_name)) AS name,r.submitted_email AS email FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id WHERE r.id=${id}::uuid`);
  if(kind==='merchant_application')return one(tx,sql`SELECT owner_first_name AS name,legal_business_name AS company,owner_email AS email FROM merchant_applications WHERE id=${Number(id)}`);
  if(kind==='application')return one(tx,sql`SELECT a.path,p.contact_name AS name,p.company_name AS company,p.email
    FROM partner_applications a JOIN partners p ON p.id=a.partner_id WHERE a.id=${id}::uuid`);

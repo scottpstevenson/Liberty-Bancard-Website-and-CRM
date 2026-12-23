@@ -1,7 +1,10 @@
 import type { Express } from "express";
 import { strictRecordId, taskEditCommand, ticketEditCommand, taskCreateCommand,ticketCreateCommand } from "@shared/work-item-commands";
 import { commandWorkItems, WorkCommandError, bindWorkActor, createHumanTask,createHumanTicket } from "../services/work-item-command";
-import { isDashboardUser } from "../replit_integrations/auth";
+import { db } from "../db";
+import { and, desc, eq, like } from "drizzle-orm";
+import { merchantProfiles, tickets } from "@shared/schema";
+import { isAuthenticated, requireRole, isDashboardUser } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
 import { insertTicketCommentSchema, insertTicketSchema } from "@shared/schema";
@@ -18,6 +21,46 @@ export async function authorizeTicketScope(req: any, res: any, ticket: { contact
 }
 
 export function registerTicketsTasksRoutes(app: Express) {
+  // Only portal-originated cases belong in this projection. Internal staff tickets can contain private notes.
+  const portalFields = { id: tickets.id, subject: tickets.subject, status: tickets.status,
+    priority: tickets.priority, createdAt: tickets.createdAt };
+  const portalTicket = z.object({
+    commandId: z.string().uuid(), subject: z.string().trim().min(1).max(180),
+    description: z.string().trim().min(1).max(5000), priority: z.enum(["Low","Normal","High","Urgent"]),
+  }).strict();
+  app.get("/api/merchant-portal/tickets", isAuthenticated, requireRole("merchant"), async (req,res) => {
+    try {
+      const userId = (req.user as any).id;
+      const profile = await storage.getMerchantProfileByUser(userId);
+      if (!profile?.contactId) return denyCrmObject(res);
+      const data = await db.select(portalFields).from(tickets)
+        .innerJoin(merchantProfiles, eq(merchantProfiles.contactId,tickets.contactId))
+        .where(and(eq(merchantProfiles.userId,userId),eq(merchantProfiles.id,profile.id),
+          eq(tickets.producer,"merchant_portal"),like(tickets.issueKey,`portal:${profile.id}:%`)))
+        .orderBy(desc(tickets.id));
+      res.set("Cache-Control","private, no-store").json({data,total:data.length});
+    } catch (err) { serverError(res,err); }
+  });
+  app.post("/api/merchant-portal/tickets", isAuthenticated, requireRole("merchant"), async (req,res) => {
+    const input = portalTicket.safeParse(req.body);
+    if (!input.success) return res.status(400).json({message:"Invalid support request"});
+    try {
+      const {commandId,...fields}=input.data;
+      const ticket=await db.transaction(async tx=>{
+        const profiles=await tx.select().from(merchantProfiles).where(eq(merchantProfiles.userId,(req.user as any).id)).limit(2).for("update");
+        const profile=profiles[0];
+        if (profiles.length!==1 || !profile.contactId) return null;
+        const key=`portal:${profile.id}:${profile.contactId}:${commandId}`;
+        return storage.createAuthorityTicket({...fields,contactId:profile.contactId},
+          {producer:"merchant_portal",issueKey:key,commandKey:key},tx);
+      });
+      if (!ticket) return denyCrmObject(res);
+      if (ticket.subject!==fields.subject || ticket.description!==fields.description || ticket.priority!==fields.priority)
+        return res.status(409).json({message:"Request already submitted with different fields"});
+      res.status(201).json({id:ticket.id});
+    } catch (err) { serverError(res,err); }
+  });
+
   // === TICKETS ===
   app.get("/api/tickets", isDashboardUser, async (req, res) => {
     try {
@@ -133,7 +176,7 @@ export function registerTicketsTasksRoutes(app: Express) {
       if (!parsed.success || parsed.data > 2147483647) return res.status(400).json({ message: "Invalid task id" });
       const [task] = await storage.getTasks({
         taskId: parsed.data, limit: 1,
-        scope: { actor: req.user as any, asOf: new Date(), timezone: APP_TIMEZONE },
+        scope: { intakeReviewTaskId: parsed.data, actor: req.user as any, asOf: new Date(), timezone: APP_TIMEZONE },
       });
       if (!task) return void denyCrmObject(res);
       res.setHeader("Cache-Control", "no-store");
@@ -152,7 +195,7 @@ export function registerTicketsTasksRoutes(app: Express) {
       if (!parsed.success || parsed.data > 2147483647) return res.status(400).json({ message: "Invalid task id" });
       const [task] = await storage.getTasks({
         taskId: parsed.data, limit: 1,
-        scope: { actor: req.user as any, asOf: new Date(), timezone: APP_TIMEZONE },
+        scope: { intakeReviewTaskId: parsed.data, actor: req.user as any, asOf: new Date(), timezone: APP_TIMEZONE },
       });
       if (!task) return void denyCrmObject(res);
       const evidence = await readTaskEvidence({ taskId: task.id, taskContactId: task.contactId ?? null, role: (req.user as any)?.role });

@@ -825,7 +825,7 @@ export default function Tickets() {
                 <TableHead>Priority</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden lg:table-cell">SLA Deadline</TableHead>
-                {/* #384 — Assignee column */}
+                <TableHead className="hidden md:table-cell">Comments</TableHead>
                 <TableHead className="hidden sm:table-cell">Assigned To</TableHead>
                 <TableHead className="hidden sm:table-cell">Created</TableHead>
               </TableRow>
@@ -833,7 +833,7 @@ export default function Tickets() {
             <TableBody>
               {isLoading || isError || !tickets || tickets.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={10}>
                     <DataState
                       query={{ isLoading, isError, data: tickets, refetch }}
                       testId="tickets"
@@ -879,9 +879,9 @@ export default function Tickets() {
                     <TableCell className="font-medium" data-testid={`text-ticket-id-${ticket.id}`}>
                       #{ticket.id}
                       {isUnassignedWork(ticket) && (
-                        <span className="block text-xs font-normal text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${ticket.id}`}>
-                          Unassigned. {unassignedBlocker("ticket", ticket)}
-                        </span>
+                        <details className="max-w-56 text-xs font-normal text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${ticket.id}`} onClick={event=>event.stopPropagation()}>
+                          <summary className="cursor-pointer">Unassigned</summary>{unassignedBlocker("ticket", ticket)}
+                        </details>
                       )}
                       {/* #460 — Contact name; #638 — Contact email */}
                       {ticket.contactId && contacts && (() => {

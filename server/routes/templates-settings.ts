@@ -520,7 +520,10 @@ export function registerTemplatesSettingsRoutes(app: Express) {
 
   app.delete("/api/saved-filters/:id", isAuthenticated, async (req, res) => {
     try {
-      await storage.deleteSavedFilter(Number(req.params.id));
+      const id = Number(req.params.id);
+      const userId = (req.user as any)?.id;
+      if (!userId || !Number.isSafeInteger(id) || id < 1 || !await storage.deleteSavedFilter(id, userId))
+        return res.status(404).json({ message: "Filter not found" });
       res.json({ success: true });
     } catch (err: any) {
       serverError(res, err);

@@ -125,14 +125,14 @@ select a.kind,a.source_id,a.company_id,a.decision,a.reason,a.identity_score,a.in
  p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,2 rule_version,
  case when a.industry in ('Other','Unknown') and t.industry_points>0 then 'Linked contact · '||t.industry_source else a.industry_source end industry_source
 from scored a left join picks p on a.kind='contact' and p.source_id=a.source_id
-left join best h on a.kind='business' and a.source_id=h.company_id
+left join best h on a.kind='business' and a.company_id=h.company_id
 left join scored t on t.kind='contact' and t.source_id=h.source_id
 `;
 
 export const merchantSummary = `
  select industry,region,count(*) filter(where kind='contact') contacts,
- count(*) filter(where kind='business') businesses,
- count(*) filter(where queue='needs contact') uncovered,
+ count(*) filter(where kind='business' and source_id=company_id) businesses,
+ count(*) filter(where queue='needs contact' and source_id=company_id) uncovered,
  count(*) filter(where queue='reviewable') reviewable,
  count(*) filter(where pick) picks,count(*) filter(where pick and named_leader) leaders,
  count(*) filter(where pick and volume_points>0) volumes,
@@ -146,8 +146,8 @@ export const merchantQueues = {
   leaders:"m.pick and m.named_leader",
   alternatives:"m.queue='reviewable' and not m.pick",
   matching:"m.decision in ('ambiguous','conflict','review')",
-  missing:"m.queue='needs contact'",
-  companies:"m.kind='business'",
+  missing:"m.queue='needs contact' and m.source_id=m.company_id",
+  companies:"m.kind='business' and m.source_id=m.company_id",
   contacts:"m.kind='contact'",
 } as const;
 

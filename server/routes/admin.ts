@@ -12,7 +12,7 @@ import { storage } from "../storage";
 import { db, pool } from "../db";
 import { auditChange } from "../services/audit-change";
 import { z } from "zod";
-import { insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
+import { agents, consentAuditLogs, insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
 import { createMerchantMid, MerchantMidTransitionError, updateMerchantMid, writeMidAccessReceipt } from "../services/merchant-mid-service";
 import { desc, eq, isNull, and, gte, or, like, count, not, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
@@ -736,9 +736,25 @@ export function registerAdminRoutes(app: Express) {
 
   app.patch("/api/agents/:id", requireRole('admin', 'manager'), async (req, res) => {
     try {
-      const body = { ...req.body };
-      if (body.hireDate && typeof body.hireDate === 'string') { body.hireDate = new Date(body.hireDate); }
-      const updated = await storage.updateAgent(Number(String(req.params.id)), body);
+      const id = z.coerce.number().int().positive().safeParse(req.params.id);
+      const patch = z.object({
+        firstName:z.string().trim().min(1).max(120), lastName:z.string().trim().min(1).max(120),
+        email:z.string().email().max(254), phone:z.string().max(50), territory:z.string().max(250),
+        status:z.enum(["active","inactive","pending"]), role:z.enum(["sales_rep","manager","iso_agent"]),
+        hireDate:z.string().datetime().transform(value=>new Date(value)), notes:z.string().max(5000),
+        commissionSplitPercent:z.number().int().min(0).max(100), vestingMonths:z.number().int().min(0).max(120),
+      }).partial().strict().safeParse(req.body);
+      if (!id.success || !patch.success || !Object.keys(patch.data).length) return res.status(400).json({message:"Invalid agent changes"});
+      const updated = await db.transaction(async tx => {
+        const [before]=await tx.select().from(agents).where(eq(agents.id,id.data)).for("update");
+        if (!before) return null;
+        const [after]=await tx.update(agents).set({...patch.data,updatedAt:new Date()}).where(eq(agents.id,id.data)).returning();
+        const snapshot=(row:typeof before)=>Object.fromEntries(Object.keys(patch.data).map(key=>
+          [key,["notes","phone","email"].includes(key) ? "[redacted]" : row[key as keyof typeof row]]));
+        await tx.insert(auditLogs).values({userId:(req.user as any).id, action:"agent.update",entityType:"agent",entityId:id.data,
+          beforeState:snapshot(before),afterState:snapshot(after)});
+        return after;
+      });
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
@@ -1157,8 +1173,22 @@ export function registerAdminRoutes(app: Express) {
   // === CONSENT AUDIT LOGS ===
   app.get("/api/consent-audit", requireRole('admin', 'manager'), async (req, res) => {
     try {
-      const logs = await storage.getConsentAuditLogs();
-      res.json(logs);
+      const query = z.object({page:z.coerce.number().int().min(0).max(1000000).default(0),
+        channel:z.enum(["all","sms","email"]).default("all"), action:z.enum(["all","opt_in","opt_out"]).default("all"),
+        contact:z.coerce.number().int().positive().max(2147483647).optional()}).strict().safeParse(req.query);
+      if (!query.success) return res.status(400).json({message:"Invalid consent filters"});
+      const {page,channel,action,contact}=query.data;
+      const c=consentAuditLogs;
+      const where=and(channel==="all"?undefined:eq(c.channel,channel),action==="all"?undefined:eq(c.action,action),
+        contact===undefined?undefined:eq(c.contactId,contact));
+      const [items,[totals]]=await Promise.all([
+        db.select().from(c).where(where).orderBy(desc(c.createdAt),desc(c.id)).limit(51).offset(page*50),
+        db.select({optIns:sql<number>`count(*) filter(where ${c.action}='opt_in')::int`,
+          optOuts:sql<number>`count(*) filter(where ${c.action}='opt_out')::int`,
+          sms:sql<number>`count(*) filter(where ${c.action}='opt_in' and ${c.channel}='sms')::int`,
+          email:sql<number>`count(*) filter(where ${c.action}='opt_in' and ${c.channel}='email')::int`}).from(c)
+      ]);
+      res.set("Cache-Control","no-store").json({items:items.slice(0,50),hasMore:items.length>50,totals});
     } catch (err: any) {
       serverError(res, err);
     }

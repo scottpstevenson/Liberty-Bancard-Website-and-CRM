@@ -610,7 +610,7 @@ export interface IStorage {
 
   getSavedFilters(userId: string, entityType?: string): Promise<SavedFilter[]>;
   createSavedFilter(filter: InsertSavedFilter): Promise<SavedFilter>;
-  deleteSavedFilter(id: number): Promise<void>;
+  deleteSavedFilter(id: number, userId: string): Promise<boolean>;
 
   archiveContact(id: number, auditCtx?: { userId?: string | null; actorType?: string; actorId?: string | null }): Promise<typeof contacts.$inferSelect | undefined>;
   restoreContact(id: number, auditCtx?: { userId?: string | null; actorType?: string; actorId?: string | null }): Promise<typeof contacts.$inferSelect | undefined>;

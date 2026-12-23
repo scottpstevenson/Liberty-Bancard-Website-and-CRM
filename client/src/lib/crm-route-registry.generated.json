@@ -9072,5 +9072,56 @@
       "forbidden": "existing wrapper/child denial before mount/request",
       "conflict": "reason + permitted fallback"
     }
+  },
+  {
+    "id": "R-149",
+    "pattern": "/dashboard/merchant-opportunities",
+    "currentTarget": "MerchantOpportunities",
+    "guard": "ProtectedRoute: admin",
+    "owner": "C2",
+    "workspace": "C2 / Records",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/merchant-opportunities\">\n          <ProtectedRoute component={MerchantOpportunities} allowedRoles={[\"admin\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C2 / Records",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "MerchantOpportunities",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/MerchantOpportunities.tsx",
+      "selectors": [],
+      "queryKeys": [
+        "/api/admin/crm-directory/merchants"
+      ],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/merchant-opportunities",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
   }
 ]

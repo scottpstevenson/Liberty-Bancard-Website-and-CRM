@@ -783,7 +783,11 @@ export function registerCampaignsRoutes(app: Express) {
       for (const row of avgResult.rows) {
         avgMap.set(Number(row.sequence_id), Number(row.avg_delay_days));
       }
+      const sent = await pool.query(
+        "SELECT sequence_id, count(*)::int AS sent FROM outbound_send_log WHERE sequence_id = ANY($1::int[]) AND sent_at IS NOT NULL GROUP BY sequence_id", [seqIds]);
+      const sentById = new Map(sent.rows.map(row=>[Number(row.sequence_id),Number(row.sent)]));
       const enriched = sequences.map((s: any) => ({
+        totalSent: sentById.get(s.id) ?? 0,
         ...s,
         avgDelayDays: avgMap.get(s.id) ?? null,
       }));
@@ -871,11 +875,13 @@ export function registerCampaignsRoutes(app: Express) {
       const { classifySequenceBucket, getSequenceWiringMap } = await import("../services/sequence-grouping");
       const sequences = await storage.getFollowUpSequences();
       const wiringMap = await getSequenceWiringMap(sequences.map(s => ({ name: s.name, triggerType: s.triggerType })));
+      const routes = await pool.query("SELECT sequence_id,bool_or(action_type='ghl_workflow') AS uses_ghl FROM sequence_steps GROUP BY sequence_id");
+      const crmOnly = new Set(routes.rows.filter(row=>row.uses_ghl===false).map(row=>Number(row.sequence_id)));
       const meta = sequences.map(s => ({
         id: s.id,
         name: s.name,
         bucket: classifySequenceBucket(s),
-        wiring: wiringMap[s.name] || { status: "missing" as const, workflowId: null, source: "none" as const },
+        wiring: crmOnly.has(s.id) && wiringMap[s.name]?.status==="missing" ? {status:"not_applicable",workflowId:null,source:"none"} : wiringMap[s.name] || { status: "missing" as const, workflowId: null, source: "none" as const },
       }));
       res.json(meta);
     } catch (err: any) {

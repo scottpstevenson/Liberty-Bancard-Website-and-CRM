@@ -6,6 +6,7 @@ import { STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 
 export type TaskReadScope = {
   actor?: { role?: string; email?: string | null };
+  intakeReviewTaskId?: number;
   recordClass?: "production" | "test" | "demo" | "all";
   states?: readonly ("open" | "in_progress" | "completed" | "cancelled")[];
   asOf: Date;
@@ -33,6 +34,10 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
   const recordClass = scope.recordClass ?? "production";
   const agent = scope.actor?.role === "agent";
   const owner = scope.actor?.email ?? "";
+  const review = scope.intakeReviewTaskId && ["admin", "manager"].includes(scope.actor?.role ?? "")
+    ? sql`(${tasks.id}=${scope.intakeReviewTaskId} AND ${tasks.source}=${STAFF_TEST_TASK_SOURCE} AND EXISTS
+        (SELECT 1 FROM intake_operations io WHERE io.ready AND io.task_id=${tasks.id} AND io.request_id IS NOT NULL))`
+    : sql`false`;
   const contactFilter = (alias: string) => sql`
     ${sql.raw(`${alias}.archived_at`)} IS NULL
     ${recordClass !== "all" ? sql`AND ${sql.raw(`${alias}.record_class`)}=${recordClass}` : sql``}
@@ -41,7 +46,7 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
   return and(
     scope.includeDeletedForCommand ? undefined : sql`${tasks.deletedAt} IS NULL`,
     // Work created for a labelled staff-test submission keeps its history but never shows in production queues.
-    recordClass === "production" ? sql`COALESCE(${tasks.source}, '') <> ${STAFF_TEST_TASK_SOURCE}` : undefined,
+    recordClass === "production" ? sql`(COALESCE(${tasks.source}, '') <> ${STAFF_TEST_TASK_SOURCE} OR ${review})` : undefined,
     sql`(${tasks.contactId} IS NULL OR EXISTS(SELECT 1 FROM contacts tc
       WHERE tc.id=${tasks.contactId} AND ${contactFilter("tc")}))`,
     sql`(${tasks.dealId} IS NULL OR EXISTS(SELECT 1 FROM deals td WHERE td.id=${tasks.dealId}

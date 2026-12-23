@@ -74,7 +74,11 @@ try {
   assert.equal((await pool.query(merchantPage("ranked"),["Restaurants","CA","",0])).rows.length,0);
   const totals=(await pool.query(merchantSummary)).rows;
   assert.equal(totals.reduce((s,r)=>s+Number(r.picks),0),1);
-  assert.equal(totals.reduce((s,r)=>s+Number(r.businesses),0),4);
+  // Four source businesses represent three locations. Rows 1 and 3 share 11 Main.
+  assert.equal(totals.reduce((s,r)=>s+Number(r.businesses),0),3);
+  assert.equal((await pool.query(merchantPage("companies"),["","","",0])).rows.length,3);
+  assert.equal(all.find(row=>row.kind==="business" && row.source_id===3).best_contact,1);
+  assert.ok(!(await pool.query(merchantPage("missing"),["","","",0])).rows.some(row=>row.source_id===3));
   await pool.query(`
     insert into businesses(id,canonical_name,state,city,website_domain) values
       (20,'Orbit LLC','FL','Miami',null),(21,'Focus Auto Repair','FL','Miami','focus.test'),

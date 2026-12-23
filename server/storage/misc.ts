@@ -312,8 +312,9 @@ import { coerceDateFields } from "../utils/date-coerce";
   }
 
 
-  async deleteSavedFilter(id: number): Promise<void> {
-    await db.delete(savedFilters).where(eq(savedFilters.id, id));
+  async deleteSavedFilter(id: number, userId: string): Promise<boolean> {
+    const removed = await db.delete(savedFilters).where(and(eq(savedFilters.id, id), eq(savedFilters.userId, userId))).returning({ id: savedFilters.id });
+    return removed.length === 1;
   }
 
 

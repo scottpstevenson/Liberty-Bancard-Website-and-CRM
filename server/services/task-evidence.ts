@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { documents, inboundRequests, inboundRequestWorkLinks, statementReviews } from "@shared/schema";
 import type { TaskEvidence, TaskEvidenceFile } from "@shared/task-evidence";
 import { db } from "../db";
@@ -25,7 +25,9 @@ export async function readTaskEvidence(input: { taskId: number; taskContactId: n
   const links = await db.select({ requestId: inboundRequestWorkLinks.requestId })
     .from(inboundRequestWorkLinks)
     .where(and(eq(inboundRequestWorkLinks.taskId, taskId), eq(inboundRequestWorkLinks.workType, "task")));
-  const requestIds = [...new Set(links.map((link) => link.requestId))];
+  const ready = await db.execute(sql`SELECT DISTINCT request_id FROM intake_operations
+    WHERE task_id = ${taskId} AND ready AND request_id IS NOT NULL`);
+  const requestIds = [...new Set([...links.map(link => link.requestId), ...ready.rows.map(row => String(row.request_id))])];
   if (requestIds.length === 0) return base(taskId, "none_recorded", "no_work_link");
   if (requestIds.length > 1) return base(taskId, "ambiguous", "multiple_requests");
 

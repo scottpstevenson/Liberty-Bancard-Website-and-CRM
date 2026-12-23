@@ -2114,22 +2114,23 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [newTicket, setNewTicket] = useState({ subject: "", description: "", priority: "Normal" });
 
-  const { data: ticketsRes, isLoading } = useQuery<{ data: Ticket[]; total: number }>({
-    queryKey: ["/api/tickets"],
+  const {user: viewer} = useAuth();
+  const [commandId, setCommandId] = useState(() => crypto.randomUUID());
+  const { data: ticketsRes, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number }>({
+    queryKey: ["/api/merchant-portal/tickets", viewer?.id, contactId],
+    queryFn: async () => (await apiRequest("GET", "/api/merchant-portal/tickets")).json(),
+    enabled: !!contactId && viewer?.role === "merchant",
   });
-  const allTickets = ticketsRes?.data;
-
-  const tickets = contactId
-    ? allTickets?.filter((t) => t.contactId === contactId)
-    : [];
+  const tickets = ticketsRes?.data;
 
   const createMutation = useMutation({
     mutationFn: async (data: { subject: string; description: string; priority: string; contactId?: number }) => {
-      const res = await apiRequest("POST", "/api/tickets", data);
+      const res = await apiRequest("POST", "/api/merchant-portal/tickets", {...data, commandId});
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
+      setCommandId(crypto.randomUUID());
+      queryClient.invalidateQueries({ queryKey: ["/api/merchant-portal/tickets"] });
       setCreateOpen(false);
       setNewTicket({ subject: "", description: "", priority: "Normal" });
       toast({ title: "Ticket created", description: "Your support ticket has been submitted." });
@@ -2148,10 +2149,11 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
       subject: newTicket.subject,
       description: newTicket.description,
       priority: newTicket.priority,
-      ...(contactId ? { contactId } : {}),
     });
   };
 
+  if (!contactId || viewer?.role !== "merchant") return <p role="status">Sign in with a linked merchant profile to view support requests.</p>;
+  if (isError) return <div role="alert">Support requests unavailable. <Button onClick={() => refetch()}>Retry</Button></div>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="support-loading">

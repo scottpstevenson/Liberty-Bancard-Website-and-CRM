@@ -713,9 +713,9 @@ export default function Sequences() {
               <div className="p-2 rounded-md bg-indigo-500/10"><Mail className="w-5 h-5 text-indigo-600" /></div>
               <div>
                 <p className="text-2xl font-bold">
-                  {(sequences || []).reduce((sum: number, s: any) => sum + (s.totalSent ?? 0), 0).toLocaleString()}
+                  {sequences?.every((s:any)=>Number.isSafeInteger(s.totalSent)) ? sequences.reduce((sum:number,s:any)=>sum+s.totalSent,0).toLocaleString() : "Unavailable"}
                 </p>
-                <p className="text-xs text-muted-foreground">Emails Sent</p>
+                <p className="text-xs text-muted-foreground">Sequence emails sent</p>
               </div>
             </div>
           </CardContent>
@@ -857,7 +857,7 @@ export default function Sequences() {
             const enriched = sequences.map((seq: any) => {
               const meta = groupingMetaById.get(seq.id);
               const bucket: SequenceBucket = meta?.bucket || (groupingMetaError ? "unknown" : "uncategorized");
-              const wiring = meta?.wiring || { status: (groupingMetaError ? "not_applicable" : "missing") as WiringStatus, workflowId: null };
+              const wiring = meta?.wiring || { status: "not_applicable" as WiringStatus, workflowId: null };
               return { seq, bucket, wiring };
             });
             const filtered = enriched.filter(({ seq, bucket, wiring }) => {
@@ -927,7 +927,7 @@ export default function Sequences() {
                             <Tag className="w-3 h-3 mr-1" />{seq.sequenceFamily}
                           </Badge>
                         )}
-                        <WiringBadge status={wiring.status} />
+                        {groupingMetaById.get(seq.id)?.wiring ? <WiringBadge status={wiring.status} /> : <span>Workflow status unavailable</span>}
                       {/* #986 — Enrolled contacts count badge */}
                       {seqEnrollments.length > 0 && (
                         <Badge variant="outline" className="text-xs border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-900/20" data-testid={`badge-enrolled-${seq.id}`}>
