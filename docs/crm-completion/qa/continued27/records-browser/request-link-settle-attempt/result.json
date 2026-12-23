@@ -1,0 +1,163 @@
+{
+  "sha": "046cfe39330489e2d7af159b4b7c1d380343ce88",
+  "evidence": [
+    {
+      "phase": "committed-response-loss-and-UI-retry",
+      "documentId": 1,
+      "responseLossCount": 1,
+      "reviewCount": 1,
+      "resumed": false
+    }
+  ],
+  "lastScreen": {
+    "url": "/dashboard/statement-review?documentId=1&from=%2Fdashboard%2Ftasks-appointments%3FtaskId%3D2",
+    "text": "Skip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nMerchants\nMerchants\n/\nStatements\n⌘K\n+ New\nAccounts\nApplications\nStatements\nRecord reviewed offer\nDocument vault\nUnderwriting\nBoarding\nOnboarding\nKickoff\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nStatement Review & Savings Proposals\n\nReview merchant statements and prepare a cost comparison from written pricing terms.\n\nStatement Review Operations\n\nTrack analyst workflow from statement receipt through merchant follow-up\n\nRefresh\nReviews (2)\nMorgan Browser Fixture\nSynthetic Merchant\nreceived\n12/23/2026\nMorgan Browser Fixture\nSynthetic Merchant\nreceived\n12/23/2026\n\nBack to Work\n\nMorgan Browser Fixture\n\nSynthetic Merchant\n\nsynthetic-statement-1.pdf\n\nLooking up the website request…\n\nReceived\nIn Review\nAI Analyzed\nReviewed\nComplete\nAdvance to in review\nReceived\nAnalyst Notes & Savings Override\nAnalyst Notes\nSavings Estimate Override\n\nNumeric annual savings only. The analyzed statement is retained as evidence.\n\nSave Notes\nMerchant Follow-Up Draft\nGenerate Follow-Up Draft\nGenerate Proposal\nSelect Deal\nChoose a deal...\n\nUse a recent statement and a written quote. Enter 0 only for charges that are explicitly absent.\n\nWritten quote type\nChoose the pricing basis\nMonthly card volume ($)\nCurrent effective rate (%)\nAverage ticket ($), if per-transaction fees apply\nWritten quote rate or markup (%)\nPer-transaction charge ($)\nRecurring service and software charges ($/month)\nEquipment charges ($/month)\nI verified these inputs against the statement and written quote.\nSave proposal for review\nDeals with Statements\n\nNo deals with statement data yet."
+  },
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/2",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/records/tasks/2/relationships",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/2/evidence",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "POST",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 201
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "POST",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 201
+    },
+    {
+      "url": "/api/tasks/2/evidence",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/deals",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews/2/request",
+      "method": "GET",
+      "documentId": "C9AB80B87AE9B714DAD3399620027463",
+      "status": 200
+    }
+  ],
+  "exceptions": []
+}

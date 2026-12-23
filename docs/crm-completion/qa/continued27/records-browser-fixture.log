@@ -1,0 +1,31 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_c06ea6544f767330b7c777e4e2bd0293_http_fixture_527003af307747ef9dea88d6be85a58d_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_records_browser_baec8c38036642bfb476c9a8990e62ca
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+(node:85044) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: 'b41c9421-3662-4d05-a40c-eee719178930',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+READY {"base":"http://127.0.0.1:52034","manifest":"/tmp/crm-records-browser-TGpn0A/browser-fixture.json","taskIds":[1,2,3],"documentIds":[null,1,2],"requestIds":["3a000003-1111-4111-8111-111111111111","3a000018-1111-4111-8111-111111111111","3a000019-1111-4111-8111-111111111111"],"providerCalls":0}
+Closing task-owned Vite fixture
+Closing task-owned HTTP fixture
+[ioredis] Unhandled error event: Error: connect ECONNREFUSED 127.0.0.1:51995
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1638:16)
+/private/tmp/liberty-payarc-production-label-20261222/node_modules/ioredis/built/Redis.js:208
+                    reject(new Error(utils_1.CONNECTION_CLOSED_ERROR_MSG));
+                           ^
+
+Error: Connection is closed.
+    at EventEmitter.connectionCloseHandler (/private/tmp/liberty-payarc-production-label-20261222/node_modules/ioredis/built/Redis.js:208:28)
+    at Object.onceWrapper (node:events:634:26)
+    at EventEmitter.emit (node:events:519:28)
+    at process.processTicksAndRejections (node:internal/process/task_queues:84:11)
+
+Node.js v22.23.2

@@ -1,0 +1,591 @@
+{
+  "sha": "046cfe39330489e2d7af159b4b7c1d380343ce88",
+  "evidence": [
+    {
+      "phase": "committed-response-loss-and-UI-retry",
+      "documentId": 1,
+      "responseLossCount": 1,
+      "reviewCount": 1,
+      "resumed": true
+    },
+    {
+      "journey": "Work -> retained file -> analyst queue -> committed response loss -> actual UI retry -> exact analyst review",
+      "taskId": 2,
+      "documentId": 1,
+      "reviewCount": 1,
+      "originalRequestLinked": true
+    },
+    {
+      "journey": "Retained synthetic analysis -> actual browser claim/status/notes/annual savings -> reviewed -> complete -> Work proposal-ready",
+      "documentId": 2,
+      "analysisProviderInvoked": false
+    },
+    {
+      "journey": "Actual shared company retention impact/confirm",
+      "companyId": 2,
+      "state": "archived"
+    },
+    {
+      "journey": "Actual shared company retention impact/confirm",
+      "companyId": 2,
+      "state": "active"
+    }
+  ],
+  "lastScreen": {
+    "url": "/dashboard/companies/2",
+    "text": "Updated 1 company records locally\nAll selected changes committed together. Linked records and recorded messages are retained.\nSkip to workspace\nTODAY\nHome\nWork\nInbox\nRELATIONSHIPS\nRecords\nSales\nMarketing\nPartners\nMERCHANT LIFECYCLE\nMerchants\nService\nFinance\nINSIGHTS & TOOLS\nReports\nResources\nSettings\nLegacy links\nReplay Tour\nSign Out\nToggle Sidebar\nRecords\n⌘K\n+ New\nTwo-factor authentication is off for this admin account.\nSet up 2FA\nEdit detailsEdit record\n\n1 records changed locally. All selected records committed together.\n\nLocal master: active. Archive retains all relationships and history. Restore resumes no work.\n\nQuiet Archive Fixture LLC\n\nAuthorized company record\n\nBack\nShare company\nOverview\nActivity\nContacts\nOpportunities\nMarketing\nDocuments\nMerchant accounts\nService\n\nWorkspace steward: Not recorded\n\nOnly currently authorized, explicit company/contact/opportunity relationships. Counts include all matching records; at most 25 rows per facet. Workspace steward means creator, not inferred business ownership.\n\nRelationships and unlinked records awaiting review\nRelated work · deals, tasks and service\nCompany Info\n\nNo industry, address, website or processing details on file.\n\nManagement Type\nUnknown\nUnknown\n\nUnified = corporate purchasing for all locations. Per Location = each site decides independently.\n\nLinked Contacts — Delivery Health & Decision Makers\n\nNo contacts linked to this company.\n\nM&A / Ownership Events\nAdd Event\n\nM&A event history unavailable. Retry\n\nNotification Updated 1 company records locallyAll selected changes committed together. Linked records and recorded messages are retained."
+  },
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/2",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/records/tasks/2/relationships",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/2/evidence",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/deals",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews/2/request",
+      "method": "GET",
+      "documentId": "733DF8126D578F82B2EF23AE5F031EB8",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/deals",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 503
+    },
+    {
+      "url": "/api/statement-reviews/1/request",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1",
+      "method": "PATCH",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1/request",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1",
+      "method": "PATCH",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1/request",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1",
+      "method": "PATCH",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1/request",
+      "method": "GET",
+      "documentId": "9FB61233193205C765A5FA0F56B9DEE1",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/3",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 503
+    },
+    {
+      "url": "/api/records/tasks/3/relationships",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/3/evidence",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "11413340BCDD5F5B883A786D00C8686B",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/companies/2",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/records/companies/2/facets",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/work",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/contacts",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=2",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 503
+    },
+    {
+      "url": "/api/records/local-changes/preview",
+      "method": "POST",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/records/local-changes/confirm",
+      "method": "POST",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/work",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/contacts",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476"
+    },
+    {
+      "url": "/api/records/companies/2/facets",
+      "method": "GET",
+      "documentId": "BB20B7BCBD5F84C94C4A6717486D0476"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/companies/2",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/records/companies/2/facets",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/work",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/contacts",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=2",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 503
+    },
+    {
+      "url": "/api/records/local-changes/preview",
+      "method": "POST",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/records/local-changes/confirm",
+      "method": "POST",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/work",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/contacts",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies/2/facets",
+      "method": "GET",
+      "documentId": "FA3A4FE3B0F16B1390BEAF6745AE9D1D",
+      "status": 200
+    }
+  ],
+  "exceptions": []
+}
