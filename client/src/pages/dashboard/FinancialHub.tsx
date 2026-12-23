@@ -8,7 +8,7 @@ import { financialState, financialUrl, selectionMessage } from "@/lib/crm-destin
 const VALID_TABS = ["revenue", "forecasting", "terminal-roi"] as const;
 type Tab = typeof VALID_TABS[number];
 
-export default function FinancialHub() {
+export default function FinancialHub({buildUrl=financialUrl}:{buildUrl?:typeof financialUrl}={}) {
   const search = useSearch();
   const state = financialState(search);
   const tab: Tab = state.value === "financial" ? "revenue" : state.value;
@@ -16,7 +16,7 @@ export default function FinancialHub() {
   const [, navigate] = useLocation();
   const goTab = (v: string) => {
     if ((VALID_TABS as readonly string[]).includes(v))
-      navigate(financialUrl(search, window.location.hash, v as Tab));
+      navigate(buildUrl(search, window.location.hash, v as Tab));
   };
 
   return (

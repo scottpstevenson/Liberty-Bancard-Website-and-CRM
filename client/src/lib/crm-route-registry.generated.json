@@ -9267,5 +9267,62 @@
       "forbidden": "existing wrapper/child denial before mount/request",
       "conflict": "reason + permitted fallback"
     }
+  },
+  {
+    "id": "R-153",
+    "pattern": "/dashboard/finance",
+    "currentTarget": "FinanceWorkspace",
+    "guard": "ProtectedRoute: admin/manager",
+    "owner": "C4",
+    "workspace": "C4 / Finance",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/finance\">\n          <ProtectedRoute component={FinanceWorkspace} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C4 / Finance",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "FinanceWorkspace",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/FinanceWorkspace.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "tab",
+        "financialTab",
+        "selectionIssue",
+        "revenueView",
+        "revenueQuery",
+        "revenueParentContactId",
+        "revenuePeriod",
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/finance",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
   }
 ]

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {financeWorkspaceUrl} from '../client/src/lib/crm-destination-state';
+import {activeDestination} from '../client/src/lib/liberty-navigation';
+const url=financeWorkspaceUrl('financialTab=forecasting&dealId=42&unknown=discard','#history');
+assert.equal(url,'/dashboard/finance?dealId=42&financialTab=forecasting#history');
+assert.equal(activeDestination('admin','/dashboard/finance','financialTab=forecasting').area,'Finance');
+assert.equal(activeDestination('admin','/dashboard/reporting','tab=operations').area,'Reports');
+assert.match(financeWorkspaceUrl('financialTab=bad'),/selectionIssue=invalid/);
+assert.equal(new URL(financeWorkspaceUrl('financialTab=forecasting&dealId=42','','revenue'),'https://fixture.test').searchParams.get('dealId'),'42');
+console.log('PASS Finance has its own workspace destination and retains safe record, child, error and anchor context');
