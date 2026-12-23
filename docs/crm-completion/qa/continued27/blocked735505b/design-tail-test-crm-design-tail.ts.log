@@ -1,0 +1,56 @@
+[Stage 3 B registered lifecycle/workflow fixture] disposable Redis namespace confirmed: ci_sfp2060_629494d3cb0c49914c565f732915affb_http_fixture_46a090b45d9c4a06a9521c1a718bd8be_
+[Stage 3 B registered lifecycle/workflow fixture] disposable database confirmed: test_crm_qa_d33a4d07bf314de5913b6eb4baff6e88
+[CanonicalURL] ⚠️  Neither APP_URL nor REPLIT_DOMAINS is set. Email verification/reset links will point to libertybancard.com. Set APP_URL=<your deployment URL> in Replit Secrets to fix.
+[CanonicalURL] Resolved: https://libertybancard.com (source: static_fallback)
+(node:73974) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Operational diagnostic {
+  correlationId: '9f4cd899-accc-444a-9b99-a90ed2f179f7',
+  operation: 'auth_admin_seed',
+  errorClass: 'Error',
+  reasonCode: 'admin_seed_failed',
+  route: 'background',
+  method: 'N/A',
+  status: 0
+}
+/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/fixtures/private-stage3-browser.ts:63
+    if(!/^\d+$/.test(port))throw new Error(`Private Chromium did not open a debugging port (exit=${process.exitCode}, signal=${process.signalCode}): ${startupDiagnostics}`);
+                                 ^
+
+Error: Private Chromium did not open a debugging port (exit=null, signal=null): e/updater/event_history.cc:266] Emitted a UPDATER_PROCESS START event to the history log
+[74159:39937172:1223/134507.278598:VERBOSE1:chrome/updater/crash_reporter.cc:121] Crash handler launched and ready.
+[74159:39937172:1223/134507.279122:VERBOSE1:chrome/updater/crash_client.cc:109] Found 0 completed crash reports
+[74159:39937172:1223/134507.279173:VERBOSE1:chrome/updater/crash_client.cc:132] Found 0 pending crash reports
+[74159:39937172:1223/134507.279667:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /Users/matt/Library/Application Support/Google/RLZ/Crashpad/settings.dat: No such file or directory (2)
+[74159:39937172:1223/134507.280069:VERBOSE1:chrome/updater/updater.cc:107] Crash reporting initialized.
+[74159:39937172:1223/134507.280259:VERBOSE1:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:64] Run
+[74159:39937186:1223/134507.284388:VERBOSE1:chrome/updater/ipc/update_service_dialer_mac.cc:37] DialUpdateService launcher failure: launcher: posix_spawn failed: No such file or directory
+
+[74159:39937186:1223/134507.284410:VERBOSE1:chrome/updater/ipc/update_service_dialer_posix.cc:56] Failed to connect to remote mojo service, is_internal_service: 1, scope: User, no updater exists.
+[74159:39937172:1223/134507.284440:VERBOSE2:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:138] No endpoint received.
+[74159:39937172:1223/134507.284460:VERBOSE1:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:64] Run
+[74159:39937186:1223/134507.287457:VERBOSE1:chrome/updater/ipc/update_service_dialer_mac.cc:37] DialUpdateService launcher failure: launcher: posix_spawn failed: No such file or directory
+
+[74159:39937186:1223/134507.287476:VERBOSE1:chrome/updater/ipc/update_service_dialer_posix.cc:56] Failed to connect to remote mojo service, is_internal_service: 1, scope: User, no updater exists.
+[74159:39937172:1223/134507.287505:VERBOSE2:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:138] No endpoint received.
+[74159:39937172:1223/134507.287523:VERBOSE1:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:64] Run
+[74159:39937186:1223/134507.290645:VERBOSE1:chrome/updater/ipc/update_service_dialer_mac.cc:37] DialUpdateService launcher failure: launcher: posix_spawn failed: No such file or directory
+
+[74159:39937186:1223/134507.290670:VERBOSE1:chrome/updater/ipc/update_service_dialer_posix.cc:56] Failed to connect to remote mojo service, is_internal_service: 1, scope: User, no updater exists.
+[74159:39937172:1223/134507.290699:VERBOSE2:chrome/updater/ipc/update_service_internal_proxy_mojo.cc:138] No endpoint received.
+[74159:39937172:1223/134507.290716:VERBOSE1:chrome/updater/app/app.cc:52] Shutdown: 0
+[74159:39937172:1223/134507.291143:VERBOSE2:chrome/updater/event_history.cc:266] Emitted a UPDATER_PROCESS END event to the history log
+[74159:39937172:1223/134507.291152:VERBOSE1:chrome/updater/updater.cc:425] UpdaterMain (--wake) returned 0.
+[74161:39937176:1223/134507.292438:VERBOSE2:chrome/updater/event_history.cc:266] Emitted a UPDATER_PROCESS END event to the history log
+[74161:39937176:1223/134507.292452:VERBOSE1:chrome/updater/updater.cc:425] UpdaterMain (--crash-handler) returned 0.
+[74146:39937139:1223/134507.303097:VERBOSE1:chrome/updater/app/app_wakeall.cc:68] `/Users/matt/Library/Application Support/Google/GoogleUpdater/160.0.8193.0/GoogleUpdater.app/Contents/MacOS/GoogleUpdater --wake` exited 0
+[74146:39937126:1223/134507.303152:VERBOSE1:chrome/updater/app/app.cc:52] Shutdown: 0
+[74146:39937126:1223/134507.303398:VERBOSE2:chrome/updater/event_history.cc:266] Emitted a UPDATER_PROCESS END event to the history log
+[74146:39937126:1223/134507.303407:VERBOSE1:chrome/updater/updater.cc:420] UpdaterMain (--wake-all) returned 0.
+[74148:39937130:1223/134507.304455:VERBOSE2:chrome/updater/event_history.cc:266] Emitted a UPDATER_PROCESS END event to the history log
+[74148:39937130:1223/134507.304474:VERBOSE1:chrome/updater/updater.cc:420] UpdaterMain (--crash-handler) returned 0.
+
+    at privateStage3Browser (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/fixtures/private-stage3-browser.ts:63:34)
+    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-design-tail.ts:29:10)
+
+Node.js v22.23.2
