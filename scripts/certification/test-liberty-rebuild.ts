@@ -48,7 +48,20 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/lead-ops")).registerLeadOpsRoutes(app);
   (await import("../../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
   (await import("../../server/routes/contact-deletion")).registerContactDeletionRoutes(app);
-  app.use("/api",(_req,res)=>res.status(501).json({message:"Reader unavailable in isolated walkthrough"}));
+  (await import("../../server/routes/acquisition")).registerAcquisitionRoutes(app);
+  (await import("../../server/routes/activation")).registerActivationRoutes(app);
+  (await import("../../server/routes/gmail-oauth")).registerGmailOAuthRoutes(app);
+  (await import("../../server/routes/partner-program")).registerPartnerProgramRoutes(app);
+  (await import("../../server/routes/partner-orgs")).registerPartnerOrgsRoutes(app);
+  (await import("../../server/routes/sent-email")).registerSentEmailRoutes(app);
+  (await import("../../server/routes/sent-email")).registerEmailEngagementRoutes(app);
+  (await import("../../server/routes/content")).registerContentRoutes(app);
+  (await import("../../server/routes/sdr")).registerSdrRoutes(app);
+  (await import("../../server/routes/integrations")).registerIntegrationsRoutes(app);
+  (await import("../../server/routes/outreach-queue")).registerOutreachQueueRoutes(app);
+  (await import("../../server/routes/nba")).registerNbaRoutes(app);
+  (await import("../../server/routes/rate-review")).registerRateReviewRoutes(app);
+  app.use("/api",(req,res)=>{console.log("UNREGISTERED",req.method,req.path);res.status(501).json({message:"Reader unavailable in isolated walkthrough"})});
   const root=path.resolve("dist/public");
   app.use((await import("express")).static(root));
   app.use((_req,res)=>res.sendFile("index.html",{root}));
@@ -612,7 +625,8 @@ try{
               }
               const selected=await b.evaluate('document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()');
               const current=await b.evaluate('location.pathname+location.search');
-              if(/failed to load data|could not (?:be )?load|unexpected application error|fail-closed default/i.test(summary))failures.push(item.label+" shows an error or internal status");
+              const error=summary.match(/.{0,65}(?:failed to load data|could not (?:be )?load|unexpected application error|fail-closed default).{0,70}/i);
+              if(error){console.log("TOOL ERROR",item.label,error[0]);failures.push(item.label+" shows an error or internal status");}
               console.log("TOOL",area.name,item.label,current,selected,summary.slice(0,55).replaceAll("\n"," "));
               if(item.href==="/assets" && /^\/assets\/?$/.test(current) && summary.includes("Back to Resources")) continue;
               const target=new URL(item.href,"http://localhost"), actual=new URL(current,"http://localhost");
