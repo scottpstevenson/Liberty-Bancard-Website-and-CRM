@@ -53,7 +53,7 @@ export function activeDestination(role:string,path:string,search:string){
 const localNavigationOwners = new Set([
   "/dashboard/comms-hub", "/dashboard/intake",
   "/dashboard/lead-ops", "/dashboard/outbound-center", "/dashboard/admin-hub",
-  "/dashboard/reporting", "/dashboard/support-hub", "/dashboard/merchant-risk",
+  "/dashboard/reporting", "/dashboard/finance", "/dashboard/support-hub", "/dashboard/merchant-risk",
   "/dashboard/merchant-success", "/dashboard/referral-program", "/dashboard/content-hub",
   "/dashboard/onboarding", "/dashboard/partner-portal",
 ]);
