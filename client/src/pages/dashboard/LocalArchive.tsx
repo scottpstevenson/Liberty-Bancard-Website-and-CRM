@@ -1,3 +1,4 @@
+import {CombinedTrash} from "@/components/crm/CombinedTrash";
 import {PermanentDelete} from "@/components/crm/PermanentDelete";
 import {PageTitle} from "@/components/ui/page-header";
 import {useOperationsScopeReset} from "@/hooks/use-operations-request";
@@ -16,6 +17,7 @@ import {RequestTrashPanel} from "@/components/crm/RequestTrash";
 import {Link,useSearch} from "wouter";
 
 const sections=[
+  ["all","All deleted records"],
   ["records","Contacts & deals"],["work","Tasks, tickets & RFIs"],
   ["masters","Companies & locations"],["requests","Requests"],["drafts","Campaigns & sequences"],
 ] as const;
@@ -24,7 +26,7 @@ export default function LocalArchive(){
   const search=new URLSearchParams(useSearch());
   const staff=user?.role==="admin"||user?.role==="manager";
   const available=sections.filter(([key])=>staff||key==="work");
-  const current=available.find(([key])=>key===search.get("section"))??available[0];
+  const current=available.find(([key])=>key===(search.get("section")??(search.get("state")==="archive"?"records":"all")))??available[0];
   return <section className="mx-auto max-w-6xl space-y-5 min-w-0">
     <header className="space-y-2"><PageTitle className="text-2xl font-semibold">Archive and Trash</PageTitle>
       <p className="max-w-3xl text-sm text-muted-foreground">Delete moves a record to Trash. Archive keeps it separately. Restore brings it back to Liberty without restarting outreach or changing connected systems.</p>
@@ -34,7 +36,7 @@ export default function LocalArchive(){
         className={"inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring "+(current[0]===key?"bg-primary text-primary-foreground":"bg-card border hover:bg-muted")}>{name}</Link>)}
     </nav>}
     <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-6" key={user?.id+":"+current[0]}>
-      {current[0]==="work"?<WorkTrashPanel/>:current[0]==="masters"?<MasterTrashPanel/>:current[0]==="requests"?<RequestTrashPanel/>:current[0]==="drafts"?<DraftTrashPanel/>:<RecordRecovery key={search.toString()} archive={search.get("state")==="archive"}/>}
+      {current[0]==="all"?<CombinedTrash/>:current[0]==="work"?<WorkTrashPanel/>:current[0]==="masters"?<MasterTrashPanel/>:current[0]==="requests"?<RequestTrashPanel/>:current[0]==="drafts"?<DraftTrashPanel/>:<RecordRecovery key={search.toString()} archive={search.get("state")==="archive"}/>}
     </div>
   </section>
 }

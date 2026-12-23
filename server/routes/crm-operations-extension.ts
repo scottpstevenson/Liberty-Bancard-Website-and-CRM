@@ -1,3 +1,4 @@
+import {registerCombinedTrash} from "./combined-trash";
 import {registerPermanentDelete} from "./permanent-delete";
 import {registerWorkTrash} from './work-trash';
 import {registerOperationsTaskContext} from "./operations-task-context";
@@ -29,5 +30,5 @@ export function registerCrmOperationsExtension(app:Express){
   }catch(e){operationsFailure(res,e)}
  });
  registerWorkTrash(app);registerOperationsTaskContext(app);registerOperationsServiceQueue(app);registerOperationsServiceBulk(app);registerOperationsDirectories(app);registerDepartmentReports(app);registerFinanceReview(app);registerOperationsService(app);
- registerAttributionOccurrences(app);registerOperationsWorkflows(app);registerOperationsPartners(app);registerOperationsAdmin(app);registerPermanentDelete(app);registerOperationsRecovery(app);
+ registerAttributionOccurrences(app);registerOperationsWorkflows(app);registerOperationsPartners(app);registerOperationsAdmin(app);registerPermanentDelete(app);registerCombinedTrash(app);registerOperationsRecovery(app);
 }
