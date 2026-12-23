@@ -12,8 +12,8 @@ if(!process.argv.includes("--child")){
   const name="test_operations_"+randomUUID().replaceAll("-","");await client.query(`CREATE DATABASE "${name}"`);await client.end();
   const url=`postgresql:///${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   const env={...buildLocalRehearsalEnvironment(),DATABASE_URL:url,TEST_DATABASE_URL:url,EMAIL_TRANSPORT_FAILFAST:"true",SMS_TRANSPORT_FAILFAST:"true",BACKGROUND_JOB_PROFILE:"off",SESSION_SECRET:randomUUID(),APP_URL:"http://127.0.0.1:1"};
-  if(process.argv.includes("--invitations")){redis=await launchSfp2060DisposableRedis(env);Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix})}
-  const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",import.meta.filename,"--child",...(process.argv.includes("--invitations")?["--invitations"]:[])],{env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
+  if(process.argv.includes("--invitations")||process.argv.includes("--finance-journey")){redis=await launchSfp2060DisposableRedis(env);Object.assign(env,{REDIS_URL:redis.url,TEST_REDIS_URL:redis.url,TEST_REDIS_PREFIX:redis.prefix})}
+  const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",import.meta.filename,"--child",...process.argv.filter(a=>["--invitations","--finance-journey"].includes(a))],{env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
   if(code)process.exitCode=code;
  }finally{await redis?.stop();await cluster.stop()}
 }else{
@@ -41,9 +41,10 @@ if(!process.argv.includes("--child")){
    CREATE TABLE staff_test_records(source_kind text,source_id text);`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
   for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql","0439_report_summary_runs.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
-  if(process.argv.includes("--invitations")){
-   const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs","scripts/test-crm-invitation-acceptance.ts"],{env:process.env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
-   assert.equal(code,0,"DOC-12 actual auth fixture");
+  if(process.argv.includes("--invitations")||process.argv.includes("--finance-journey")){
+   const acceptanceScript=process.argv.includes("--finance-journey")?"scripts/test-crm-finance-journey.ts":"scripts/test-crm-invitation-acceptance.ts";
+   const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",acceptanceScript],{env:process.env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
+   assert.equal(code,0,"Requested actual-session acceptance fixture");
   }else{
   await pool.query(`INSERT INTO users(id,email,role,first_name,last_name,password_hash) VALUES
    ('admin','admin@example.test','admin','Admin','Fixture','not-a-login'),('backup','backup@example.test','admin','Backup','Fixture','not-a-login'),

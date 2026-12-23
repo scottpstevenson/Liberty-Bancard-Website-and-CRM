@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import type {OperationsTx} from "./operations-authority";
 import {operationalReportContract} from "@shared/operational-report-contract";
 import {syntheticQaIdentitySql} from "@shared/synthetic-qa-identity";
 import {sql} from "drizzle-orm";
@@ -7,6 +9,27 @@ import {db} from "../db";
 import {auditChange} from "./audit-change";
 import {operationsPrincipal} from "./operations-authority";
 import {WorkCommandError,type WorkActor} from "./work-item-command";
+/** Same MID/account authority used on initial import and a later review of an unmatched line. */
+export async function financeMatchState(tx:OperationsTx,mid:string){
+ const candidates=(await tx.execute(sql`SELECT mm.id AS "registryId",mm.contact_id,mm.deal_id,d.company_id,
+  c.lifecycle_version AS "contactVersion",d.updated_at AS "dealUpdatedAt",mm.status AS "registryStatus",mm.updated_at AS "registryUpdatedAt"
+  FROM merchant_mids mm JOIN contacts c ON c.id=mm.contact_id
+  LEFT JOIN LATERAL(SELECT d.id,d.company_id,d.contact_id,d.record_class,d.archived_at,d.updated_at FROM deals d WHERE d.id=mm.deal_id FOR SHARE)d ON true
+  WHERE mm.mid=${mid} AND c.record_class='production' AND c.archived_at IS NULL AND NOT ${sql.raw(syntheticQaIdentitySql('c'))}
+   AND (mm.deal_id IS NULL OR (d.record_class='production' AND d.archived_at IS NULL AND (d.contact_id IS NULL OR d.contact_id=c.id)))
+  ORDER BY mm.id FOR SHARE OF mm,c`)).rows;
+ return {candidates,fingerprint:createHash('sha256').update(JSON.stringify({mid,candidates})).digest('hex')};
+}
+async function reviewExistingAccount(tx:OperationsTx,id:number,mid:string,userId:string,expected?:string){
+ const state=await financeMatchState(tx,mid);
+ if(expected&&expected!==state.fingerprint)throw new WorkCommandError('The registered account changed. Refresh and review the match again; nothing changed.',409);
+ const prior=(await tx.execute(sql`SELECT line_id FROM crm_finance_reviews WHERE line_id=${id}`)).rows[0];
+ if(!prior&&state.candidates.length===1){const m=state.candidates[0];
+  await tx.execute(sql`INSERT INTO crm_finance_reviews(line_id,contact_id,company_id,deal_id,reviewed_by) VALUES(${id},${m.contact_id},${m.company_id},${m.deal_id},${userId}) ON CONFLICT(line_id) DO NOTHING`);
+ }
+ const matched=prior||state.candidates.length===1;
+ return {state:matched?'reconciled':'quarantined',reason:matched?null:'MID relationship missing or ambiguous',receipt:matched?'finance-review:'+id:null};
+}
 export async function reviewFinanceBatch(actor:WorkActor,body:unknown){
  const b=financeBatch.parse(body);
  return db.transaction(async tx=>{
@@ -22,7 +45,10 @@ export async function reviewFinanceBatch(actor:WorkActor,body:unknown){
     WHERE b.source=${b.source} AND b.period=${b.period} AND b.currency=${b.currency} AND l.source_key=${line.sourceKey} AND l.revision=${line.revision}`)).rows[0];
    if(existing){
     if(existing.mid!==line.mid||String(existing.amount_cents)!==line.amountCents||Number(existing.replaces_id??0)!==(line.replacesId??0))throw new WorkCommandError("A source revision already has different values. Submit a new correction revision.",409);
-    results.push({id:Number(existing.id),replayed:true});continue;
+    const superseded=(await tx.execute(sql`SELECT id FROM crm_finance_lines WHERE replaces_id=${existing.id}`)).rows.length>0;
+    if(superseded&&line.matchFingerprint)throw new WorkCommandError('This line was superseded. Review its current correction instead.',409);
+    const match=superseded?{state:'superseded',reason:'Original retained; review the latest revision',receipt:null}:await reviewExistingAccount(tx,Number(existing.id),line.mid,u.id,line.matchFingerprint);
+    results.push({id:Number(existing.id),replayed:true,...match});continue;
    }
    const latest=(await tx.execute(sql`SELECT l.* FROM crm_finance_lines l JOIN crm_finance_batches b ON b.id=l.batch_id
     WHERE b.source=${b.source} AND b.period=${b.period} AND b.currency=${b.currency} AND l.source_key=${line.sourceKey} ORDER BY revision DESC LIMIT 1`)).rows[0];
@@ -30,15 +56,8 @@ export async function reviewFinanceBatch(actor:WorkActor,body:unknown){
    const inserted=(await tx.execute(sql`INSERT INTO crm_finance_lines(batch_id,source_key,revision,mid,amount_cents,replaces_id)
     VALUES(${b.id}::uuid,${line.sourceKey},${line.revision},${line.mid},${line.amountCents}::bigint,${line.replacesId??null}) RETURNING id`)).rows[0];
    const id=Number(inserted.id);
-   // MID registration and its independent deal lineage must agree; ambiguity is quarantined.
-   const matches=await tx.execute(sql`SELECT mm.contact_id,mm.deal_id,d.company_id FROM merchant_mids mm JOIN contacts c ON c.id=mm.contact_id
-    LEFT JOIN deals d ON d.id=mm.deal_id WHERE mm.mid=${line.mid} AND c.record_class='production' AND c.archived_at IS NULL AND NOT ${sql.raw(syntheticQaIdentitySql('c'))}
-     AND (mm.deal_id IS NULL OR (d.record_class='production' AND d.archived_at IS NULL AND (d.contact_id IS NULL OR d.contact_id=c.id))) FOR SHARE OF mm,c`);
-   if(matches.rows.length===1){
-    const m=matches.rows[0];
-    await tx.execute(sql`INSERT INTO crm_finance_reviews(line_id,contact_id,company_id,deal_id,reviewed_by) VALUES(${id},${m.contact_id},${m.company_id},${m.deal_id},${u.id})`);
-   }
-   results.push({id,replayed:false,state:matches.rows.length===1?"reconciled":"quarantined",reason:matches.rows.length===1?null:"MID relationship missing or ambiguous"});
+   const match=await reviewExistingAccount(tx,id,line.mid,u.id,line.matchFingerprint);
+   results.push({id,replayed:false,...match});
   }
   await auditChange({userId:u.id,action:"finance_batch_reviewed",entityType:"finance_batch",entityKey:b.id,details:{lineIds:results.map(r=>r.id),currency:b.currency,period:b.period,providerEffects:false}},tx);
   return {id:b.id,results,providerEffects:false};
