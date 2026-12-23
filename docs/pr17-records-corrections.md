@@ -1,0 +1,25 @@
+# PR17 records corrections
+
+Base: 3300ba6. This worker owns the assigned records corrections only. Migration registration, combined TypeScript/build/CI, final review and the draft PR remain coordinator-owned. No production/provider operations or permanent-delete work are included.
+
+## 6 — Contact update contract
+
+Confirmed versionless PUT and agent access to unassigned contacts. Added migration 0447: database-maintained contact `edit_version`, incremented on every update, including other writers. Generic PUT requires `expectedVersion`; the existing contact writer pins the current actor, locks the contact, checks ownership/current version and commits through its existing audit/projection path. Missing version returns 400; stale version returns 409; unassigned/former-owner edits return 404. Assignment, consent, provenance and lifecycle remain governed separately.
+
+Updated the shared API type, update hook, ContactDetail and Contacts quick/bulk actions, Pipeline editor, Locations tab and mobile editor. Open editors retain the version of their displayed draft. The old bulk lifecycle caller was sending an ignored generic field while claiming success; it now calls the dedicated lifecycle override route. ContactDetail reports completed profile/assignment steps explicitly if a later step fails and asks for reload/review before retry; it does not claim atomic multi-object save.
+
+Behavioral regression: `tsx scripts/qa/run-pr17-records.ts` creates its own disposable database/Redis namespace with providers blocked. Before: missing-version assertion failed (200 instead of 400). After: eight actual HTTP/PostgreSQL assertions passed, including concurrent same-version writes (one 200, one 409), winner preservation and former-owner refusal. Twelve changed modules transpiled without syntax diagnostics; this is not centralized semantic TypeScript or full CI. Logs remain disposable and untracked.
+
+Status: implemented and focused checks passed. Full shared-editor consolidation and field history are tracked under the later assigned Records findings; centralized checks remain pending.
+
+## 11 — Wizard test-contact cleanup
+
+Confirmed a hard delete that removed provenance before deleting the contact. Replaced it with a locked, labelled-contact check and the existing audited local archive command; retries retain the contact, messages and source history. The wizard button/toasts now say Archive. Before: the behavioral assertion found no archived receipt. After: eight real HTTP/PostgreSQL assertions passed, including retained restricted message history, repeated cleanup and role/untagged-contact denial. An initial fixture setup used an unsupported classification; that setup was corrected before the failing product regression was established.
+
+Status: implemented; focused checks passed.
+
+## 17 — Collaboration list and focus
+
+Confirmed that each action cleared the list and a ten-second timer refetched it. Replaced manual data/polling state with the actor-scoped query cache. Same-scope rows remain mounted during refresh; an authorization denial hides them. Action completion restores the focused control or its named grant heading. Reopen/focus refetch remains enabled. Before: the mounted action regression lost the task while its refresh was held. After: four behavioral checks passed for retained rows, pending focus, refreshed task state and returned focus.
+
+Status: implemented; focused checks passed.

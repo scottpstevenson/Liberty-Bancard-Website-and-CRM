@@ -820,7 +820,7 @@ export default function Contacts() {
     try {
       const ids = Array.from(selectedIds);
       for (const id of ids) {
-        await updateContact.mutateAsync({ id, status });
+        await updateContact.mutateAsync({ id, status, expectedVersion: filteredContacts?.find(c=>c.id===id)?.editVersion! });
       }
       setSelectedIds(new Set());
     } catch (err) {
@@ -1129,7 +1129,7 @@ export default function Contacts() {
                           setBulkUpdating(true);
                           try {
                             await Promise.all(Array.from(selectedIds).map(id =>
-                              apiRequest("PUT", `/api/contacts/${id}`, { lifecycleState: state }).then(r => r.json())
+                              apiRequest("PUT", `/api/contacts/${id}/lifecycle-override`, { targetState: state }).then(r => r.json())
                             ));
                             queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                             toast({ title: "Lifecycle updated", description: `Set ${selectedIds.size} contacts to ${state}` });
@@ -1157,7 +1157,7 @@ export default function Contacts() {
                       setBulkUpdating(true);
                       try {
                         await Promise.all(Array.from(selectedIds).map(id =>
-                          apiRequest("PUT", `/api/contacts/${id}`, { vertical: v.trim() }).then(r => r.json())
+                          apiRequest("PUT", `/api/contacts/${id}`, { vertical: v.trim(),expectedVersion:filteredContacts?.find(c=>c.id===id)?.editVersion }).then(r => r.json())
                         ));
                         queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                         toast({ title: "Vertical applied", description: `Tagged ${selectedIds.size} contacts as "${v.trim()}"` });
@@ -2081,13 +2081,13 @@ export default function Contacts() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Contacted" }); }}>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Contacted" }); }}>
                               Mark Contacted
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Won" }); }}>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Won" }); }}>
                               Mark Won
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Lost" }); }}>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Lost" }); }}>
                               Mark Lost
                             </DropdownMenuItem>
                             {/* #523 — Snooze contact (sets nextAllowedContactDate) */}

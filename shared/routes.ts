@@ -19,7 +19,7 @@ export const api = {
     list: { method: 'GET' as const, path: '/api/contacts' as const },
     create: { method: 'POST' as const, path: '/api/contacts' as const, input: insertContactSchema },
     get: { method: 'GET' as const, path: '/api/contacts/:id' as const },
-    update: { method: 'PUT' as const, path: '/api/contacts/:id' as const, input: insertContactSchema.partial() },
+    update: { method: 'PUT' as const, path: '/api/contacts/:id' as const, input: insertContactSchema.partial().extend({expectedVersion:z.number().int().positive()}) },
   },
   companies: {
     list: { method: 'GET' as const, path: '/api/companies' as const },

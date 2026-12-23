@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit";
 import { requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
-import { contacts, contactSourceEvents, followUpSequences, auditLogs, sequenceEnrollments } from "@shared/schema";
+import { contacts, followUpSequences, auditLogs, sequenceEnrollments } from "@shared/schema";
 import { eq, and, like, ilike, sql as readinessSql } from "drizzle-orm";
 import { featureFlags } from "../services/feature-flags";
 import { sendGhlEmail } from "../services/ghl";
@@ -291,25 +291,24 @@ export function registerWizardRoutes(app: Express): void {
   });
 
   app.delete("/api/wizard/test-contact/:contactId", requireRole("admin", "manager"), async (req, res) => {
-    const contactId = Number(req.params.contactId);
-    if (!contactId) return res.status(400).json({ error: "Invalid contactId" });
-
-    const contact = await storage.getContact(contactId);
-    if (!contact) return res.status(404).json({ error: "Contact not found" });
-
-    const tags = Array.isArray(contact.tags) ? contact.tags : [];
-    if (!tags.includes("wizard_test_contact")) {
-      return res.status(403).json({
-        error: "This contact does not have the wizard_test_contact tag — refusing to delete to protect real contacts",
+    try{
+      const contactId=Number(req.params.contactId);
+      if(!Number.isSafeInteger(contactId)||contactId<1)return res.status(400).json({message:'Choose a valid test contact.'});
+      const {bindWorkActor}=await import('../services/work-item-command');
+      const {pinActor}=await import('../services/company-authority');
+      const {commandContactLifecycle}=await import('../services/contact-lifecycle-command');
+      const {randomUUID}=await import('node:crypto');
+      const actor=bindWorkActor(req.user);
+      const result=await db.transaction(async tx=>{
+        await pinActor(tx,actor);
+        const [contact]=await tx.select().from(contacts).where(eq(contacts.id,contactId)).for('update');
+        if(!contact)return {status:404,message:'Contact unavailable.'};
+        if(!contact.tags?.includes('wizard_test_contact'))return {status:403,message:'Only a labelled wizard test contact can be archived here.'};
+        await commandContactLifecycle(actor,'archive',{commandId:randomUUID(),expectedActorId:actor.id,expectedAccountVersion:actor.accountVersion,items:[{id:contact.id,expectedVersion:contact.lifecycleVersion,expectedOwner:contact.assignedTo,expectedRecordClass:contact.recordClass}]},tx);
+        return {status:200,message:'Test contact archived. Messages and source history are retained.'};
       });
-    }
-
-    // Null out primary_source_event_id FK first (deferrable constraint), then delete source events, then contact
-    await db.update(contacts).set({ primarySourceEventId: null } as any).where(eq(contacts.id, contactId));
-    await db.delete(contactSourceEvents).where(eq(contactSourceEvents.contactId, contactId));
-    await db.delete(contacts).where(eq(contacts.id, contactId));
-
-    res.json({ deleted: true });
+      return res.status(result.status).json({...result,archived:result.status===200,deleted:false});
+    }catch(error){return serverError(res,error)}
   });
 
   // ── Phase 3: Live Channel Tests ─────────────────────────────────────────────

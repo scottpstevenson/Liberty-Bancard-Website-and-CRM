@@ -1,7 +1,8 @@
-import {useEffect,useRef,useState} from "react";
+import {useRef,useState} from "react";
 import {Link,useSearch} from "wouter";
 import {Check,ClipboardCheck,LockKeyhole,RefreshCw,UserPlus,UsersRound} from "lucide-react";
 import {useAuth} from "@/hooks/use-auth";
+import {useCrmQuery} from "@/hooks/use-crm-query";
 import {apiRequest,protectedContextToken} from "@/lib/queryClient";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -17,11 +18,13 @@ const date=(v:string)=>new Date(v).toLocaleString("en-US",{dateStyle:"medium",ti
 function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
  const {user}=useAuth();
  const url=path+(target?"?kind="+target.kind+"&recordId="+target.recordId:selected?"?grantId="+encodeURIComponent(selected):"");
- const [data,setData]=useState<View>();
- const [problem,setProblem]=useState("");
+ const read=useCrmQuery<View>({queryKey:[path,url],queryFn:async({signal})=>(await apiRequest("GET",url,undefined,undefined,signal)).json(),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,retry:false});
+ const denied=read.isError&&String(read.error?.message).startsWith("404:");
+ const data=denied?undefined:read.data;
+ const problem=read.isError?(denied?"Access ended or this record is unavailable.":"Unable to check access. Try again."):"";
  const [feedback,setFeedback]=useState("");
  const [pending,setPending]=useState(false);
- const [reload,setReload]=useState(0);
+
  const [member,setMember]=useState("");
  const [days,setDays]=useState(30);
  const [drafts,setDrafts]=useState<Record<number,string>>({});
@@ -30,45 +33,22 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
  const [filter,setFilter]=useState("");
  const receipt=useRef({key:"",id:""});
  const inFlight=useRef(false);
- useEffect(()=>{
-  let controller:AbortController|undefined;
-  let active=true;
-  async function refresh(){
-   controller?.abort();
-   if(document.hidden){setData(undefined);return}
-   const current=controller=new AbortController();
-   try{
-    const response=await fetch(url,{credentials:"include",cache:"no-store",signal:current.signal});
-    if(!response.ok)throw new Error(String(response.status));
-    const result:View=await response.json();
-    if(active&&!current.signal.aborted){setProblem("");setData(result);
-     setDrafts(current=>Object.fromEntries(result.rows.filter(row=>current[row.id]).map(row=>[row.id,current[row.id]])))}
-   }catch(error){
-    if(!active||current.signal.aborted)return;
-    setData(undefined);setFeedback("");setProblem((error as Error).message==="404"?
-     target?"Sharing requires an active owner and a verified record.":"Access ended or this record is unavailable.":"Unable to check access. Try again.");
-   }
-  }
-  refresh();
-  const timer=window.setInterval(refresh,10000);
-  const hide=()=>{controller?.abort();setData(undefined)};
-  window.addEventListener("focus",refresh);window.addEventListener("pagehide",hide);window.addEventListener("pageshow",refresh);
-  document.addEventListener("visibilitychange",refresh);
-  return ()=>{active=false;controller?.abort();clearInterval(timer);window.removeEventListener("focus",refresh);
-   window.removeEventListener("pagehide",hide);window.removeEventListener("pageshow",refresh);document.removeEventListener("visibilitychange",refresh)};
- },[url,reload]);
  async function send(fields:object,message:string){
   if(!user||inFlight.current)return false;
   const body={...fields,actorId:user.id,accountVersion:user.accountVersion};
   const key=JSON.stringify(body);
   if(receipt.current.key!==key)receipt.current={key,id:crypto.randomUUID()};
+  const focused=document.activeElement as HTMLElement|null;
   inFlight.current=true;setPending(true);setFeedback("");
   try{
    await apiRequest("POST",path,{...body,commandId:receipt.current.id});
    receipt.current={key:"",id:""};setFeedback(message);setConfirm(undefined);
    return true;
   }catch{setFeedback("Change not confirmed. Check the current access and task status before retrying.");return false}
-  finally{setData(undefined);setReload(n=>n+1);inFlight.current=false;setPending(false)}
+  finally{
+   await read.refetch();inFlight.current=false;setPending(false);
+   window.requestAnimationFrame(()=>{if(focused?.isConnected)focused.focus();else if('grantId' in fields){const heading=document.querySelector(`[data-testid="grant-${String(fields.grantId)}"] h2`) as HTMLElement|null;if(heading){heading.tabIndex=-1;heading.focus()}}});
+  }
  }
  const list=data?.rows.filter(row=>[row.label,row.owner,...row.tasks.map(t=>t.task)].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))??[];
  return <div className="space-y-4 min-w-0" data-testid="collaboration">
@@ -82,8 +62,8 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
     <p>{target?"Only the summary and tasks below are shared. Ownership, assigned agent and commission stay the same.":"Your access is limited to this shared view."} Files, underwriting details and private notes stay restricted.</p>
   </div>
   {feedback&&<p role="status" className="text-sm font-medium">{feedback}</p>}
-  {problem?<div role="alert" className="flex gap-2 items-center flex-wrap text-sm">{problem}<Button variant="outline" onClick={()=>setReload(n=>n+1)}><RefreshCw size={15}/> Retry</Button></div>:
-   !data?<p role="status">Checking access…</p>:<>
+  {problem&&<div role="alert" className="flex gap-2 items-center flex-wrap text-sm">{problem}<Button variant="outline" onClick={()=>void read.refetch()}><RefreshCw size={15}/> Retry</Button></div>}
+   {!data?<p role="status">Checking access…</p>:<>
     {target&&<form className="grid gap-3" onSubmit={async e=>{
       e.preventDefault();
       if(await send({action:"share",days,...target,ownerId:data.ownerId,memberId:member,task:title.trim()||undefined},"Access granted.")){
