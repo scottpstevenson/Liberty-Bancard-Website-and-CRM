@@ -1,8 +1,10 @@
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {ServiceBulkReview} from "@/components/crm/ServiceBulkReview";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
-import {sortSavedRows} from "@shared/saved-view-presentation";
 import {ServiceTicketActions} from "@/components/crm/ServiceTicketActions";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import {useTicketCreateCommand} from "@/hooks/use-rfi-command";
 import { useLocation, useSearch } from "wouter";
@@ -360,15 +362,24 @@ export default function Tickets() {
 
   const [editStatus, setEditStatus] = useState("");
   const [editAssignedTo, setEditAssignedTo] = useState("");
+  function setServiceParam(key:string,value:string){
+   const url=new URL(window.location.href);url.searchParams.delete('service_page');
+   if(!value||value==='all'||value==='any')url.searchParams.delete(key);else url.searchParams.set(key,value);
+   const target=url.pathname+url.search+url.hash;
+   if(target!==window.location.pathname+window.location.search+window.location.hash)window.history.pushState(window.history.state,'',target);
+   window.dispatchEvent(new Event('liberty:urlparamchange'));
+  }
+  const setStatusFilter=(v:string)=>setServiceParam('service_status',v),setSearchTerm=(v:string)=>setServiceParam('service_q',v),setOwnerView=(v:string)=>setServiceParam('service_owner',v),setServiceView=(v:string)=>setServiceParam('service_view',v);
   // #511 — Status filter
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter]=useUrlParam("service_status","",v=>v.length<=100?v:undefined);
   // #551 — Search filter
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm]=useUrlParam("service_q","",v=>v.length<=250?v:undefined);
   // #575 — Assigned to me filter
-  const [assignedToMe, setAssignedToMe] = useState(false);
+  const [ownerView]=useUrlParam("service_owner","any",v=>["any","mine","unassigned"].includes(v)?v:undefined);
+  const assignedToMe=ownerView==="mine",unassignedOnly=ownerView==="unassigned";
+  const setAssignedToMe=(v:boolean)=>setOwnerView(v?"mine":"any"),setUnassignedOnly=(v:boolean)=>setOwnerView(v?"unassigned":"any");
   // Unassigned-management queue: tickets with no recorded owner. A view only; nothing is assigned by showing it.
-  const [unassignedOnly, setUnassignedOnly] = useState(false);
-  const [serviceView,setServiceView]=useState("all");
+  const [serviceView]=useUrlParam("service_view","all",v=>["all","urgent","waiting","breached","unassigned"].includes(v)?v:undefined);
   // Registered cohort selector from Reports (`ticketState`, `ticketSla`), derived from the URL on every render so reload and
   // Back/Forward restore it. Same predicate as the Reports figure; it filters loaded tickets and never changes one.
   const cohortSearch = useSearch();
@@ -382,40 +393,20 @@ export default function Tickets() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const bulkResolveMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      const res = await apiRequest("POST", "/api/tickets/bulk-complete", workCommands.bulk(ids));
-      return res.json();
-    },
-    onSuccess: (data) => {
-      invalidateWorkFacts();
-      setSelectedTicketIds(new Set());
-      toast({ title: data.replayed ? "Resolution already saved" : `${data.changed} tickets resolved` });
-    },
-    onError: (err: Error) => { toastError(err, { title: "Bulk resolve failed" }); },
-  });
   const [aiResult, setAiResult] = useState<{category: string; priority: string; suggestedResponse: string; tags: string[]; estimatedResolutionHours: number} | null>(null);
   const [draftToInsert, setDraftToInsert] = useState<{ text: string; nonce: number } | null>(null);
 
-  const filters=new URLSearchParams({scope:cohortActive?"production":"queue",state:cohort.state,sla:cohort.sla,
-    view:serviceView,owner:assignedToMe?"mine":unassignedOnly?"unassigned":"any",q:searchTerm,status:statusFilter,limit:"100"});
-  const filterKey=JSON.stringify([user?.id,filters.toString()]);
-  const [paging,setPaging]=useState<{key:string;stack:number[]}>({key:"",stack:[]});
-  const stack=paging.key===filterKey?paging.stack:[];
-  const before=stack.at(-1);
-  if(before)filters.set("before",String(before));
-  useEffect(()=>{setSelectedTicketIds(new Set());},[filterKey,before]);
-  const { data: ticketsResult, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number;next:number|null }>({
-    queryKey: ["/api/tickets",filterKey,before??null],
-    queryFn: async ({signal}) => {
-      const res=await fetch("/api/tickets?"+filters,{credentials:"include",signal});
-      if(!res.ok)throw new Error("Failed to fetch tickets");
-      return res.json();
-    },
-  });
-  const allTickets=ticketsResult?.data;
   const savedTicketLayout=useSavedViewLayout("ticket");
-  const tickets=sortSavedRows("ticket",allTickets??[],savedTicketLayout);
+  const [pageParam,setPageParam]=useUrlParam("service_page",1,v=>/^[1-9]\d{0,4}$/.test(v)?Number(v):undefined);
+  const filters=new URLSearchParams({state:cohort.state,sla:cohort.sla,view:serviceView,owner:ownerView,q:searchTerm,status:statusFilter,sorts:JSON.stringify(savedTicketLayout.sorts)});
+  const filterKey=JSON.stringify([user?.id,filters.toString()]);
+  const effectivePage=pageParam;
+  filters.set('page',String(effectivePage));
+  useEffect(()=>{setSelectedTicketIds(new Set());},[filterKey,effectivePage]);
+  const {data:ticketsResult,isLoading,isError,refetch}=useCrmQuery<{data:Ticket[];total:number;next:number|null}>({queryKey:['/api/tickets',filters.toString()],queryFn:async({signal})=>{
+   const res=await fetch('/api/operations/tickets/queue?'+filters,{credentials:'include',signal});if(!res.ok)throw new Error('Failed to fetch tickets');return res.json();
+  }});
+  const tickets=ticketsResult?.data??[],allTickets=tickets;
 
   const { data: contactsResult } = useQuery<{ data: Contact[]; total: number }>({
     queryKey: ["/api/contacts"],
@@ -726,7 +717,7 @@ export default function Tickets() {
         </Select>
         {/* #575 — Assigned to me chip */}
         <button
-          onClick={() => {setUnassignedOnly(false);setAssignedToMe(v => !v)}}
+          onClick={()=>setOwnerView(assignedToMe?"any":"mine")}
           data-testid="chip-assigned-to-me-tickets"
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
             assignedToMe
@@ -738,11 +729,11 @@ export default function Tickets() {
         </button>
       </div>
 
-      {(!!ticketsResult?.next || stack.length>0) && <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
-        <Button size="sm" variant="outline" disabled={!stack.length} onClick={()=>setPaging({key:filterKey,stack:stack.slice(0,-1)})}>Previous</Button>
-        <span aria-live="polite">Page {stack.length+1} · {ticketsResult?.total??"…"} matching tickets</span>
-        <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPaging({key:filterKey,stack:[...stack,ticketsResult.next]})}>Next</Button>
-      </nav>}
+      <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
+       <Button size="sm" variant="outline" disabled={effectivePage<=1} onClick={()=>setPageParam(effectivePage-1)}>Previous</Button>
+       <span aria-live="polite">Page {effectivePage} · {ticketsResult?.total??"…"} matching tickets · Saved order covers the complete population</span>
+       <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPageParam(ticketsResult.next)}>Next</Button>
+      </nav>
       {cohortActive && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="ticket-cohort-banner">
           <span data-testid="text-ticket-cohort">
@@ -754,7 +745,7 @@ export default function Tickets() {
       <UnassignedQueueBanner
         kind="ticket" summary={unassignedSummary} active={unassignedOnly} canClaim={canClaim}
         overdueLabel="past their SLA deadline"
-        onShowUnassigned={() => { setUnassignedOnly(true); setAssignedToMe(false); }}
+        onShowUnassigned={()=>setOwnerView("unassigned")}
         onShowAll={() => setUnassignedOnly(false)}
       />
 
@@ -763,55 +754,17 @@ export default function Tickets() {
         currentFilters={{searchTerm,statusFilter,assignedToMe,unassignedOnly,state:cohort.state,sla:cohort.sla}}
         onApplyFilter={filters=>{
           setSelectedTicketIds(new Set());
-          setSearchTerm(String(filters.searchTerm??""));setStatusFilter(String(filters.statusFilter??""));
-          setAssignedToMe(filters.assignedToMe===true);setUnassignedOnly(filters.assignedToMe!==true&&filters.unassignedOnly===true);
-          navigateCohort(buildTicketCohortHref({state:filters.state==="open"||filters.state==="resolved"?filters.state:"all",
-            sla:filters.sla==="breached"?"breached":"all"}));
+          const target=new URL(buildTicketCohortHref({state:filters.state==="open"||filters.state==="resolved"?filters.state:"all",sla:filters.sla==="breached"?"breached":"all"}),window.location.origin);
+          target.searchParams.set('service_q',String(filters.searchTerm??''));target.searchParams.set('service_status',String(filters.statusFilter??''));target.searchParams.set('service_owner',filters.assignedToMe===true?'mine':filters.unassignedOnly===true?'unassigned':'any');
+          navigateCohort(target.pathname+target.search);
         }}
       />
 
       {/* #425 — Bulk resolve action bar */}
       {selectedTicketIds.size > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm flex-wrap" data-testid="bulk-ticket-bar">
-          <span className="text-muted-foreground">{selectedTicketIds.size} selected</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => bulkResolveMutation.mutate(Array.from(selectedTicketIds))}
-            disabled={bulkResolveMutation.isPending}
-            data-testid="button-bulk-resolve-tickets"
-          >
-            {bulkResolveMutation.isPending ? "Resolving..." : "Mark Resolved"}
-          </Button>
-          {/* #497 — Bulk reassign tickets */}
-          {(user?.role === "admin" || user?.role === "manager") && (
-            <select
-              className="text-xs border border-border rounded px-1.5 py-1 bg-background"
-              defaultValue=""
-              data-testid="select-bulk-reassign-tickets"
-              onChange={async e => {
-                const assignedTo = e.target.value;
-                if (!assignedTo) return;
-                try {
-                  const response = await apiRequest("POST", "/api/tickets/bulk-assign",
-                    workCommands.bulk(Array.from(selectedTicketIds), { assignedTo }));
-                  const outcome = await response.json();
-                  invalidateWorkFacts();
-                  setSelectedTicketIds(new Set());
-                  toast({ title: outcome.replayed ? "Assignment already saved" : `${outcome.changed} tickets reassigned` });
-                } catch (err: any) {
-                  toast({ title: "Reassign failed", description: err.message, variant: "destructive" });
-                }
-              }}
-            >
-              <option value="">Reassign to…</option>
-              {agentsList?.map((a: any) => (
-                <option key={a.id} value={a.email}>
-                  {a.firstName && a.lastName ? `${a.firstName} ${a.lastName}` : a.email.split("@")[0]}
-                </option>
-              ))}
-            </select>
-          )}
+          <span className="text-muted-foreground">{selectedTicketIds.size} selected on this page · {ticketsResult?.total??"…"} matching</span>
+          <ServiceBulkReview selectionKey={[...selectedTicketIds].sort((a,b)=>a-b).join(',')} selection={()=>workCommands.bulk(Array.from(selectedTicketIds))} assignees={['admin','manager'].includes(user?.role??'')?agentsList??[]:[]} onComplete={()=>{void invalidateWorkFacts();setSelectedTicketIds(new Set());}}/>
           <Button size="sm" variant="ghost" onClick={() => setSelectedTicketIds(new Set())} data-testid="button-clear-ticket-selection">
             Clear
           </Button>
@@ -830,7 +783,7 @@ export default function Tickets() {
                   <Checkbox
                     checked={tickets && tickets.length > 0 && selectedTicketIds.size === tickets.length}
                     onCheckedChange={(v) => setSelectedTicketIds(v ? new Set(tickets?.map(t => t.id) ?? []) : new Set())}
-                    aria-label="Select all"
+                    aria-label="Select all tickets on this page"
                     data-testid="checkbox-select-all-tickets"
                   />
                 </TableHead>

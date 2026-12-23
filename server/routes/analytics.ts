@@ -1,3 +1,4 @@
+import {operationalReportContract} from "@shared/operational-report-contract";
 import {comparableMonthWindows,percentageChange} from "@shared/metric-contract";
 import {easternDate,easternDayStart} from "../../shared/conversion-funnel";
 import {registerConversionFunnelRoutes} from "./conversion-funnel";
@@ -380,8 +381,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   // Reporting management aggregates intentionally exclude agent sessions.
   app.get("/api/analytics/pipeline", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const { data } = await readPipelineAnalytics(req.user as any);
-      res.json(data);
+      const {data,metadata}=await readPipelineAnalytics(req.user as any);
+      res.json({...data,contract:operationalReportContract({kind:'pipeline',asOf:metadata.asOf,ownerScope:metadata.scope,sampleSize:data.sales.total+data.onboarding.total})});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -389,43 +390,22 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
 
   app.get("/api/analytics/support", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const now = new Date();
-      const [summaryRows, categoryRows, priorityRows] = await Promise.all([
-        pool.query<{ total: string; open: string; resolved: string; breaches: string; avg_resolution_hours: string | null }>(`
-          SELECT
-            COUNT(*)::text AS total,
-            COUNT(*) FILTER (WHERE COALESCE(status, 'New Ticket') NOT IN ('Resolved', 'Closed'))::text AS open,
-            COUNT(*) FILTER (WHERE status IN ('Resolved', 'Closed'))::text AS resolved,
-            COUNT(*) FILTER (WHERE sla_deadline < $1 AND COALESCE(status, 'New Ticket') NOT IN ('Resolved', 'Closed'))::text AS breaches,
-            ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600)
-              FILTER (WHERE resolved_at IS NOT NULL AND created_at IS NOT NULL))::text AS avg_resolution_hours
-          FROM tickets
-        `, [now]),
-        pool.query<{ category: string; count: string }>(`
-          SELECT COALESCE(category, 'Other') AS category, COUNT(*)::text AS count
-          FROM tickets GROUP BY COALESCE(category, 'Other')
-        `),
-        pool.query<{ priority: string; count: string }>(`
-          SELECT COALESCE(priority, 'Normal') AS priority, COUNT(*)::text AS count
-          FROM tickets GROUP BY COALESCE(priority, 'Normal')
-        `),
-      ]);
-      // The resolution average intentionally covers resolved tickets only; the
-      // remaining aggregates and breakdowns cover the complete tickets table.
-      const summary = summaryRows.rows[0];
-      const categoryBreakdown = Object.fromEntries(categoryRows.rows.map(row => [row.category, parseInt(row.count, 10)]));
-      const priorityBreakdown = Object.fromEntries(priorityRows.rows.map(row => [row.priority, parseInt(row.count, 10)]));
-
-      res.json({
-        total: parseInt(summary?.total ?? "0", 10),
-        open: parseInt(summary?.open ?? "0", 10),
-        resolved: parseInt(summary?.resolved ?? "0", 10),
-        slaBreaches: parseInt(summary?.breaches ?? "0", 10),
-        avgResolutionHours: summary?.avg_resolution_hours == null ? null : parseFloat(summary.avg_resolution_hours),
-        categoryBreakdown,
-        priorityBreakdown,
-        meta: { exact: true, asOf: now.toISOString(), scope: "all tickets" },
-      });
+      const values:unknown[]=[];
+      const scope=contactReadPredicate(req.user as any,{limit:1,offset:0,recordClass:'production'},values);
+      const result=await pool.query(`WITH eligible AS MATERIALIZED(SELECT t.* FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE ((${scope}) OR t.contact_id IS NULL)),
+      summary AS(SELECT count(*)::int total,count(*) FILTER(WHERE coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int open,
+       count(*) FILTER(WHERE status IN ('Resolved','Closed'))::int resolved,
+       count(*) FILTER(WHERE sla_deadline<statement_timestamp() AND coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int breaches,
+       count(*) FILTER(WHERE status IN ('Resolved','Closed') AND resolved_at>=created_at)::int resolution_n,
+       round(avg(extract(epoch from(resolved_at-created_at))/3600) FILTER(WHERE status IN ('Resolved','Closed') AND resolved_at>=created_at))::float avg_hours FROM eligible)
+      SELECT summary.*,statement_timestamp() AS as_of,
+       (SELECT coalesce(jsonb_object_agg(category,n),'{}'::jsonb) FROM(SELECT coalesce(category,'Other') category,count(*)::int n FROM eligible GROUP BY coalesce(category,'Other'))c) AS categories,
+       (SELECT coalesce(jsonb_object_agg(priority,n),'{}'::jsonb) FROM(SELECT coalesce(priority,'Normal') priority,count(*)::int n FROM eligible GROUP BY coalesce(priority,'Normal'))p) AS priorities FROM summary`,values);
+      const row=result.rows[0],asOf=new Date(row.as_of).toISOString();
+      res.json({total:row.total,open:row.open,resolved:row.resolved,slaBreaches:row.breaches,avgResolutionHours:row.avg_hours,
+       avgResolutionBasis:{sampleSize:row.resolution_n,available:row.resolution_n>0},categoryBreakdown:row.categories,priorityBreakdown:row.priorities,
+       meta:{exact:true,asOf,scope:'visible active production contacts plus unlinked staff tickets'},
+       contract:operationalReportContract({kind:'support',asOf,ownerScope:'all authorized staff tickets',sampleSize:row.total})});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -453,6 +433,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         overdue: Number(summary?.overdue),
         priorityBreakdown,
         meta: summaryRows.meta,
+        contract:operationalReportContract({kind:'tasks',asOf:now.toISOString(),ownerScope:'current task authority',sampleSize:Number(summary?.total),snapshot:'separate_statements'}),
       });
     } catch (err: any) {
       serverError(res, err);
