@@ -108,7 +108,7 @@ try{
  // No inherited secrets, application flags or external provider are changed.
  const lane=await import('../../server/services/website-email-lane-store');
  const warm=await import('../../server/services/website-email-runtime');
- const {openLocalMailProvider}=await import('../../server/services/communications/local-mail-provider');
+ const {openLocalMailProvider}=await import('./fixtures/local-mail-provider');
  const {readSequenceFacts}=await import('../../server/services/communications/sequence-facts');
  const warmAccount='accounts@libertybancard.com';
  await storage.setSystemSetting('gmail_oauth_email',warmAccount);

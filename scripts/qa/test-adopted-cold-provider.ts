@@ -108,7 +108,7 @@ try{
  const releasePreview=await h.request('admin','POST','/api/communications/future-revisions/release-preview',{...base,expiresInHours:1});assert.equal(releasePreview.status,200,JSON.stringify(releasePreview.body));assert.equal(releasePreview.body.size,audienceSize);
  const released=await h.request('admin','POST','/api/communications/future-revisions/release-exact',{...base,expiresInHours:1,snapshotHash:releasePreview.body.snapshotHash,commandId:randomUUID(),confirm:'RELEASE EXACT AUDIENCE'});assert.equal(released.status,200,JSON.stringify(released.body));
  observations.release=released.body.release;
- local=await (await import('../../server/services/communications/local-mail-provider')).openLocalMailProvider(account);
+ local=await (await import('./fixtures/local-mail-provider')).openLocalMailProvider(account);
  const worker=await import('../../server/services/sequence-worker');
  const scenario=observations.scenario;lose=scenario==='uncertain';
  if(scenario==='suppression')await q('UPDATE contacts SET do_not_contact=true WHERE id=$1',[c.id]);
@@ -142,7 +142,7 @@ try{
    assert.equal(observations.attempts[0].status,'dispatching');assert.equal(observations.membership.status,'paused');assert.equal(observations.membership.current_step,0);assert.equal(observations.membership.metadata.canonicalRelease.hold,'UNCERTAIN_DELIVERY');
    const before=await report();assert.equal(before.population.uncertain,1);assert.equal(before.population.accepted,0);assert.equal(before.items[0].status,'dispatching');
    const {spawnCertificationTsx,waitForCertificationChild}=await import('../certification-child-process');await waitForCertificationChild(spawnCertificationTsx('scripts/qa/cold-restart-probe.ts'));
-   local=await (await import('../../server/services/communications/local-mail-provider')).openLocalMailProvider(account,local.directory);assert.equal(local.read().attempts,1);
+   local=await (await import('./fixtures/local-mail-provider')).openLocalMailProvider(account,local.directory);assert.equal(local.read().attempts,1);
   }else{
    assert.equal(observations.attempts[0].status,'sent');assert.equal(observations.membership.current_step,1);
    await worker.processSequenceEnrollments({canonicalReleaseOnly:true});assert.equal(local.read().attempts,1);

@@ -27,5 +27,5 @@ try{
  const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  await run('scripts/migrate.ts',env);
- await run('server/mcp/test/http.ts',env);
+ await run('scripts/qa/test-mcp-http.ts',env);
 }finally{await admin.end();await redis?.stop();await cluster.stop()}

@@ -88,7 +88,7 @@ try{
  const control=await import('../../server/services/outbound-control-service');await control.initializePauseControl();
  await control.applyPauseMutation({outboundGlobalPaused:false,reason:'Private synthetic adopted provider fixture',actor:actor.id,idempotencyKey:randomUUID()});
  await(await import('../../server/services/outbound-queue-coordinator')).outboundQueueCoordinator.approveRelease(['sequences'],actor.id);
- local=await(await import('../../server/services/communications/local-mail-provider')).openLocalMailProvider(account);
+ local=await(await import('./fixtures/local-mail-provider')).openLocalMailProvider(account);
  const state=async()=>({recipients,provider:local.read(),future:await q('SELECT r.id,r.campaign_id,r.sequence_id,r.package_version_id,a.state AS adoption_state FROM crm_campaign_future_revisions r LEFT JOIN crm_campaign_future_adoptions a ON a.revision_id=r.id ORDER BY r.created_at'),enrollments:await q('SELECT id,contact_id,sequence_id,status,current_step,metadata FROM sequence_enrollments ORDER BY id'),attempts:await q('SELECT id,idempotency_key,status,to_address,provider_message_id FROM outbound_send_log ORDER BY id'),externalCalls:h.externalCalls(),blockedNetwork:getBlockedCertificationNetworkAttemptCount()});
  const {requireRole}=await import('../../server/replit_integrations/auth');
  // Fixture-only controls change synthetic inputs or manually tick the actual
