@@ -103,6 +103,8 @@ try{
  const auditCount=async()=>Number((await one("SELECT count(*) n FROM audit_logs WHERE action='company_updated' AND entity_id=$1",[company.id])).n);
  const propose=async(version:number,dba:string)=>receipt(await call(writer.client,'company_change_propose',{companyId:company.id,expectedVersion:version,fields:{dba}}));
  const first=await propose(7,'MCP race');assert.ok(first.proposalId);assert.equal(await auditCount(),0);
+ assert.deepEqual(first.before,{dba:null});assert.deepEqual(first.after,{dba:'MCP race'});
+ assert.equal(first.externalEffects,false,'The reviewable diff is local and carries only granted fields');
  assert.equal((await h.request('other','PUT','/api/companies/'+company.id,{expectedVersion:7,dba:'Denied'})).status,404,'UI and MCP both deny unrelated reps');
  assert.equal((await h.request('agent','PUT','/api/companies/'+company.id,{expectedVersion:7,dba:42})).status,400);
  assert.equal((await call(writer.client,'company_change_propose',{companyId:company.id,expectedVersion:7,fields:{dba:42}})).isError,true,'shared UI/MCP field validation');
@@ -117,6 +119,8 @@ try{
   call(writer.client,'company_edit',{proposalId:first.proposalId,commandId:randomUUID()}),
  ]);
  assert.equal((race[0].status===200?1:0)+(race[1].isError?0:1),1,'UI/MCP version race has exactly one winner');
+ assert.equal(race[0].status===200?(race[1].structuredContent as any).status:race[0].status,409,'The losing writer receives an explicit conflict');
+ assert.equal((await one('SELECT dba FROM companies WHERE id=$1',[company.id])).dba,race[0].status===200?'UI race':'MCP race','Conflict preserves the winning value');
  assert.equal((await one('SELECT edit_version FROM companies WHERE id=$1',[company.id])).edit_version,8);assert.equal(await auditCount(),1);
  const second=await propose(8,'SDK committed');const commandId=randomUUID();lost.armed=true;
  await assert.rejects(()=>call(writer.client,'company_edit',{proposalId:second.proposalId,commandId}));
