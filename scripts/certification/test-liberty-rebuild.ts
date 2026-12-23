@@ -424,9 +424,16 @@ try{
   const upcoming=(await read("agent",schedulePath)).body.items[0];
   assert.equal(upcoming.id,scheduleId);assert.ok(upcoming.closing);
   assert.equal((await read("other",schedulePath)).body.items.length,0);
+  const runSchedule=(role:string)=>h.request(role,"POST","/api/department-reports/requests/"+scheduleId+"/run",{},true,{"X-Operations-Actor":h.userId(role),"X-Operations-Version":"1"});
+  const run=await runSchedule("agent");
+  assert.equal(run.status,201,JSON.stringify(run.body));
+  assert.equal((await read("agent",run.body.summaryUrl)).status,200);
+  assert.equal((await read("other",run.body.summaryUrl)).status,404);
+  assert.equal((await runSchedule("other")).status,404);
   const pauseSchedule=(role:string)=>h.request(role,"POST","/api/operations/report-schedule",{id:scheduleId,paused:true},true,{"X-Operations-Actor":h.userId(role),"X-Operations-Version":"1"});
   assert.equal((await pauseSchedule("other")).status,409);
   assert.equal((await pauseSchedule("agent")).status,200);
+  assert.equal((await runSchedule("agent")).status,404);
   assert.equal(await publishLocalPeriods(new Date(future.getTime()+7*86400000)),0);
   console.log("PASS in-app weekly generation, DST boundaries, replay, scoped access and pause");
   const sender=await one("insert into contacts(first_name,last_name,email,phone,company_name,assigned_to,record_class) values('Morgan','Reed','morgan@cedar.example.test','2025550188','Cedar Market',$1,'production') returning id",[h.email("agent")]);

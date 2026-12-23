@@ -14,7 +14,7 @@ export async function executeScheduledReportRequest(requestId:string,scheduledFo
  if(!Number.isFinite(Date.parse(scheduledFor))||Date.parse(scheduledFor)>Date.now())throw new WorkCommandError("Choose a due execution time.",400);
  return db.transaction(async tx=>{
   const request=(await tx.execute(sql`SELECT * FROM crm_report_requests WHERE id=${requestId}::uuid FOR SHARE`)).rows[0];
-  if(!request||(caller&&request.user_id!==caller.id))throw unavailable();
+  if(!request||request.paused_at||(caller&&request.user_id!==caller.id))throw unavailable();
   const owner=(await tx.execute(sql`SELECT id,auth_epoch AS "authEpoch",account_version AS "accountVersion" FROM users WHERE id=${request.user_id} FOR SHARE`)).rows[0];
   if(!owner||owner.accountVersion!==request.account_version)throw unavailable();
   const actor=caller??{id:String(owner.id),authEpoch:Number(owner.authEpoch),accountVersion:Number(owner.accountVersion)};
