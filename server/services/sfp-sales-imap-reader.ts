@@ -1,3 +1,4 @@
+import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 import { createHash, randomUUID } from "node:crypto";
 import { warmupUids } from "./sales-mail-kind";
 import { ImapFlow } from "imapflow";
@@ -104,8 +105,11 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
   if (!previous) return { ...tally, status: "busy" };
 
   const persist = async (state: ReaderState) => {
-    await db.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
-      WHERE key = ${config.key} AND value->>'lease' = ${token}`);
+    await db.transaction(async tx=>{
+      const result=await tx.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
+        WHERE key = ${config.key} AND value->>'lease' = ${token} RETURNING key`);
+      if(result.rows.length)await mirrorNativeReadCheckpoint(tx,'sales',config.account,{cursor:state.folders?JSON.stringify(state.folders):null,lastSuccessAt:state.lastSuccessAt??null,lastError:state.lastError??null});
+    });
   };
   const folders: Record<string, FolderCursor> = Object.assign(Object.create(null),
     previous.recoveryVersion === RECOVERY_VERSION ? previous.folders : undefined);

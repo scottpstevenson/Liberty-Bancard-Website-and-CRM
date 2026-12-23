@@ -1,3 +1,4 @@
+import {campaignSetup} from './revision-review';
 import { createHash } from 'node:crypto';
 import { and,eq,sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import { CommunicationError } from './recovery-store';
 export const futureRevisionInput=z.object({
   commandId:z.string().uuid(),packageKey:z.string().min(1).max(100),expectedVersionId:z.string().uuid(),
   expectedContentHash:z.string().min(1).max(128),name:z.string().trim().min(1).max(120),
+  setup:campaignSetup,
   touches:z.array(z.object({subject:z.string().max(500),body:z.string().max(30000),delayDays:z.number().int().min(0).max(365)}).strict()).min(3).max(5),
 }).strict();
 const rows=(result:any):any[]=>result?.rows??[];
@@ -65,8 +67,8 @@ export async function createFutureCampaignRevision(actor:WorkActor,raw:unknown){
       VALUES(${input.packageKey},${pkg.vertical},${campaign.id},${campaign.name},${sequence.id},${sequence.name},${pkg.sequence_family},
         ${contentHash},'draft',${actor.id},${JSON.stringify({parentVersionId:pkg.id,futureRecipientsOnly:true,approvalRequired:true})}) RETURNING id`))[0];
     const saved=rows(await tx.execute(sql`INSERT INTO crm_campaign_future_revisions
-      (actor_id,command_id,payload_hash,parent_version_id,package_version_id,campaign_id,sequence_id)
-      VALUES(${actor.id},${input.commandId}::uuid,${digest},${pkg.id}::uuid,${version.id}::uuid,${campaign.id},${sequence.id}) RETURNING id`))[0];
+      (actor_id,command_id,payload_hash,parent_version_id,package_version_id,campaign_id,sequence_id,setup)
+      VALUES(${actor.id},${input.commandId}::uuid,${digest},${pkg.id}::uuid,${version.id}::uuid,${campaign.id},${sequence.id},${JSON.stringify(input.setup)}::jsonb) RETURNING id`))[0];
     await auditChange({userId:actor.id,action:'campaign_future_revision_created',entityType:'campaign',entityId:campaign.id,
       before:{packageVersionId:pkg.id,campaignId:pkg.campaign_id,sequenceId:pkg.sequence_id},
       after:{packageVersionId:version.id,campaignId:campaign.id,sequenceId:sequence.id},

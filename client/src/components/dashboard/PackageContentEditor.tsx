@@ -1,3 +1,4 @@
+import {FutureRevisionSetupFields,emptyFutureSetup,type FutureSetup} from "@/components/communications/FutureRevisionSetupFields";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -62,16 +63,17 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
 
   const futureCommand = useRef<{payload:string;id:string}|null>(null);
   const [futureName,setFutureName]=useState("");
+  const [setup,setSetup]=useState<FutureSetup>(emptyFutureSetup);
   const [futureReceipt,setFutureReceipt]=useState<{campaignId:number;sequenceId:number;packageVersionId:string}|null>(null);
   const futureRevision=useMutation({
     mutationFn:async()=>{
       const payload={packageKey,expectedVersionId:state.data!.versionId,expectedContentHash:state.data!.contentHash,
-        touches,name:futureName.trim()};
+        touches,name:futureName.trim(),setup};
       const serialized=JSON.stringify(payload);
       if(futureCommand.current?.payload!==serialized)futureCommand.current={payload:serialized,id:crypto.randomUUID()};
       return (await apiRequest("POST","/api/communications/future-revisions",{...payload,commandId:futureCommand.current.id})).json();
     },
-    onSuccess:receipt=>{setFutureReceipt(receipt);toast({title:"Future revision created",description:"Separate draft campaign and paused sequence created. Existing journeys remain on their original steps. Nothing was sent."});},
+    onSuccess:receipt=>{setFutureReceipt(receipt);void queryClient.invalidateQueries({queryKey:["/api/communications/future-revisions",packageKey]});toast({title:"Future revision created",description:"Separate draft campaign and paused sequence created. Existing journeys remain on their original steps. Nothing was sent."});},
   });
   const stepInput=useRef<HTMLInputElement>(null);
   const firstFocus=useRef(true);
@@ -84,13 +86,14 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
     if (id === seededFor) return;
     let restored: Touch[] | null = null;
     try { const raw = window.sessionStorage.getItem(id); restored = raw ? (JSON.parse(raw) as Touch[]) : null; } catch { restored = null; }
+    try{const saved=JSON.parse(window.sessionStorage.getItem(id+":setup")??"null");setSetup({...emptyFutureSetup,goal:typeof saved?.goal==='string'?saved.goal:'',offer:typeof saved?.offer==='string'?saved.offer:''});}catch{setSetup(emptyFutureSetup);}
     setTouches(restored && restored.length >= MIN_TOUCHES ? restored : asTouches(s));
     setSeededFor(id); setSelected(0); setStale(false); setProblems([]); setConfirm(false);
   }, [s, seededFor]);
   useEffect(() => {
     if (!s || seededFor !== draftKey(s)) return;
-    try { window.sessionStorage.setItem(seededFor, JSON.stringify(touches)); } catch { /* storage unavailable: the draft stays in memory only */ }
-  }, [touches, seededFor, s]);
+    try { window.sessionStorage.setItem(seededFor, JSON.stringify(touches));window.sessionStorage.setItem(seededFor+":setup",JSON.stringify(setup)); } catch { /* storage unavailable: the draft stays in memory only */ }
+  }, [touches, seededFor, s,setup]);
 
   const live = useMemo(() => (s ? asTouches(s) : []), [s]);
   const dirty = JSON.stringify(touches) !== JSON.stringify(live);
@@ -256,9 +259,10 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
       <section className="space-y-2 border-t pt-3" aria-label="Future campaign revision">
         <h3 className="text-sm font-semibold">Create a future revision</h3>
         <p className="text-xs text-muted-foreground">Preserve this version and all existing journeys. Create separate draft and paused runtime rows with these edited steps. Review audience, sender and approval independently before any future release.</p>
+        <FutureRevisionSetupFields value={setup} onChange={setSetup}/>
         <Label htmlFor="future-revision-name">New revision name</Label>
         <Input id="future-revision-name" maxLength={120} value={futureName} onChange={e=>setFutureName(e.target.value)}/>
-        <Button variant="outline" className="min-h-11" disabled={futureRevision.isPending || !futureName.trim() || invalidLocal || stale || !!futureReceipt} onClick={()=>futureRevision.mutate()}>
+        <Button variant="outline" className="min-h-11" disabled={futureRevision.isPending || !futureName.trim() || setup.goal.trim().length<3 || setup.offer.trim().length<3 || invalidLocal || stale || !!futureReceipt} onClick={()=>futureRevision.mutate()}>
           {futureRevision.isPending?"Creating revision…":"Save as future revision"}
         </Button>
         {futureRevision.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(futureRevision.error,"Future revision unavailable. Retry retains the same command.")}</p>}

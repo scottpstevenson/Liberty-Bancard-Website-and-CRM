@@ -1,3 +1,4 @@
+import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 /**
  * Gmail mailbox reader for the website warm lane. Read-only, default CLOSED, single-leased, no historical backfill.
  *
@@ -248,10 +249,13 @@ export async function pollMailboxOnce(overrides: Partial<ReaderDeps> = {}): Prom
   `))[0];
   if (!claimed) return tally("leased_elsewhere");
 
-  const release = (extra: ReturnType<typeof sql>) => db.execute(sql`
-    UPDATE gmail_mailbox_reader_state SET ${extra}, lease_token = NULL, lease_expires_at = NULL, updated_at = now()
-    WHERE account_email = ${account} AND lease_token = ${token}
-  `);
+  const release = (extra: ReturnType<typeof sql>) => db.transaction(async tx=>{
+    const result=await tx.execute(sql`UPDATE gmail_mailbox_reader_state SET ${extra}, lease_token = NULL, lease_expires_at = NULL, updated_at = now()
+      WHERE account_email = ${account} AND lease_token = ${token} RETURNING history_cursor,last_success_at,last_error,state`);
+    const row=result.rows[0] as any;
+    if(row)await mirrorNativeReadCheckpoint(tx,'gmail',account,{cursor:row.history_cursor??null,lastSuccessAt:row.last_success_at?new Date(row.last_success_at).toISOString():null,lastError:row.last_error??(row.state==='needs_resync'?'NATIVE_RESYNC_REQUIRED':null)});
+    return result;
+  });
   const fail = async (code: string, status: ReaderStatus = "unavailable", needsResync = false): Promise<ReaderTally> => {
     await release(needsResync ? sql`state = 'needs_resync', last_error = ${code}` : sql`last_error = ${code}`);
     return tally(status, code);

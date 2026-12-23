@@ -165,12 +165,12 @@ try{
  const {getTableConfig,PgDialect}=await import('drizzle-orm/pg-core');
  const {SQL}=await import('drizzle-orm');
  const dialect=new PgDialect();
- for(const table of [schema.campaigns,schema.campaignSteps,schema.followUpSequences,schema.sequenceSteps,schema.auditLogs]){
+ for(const table of [schema.campaigns,schema.campaignSteps,schema.followUpSequences,schema.sequenceSteps,schema.auditLogs,schema.campaignPreviews,schema.tasks,schema.taskAuthorityEvents]){
   const config=getTableConfig(table);
   const columns=config.columns.map(c=>{
    let definition=`"${c.name}" ${c.getSQLType()}${c.primary?' PRIMARY KEY':''}${c.notNull?' NOT NULL':''}`;
    if(c.default!==undefined){
-    const value=c.default instanceof SQL?dialect.sqlToQuery(c.default).sql:typeof c.default==='string'?`'${c.default.replaceAll("'","''")}'`:JSON.stringify(c.default);
+    const value=c.default instanceof SQL?dialect.sqlToQuery(c.default).sql:typeof c.default==='string'?`'${c.default.replaceAll("'","''")}'`:typeof c.default==='object'?(c.getSQLType().endsWith('[]')?"'{}'":"'"+JSON.stringify(c.default).replaceAll("'","''")+"'::jsonb"):JSON.stringify(c.default);
     definition+=` DEFAULT ${value}`;
    }
    return definition;
@@ -187,6 +187,7 @@ try{
   INSERT INTO sequence_steps(sequence_id,step_order,action_type,subject,body) VALUES(1,1,'email','Original','Original message');
   UPDATE users SET account_version=1 WHERE id='admin';`);
  await pool.query(readFileSync(new URL('../migrations/0421_campaign_future_revisions.sql',import.meta.url),'utf8'));
+ await pool.query(readFileSync(new URL('../migrations/0424_future_revision_review.sql',import.meta.url),'utf8'));
  process.env.DATABASE_URL=`postgresql:///postgres?host=${encodeURIComponent(dir)}&user=${encodeURIComponent(process.env.USER??'matt')}`;
  const runtime=await import('../server/db');
  try{
@@ -198,6 +199,7 @@ try{
     VALUES($1,'sfp.restaurant.v1','Restaurant',1,'Synthetic original',1,'Synthetic original','synthetic',$2,'current','admin')`,[versionId,contentHash]);
   const before=(await pool.query(`SELECT json_build_object('campaigns',(SELECT json_agg(c) FROM campaigns c),'steps',(SELECT json_agg(c) FROM campaign_steps c),'sequence',(SELECT json_agg(s) FROM follow_up_sequences s),'sequence_steps',(SELECT json_agg(s) FROM sequence_steps s),'memberships',(SELECT json_agg(e) FROM sequence_enrollments e)) snapshot`)).rows[0].snapshot;
   const input={commandId:randomUUID(),packageKey:'sfp.restaurant.v1',expectedVersionId:versionId,expectedContentHash:contentHash,name:'Synthetic future v2',
+   setup:{goal:'Start a useful conversation',offer:'A reviewed statement comparison',senderPolicy:'sfp_cold',channel:'email',timezonePolicy:'dispatch_policy',stopRules:{reply:true,optOut:true,bounce:true}},
    touches:[{subject:'A simple question',body:'Hello {{firstName}}, would a brief conversation be useful?',delayDays:0},
     {subject:'Following up',body:'Hello {{firstName}}, may I share a little more information?',delayDays:3},
     {subject:'Closing the loop',body:'Hello {{firstName}}, thank you for considering this. Please reply if helpful.',delayDays:5}]};
@@ -212,6 +214,29 @@ try{
   assert.deepEqual(after,before);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_campaign_future_revisions`)).rows[0].n,1);
   checks++;console.log('PASS future v2 creates draft/paused paired content; v1 steps and active enrollment unchanged; retries fenced');
+  const {reviewFutureRevision,readFutureRevisions}=await import('../server/services/communications/revision-review');
+  const {computeTargetingHash}=await import('../server/services/campaign-engine');
+  const {eq:equal}=await import('drizzle-orm');
+  const [futureCampaign]=await runtime.db.select().from(schema.campaigns).where(equal(schema.campaigns.id,future.campaignId));
+  const futureSteps=await runtime.db.select().from(schema.campaignSteps).where(equal(schema.campaignSteps.campaignId,future.campaignId));
+  const futurePackage=(await pool.query('SELECT content_hash FROM sfp_campaign_package_versions WHERE id=$1',[future.packageVersionId])).rows[0];
+  const previewId=(await pool.query(`INSERT INTO campaign_previews(campaign_id,status,targeting_hash,expires_at)
+    VALUES($1,'done',$2,(now() AT TIME ZONE 'UTC')+interval '1 hour') RETURNING id`,[future.campaignId,computeTargetingHash(futureCampaign,futureSteps)])).rows[0].id;
+  const approval={commandId:randomUUID(),revisionId:future.revisionId,expectedContentHash:futurePackage.content_hash,expectedCampaignRevision:1,previewId,confirm:'APPROVE CONTENT ONLY'};
+  await assert.rejects(()=>reviewFutureRevision(actor,{...approval,previewId:999999}));
+  const {commandSequence}=await import('../server/services/sequence-command');
+  const sequenceFields={commandId:randomUUID(),expectedVersion:1,expectedActorId:actor.id,expectedAccountVersion:1};
+  await assert.rejects(()=>commandSequence(actor,future.sequenceId,'toggle',sequenceFields));
+  await assert.rejects(()=>commandSequence(actor,future.sequenceId,'edit',{...sequenceFields,commandId:randomUUID()},{name:'Forbidden mutable future'}));
+  const reviewed=await reviewFutureRevision(actor,approval);
+  assert.equal(reviewed.releaseEligible,false);assert.equal((await reviewFutureRevision(actor,approval)).replayed,true);
+  assert.equal((await pool.query('SELECT approved_revision,status FROM campaigns WHERE id=$1',[future.campaignId])).rows[0].approved_revision,null);
+  assert.equal((await readFutureRevisions(actor,'sfp.restaurant.v1'))[0].reviewCurrent,true);
+  await pool.query(`UPDATE campaign_steps SET subject='Unreviewed drift' WHERE campaign_id=$1 AND step_order=1`,[future.campaignId]);
+  await assert.rejects(()=>reviewFutureRevision(actor,{...approval,commandId:randomUUID()}));
+  assert.equal((await readFutureRevisions(actor,'sfp.restaurant.v1'))[0].reviewCurrent,false);
+  checks++;console.log('PASS future content approval binds stored setup/version/real audience preview; drift blocks approval; launch remains unapproved');
+
   await pool.query(`CREATE TABLE outbound_send_log(id serial PRIMARY KEY,sequence_id integer,channel text,sent_at timestamptz);
     INSERT INTO outbound_send_log(sequence_id,channel,sent_at) VALUES(1,'email_smtp','2026-12-22'),(1,'email_gmail','2026-12-22'),(1,'email_ghl',NULL),(1,'sms','2026-12-22');`);
   const {readSequenceFacts}=await import('../server/services/communications/sequence-facts');
@@ -237,7 +262,14 @@ try{
     ADD COLUMN intent_confidence numeric,ADD COLUMN automation_stopped boolean,ADD COLUMN automation_stop_reason text,ADD COLUMN receipt_key text UNIQUE;
     CREATE TABLE website_inbound_evidence(id serial PRIMARY KEY,account_email text,provider_message_id text,thread_id text,rfc_message_id text,kind text,state text,received_at timestamptz,created_at timestamptz DEFAULT now());
     CREATE TABLE ghl_provider_event_receipts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_key text,event_type text,location_id text,remote_event_id text,event_at timestamptz,received_at timestamp DEFAULT (now() AT TIME ZONE 'UTC'));`);
+  const legacyId=(await pool.query(`INSERT INTO communication_events(contact_id,direction,channel,status,provider,external_message_id,metadata)
+    VALUES(1,'inbound','email','received','gmail','historical-message','{"nativeAccountId":"legacy@example.invalid"}') RETURNING id`)).rows[0].id;
   await pool.query(readFileSync(new URL('../migrations/0423_native_communication_recovery.sql',import.meta.url),'utf8'));
+  await pool.query(readFileSync(new URL('../migrations/0425_native_projection_completion.sql',import.meta.url),'utf8'));
+  await pool.query(`UPDATE communication_events SET receipt_key=receipt_key WHERE id=$1`,[legacyId]);
+  await pool.query(`UPDATE communication_events SET metadata=metadata||'{"laterObservation":true}'::jsonb WHERE id=$1`,[legacyId]);
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_receipts WHERE provider_event_id=$1`,[`canonical:${legacyId}`])).rows[0].n,1);
+  await pool.query(`INSERT INTO crm_communication_accounts(source,account_id,owner_user_id,direction,state) VALUES('gmail','native@example.invalid','admin','read','active')`);
   const {recordInboundEventInTx}=await import('../server/services/communication-events');
   const {sql}=await import('drizzle-orm');
   let nativeEventId=0;
@@ -247,6 +279,9 @@ try{
     nativeEventId=await recordInboundEventInTx(tx as never,{contactId:1,channel:'email',provider:'gmail',externalMessageId:'native-message',
       metadata:{providerAccountId:'fingerprint-not-mailbox',websiteLifecycle:{evidenceId:Number(evidence.rows[0].id)}},occurredAt:new Date('2026-12-22T12:00:00Z')});
   });
+  await pool.query(`INSERT INTO crm_communication_upkeep_policy(source,account_id,field,enabled) VALUES('gmail','native@example.invalid','last_contacted_at',true)`);
+  await store.processLocal(actor,{commandId:randomUUID(),source:'gmail',accountId:'native@example.invalid',expectedVersion:1,limit:10});
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_reviews WHERE account_id='native@example.invalid' AND kind='field_conflict'`)).rows[0].n,1);
   const native=(await pool.query(`SELECT r.id,o.state,l.canonical_event_id FROM crm_communication_receipts r JOIN crm_communication_outbox o ON o.receipt_id=r.id
     JOIN crm_communication_identity_links l ON l.observation_id=r.id WHERE r.account_id='native@example.invalid'`)).rows;
   assert.equal(native.length,2);assert(native.every(row=>row.state==='applied'&&row.canonical_event_id===nativeEventId));
@@ -256,9 +291,90 @@ try{
   }));
   assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_receipts WHERE provider_event_id='rolled-back'`)).rows[0].n,0);
   await pool.query(`INSERT INTO ghl_provider_event_receipts(event_key,event_type,location_id,remote_event_id) VALUES('durable-ghl','InboundMessage','test-location','ghl-native')`);
-  for(let i=0;i<10;i++){const result=await store.projectOne();if(result.status==='idle')break;}
+  const projectCommand={commandId:randomUUID(),source:'ghl',accountId:'test-location',expectedVersion:1,limit:10};
+  assert.equal((await store.processLocal(actor,projectCommand)).receipts.length,1);
+  assert.equal((await store.processLocal(actor,projectCommand)).replayed,true);
   assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_reviews WHERE source='ghl' AND reason='CANONICAL_MESSAGE_LINK_REQUIRED'`)).rows[0].n,1);
   checks++;console.log('PASS native Gmail/canonical writer transaction links durable recovery; GHL rollback and real local projector retain repair work');
+  await pool.query(`CREATE TABLE live_chats(id serial PRIMARY KEY,contact_id integer);
+    CREATE TABLE live_chat_messages(id serial PRIMARY KEY,chat_id integer,sender_type text,sender_name text,content text,created_at timestamp DEFAULT (now() AT TIME ZONE 'UTC'));
+    CREATE TABLE inbound_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),caller_scope text,source_category text,source_received_at timestamptz DEFAULT now(),contact_id integer);
+    INSERT INTO live_chats(contact_id) VALUES(1);`);
+  await pool.query(readFileSync(new URL('../migrations/0426_first_party_recovery.sql',import.meta.url),'utf8'));
+  const {storage}=await import('../server/storage');
+  await storage.createLiveChatMessage({chatId:1,senderType:'visitor',senderName:'Synthetic visitor',content:'Local fixture chat'});
+  await pool.query(`INSERT INTO inbound_requests(caller_scope,source_category,contact_id) VALUES('public:fixture','website_form',1),('internal:fixture','website_form',1)`);
+  await store.processLocal(actor,{commandId:randomUUID(),source:'site_chat',accountId:'first_party:site_chat',expectedVersion:1,limit:10});
+  await store.processLocal(actor,{commandId:randomUUID(),source:'form',accountId:'first_party:website_forms',expectedVersion:1,limit:10});
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_native_links`)).rows[0].n,2);
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_receipts WHERE source='form' AND account_id='first_party:website_forms' AND kind='form_activity'`)).rows[0].n,1);
+  assert.equal((await pool.query(`SELECT count(*)::int n FROM crm_communication_receipts WHERE payload::text LIKE '%Local fixture chat%'`)).rows[0].n,0);
+  checks++;console.log('PASS real site-chat storage and public form writes retain native links without copying bodies or treating internal intake as customer messages');
+  const {mirrorNativeReadCheckpoint}=await import('../server/services/communications/native-checkpoint');
+  await pool.query(`UPDATE crm_communication_accounts SET state='paused' WHERE source='gmail' AND account_id='native@example.invalid'`);
+  await runtime.db.transaction(tx=>mirrorNativeReadCheckpoint(tx,'gmail','native@example.invalid',{cursor:'history-verified',lastSuccessAt:'2026-12-23T12:00:00Z',lastError:null}));
+  const checkpoint=(await pool.query(`SELECT cursor,state FROM crm_communication_accounts WHERE source='gmail' AND account_id='native@example.invalid'`)).rows[0];
+  assert.deepEqual(checkpoint,{cursor:'history-verified',state:'paused'});
+  await assert.rejects(()=>runtime.db.transaction(async tx=>{await mirrorNativeReadCheckpoint(tx,'gmail','native@example.invalid',{cursor:'must-roll-back',lastSuccessAt:null,lastError:'TEST_ERROR'});throw new Error('native checkpoint rollback');}));
+  assert.equal((await pool.query(`SELECT cursor FROM crm_communication_accounts WHERE source='gmail' AND account_id='native@example.invalid'`)).rows[0].cursor,'history-verified');
+  checks++;console.log('PASS native checkpoint mirror rolls back with source transaction and preserves local pause');
+
+  // The real task owner reads the current contact contract; add its remaining
+  // columns to this focused fixture, retaining the existing protected values.
+  const contactColumns=(await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name='contacts'`)).rows.map(r=>r.column_name);
+  for(const column of getTableConfig(schema.contacts).columns){if(!contactColumns.includes(column.name))await pool.query(`ALTER TABLE contacts ADD COLUMN "${column.name}" ${column.getSQLType()}`);}
+  await pool.query(`CREATE UNIQUE INDEX comm_fixture_task_event ON task_authority_events(task_id,event_key);
+    CREATE UNIQUE INDEX comm_fixture_task_command ON tasks(command_key) WHERE command_key IS NOT NULL;
+    UPDATE crm_communication_accounts SET state='active' WHERE source='gmail' AND account_id='synthetic@example.invalid';`);
+  await applyCommunicationUpkeep(pool,{...again,commandId:randomUUID()});
+  const conflict=(await pool.query(`SELECT id,version FROM crm_communication_reviews WHERE source='gmail' AND account_id='synthetic@example.invalid' AND kind='field_conflict' AND state='open'`)).rows[0];
+  assert(conflict);
+  const {commandCommunicationReview}=await import('../server/services/communications/review-commands');
+  const command={commandId:randomUUID(),source:'gmail',accountId:'synthetic@example.invalid',expectedVersion:3,reviewId:conflict.id,expectedReviewVersion:conflict.version,operation:'reapply_source',reason:'Synthetic reviewed conflict'};
+  await assert.rejects(()=>commandCommunicationReview(pool!,actor,command));
+  const prepared=await commandCommunicationReview(pool,actor,{...command,commandId:randomUUID(),operation:'prepare_task'});
+  const preparedAgain=await commandCommunicationReview(pool,actor,{...command,commandId:randomUUID(),expectedReviewVersion:prepared.version,operation:'prepare_task'});
+  assert.equal(prepared.taskId,preparedAgain.taskId);assert.equal((await pool.query(`SELECT count(*)::int n FROM tasks WHERE producer='communication_review'`)).rows[0].n,1);
+  await assert.rejects(()=>commandCommunicationReview(pool!,{...actor,id:'other-admin'},{...command,commandId:randomUUID(),expectedReviewVersion:preparedAgain.version,operation:'keep_local'}));
+  const kept=await commandCommunicationReview(pool,actor,{...command,commandId:randomUUID(),expectedReviewVersion:preparedAgain.version,operation:'keep_local'});
+  assert.equal(kept.resolution.operation,'keep_local');assert.equal((await pool.query('SELECT email_opt_out FROM contacts WHERE id=1')).rows[0].email_opt_out,true);
+  checks++;console.log('PASS real task authority creates one review task; current field conflict resolves once; older source and foreign mailbox remain denied');
+
+
+  await pool.query(`ALTER TABLE outbound_send_log ADD COLUMN contact_id integer,ADD COLUMN to_address text,ADD COLUMN from_address text,
+    ADD COLUMN subject text,ADD COLUMN status text,ADD COLUMN failed_at timestamptz,ADD COLUMN created_at timestamptz DEFAULT now(),
+    ADD COLUMN delivered_at timestamptz,ADD COLUMN idempotency_key text,ADD COLUMN step_order integer,ADD COLUMN smtp_receipt jsonb,ADD COLUMN sequence_enrollment_id integer,ADD COLUMN provider_message_id text;
+    ALTER TABLE sequence_enrollments ADD COLUMN metadata jsonb;
+    CREATE TABLE cro07_receipt_exposures(id serial PRIMARY KEY,outbound_log_id integer);
+    CREATE TABLE cro07_verified_outcomes(id serial PRIMARY KEY,exposure_id integer,occurred_at timestamptz,kind text,receipt_kind text);
+    CREATE TABLE outbound_messages(id serial PRIMARY KEY,contact_id integer,to_email text,personalized_subject text,subject text,status text,
+      sent_at timestamp,created_at timestamp,opened_at timestamp,bounced_at timestamp,replied_at timestamp,channel text,campaign_id integer,step_id integer,ghl_message_id text,metadata jsonb);
+    CREATE TABLE sfp_seed_sent_emails(id serial PRIMARY KEY,recipient text,sender text,subject text,sent_at timestamptz,step integer,smtp_receipt jsonb,occurrence_id uuid);
+    CREATE TABLE system_settings(key text PRIMARY KEY,value jsonb);
+    CREATE TABLE email_engagement_signals(source text,message_id integer,signal text,observed_at timestamptz,UNIQUE(source,message_id,signal));
+    UPDATE outbound_send_log SET contact_id=1,to_address='recipient@example.invalid',from_address='sender@example.invalid',subject='Synthetic',status='sent',idempotency_key='fixture:'||id;
+    UPDATE outbound_send_log SET status='bounced',failed_at='2026-12-23' WHERE id=1;
+    UPDATE follow_up_sequences SET created_by='manager-one' WHERE id=1;
+    INSERT INTO sfp_seed_sent_emails(recipient,sender,subject,sent_at,step,occurrence_id) VALUES('seed@example.invalid','sender@example.invalid','Seed','2026-12-22',1,'11111111-1111-4111-8111-111111111111');
+    INSERT INTO system_settings(key,value) VALUES('sfp_seed_test_receipt:one','{"occurrenceId":"11111111-1111-4111-8111-111111111111","openedAt":"2026-12-22T01:00:00Z"}'),
+      ('sfp_seed_test_receipt:two','{"occurrenceId":"11111111-1111-4111-8111-111111111111","replyReceivedAt":"2026-12-23T01:00:00Z"}');`);
+  const {sentEmailPopulation,sentEmailSummary,sentEmailPageWithTotals}=await import('../server/services/communications/sent-population');
+  const population=sentEmailPopulation({role:'admin'});
+  const dated=sql`WHERE receipt.sort_time>='2026-12-22'::timestamptz AND receipt.sort_time<'2026-12-23'::timestamptz`;
+  const list=await runtime.db.execute(sql`SELECT * FROM (${population}) receipt ${dated}`);
+  const summary=await runtime.db.execute(sql`SELECT ${sentEmailSummary} FROM (${population}) receipt ${dated}`);
+  const exactPage=await runtime.db.execute(sentEmailPageWithTotals(population,dated,sql``,41));
+  assert.equal((exactPage.rows[0].population as any).attempts,(exactPage.rows[0].items as any[]).length);
+  assert.equal(summary.rows[0].attempts,list.rows.length);assert.equal(summary.rows[0].attempts,3);
+  assert.equal(summary.rows[0].recipients,2);assert.equal(summary.rows[0].accepted,3);assert.equal(summary.rows[0].bounced,1);
+  assert.equal(list.rows.filter(row=>row.source==='seed').length,1);
+  assert.equal((list.rows.find(row=>row.source==='sequence')?.lineage as any)?.sequenceId,1);
+  const manager=sentEmailPopulation({role:'manager'});
+  const visible=await runtime.db.execute(sql`SELECT ${sentEmailSummary} FROM (${manager}) receipt ${dated} AND receipt.owner='manager-one'`);
+  assert.equal(visible.rows[0].attempts,2);
+  const deniedReport=await runtime.db.execute(sql`SELECT ${sentEmailSummary} FROM (${manager}) receipt ${dated} AND receipt.owner='other-manager'`);
+  assert.equal(deniedReport.rows[0].attempts,0);
+  checks++;console.log('PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership');
   await import('./test-task1721-inbox-pagination');checks++;
  }finally{await runtime.pool.end();}
  assert.equal(providerCalls,0);checks++;console.log('PASS zero outbound provider calls');

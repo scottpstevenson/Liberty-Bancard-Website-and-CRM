@@ -4,6 +4,8 @@ import { isDashboardUser,requireRole } from '../replit_integrations/auth';
 import { pool } from '../db';
 import { bindWorkActor,WorkCommandError } from '../services/work-item-command';
 import { CommunicationRecoveryStore,CommunicationError } from '../services/communications/recovery-store';
+import {readFutureRevisions,reviewFutureRevision} from '../services/communications/revision-review';
+import { commandCommunicationReview } from '../services/communications/review-commands';
 import { createFutureCampaignRevision } from '../services/communications/future-revision';
 const source=z.enum(['gmail','sales','ghl','site_chat','form','call']);
 const reviewsQuery=z.object({source,accountId:z.string().min(1).max(254)}).strict();
@@ -30,9 +32,25 @@ export function registerCommunicationsWorkspace(app:Express){
     res.set('Cache-Control','private, no-store');
     try{const q=reviewsQuery.parse(req.query);return res.json({items:await store.projectionPreview(bindWorkActor(req.user),q.source,q.accountId),limit:100,providerEffects:0});}catch(error){return fail(res,error);}
   });
+  app.post('/api/communications/review-command',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await commandCommunicationReview(pool,bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/process-local',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await store.processLocal(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
   app.post('/api/communications/recovery',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{return res.json(await store.command(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.get('/api/communications/future-revisions',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{const key=z.string().min(1).max(100).parse(req.query.packageKey);return res.json({items:await readFutureRevisions(bindWorkActor(req.user),key)});}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions/review',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await reviewFutureRevision(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
   });
   app.post('/api/communications/future-revisions',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
