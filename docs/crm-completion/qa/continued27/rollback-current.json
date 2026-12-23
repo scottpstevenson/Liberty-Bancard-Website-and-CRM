@@ -1,7 +1,7 @@
 {
-  "qa_sha": "be687e215bb5c35197292849a9747155e439c607",
-  "application_candidate": "be687e2",
-  "migration_source_revision": "be687e2",
+  "qa_sha": "046cfe39330489e2d7af159b4b7c1d380343ce88",
+  "application_candidate": "046cfe3",
+  "migration_source_revision": "046cfe3",
   "read_only_sources": [
     "/tmp/liberty-rebuild-test.HtVeAL/pre",
     "/tmp/liberty-rebuild-test.HtVeAL/post",
@@ -134,6 +134,10 @@
     },
     {
       "migration": "0429_exact_future_adoption",
+      "source_body_present": true
+    },
+    {
+      "migration": "0442_master_record_retention",
       "source_body_present": true
     }
   ],

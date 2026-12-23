@@ -1,0 +1,9 @@
+/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-records-browser-independent.ts:71
+ const saved=await readReview(analyzed.documentId);assert.equal(saved.savingsEvidence.documentId,analyzed.documentId);assert.equal(saved.savingsEvidence.amount,'1200.00');
+                                                                                      ^
+
+TypeError: Cannot read properties of null (reading 'documentId')
+    at <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-records-browser-independent.ts:71:87)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+Node.js v22.23.2

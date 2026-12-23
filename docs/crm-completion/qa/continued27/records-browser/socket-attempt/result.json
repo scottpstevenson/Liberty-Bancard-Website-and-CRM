@@ -1,0 +1,103 @@
+{
+  "sha": "046cfe39330489e2d7af159b4b7c1d380343ce88",
+  "evidence": [],
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/2",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    },
+    {
+      "url": "/api/records/tasks/2/relationships",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/2/evidence",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "POST",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 201
+    },
+    {
+      "url": "/api/tasks/2/evidence",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "490029E5CDD536DDD95895FA5774E9BD",
+      "status": 503
+    }
+  ],
+  "exceptions": []
+}

@@ -1,6 +1,6 @@
 {
-  "application": "72c5cb71330deb6259e4126c54712392d570cb75",
-  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero. Latest be687e2 includes independently rerun operations,communications,read-budget,Q01\u2013Q11,native/full Sales recovery,49 canonical checks and focused actual ColdLeads/Delivery browser. The coarse design-tail cold sample had completed before sampling and is not used as a timeout assertion. The stronger refresh check in that helper is not yet rerun; focused real header/body fixtures supply the accepted timeout evidence. Delivery QA minimum corrected from9s to7.5s for its existing8s budget; earlier failure preserved. AC01 current HTTP rerun passes at72c5cb7. Current later design-tail failed a redundant CDP delay assertion; no fault was established (both reads completed200). Failure archived under unestablished-cdp-delay72; earlier passing fault/disclosure proofs retained. This failure does not revoke accepted actual server header/body results.",
+  "application": "046cfe39330489e2d7af159b4b7c1d380343ce88",
+  "boundary": "Current Q01\u2013Q11,105 records completion and48 master-retention checks independently pass. A fresh default source-browser run uses private manifest TGpn0A, real login/CSRF, one truncated committed response, one analyst review, exact Work/review/request identity, synthetic analysis, saved annual savings, complete/proposal-ready and company archive/restore. Zero exceptions/provider effects. Earlier read/recovery/report/campaign/editor evidence retains its snapshots. Failed/continued harness attempts remain separate. SIGINT teardown of the serve fixture logged a Redis connection-close error after browser success; no fixture processes survive. No production or live provider claim.",
   "files": [
     {
       "path": "communications-current.log",
@@ -32,7 +32,7 @@
     },
     {
       "path": "rollback-current.json",
-      "sha256": "42b75641767c313b9d1a1a3d9fbbb09ea3668991fc66855866c5cc1825208015"
+      "sha256": "ee0a7124884051a9e5644c219d690ddf7dd6ebd8bec189598a51e2d102bf8ec3"
     },
     {
       "path": "journeys.json",
@@ -81,7 +81,49 @@
     {
       "path": "unestablished-cdp-delay72/test-crm-design-tail.ts.log",
       "sha256": "303070c265c6d1916d4b1c20f6526c715ead325fb13e04ac38eb114681b75daa"
+    },
+    {
+      "path": "master-retention-current.log",
+      "sha256": "75fe700e639fe23701ac0546720dd3c007248174bf5ef5867a8e0a75e6026479"
+    },
+    {
+      "path": "records-completion-current.log",
+      "sha256": "1d1999f24f564af6438f950b257bd44fcf4f10b22d4e79008d5f77df7ca7b867"
+    },
+    {
+      "path": "records-browser-current.log",
+      "sha256": "1f39c4df4d67f2907565817c2b90bda9ab70ac934a61781c30c104b89740c4a3"
+    },
+    {
+      "path": "records-browser-fixture.log",
+      "sha256": "3482020d3e33c7569e10d8c944bd248b26dcc7ae46aaaf7c22d0c135149ec87d"
+    },
+    {
+      "path": "records-browser/result.json",
+      "sha256": "768c60b8601269290bcaadeb9ac6cce2a0100f56c1139dfa9d98d96919d6ad16"
     }
   ],
-  "underlying_combined_application": "e784be0"
+  "underlying_combined_application": "897e827",
+  "captures": [
+    {
+      "path": "records-browser/captures/committed-response-loss-review.jpg",
+      "sha256": "b68cd3f89127810e25c1ba254fac2dea134b7a7b015e44fa34e09ecb409cfcbb"
+    },
+    {
+      "path": "records-browser/captures/last-observed-screen.jpg",
+      "sha256": "153d74a25245012d87b881512a71035412abffc83c16f8988bbb4e7c27e581c0"
+    },
+    {
+      "path": "records-browser/captures/master-active-impact.jpg",
+      "sha256": "a297f462a9fffe7a21cee5322353c9997cf10f947f0b58455e771bca011e5683"
+    },
+    {
+      "path": "records-browser/captures/master-archived-impact.jpg",
+      "sha256": "0dde59a6ea8b81fdcf74386c6349951f9a052f3fa604bdb06c0363120c5655d1"
+    },
+    {
+      "path": "records-browser/captures/reviewed-savings-complete.jpg",
+      "sha256": "8f8c80396df58e892c087d9b0a806cd6f7daacac52e6d95fd7864d8b06eba318"
+    }
+  ]
 }
