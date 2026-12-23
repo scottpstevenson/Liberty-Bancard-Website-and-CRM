@@ -139,11 +139,12 @@ export default function Reporting() {
   return (
     <div className="space-y-8" data-testid="reporting-page">
       <section aria-label="Report scope" className="space-y-2" data-testid="reporting-scope">
-        <p className="text-sm text-muted-foreground" data-testid="text-reporting-scope">
-          Scope: active production sales deals, service tickets linked to active production contacts plus unlinked staff tickets, and tasks you are authorized to see. Tickets read {new Date(support.meta.asOf).toLocaleString()}; tasks read {new Date(tasks.meta.asOf).toLocaleString()}; pipeline read {pipeline.contract?.asOf??"unavailable"}.
-        </p>
+        <p className="text-sm text-muted-foreground" data-testid="text-reporting-scope">Scope: authorized production sales, service and task records. Each card uses its own population.</p>
         <details className="rounded-md border bg-card text-sm" data-testid="details-report-caveats">
           <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">What these figures include and leave out</summary>
+        <p className="px-3 pb-3 text-sm text-muted-foreground" data-testid="reporting-read-times">
+          Scope: active production sales deals, service tickets linked to active production contacts plus unlinked staff tickets, and tasks you are authorized to see. Tickets read {new Date(support.meta.asOf).toLocaleString()}; tasks read {new Date(tasks.meta.asOf).toLocaleString()}; pipeline read {pipeline.contract?.asOf??"unavailable"}.
+        </p>
           <ul className="list-disc space-y-1 px-8 pb-3 text-muted-foreground">
             <li>Each card answers its own question with its own population. They are not added together or divided into one another.</li>
             <li>Win rate counts only deals already won or lost. With no decided deals it says so instead of showing a percentage.</li>
@@ -151,7 +152,7 @@ export default function Reporting() {
             <li>Ticket and task totals cover the whole population. The lists they open load up to 500 tickets and the tasks you can see, and say when that is fewer than the total.</li>
             <li>This page does not estimate a conversion funnel or attribute revenue to sources. Revenue attribution has its own tab and says when it is unavailable.</li>
           </ul>
-        </details><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/>
+        <div className="space-y-2 px-3 pb-3"><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/></div></details>
       </section>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <Link href={reportDrilldowns.winLoss} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Win/Loss report for win rate" data-testid="link-card-kpi-winrate">

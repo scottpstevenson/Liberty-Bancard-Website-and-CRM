@@ -1,3 +1,4 @@
+import {ReadStatus} from "@/components/ui/data-state";
 import "@/styles/crm-domain-design.css";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState, useMemo, useEffect } from "react";
@@ -261,7 +262,7 @@ export default function MerchantPortfolio() {
 
   const ownerParam = role === "agent" ? "" : ownerFilter !== "all" ? `&owner=${encodeURIComponent(ownerFilter)}` : "";
 
-  const { data, isLoading, isError, refetch } = useQuery<PortfolioResponse>({
+  const { data, isPending:isLoading, isError, refetch,dataUpdatedAt,isFetching } = useQuery<PortfolioResponse>({
     queryKey: ["/api/portfolio", apiSort, ownerFilter, pageSize, offset],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/portfolio?sort=${apiSort}${ownerParam}&limit=${pageSize}&offset=${offset}`, { credentials: "include", signal });
@@ -387,6 +388,7 @@ export default function MerchantPortfolio() {
             : "All merchants — health signals and open actions across your team"} />
       </div>
 
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Merchant portfolio" scope="Current authorized merchant population"/>
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Card>
@@ -398,7 +400,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.total ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.total}</p>
             )}
           </CardContent>
         </Card>
@@ -411,7 +413,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-16" />
             ) : (
-              <p className="text-3xl font-bold">
+              isError||!summary?<p className="text-sm font-medium text-muted-foreground">Unavailable</p>:<p className="text-3xl font-bold">
                 <span className="text-red-600 dark:text-red-400">{summary?.critical ?? 0}</span>
                 <span className="text-muted-foreground text-xl"> / </span>
                 <span className="text-orange-600 dark:text-orange-400">{summary?.high ?? 0}</span>
@@ -428,7 +430,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.totalOpenTickets ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTickets}</p>
             )}
           </CardContent>
         </Card>
@@ -441,7 +443,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.totalOpenTasks ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTasks}</p>
             )}
           </CardContent>
         </Card>
