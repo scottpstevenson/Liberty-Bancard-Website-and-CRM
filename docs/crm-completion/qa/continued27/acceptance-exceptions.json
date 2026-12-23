@@ -1,14 +1,19 @@
 {
   "LB-UX-38": {
     "requestedScope": "Local Archive/Restore only; no permanent deletes",
-    "status": "REQUESTED_EXCEPTION_RECORDED_SEPARATELY",
+    "status": "REQUESTED_ARCHIVE_RESTORE_ONLY",
     "originalCriterionGap": "Distinct eligible Delete-to-Trash is not implemented for master records",
     "implementationEvidence": "Earlier independent48 retention checks and fresh browser shared impact archive/restore passed",
-    "acceptanceTreatment": "Retain original-criterion gap; report requested scope exception separately without representing Archive as Trash."
+    "acceptanceTreatment": "Retain original-criterion gap; report requested scope exception separately without representing Archive as Trash.",
+    "scopedLocalVerdict": "PASS",
+    "originalCriterionVerdict": "PARTIAL",
+    "currentSource": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475"
   },
   "LB-UX-32": {
     "localImplementation": "Five contextual guides, role-limited links, owner/review/version metadata and clean article excerpts",
     "external": "Human content-owner signoff and actual new-staff validation remain unperformed",
-    "acceptanceTreatment": "Keep human signoff in the external boundary; no fabricated approval date or arbitrary timing target."
+    "acceptanceTreatment": "Keep human signoff in the external boundary; no fabricated approval date or arbitrary timing target.",
+    "localVerdict": "PASS",
+    "externalVerdict": "HUMAN_SIGNOFF_NOT_PERFORMED"
   }
 }
