@@ -1,3 +1,4 @@
+import {preparingLeadHealth} from '@shared/lead-health-read';
 import {readSnapshot} from '../services/read-snapshot';
 import { serverError } from "../utils/server-error";
 import type { Express } from "express";
@@ -1684,7 +1685,7 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
     // background, so only the very first computation after a restart is ever waited on.
     if (_healthCache && !HEALTH_CACHE_TEST_MODE) {
       _healthInflight!.catch((err) => console.error("[LeadOps] background health refresh failed:", (err as Error)?.message));
-      return { data: _healthCache.data, isStale: false };
+      return { data: _healthCache.data, isStale: true };
     }
 
     // Every caller — creator and all joiners — awaits here with the same error
@@ -1703,7 +1704,15 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
 
   app.get("/api/lead-ops/health", requireRole("admin", "manager"), async (_req, res) => {
     try {
-      const { data, isStale } = await getOrRefreshHealth();
+      const read=getOrRefreshHealth();let timer:ReturnType<typeof setTimeout>|undefined;
+      const outcome=await Promise.race([read.then(value=>({state:'ready' as const,value})),new Promise<{state:'preparing'}>(resolve=>{timer=setTimeout(()=>resolve({state:'preparing'}),300)})]).finally(()=>{if(timer)clearTimeout(timer)});
+      if(outcome.state==='preparing'){
+        // Keep the one shared read alive when a browser disconnects. It creates
+        // no worker, provider operation or domain record, and never fabricates counters.
+        void read.catch(error=>console.error('[LeadOps] deferred health read unavailable:',error?.code??'read_failed'));
+        return void res.status(202).set('Cache-Control','private, no-store').set('Retry-After','2').json(preparingLeadHealth());
+      }
+      const {data,isStale}=outcome.value;
       // The snapshot may be served while a refresh runs, so say when it was computed. Null means the cache was reset
       // while this request ran; the screen then reports the read time as not reported instead of inventing one.
       const asOf = _healthCache ? new Date(_healthCache.ts).toISOString() : null;
@@ -1717,7 +1726,7 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
       });
     } catch (err: any) {
       console.error("[LeadOps] health error:", err?.message);
-      res.status(500).json({ error: err?.message || "Failed to load health stats" });
+      res.status(503).json({ message: "Pipeline health is unavailable. Retry the read; no empty or zero result is assumed." });
     }
   });
 
