@@ -1,3 +1,4 @@
+import {sanitizeAuditPayload} from "../services/audit-sanitizer";
 import type {Express} from "express";
 import {sql} from "drizzle-orm";
 import {z} from "zod";
@@ -60,7 +61,7 @@ export function registerOperationsWorkflows(app:Express){
    if(!owner)throw new WorkCommandError('Choose an active staff owner.',409);
    const row=(await tx.execute(sql`UPDATE workflows SET trigger_config=coalesce(trigger_config,'{}'::jsonb)||jsonb_build_object('operationsOwnerUserId',${b.ownerUserId}::text),version=version+1 WHERE id=${id} AND version=${b.expectedVersion} RETURNING id,version`)).rows[0];
    if(!row)throw new WorkCommandError('Workflow changed. Refresh before assigning an owner.',409);
-   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,details) VALUES(${(req.user as any).id},'workflow_owner_updated','workflow',${id},${JSON.stringify({ownerUserId:b.ownerUserId,providerEffects:false})}::jsonb)`);
+   await tx.execute(sql`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,details) VALUES(${(req.user as any).id},'workflow_owner_updated','workflow',${id},${JSON.stringify(sanitizeAuditPayload({ownerUserId:b.ownerUserId,providerEffects:false}))}::jsonb)`);
    return row;
   });res.json(result);
  }catch(e){operationsFailure(res,e)}});

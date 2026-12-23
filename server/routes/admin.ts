@@ -1,3 +1,4 @@
+import {sanitizeAuditPayload} from "../services/audit-sanitizer";
 import {isUsableSenderIdentity} from "../services/sdr/sender-identity-state";
 import type { Express } from "express";
 import { claimPublicInbound } from "../services/public-inbound-intake";
@@ -770,7 +771,7 @@ export function registerAdminRoutes(app: Express) {
         const snapshot=(row:typeof before)=>Object.fromEntries(Object.keys(patch.data).map(key=>
           [key,["notes","phone","email"].includes(key) ? "[redacted]" : row[key as keyof typeof row]]));
         await tx.insert(auditLogs).values({userId:(req.user as any).id, action:"agent.update",entityType:"agent",entityId:id.data,
-          beforeState:snapshot(before),afterState:snapshot(after)});
+          beforeState:sanitizeAuditPayload(snapshot(before)),afterState:sanitizeAuditPayload(snapshot(after))});
         return after;
       });
       if(updated==="manager") return res.status(409).json({message:"Choose another active manager agent profile."});
