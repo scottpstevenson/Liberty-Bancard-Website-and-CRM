@@ -12,4 +12,6 @@ query.setQueryData(['/api/analytics/tasks'],{total:0,pending:0,inProgress:0,comp
 const html=renderToStaticMarkup(<Router ssrPath="/dashboard/reporting"><QueryClientProvider client={query}><Reporting/></QueryClientProvider></Router>);
 assert.doesNotMatch(html,/On track|Below target/,'a one-outcome sample must not receive a performance verdict');
 assert.doesNotMatch(html,/open pipeline stages/,'the card counts opportunities, not stage definitions');
-assert.match(html,/open sales opportunities/);assert.doesNotMatch(html,/href="[^"]*tab=win-loss/,'closed-deal rate must not open the unrelated competitor-entry population');query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');
+assert.match(html,/open sales opportunities/);assert.doesNotMatch(html,/href="[^"]*tab=win-loss/,'closed-deal rate must not open the unrelated competitor-entry population');const {formatBusinessDateTime}=await import('../shared/business-time');
+const beforeZone=process.env.TZ;process.env.TZ='Pacific/Honolulu';const winter=formatBusinessDateTime('2026-12-23T15:00:00Z');process.env.TZ='Asia/Tokyo';assert.equal(formatBusinessDateTime('2026-12-23T15:00:00Z'),winter);assert.match(winter,/10:00 AM EST/);if(beforeZone===undefined)delete process.env.TZ;else process.env.TZ=beforeZone;
+query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');

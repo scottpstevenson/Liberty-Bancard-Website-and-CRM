@@ -7,14 +7,14 @@ type Cell = string | number | null;
 export function operationsReportCsv(headers: string[], rows: Cell[][], report: OperationsReportData) {
   const { meta } = report;
   const provenanceHeaders = [
-    "Period days", "Period start inclusive", "Period end exclusive", "Timezone",
+    "History start", "Period days", "Period start inclusive", "Period end exclusive", "Timezone",
     "Period basis", "Scope", "As of", "Snapshot consistency", "Source capture windows",
     "Count/ratio units", "Sequence reply completeness", "Incident period start inclusive",
     "Incident period end exclusive", "Task as of", "User-entered spend estimate",
     "Currency (model assumption)", "Expense kind", "Allocation assumption", "Authoritative spend source",
   ];
   const provenance: Cell[] = [
-    report.days, meta.period.startInclusive, meta.period.endExclusive, meta.period.timezone,
+    meta.historyStart??"Not recorded",report.days, meta.period.startInclusive, meta.period.endExclusive, meta.period.timezone,
     meta.period.basis, meta.scope, meta.asOf, meta.snapshotConsistency, JSON.stringify(meta.sourceCapture),
     JSON.stringify(meta.units), meta.completeness.sequenceReplies, meta.operationalPeriods.incidentsStartInclusive,
     meta.operationalPeriods.incidentsEndExclusive, meta.operationalPeriods.tasksAsOf, report.adSpend,
