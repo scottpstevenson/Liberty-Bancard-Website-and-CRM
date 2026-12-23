@@ -1,3 +1,4 @@
+import {PageTitle} from "@/components/ui/page-header";
 import {useOperationsScopeReset} from "@/hooks/use-operations-request";
 import {useState} from "react";
 import {useCrmQuery} from "@/hooks/use-crm-query";
@@ -24,7 +25,7 @@ export default function LocalArchive(){
   const available=sections.filter(([key])=>staff||key==="work");
   const current=available.find(([key])=>key===search.get("section"))??available[0];
   return <section className="mx-auto max-w-6xl space-y-5 min-w-0">
-    <header className="space-y-2"><h1 className="text-2xl font-semibold">Archive and Trash</h1>
+    <header className="space-y-2"><PageTitle className="text-2xl font-semibold">Archive and Trash</PageTitle>
       <p className="max-w-3xl text-sm text-muted-foreground">Delete moves a record to Trash. Archive keeps it separately. Restore brings it back to Liberty without restarting outreach or changing connected systems.</p>
     </header>
     {staff&&<nav aria-label="Recovery by record type" className="flex flex-wrap gap-2">

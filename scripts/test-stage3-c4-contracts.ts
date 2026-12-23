@@ -105,7 +105,7 @@ for(const raw of ["?rfiView=bad","?rfiView=Open&rfiView=Closed"]){
   assert.equal(c4WorkspaceSelection(url.search,"rfiView",rfiViews,"all").issues.length,1);
 }
 const panels=JSON.parse(readFileSync("docs/certification/stage3-c1/panel-dispositions.json","utf8"));
-assert.equal(routes.filter((r:any)=>r.owner==="C4").length,40);
+assert.equal(routes.filter((r:any)=>r.owner==="C4").length,42);
 assert.equal(panels.filter((p:any)=>p.owner==="C4").length,70);
 for(const selector of revenueViews)
   assert.equal(selectValue(new URLSearchParams({revenueView:selector}),"revenueView",revenueViews,"dashboard").value,selector);
