@@ -649,7 +649,9 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
       'sparkline',p.sparkline,'latestDate',p.latest_date,'fetchedAt',p.fetched_at AT TIME ZONE 'UTC') END AS processing_summary
     FROM scoped d LEFT JOIN processing_facts p ON p.deal_id=d.id WHERE TRUE ${signal}),
   counts AS(SELECT count(*)::int total,coalesce((SELECT jsonb_object_agg(stage,n) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s),'{}'::jsonb) stage_distribution FROM matched),
-  page AS(SELECT d.* FROM matched d ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
+  page AS(SELECT d.* FROM matched d
+    LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee}
+    ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
   SELECT d.*,CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,
    c.employee_count contact_employee_count,c.lead_source contact_lead_source,c.vertical contact_vertical,
    counts.total AS matching_total,counts.stage_distribution,CURRENT_TIMESTAMP AS snapshot_as_of
