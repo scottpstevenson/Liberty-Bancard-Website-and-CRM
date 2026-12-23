@@ -1,6 +1,6 @@
 {
-  "application": "b704800268eee910b7ae3c9240034c2a44dae59c",
-  "boundary": "Independent81-pass adjudication: Finance journey at892251d, four native adopted-cold cases9ab3d70, paired same-release suppression and32 frozen bulk at a39305f/b01b2a0, full source statement\u2192exact Company/account/ticket atb704800. Marketing Air Chrome evidence is worker-executed and independently source/hash/state/visually reviewed; no claim it was personally re-executed. Other prior proofs retain snapshots. Final Operations joined path pending; master Archive/Restore-only requested exception and human guide signoff separately recorded.",
+  "application": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
+  "boundary": "Final84 local passes and one original-criterion scope exception. Current independent Q01\u2013Q11 and8-checkpoint Operations source browser/guarded HTTP pass with zero effects/exceptions. All other executed and reviewed artifacts retain source and fixture boundaries. Original38 requested archive/restore exception and external32 human signoff are separate; no production/build/tsc/full-shell certification is inferred.",
   "files": [
     {
       "path": "communications-current.log",
@@ -29,10 +29,6 @@
     {
       "path": "recovery/test-communications-followup.ts.log",
       "sha256": "a3390eebdba7af841f36f6fa43af62d86c6d40ede94257cd0d5def8fe5c21467"
-    },
-    {
-      "path": "rollback-current.json",
-      "sha256": "ee0a7124884051a9e5644c219d690ddf7dd6ebd8bec189598a51e2d102bf8ec3"
     },
     {
       "path": "journeys.json",
@@ -127,11 +123,23 @@
       "sha256": "23cdc048bf1cdeeaa25422b5331837401be38dd18ea61ab40c3787de879332b9"
     },
     {
+      "path": "operations-journey/evidence.json",
+      "sha256": "77d4a6bb5374474d934139e9bab90a98ae7d75b4cd3d6268b5c645a88bbc081a"
+    },
+    {
+      "path": "operations-journey/test-crm-operations-journey.ts.log",
+      "sha256": "a4d4c711fb615124c11eb151c08066aeecaf13b258c0bc8bd6fd5c2e99e43f41"
+    },
+    {
+      "path": "rollback-current.json",
+      "sha256": "ba0e731dceed4ae041dbee296abbb9c6282244ec70218b308ef63cf34c1aa525"
+    },
+    {
       "path": "acceptance-exceptions.json",
-      "sha256": "147618a564dd635ef39d15136f01c62ad86725bf11e37ee795d6a18aa34f8b21"
+      "sha256": "0403596753edf7c0abd657c580e06751d95a984716d55eb52e724f008e4e5393"
     }
   ],
-  "underlying_combined_application": "5030ecd",
+  "underlying_combined_application": "3b95d12 + c912fb1",
   "captures": [
     {
       "path": "records-browser/captures/committed-response-loss-review.jpg",
@@ -170,6 +178,40 @@
     {
       "path": "docs/crm-completion/evidence/thirteen-area-review-2026-12-23/focused-interactions.json",
       "sha256": "3e9298b0274e8cde2a2a406c9b1cdab4d66d8128ae61131a59d9cb67ded48561"
+    }
+  ],
+  "operationsCaptures": [
+    {
+      "path": "operations-journey/company-operations-recorded-account.jpg",
+      "sha256": "111d02d36252b319d212a2cad1b80fe86b1b51959633cf874cf074a943f207dd"
+    },
+    {
+      "path": "operations-journey/employee-case-linked-to-source-task.jpg",
+      "sha256": "a61f6833446a52136f96335136deebb2b56a57d981a8375aeff34d4c0ba94c41"
+    },
+    {
+      "path": "operations-journey/exact-service-case-destination.jpg",
+      "sha256": "499ca13116d09c56139232b964b187a2e83e310a4924868e5d2f661cdb082e38"
+    },
+    {
+      "path": "operations-journey/exact-underwriting-and-account.jpg",
+      "sha256": "77b2c9f2d8686745bcd1263c283fa6f4e90fa70da8ba15ff43a3e08eaa426bc3"
+    },
+    {
+      "path": "operations-journey/home-exact-task-and-source.jpg",
+      "sha256": "83d604785703b8c54e03ddc543c65ed919872b68bc6b7dd0dd37329ac8ce54fa"
+    },
+    {
+      "path": "operations-journey/recorded-service-follow-up.jpg",
+      "sha256": "289aaa00396ede70d2740b48194a7c760f5073707ffef47f1852b7bc2ae21653"
+    },
+    {
+      "path": "operations-journey/retained-case-response-loss.jpg",
+      "sha256": "104bede12467e9a3f42eeb8478f5123d041eaaa7cdade083efced7491192ce2b"
+    },
+    {
+      "path": "operations-journey/retained-original-statement.jpg",
+      "sha256": "c38da548b632446943bca76de2f1a00384c155b545c84c109ddc186a1676b3f3"
     }
   ]
 }

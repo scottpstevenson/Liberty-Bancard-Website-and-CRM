@@ -1,5 +1,5 @@
 {
-  "state": "incremental; main85 ledger awaits current combined checks",
+  "state": "Final worker deltas adjudicated; see parent final-summary.json",
   "independentlyExecuted": [
     {
       "case": "positive",
@@ -32,18 +32,20 @@
     "log": "finance-journey-current.log",
     "boundary": "Actual guarded source components, sessions and HTTP; bounded schema/minimal fixture CSS; no payout approval/payment. Synthetic account/ledger checkpoints explicit."
   },
-  "pending": {
-    "pairedSuppression": "Resolved: independent two-recipient same-release case passed after scratch recovered",
-    "bulk39": "Resolved: independently executed32 frozen bulk/handoff/unlink checks passed at a39305f",
-    "marketing": "Communications owns browser; independent confirmation pending delivered delta",
-    "operations": "Home/underwriting/account/service source browser pending owner delta",
-    "design13": "Source/assertions inspected; current independent execution waiting for scratch"
-  },
+  "pending": {},
   "effects": "No live service/provider or production changes",
   "bulk39": {
     "source": "a39305f",
     "underlyingApplication": "b01b2a0",
     "verdict": "PASS",
     "log": "bulk-review-current.log"
-  }
+  },
+  "operations": {
+    "source": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
+    "verdict": "PASS",
+    "checkpoints": 8,
+    "evidence": "operations-journey/evidence.json",
+    "independent": true
+  },
+  "all85": "84 original-criterion passes, requested38 exception separately scoped-pass; no pending verdict"
 }

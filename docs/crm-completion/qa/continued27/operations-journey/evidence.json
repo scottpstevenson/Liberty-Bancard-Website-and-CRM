@@ -1,0 +1,346 @@
+{
+  "sha": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
+  "base": "b01b2a0",
+  "scope": "Actual source components, migrated private database, persisted Passport/CSRF sessions. Minimal fixture CSS; no Vite/full shell build.",
+  "steps": [
+    {
+      "step": "home-exact-task-and-source",
+      "url": "/dashboard/tasks-appointments?tab=tasks&taskId=1",
+      "text": "Tasks\nTask filtersAll SourcesAllAny due dateAny ownerGenerate tasksNew Task\n\nSelected task #1\n\nReview original Operations statement\n Clear selection\nPending\nHigh\nDue:\nDec 24, 2026, 2:35 PM EST\nOwner:\nstage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test\n\nSynthetic accepted Operations handoff\n\nOpen Contact #1Open Deal #1\nRequest ownership review\n\nTask source: inbound request\n\nCompany: Operations Journey Company · #1\nSource relationship review queue\nOperations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\n\nRecorded IDs only · 2026-12-23T19:35:23.066Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\n\nWebsite request: 207E96BC\n\nStatement: Received · analyst assignment needed · Analyst: Needs authorized assignment\n\nRetained file: operations-original.pdf · 627 bytesAnalysis result not recorded for this statement\n\nOpen statement request 207E96BCOpen statement review for file #1\n Start task Edit task\nArchived views\nOwnership reviews\nReview unassigned ownership\n\nTool capability observation unavailable; execution is disabled.\n\nShowing 1 of 1 loaded tasks. Times use America/New York business time (EST), not your device zone.\n\n\tTitle\tAssigned To\tDue Date\tPriority\tStatus\tRelated\tActions\n\t\nReview original Operations statement\nSynthetic accepted Operations handoff\nOwner: MeDue: Dec 24, 2026, 2:35 PM ESTContact #1Deal #1\n\tMe\t\nDec 24, 2026, 2:35 PM EST\n\t\nHigh\n\t\nPending\n\t\nContact #1\nDeal #1\n\t\nStart task",
+      "at": "2026-12-23T19:35:23.336Z"
+    },
+    {
+      "step": "retained-original-statement",
+      "url": "/dashboard/statement-review?documentId=1&from=%2Fdashboard%2Ftasks-appointments%3Ftab%3Dtasks%26taskId%3D1",
+      "text": "Statement Review & Savings Proposals\n\nReview merchant statements and prepare a cost comparison from written pricing terms.\n\nStatement Review Operations\n\nTrack analyst workflow from statement receipt through merchant follow-up\n\nRefresh\nReviews (1)\nOperations Statement\nreceived\n12/23/2026\n\nBack to Work\n\nOperations Statement\n\nOperations Journey CompanyMerchant accountsService cases\n\noperations-original.pdf\n\nOpen website request 207E96BC\n\nReceived\nIn Review\nAI Analyzed\nReviewed\nComplete\nAdvance to in reviewReceived\nAI Analysis Summary\n\nsummary\n\nPrepared synthetic analyst evidence; no provider/AI execution claimed\n\nprocessor\n\nSynthetic retained analysis checkpoint\n\ndocument Id\n\n1\n\nAnalyst Notes & Savings Override\nAnalyst Notes\nSavings Estimate Override\n\nNumeric annual savings only. The analyzed statement is retained as evidence.\n\nSave Notes\nMerchant Follow-Up Draft\nGenerate Follow-Up Draft\nGenerate Proposal\nSelect Deal\nChoose a deal...\n\nUse a recent statement and a written quote. Enter 0 only for charges that are explicitly absent.\n\nWritten quote type\nChoose the pricing basis\nMonthly card volume ($)\nCurrent effective rate (%)\nAverage ticket ($), if per-transaction fees apply\nWritten quote rate or markup (%)\nPer-transaction charge ($)\nRecurring service and software charges ($/month)\nEquipment charges ($/month)\nI verified these inputs against the statement and written quote.\nSave proposal for review\nDeals with Statements\n\nNo deals with statement data yet.",
+      "at": "2026-12-23T19:35:24.121Z"
+    },
+    {
+      "step": "company-operations-recorded-account",
+      "url": "/dashboard/companies/1?facet=accounts&operationsTask=1",
+      "text": "Edit detailsEdit record\n\nLocal master: active. Archive retains all relationships and history. Restore resumes no work.\n\nOperations Journey Company\n\nAuthorized company record\n\n Back\nShare company\nOverviewActivityContactsOpportunitiesMarketingDocumentsMerchant accountsService\nOperations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\n\nRecorded IDs only · 2026-12-23T19:35:24.494Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\n\nWorkspace steward: Not recorded\n\nOnly currently authorized, explicit company/contact/opportunity relationships. Counts include all matching records; at most 25 rows per facet. Workspace steward means creator, not inferred business ownership.\n\n1 authorized records\n\nMerchant account #1payarc · assigned",
+      "at": "2026-12-23T19:35:24.547Z"
+    },
+    {
+      "step": "exact-underwriting-and-account",
+      "url": "/dashboard/underwriting?operationsTask=1&operationsCompany=1",
+      "text": "Operations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\nRecorded underwriting for opportunity #1\n\nCurrent stage: Review In Progress\n\nDecision #1 · hold · Score 40\n\nSynthetic missing-evidence hold\nHide recorded conditions\nMerchant chase\n\nNo chase has been recorded for this deal.\n\nConditions\nstatement clarification\npending\n(internal)Mark submittedWaive…History\n\nReview retained statement before further underwriting\n\nEvidence document\nNo document attached\noperations-original.pdf (statement)\nNew condition type\nWhat the merchant must provide\nAdd condition\nRecorded account\nAccount #1 · payarc · assigned\nEmployee service follow-up\n\nCase assignment uses the recorded contact owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test. Review the original task owner and deadline above before continuing.\n\nFollow-up subject\nFollow-up detail\nCreate local service case and link task\n\nRecorded IDs only · 2026-12-23T19:35:25.004Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\nUnderwriting\n\nAuto-approval engine · Risk threshold configuration · Manual overrides\n\nRefresh\nApproval decisions today\n0\nDeals needing review now\n0\nDeals on hold now\n1\nOverrides recorded today\n0\nNeeds Review1Approvals todayRules Config\n Hard Holds (1 on this page)\nOperations Statement\nHold\nScore: 40\n12/23/2026, 2:35:18 PM Deal #1\n1 reason(s)\n Return Approve\nConditions and merchant chase",
+      "at": "2026-12-23T19:35:25.241Z"
+    },
+    {
+      "step": "retained-case-response-loss",
+      "url": "/dashboard/underwriting?operationsTask=1&operationsCompany=1",
+      "text": "Operations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\nRecorded underwriting for opportunity #1\n\nCurrent stage: Review In Progress\n\nDecision #1 · hold · Score 40\n\nSynthetic missing-evidence hold\nHide recorded conditions\nMerchant chase\n\nNo chase has been recorded for this deal.\n\nConditions\nstatement clarification\npending\n(internal)Mark submittedWaive…History\n\nReview retained statement before further underwriting\n\nEvidence document\nNo document attached\noperations-original.pdf (statement)\nNew condition type\nWhat the merchant must provide\nAdd condition\nRecorded account\nAccount #1 · payarc · assigned\nEmployee service follow-up\n\nCase assignment uses the recorded contact owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test. Review the original task owner and deadline above before continuing.\n\nFollow-up subject\nFollow-up detail\nCreate local service case and link taskRetry captured case request\n\nRecorded IDs only · 2026-12-23T19:35:25.004Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\n\nUnexpected end of JSON input\n\nUnderwriting\n\nAuto-approval engine · Risk threshold configuration · Manual overrides\n\nRefresh\nApproval decisions today\n0\nDeals needing review now\n0\nDeals on hold now\n1\nOverrides recorded today\n0\nNeeds Review1Approvals todayRules Config\n Hard Holds (1 on this page)\nOperations Statement\nHold\nScore: 40\n12/23/2026, 2:35:18 PM Deal #1\n1 reason(s)\n Return Approve\nConditions and merchant chase",
+      "at": "2026-12-23T19:35:25.495Z"
+    },
+    {
+      "step": "employee-case-linked-to-source-task",
+      "url": "/dashboard/underwriting?operationsTask=1&operationsCompany=1",
+      "text": "Operations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\nRecorded underwriting for opportunity #1\n\nCurrent stage: Review In Progress\n\nDecision #1 · hold · Score 40\n\nSynthetic missing-evidence hold\nHide recorded conditions\nMerchant chase\n\nNo chase has been recorded for this deal.\n\nConditions\nstatement clarification\npending\n(internal)Mark submittedWaive…History\n\nReview retained statement before further underwriting\n\nEvidence document\nNo document attached\noperations-original.pdf (statement)\nNew condition type\nWhat the merchant must provide\nAdd condition\nRecorded account\nAccount #1 · payarc · assigned\nEmployee service follow-up\n\nCase #1 · Operations follow-up: Review original Operations statement · Owner stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Native SLA 2026-12-23T23:35:25.436Z\n\nNext action: Needs triage\n\nOpen linked service case\nMerchant milestone Next action / escalate\n\nRecorded IDs only · 2026-12-23T19:35:25.700Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\nUnderwriting\n\nAuto-approval engine · Risk threshold configuration · Manual overrides\n\nRefresh\nApproval decisions today\n0\nDeals needing review now\n0\nDeals on hold now\n1\nOverrides recorded today\n0\nNeeds Review1Approvals todayRules Config\n Hard Holds (1 on this page)\nOperations Statement\nHold\nScore: 40\n12/23/2026, 2:35:18 PM Deal #1\n1 reason(s)\n Return Approve\nConditions and merchant chase",
+      "at": "2026-12-23T19:35:25.773Z"
+    },
+    {
+      "step": "recorded-service-follow-up",
+      "url": "/dashboard/underwriting?operationsTask=1&operationsCompany=1",
+      "text": "Operations handoff · Task #1\n\nTask owner: stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Due: 2026-12-24T19:35:18.134Z\n\nCompany Operations · Operations Journey CompanyUnderwriting · Opportunity #1\nRecorded underwriting for opportunity #1\n\nCurrent stage: Review In Progress\n\nDecision #1 · hold · Score 40\n\nSynthetic missing-evidence hold\nHide recorded conditions\nMerchant chase\n\nNo chase has been recorded for this deal.\n\nConditions\nstatement clarification\npending\n(internal)Mark submittedWaive…History\n\nReview retained statement before further underwriting\n\nEvidence document\nNo document attached\noperations-original.pdf (statement)\nNew condition type\nWhat the merchant must provide\nAdd condition\nRecorded account\nAccount #1 · payarc · assigned\nEmployee service follow-up\n\nCase #1 · Operations follow-up: Review original Operations statement · Owner stage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test · Native SLA 2026-12-23T23:35:25.436Z\n\nNext action: Confirm original statement and retained owner/deadline\n\nOpen linked service case\nMerchant milestone Next action / escalate\n\nRecorded IDs only · 2026-12-23T19:35:26.160Z · Each destination checks its own authority. This view sends no provider request.\n\nRefresh recorded handoff\nUnderwriting\n\nAuto-approval engine · Risk threshold configuration · Manual overrides\n\nRefresh\nApproval decisions today\n0\nDeals needing review now\n0\nDeals on hold now\n1\nOverrides recorded today\n0\nNeeds Review1Approvals todayRules Config\n Hard Holds (1 on this page)\nOperations Statement\nHold\nScore: 40\n12/23/2026, 2:35:18 PM Deal #1\n1 reason(s)\n Return Approve\nConditions and merchant chase",
+      "at": "2026-12-23T19:35:26.331Z"
+    },
+    {
+      "step": "exact-service-case-destination",
+      "url": "/dashboard/support-hub?tab=tickets&id=1",
+      "text": "Support Tickets (1)\n Export current pageNew Ticket\nAll statusesAssigned to me\nPreviousPage 1 · 1 matching ticket · Sort applies to all matchesNext\nArchived viewsSave Filter\nService queue \nAll tickets\nUrgent\nSLA breached\nUnassigned\nWaiting on merchant\n\tID\tSubject\tCategory\tPriority\tStatus\tSLA Deadline\tComments\tAssigned To\tCreated\n\t#1\nOperations Statement\n\tOperations follow-up: Review original Operations statement\nCompany · Last merchant reply Not recorded\n\nNext action: Confirm original statement and retained owner/deadline\n\nMerchant milestone Next action / escalate\n\tOther\t\nNormal\n\tNew Ticket\t\n12/23/2026, 11:35:25 PM8h 59m left\n\t—\tstage3b-4d8d886f-0754-465f-bc7a-e178757348d3-manager@example.test\t12/23/2026\nTicket #1\nOperations Statement\nSubject\nOperations follow-up: Review original Operations statement\nDescription\nContinue the recorded handoff for task #1.\nCategory\nOther\nPriority\nNormal\nAI Classify & Suggest Response\nStatus\nNew Ticket\nAssigned To\nCancelSave Changes\nConversation\n0\nLoading conversation...\nQuick Replies\nExternal reply\nSend Reply\nClose",
+      "at": "2026-12-23T19:35:26.573Z"
+    }
+  ],
+  "http": [],
+  "fixture": {
+    "companyId": 1,
+    "contactId": 1,
+    "dealId": 1,
+    "taskId": 1,
+    "documentId": 1,
+    "reviewId": 1,
+    "requestId": "207e96bc-f274-4996-9527-e46e7de3e763",
+    "accountId": 1,
+    "decisionId": 1,
+    "ticketId": 1
+  },
+  "guards": {
+    "actualSession": true,
+    "sourceHashMatches": true,
+    "roleDenials": true,
+    "companyMismatch404": true,
+    "privateTaskAndTicket404": true,
+    "ownerAndDeadlineUnchanged": true,
+    "oneTicketAfterCommittedResponseLoss": true,
+    "staleNextAction409": true,
+    "providerCalls": 0,
+    "providerReceipts": 0
+  },
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/home/attention",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/home/priorities/summary",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/records/tasks/1/relationships",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/1/evidence",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/deals",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/deals/1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/statement-reviews/1/request",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context?companyId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 501
+    },
+    {
+      "url": "/api/operations/tasks/1/context?companyId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/stats",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/queue?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/approved-today?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/rules",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 404
+    },
+    {
+      "url": "/api/underwriting/deals/1/conditions?includeSuperseded=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/deals/1/conditions/chase",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/underwriting/deals/1/conditions/documents",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tickets",
+      "method": "POST",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 201
+    },
+    {
+      "url": "/api/tickets",
+      "method": "POST",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tasks/1",
+      "method": "PUT",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context?companyId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tickets/1/next-action",
+      "method": "PUT",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context?companyId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tasks/1/context?companyId=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/records/views?entityType=ticket&archived=false",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/tickets/queue?state=all&sla=all&view=all&owner=any&q=&status=&sorts=%5B%5D&page=1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts?limit=500",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 501
+    },
+    {
+      "url": "/api/tickets/1",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    },
+    {
+      "url": "/api/tickets/1/comments",
+      "method": "GET",
+      "documentId": "9D70CFF6C92A9B3728A36EAB6455D7D6",
+      "status": 200
+    }
+  ],
+  "exceptions": [],
+  "checkpoints": [
+    "Synthetic received website request/upload",
+    "Prepared synthetic analyst evidence, no AI execution",
+    "Recorded local underwriting hold and assigned MID, no provider progression"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "application": "4c3f8900cfa3e2f19e64ca4dd65db441f5e47475",
+  "underlyingCombined": "3b95d12 + c912fb1",
+  "allCriteria": 85,
+  "localPass": 84,
+  "originalCriterionPartial": 1,
+  "pending": 0,
+  "requestedScopeException": [
+    "LB-UX-38"
+  ],
+  "scopedImplementationPassIncludingException": 85,
+  "humanSignoffExternal": [
+    "LB-UX-32"
+  ],
+  "acScenarios": {
+    "pass": 17,
+    "partial": 0,
+    "pending": 0
+  },
+  "original27AccountedFor": 27,
+  "liveEffects": 0,
+  "productionRolloutApproval": false,
+  "finalCoordinatorBuildMatrixTypecheck": "Owned separately by coordinator, not counted as this independent run"
+}
