@@ -49,5 +49,5 @@ export async function readReportRun(actor:WorkActor,id:string){
  const allowed=new Set(current.sourceRecordIds);
  if(!report.sourceRecordIds.every(id=>allowed.has(id)))throw unavailable();
  return {id,requestId:String(snapshot.request_id),scheduledFor:new Date(snapshot.scheduled_for as string).toISOString(),delivery:"in_app",report,
-  summary:{opening:report.opening,entered:report.entered.length,exited:report.exited.length,closing:report.closing,recordIds:report.closingIds,asOf:report.asOf}};
+  summary:{opening:report.opening,entered:report.entered.length,exited:report.exited.length,closing:report.closing,recordIds:report.closingIds,asOf:report.asOf,coverageStart:report.coverageStart}};
 }
