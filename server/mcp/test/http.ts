@@ -40,17 +40,19 @@ async function connect(role:string,lose?:{armed:boolean}){
 const call=(client:Client,name:string,args:Record<string,unknown>)=>client.callTool({name,arguments:args});
 try{
  const legacy=await connect('admin');
- assert.deepEqual((await legacy.client.listTools()).tools.map(t=>t.name),['companies_search','company_members','company_context','inbox_work_edit'],'existing opt-in inbox command remains available before company grants are configured');
+ assert.deepEqual((await legacy.client.listTools()).tools.map(t=>t.name),['companies_search','company_members','company_context'],'a global write flag cannot authorize inbox work without a grant');
  const legacyHeaders={origin:process.env.APP_URL!,accept:'application/json, text/event-stream','mcp-protocol-version':'2025-06-18'};
  const legacyBody={jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'crm-independent-qa',version:'1.0.0'}}};
  const legacyInit=await h.request('admin','POST','/api/liberty/mcp',legacyBody,true,legacyHeaders);
  assert.equal(legacyInit.status,200);assert.equal(legacyInit.body.result.protocolVersion,'2025-06-18');
  const legacyList=await h.request('admin','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:2,method:'tools/list'},true,{...legacyHeaders,'mcp-session-id':legacyInit.headers.get('mcp-session-id')!});
- assert.equal(legacyList.status,200);assert.deepEqual(legacyList.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','company_context','inbox_work_edit']);
+ assert.equal(legacyList.status,200);assert.deepEqual(legacyList.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','company_context']);
  for(const role of ['merchant','partner'])assert.equal((await h.request(role,'POST','/api/liberty/mcp',legacyBody,true,legacyHeaders)).status,403);
 
  const company=await one("INSERT INTO companies(legal_name,record_class,created_by_user_id,edit_version) VALUES('MCP Fixture Company','production',$1,7) RETURNING id",[h.userId('agent')]);
  const otherCompany=await one("INSERT INTO companies(legal_name,record_class,created_by_user_id) VALUES('MCP Fixture Excluded','production',$1) RETURNING id",[h.userId('agent')]);
+ assert.equal(receipt(await call(legacy.client,'companies_search',{q:'MCP Fixture'})).total,0);
+ for(const name of ['company_context','company_members'])assert.equal((await call(legacy.client,name,{companyId:company.id})).isError,true);
  const grants:any={
   [h.userId('agent')]:{companyIds:[company.id],fields:['dba'],write:true},
   [h.userId('manager')]:{companyIds:[company.id],fields:['dba'],write:false},

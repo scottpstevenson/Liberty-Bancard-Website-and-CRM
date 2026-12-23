@@ -270,6 +270,10 @@ try{
   await one("insert into contact_companies(contact_id,company_id) values($1,$2)",[contact.id,company.id]);
   const findCompany=async(role:string)=>(await read(role,"/api/search?q="+encodeURIComponent(h.prefix))).body.results.some((item:any)=>item.type==="company"&&item.id===company.id);
   const sessions=new Map<string,string>();
+  process.env.LIBERTY_MCP_COMPANY_SCOPES=JSON.stringify({
+    [h.userId("admin")]:{companyIds:[company.id],fields:[]},
+    [h.userId("agent")]:{companyIds:[company.id],fields:[]}
+  });
   let rpcId=0;
   const mcp=(role:string,method:string,params:unknown,origin=new URL(process.env.APP_URL!).origin)=>h.request(role,"POST","/api/liberty/mcp",
     {jsonrpc:"2.0",id:++rpcId,method,params},true,{Origin:origin,"MCP-Protocol-Version":"2025-06-18",Accept:"application/json, text/event-stream",...(sessions.has(role)?{"mcp-session-id":sessions.get(role)!}:{})});

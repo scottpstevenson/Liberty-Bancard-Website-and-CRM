@@ -84,8 +84,8 @@ try{
     const sessionId=initialized.headers.get('mcp-session-id');assert.ok(sessionId);
     const r=await h.request('admin','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:2,method:'tools/list'},true,{...headers,'mcp-session-id':sessionId});
     assert.equal(r.status,200,JSON.stringify(r.body));
-    assert.deepEqual(r.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','company_context','inbox_work_edit']);
-    return 'SDK-negotiated per-user session exposes three read tools and the existing opt-in inbox edit. Company writes require separate record/field grants; full UI/MCP acceptance is tested separately.';
+    assert.deepEqual(r.body.result.tools.map((t:any)=>t.name),['companies_search','company_members','company_context']);
+    return 'SDK-negotiated per-user session exposes only read tools with no unscoped inbox edit. Company writes require separate record/field grants; full UI/MCP acceptance is tested separately.';
   });
   await check('Q07-company-stale-edit',async()=>{
     const company=await h.request('admin','POST','/api/companies',{legalName:'Independent Original',notes:'Original note'});

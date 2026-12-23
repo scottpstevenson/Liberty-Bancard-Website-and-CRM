@@ -36,7 +36,9 @@ Deployment/`APP_URL` is the existing application's tenant boundary. This adapter
 
 The only allowed company edit fields are `dba`, `website` and `notes`, using the CRM's shared company field schema. Legal identity, ownership, account role, record class, pipeline/stage, consent and provider controls are not tools or editable inputs. A grant narrows current CRM authorization; it never grants access to an otherwise hidden company. Scoped IDs filter the existing company reader in SQL **before** its count, ordering and pagination.
 
-A configured scope map denies company data to omitted users. Malformed maps fail closed. With no scope map, existing actor-scoped company search/member reads remain compatible, but no company edit/proposal tools are registered. The pre-existing opt-in `inbox_work_edit` remains available under its original flag and domain service; configuring a scope map additionally requires `inboxWork:true` for that user. Optional legacy account-version inputs retain their prior behavior. Scope and write-switch changes are checked again when applying a proposal.
+Without an explicit grant, searches return no companies and context, membership and inbox changes are denied, even with the global write flag enabled. A missing user grants nothing. Invalid configurations deny access.
+
+Before enabling the adapter, approve the deployment boundary, named users, permitted record IDs and fields, expiry and revocation process, audit retention, and an operator for incident response. Review read access first. Any local write needs separate approval for the exact field or inbox operation. Keep both global flags off pending approval.
 
 ## Connected tools and edit lifecycle
 
