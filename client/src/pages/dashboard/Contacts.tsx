@@ -1,3 +1,4 @@
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { savedContactKeys } from "@shared/liberty-saved-view";
@@ -618,11 +619,6 @@ export default function Contacts() {
       void queryClient.invalidateQueries({queryKey:[key]});
     }
   };
-  const bulkArchive=async(ids:number[])=>{
-    const response=await apiRequest("POST","/api/contacts/bulk-archive",lifecyclePayload("bulk-archive",ids));
-    const result=await response.json();refreshContactWork();return result;
-  };
-
   const archiveContactMutation = useMutation({
     mutationFn: async (id: number) => {
       if(!await archiveReview.review({kind:"contact",ids:[id],action:"archive"}))return null;
@@ -1032,29 +1028,6 @@ export default function Contacts() {
                 <DropdownMenuItem disabled data-testid="bulk-linkedin-enrich">
                   Enrich from LinkedIn (retired — CRO-03 provider transport disabled)
                 </DropdownMenuItem>
-                {/* #507 — Bulk archive selected contacts */}
-                {isManagerOrAdmin && (
-                  <DropdownMenuItem
-                    disabled={bulkUpdating}
-                    data-testid="bulk-archive"
-                    onClick={async () => {
-                      if(!await archiveReview.review({kind:"contact",ids:Array.from(selectedIds),action:"archive"}))return;
-                      setBulkUpdating(true);
-                      try {
-                        await bulkArchive(Array.from(selectedIds));
-                        queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-                        toast({ title: "Contacts archived", description: `${selectedIds.size} contacts archived` });
-                        setSelectedIds(new Set());
-                      } catch (err: any) {
-                        toast({ title: "Archive failed", description: err.message, variant: "destructive" });
-                      } finally {
-                        setBulkUpdating(false);
-                      }
-                    }}
-                  >
-                    Archive selected
-                  </DropdownMenuItem>
-                )}
                 {/* #516 — Bulk re-score (admin/manager only) */}
                 {isManagerOrAdmin && (
                   <DropdownMenuItem
@@ -1411,31 +1384,8 @@ export default function Contacts() {
           <Button size="sm" onClick={() => openBulkDialog("sms")} data-testid="button-bulk-sms">
             <MessageSquare className="w-4 h-4 mr-1" /> Bulk SMS
           </Button>
-          {isManagerOrAdmin && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
-              disabled={bulkUpdating}
-              onClick={async () => {
-                if(!await archiveReview.review({kind:"contact",ids:Array.from(selectedIds),action:"archive"}))return;
-                setBulkUpdating(true);
-                try {
-                  await bulkArchive(Array.from(selectedIds));
-                  queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-                  toast({ title: "Contacts archived", description: `${selectedContacts.length} contacts archived` });
-                  setSelectedIds(new Set());
-                } catch (err: any) {
-                  toast({ title: "Archive failed", description: err.message, variant: "destructive" });
-                } finally {
-                  setBulkUpdating(false);
-                }
-              }}
-              data-testid="button-bulk-archive"
-            >
-              <Archive className="w-4 h-4 mr-1" /> Archive
-            </Button>
-          )}
+          {isManagerOrAdmin && <RecoveryActions kind="contact" ids={Array.from(selectedIds)}
+            onChanged={n=>{setSelectedIds(new Set());refreshContactWork();toast({title:"Updated "+n+" contacts locally"});}}/>}
           <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">
             Clear
           </Button>

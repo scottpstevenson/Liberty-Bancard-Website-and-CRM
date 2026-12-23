@@ -1,3 +1,4 @@
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import {ShareRecord} from "@/components/crm/Collaboration";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
@@ -2925,15 +2926,17 @@ function PipelineWorkspace() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              <DropdownMenuItem
+              {!isManagerOrAdmin && <DropdownMenuItem
                 data-testid="button-bulk-archive"
                 onClick={() => {bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
               >
                 <Archive className="w-4 h-4 mr-2" />
                 Archive Selected
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
+          {isManagerOrAdmin && <RecoveryActions kind="deal" ids={Array.from(selectedDealIds)}
+            onChanged={n=>{setSelectedDealIds(new Set());toast({title:"Updated "+n+" deals locally"});}}/>}
           <Button
             variant="ghost"
             size="sm"
