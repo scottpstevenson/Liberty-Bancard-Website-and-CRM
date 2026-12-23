@@ -1446,7 +1446,7 @@ function ContactDetailRecord() {
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
-  const detailAuthorized = Boolean(data?.contact && !error);
+  const detailAuthorized = Boolean(data?.contact && !data.contact.archivedAt && !error);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
   const retentionStates=useRecoveryStates("contact",[contactId],isManagerOrAdmin&&!!data?.contact?.archivedAt);
   const coreKey = RetainedContactCore.key(protectedScope(user), contactId);
@@ -1772,6 +1772,19 @@ function ContactDetailRecord() {
   }
 
   const { contact } = data;
+  if(contact.archivedAt){
+    const label=[contact.firstName,contact.lastName].filter(Boolean).join(" ").trim()||contact.companyName||"Contact";
+    return <section className="crm-page space-y-4" data-testid="retained-contact-summary">
+      <Button variant="ghost" onClick={()=>setLocation("/dashboard/contacts")}>Back to Contacts</Button>
+      <PageTitle>{label}</PageTitle>
+      <div className="rounded-lg border bg-card p-5 space-y-3">
+        <h2 className="font-semibold">{retentionLabel(retentionStates[contactId])}</h2>
+        <p>This contact is read-only. Restore it to edit details, manage company links or start new work.</p>
+        {isManagerOrAdmin&&<RecoveryActions record kind="contact" ids={[contactId]} operations={["restore"]} onChanged={()=>void refetch()}/>}
+      </div>
+    </section>;
+  }
+
   const dealsLoaded = data.loaded?.deals ?? Array.isArray(data.deals);
   const ticketsLoaded = data.loaded?.tickets ?? Array.isArray(data.tickets);
   const tasksLoaded = data.loaded?.tasks ?? Array.isArray(data.tasks);

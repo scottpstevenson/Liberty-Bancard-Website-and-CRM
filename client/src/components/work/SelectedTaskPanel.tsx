@@ -164,7 +164,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
             ? `Task #${selection.id} is missing or outside your access.`
             : `Task #${selection.id} could not be loaded.`}
         </p>
-        <p className="mt-1 text-muted-foreground">No other task is shown in its place.</p>
+        <p className="mt-1 text-muted-foreground">{unavailable?<>This task may have been deleted or reassigned. <Link className="underline" href="/dashboard/trash?section=work">Check your Trash</Link></>:"Try loading this task again."}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {!unavailable && <Button size="sm" variant="outline" className="min-h-11 lg:min-h-0" onClick={() => selection.refetch()} data-testid="button-retry-selected-task">Retry</Button>}
           {clear}
