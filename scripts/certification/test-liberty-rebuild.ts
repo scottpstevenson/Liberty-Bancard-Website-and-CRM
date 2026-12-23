@@ -326,6 +326,32 @@ try{
   assert.equal((await read("agent","/api/sms-inbox/unread-count")).status,403);
   const search=await read("admin","/api/companies/search?limit=25");
   assert.equal(search.status,200);
+  const health=await read("admin","/api/communications/health");
+  assert.equal(health.status,200,JSON.stringify(health.body));assert.equal(health.body.providerEffects,0);
+  assert.equal((await read("manager","/api/communications/health")).status,403);
+  const financePath="/api/finance-review?period=2026-11";
+  assert.equal((await read("agent",financePath)).status,403);
+  const fin=await read("admin",financePath);
+  assert.equal(fin.status,200,JSON.stringify(fin.body));
+  const capture=(await one("select started_at from crm_movement_coverage")).started_at;
+  const movementPath="/api/department-reports/movement?"+new URLSearchParams({from:new Date(capture.getTime()+1).toISOString(),to:new Date().toISOString()});
+  for(const role of ["admin","manager","agent"]){
+    const report=await read(role,movementPath);
+    assert.equal(report.status,200,JSON.stringify(report.body));assert.equal(report.body.reconciles,true);
+  }
+  console.log("PASS scoped movement reconciliation, finance permissions and zero-effect health");
+  const sender=await one("insert into contacts(first_name,last_name,email,phone,company_name,assigned_to,record_class) values('Morgan','Reed','morgan@cedar.example.test','2025550188','Cedar Market',$1,'production') returning id",[h.email("agent")]);
+  const letter=await one("insert into audit_logs(action,entity_type,entity_id,details) values('inbound_email_received','contact',$1,$2) returning id",[sender.id,JSON.stringify({subject:"Terminal delivery window",body:"Can we schedule the installation for Thursday morning?"})]);
+  const inboxPath="/api/inbox/items?channel=all&filter=all&limit=60";
+  const includesLetter=(x:any)=>x.body.items.some((item:any)=>item.id==="audit:local::email:"+letter.id);
+  for(const role of ["admin","manager","agent","other"]){
+    const feed=await read(role,inboxPath);
+    assert.equal(feed.status,200,JSON.stringify(feed.body));
+    assert.equal(includesLetter(feed),role!=="other",role+" inbox visibility");
+  }
+  await one("update contacts set assigned_to=null where id=$1",[sender.id]);
+  assert.equal(includesLetter(await read("agent",inboxPath)),false);
+  console.log("PASS inbox visibility for staff, rep owner, second rep and revocation");
   if(process.argv.includes("--browser")){
     await one("update companies set legal_name='Harbor View Studio',website='harbor.example.test' where id=$1",[company.id]);
     await one("update contacts set first_name='Lee',last_name='Morgan',email='lee@harbor.example.test' where id=$1",[contact.id]);
@@ -372,6 +398,7 @@ try{
             console.log("WALK",area.name,text.slice(0,75).replaceAll("\n"," "));
             assert.ok(!/Something went wrong|Unexpected Application Error/.test(text),area.name);
             assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),area.name+" overflow");
+            if(area.name==="Inbox")await b.waitFor(/Terminal delivery window/);
             await b.screenshot("area-"+area.name);
           }
           for (const [name,label] of Object.entries({Sales:"Pending tasks",Marketing:"Outreach blocked",Operations:"Overdue tickets",Finance:"monthly gross profit",Executive:"Estimated volume"})){
@@ -447,7 +474,7 @@ try{
               if(confirm)await b.waitFor(/restored\./);
               assert.equal((await one("select archived_at is null as active from deals where id=$1",[recovery.id])).active,confirm);
             }
-            await one("delete from deals where id=$1",[recovery.id]);
+            assert.ok(Number((await one("select count(*) as n from crm_deal_movements where deal_id=$1",[recovery.id])).n)>=2,"Keep creation and restore history in the disposable database");
             console.log("PASS browser cancellation and local restore");
           }
           await b.navigate("/dashboard/contacts-leads?tab=companies");
