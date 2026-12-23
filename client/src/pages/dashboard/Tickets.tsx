@@ -1,11 +1,12 @@
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {serviceQueueFilterHref,type ServiceQueueFilterKey} from "@shared/service-queue-state";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {ServiceBulkReview} from "@/components/crm/ServiceBulkReview";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {ServiceTicketActions} from "@/components/crm/ServiceTicketActions";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import {useTicketCreateCommand} from "@/hooks/use-rfi-command";
 import { useLocation, useSearch } from "wouter";
@@ -363,10 +364,8 @@ export default function Tickets() {
 
   const [editStatus, setEditStatus] = useState("");
   const [editAssignedTo, setEditAssignedTo] = useState("");
-  function setServiceParam(key:string,value:string){
-   const url=new URL(window.location.href);url.searchParams.delete('service_page');
-   if(!value||value==='all'||value==='any')url.searchParams.delete(key);else url.searchParams.set(key,value);
-   const target=url.pathname+url.search+url.hash;
+  function setServiceParam(key:ServiceQueueFilterKey,value:string){
+   const target=serviceQueueFilterHref(window.location.href,key,value);
    if(target!==window.location.pathname+window.location.search+window.location.hash)window.history.pushState(window.history.state,'',target);
    window.dispatchEvent(new Event('liberty:urlparamchange'));
   }
@@ -378,7 +377,6 @@ export default function Tickets() {
   // #575 — Assigned to me filter
   const [ownerView]=useUrlParam("service_owner","any",v=>["any","mine","unassigned"].includes(v)?v:undefined);
   const assignedToMe=ownerView==="mine",unassignedOnly=ownerView==="unassigned";
-  const setAssignedToMe=(v:boolean)=>setOwnerView(v?"mine":"any"),setUnassignedOnly=(v:boolean)=>setOwnerView(v?"unassigned":"any");
   // Unassigned-management queue: tickets with no recorded owner. A view only; nothing is assigned by showing it.
   const [serviceView]=useUrlParam("service_view","all",v=>["all","urgent","waiting","breached","unassigned"].includes(v)?v:undefined);
   // Registered cohort selector from Reports (`ticketState`, `ticketSla`), derived from the URL on every render so reload and
@@ -576,7 +574,7 @@ export default function Tickets() {
       </div>}
       <PageHeader
       title={ticketCreation.uncertain.includes("create")?"Support Tickets · Intent unconfirmed":
-        `Support Tickets${tickets ? ` (${tickets.length} loaded)` : ""}`}
+        `Support Tickets${ticketsResult ? ` (${ticketsResult.total})` : ""}`}
         testId="text-tickets-title"
         actions={
           <>
@@ -732,13 +730,13 @@ export default function Tickets() {
 
       <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
        <Button size="sm" variant="outline" disabled={effectivePage<=1} onClick={()=>setPageParam(effectivePage-1)}>Previous</Button>
-       <span aria-live="polite">Page {effectivePage} · {ticketsResult?.total??"…"} matching tickets · Saved order covers the complete population</span>
+       <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total===1?"ticket":"tickets"}` : isError ? "Count unavailable" : "Loading…"} · Sort applies to all matches</span>
        <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPageParam(ticketsResult.next)}>Next</Button>
       </nav>
       {cohortActive && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="ticket-cohort-banner">
           <span data-testid="text-ticket-cohort">
-            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} tickets are loaded on this page. All loaded tickets match the selected filters.` : "Loading ticket totals…"}
+            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} shown on this page.` : "Loading ticket totals…"}
           </span>
           <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => navigateCohort(buildTicketCohortHref({ state: "all" }))} data-testid="button-clear-ticket-cohort">Show all tickets</Button>
         </div>
@@ -747,7 +745,7 @@ export default function Tickets() {
         kind="ticket" summary={unassignedSummary} active={unassignedOnly} canClaim={canClaim}
         overdueLabel="past their SLA deadline"
         onShowUnassigned={()=>setOwnerView("unassigned")}
-        onShowAll={() => setUnassignedOnly(false)}
+        onShowAll={()=>setOwnerView("any")}
       />
 
       <SavedFilterBar

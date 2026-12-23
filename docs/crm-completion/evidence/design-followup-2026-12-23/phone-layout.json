@@ -1,0 +1,44 @@
+{
+  "check": "phone-layout",
+  "evidence": [
+    {
+      "phoneWidth": 430,
+      "drawerHeight": 900,
+      "readableNonoverlappingTabs": true,
+      "offscreenFacetReachable": true,
+      "nativeTabsContained": 12,
+      "escapeFocusReturned": true,
+      "agentPhoneWidth": 430,
+      "agentFooterCancelReachable": true,
+      "agentFocusReturned": true,
+      "guidesVisuallySettled": 5
+    }
+  ],
+  "externalCalls": 0,
+  "exceptions": [],
+  "delayedResponseObservations": [],
+  "requestCounts": {
+    "GET /api/auth/user 200": 4,
+    "GET /api/admin/ghl-health 200": 3,
+    "GET /api/companies/2 200": 1,
+    "GET /api/merchant-applications/pending-count 501": 3,
+    "GET /api/notifications/count 200": 3,
+    "GET /api/live-chat/sessions 501": 3,
+    "GET /api/tasks/overdue-count 200": 3,
+    "GET /api/outreach-queue/count 501": 3,
+    "GET /api/records/companies/2/facets 200": 1,
+    "GET /api/companies/2/work 200": 1,
+    "GET /api/companies/2/contacts 200": 1,
+    "GET /api/ma-events 501": 2,
+    "GET /api/companies/1 200": 1,
+    "GET /api/records/companies/1/facets 200": 1,
+    "GET /api/companies/1/work 200": 1,
+    "GET /api/companies/1/contacts 200": 1,
+    "GET /api/agents 200": 1,
+    "GET /api/agent-quotas 200": 1,
+    "GET /api/deals 200": 1,
+    "GET /api/agents/readiness 200": 1,
+    "GET /api/agents/rep-metrics 200": 1
+  },
+  "scope": "Synthetic private HTTP/DB/Redis and owned Chromium; sessions and credentials excluded"
+}

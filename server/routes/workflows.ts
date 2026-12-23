@@ -274,6 +274,7 @@ export function registerWorkflowsRoutes(app: Express) {
       const result = await executeWorkflowActions(wf.id, actions, {
         entityType: entity.data.entityType,
         entityId: entity.data.entityId,
+        data:{workflowTriggerEvidence:{event:"manual",definitionVersion:wf.version,observedAt:new Date().toISOString()}},
       });
       if (result.status === "blocked") return res.status(409).json({ message: "Workflow changed or its run is unavailable; no run was started", result });
       res.json({ success: true, runId: result.runId, status: result.status, steps: result.log });
