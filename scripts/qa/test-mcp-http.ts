@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import express from 'express';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
-import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {LATEST_PROTOCOL_VERSION,SUPPORTED_PROTOCOL_VERSIONS} from '@modelcontextprotocol/sdk/types.js';
+import {Client,StreamableHTTPClientTransport,LATEST_PROTOCOL_VERSION,SUPPORTED_PROTOCOL_VERSIONS} from '../../server/mcp/test/sdk-client';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
@@ -151,7 +149,9 @@ try{
  const hijack=await h.request('other','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:91,method:'ping'},true,{origin:process.env.APP_URL!,'mcp-session-id':writer.transport.sessionId!,'mcp-protocol-version':negotiated});assert.equal(hijack.status,404);
  const crossOrigin=await h.request('agent','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:92,method:'ping'},true,{origin:'https://other.example.test','mcp-session-id':writer.transport.sessionId!,'mcp-protocol-version':negotiated});assert.equal(crossOrigin.status,403);
  const unsupported=await h.request('agent','POST','/api/liberty/mcp',{jsonrpc:'2.0',id:93,method:'ping'},true,{origin:process.env.APP_URL!,accept:'application/json, text/event-stream','mcp-session-id':writer.transport.sessionId!,'mcp-protocol-version':'2099-01-01'});assert.equal(unsupported.status,400);
- await h.pool.query('UPDATE companies SET created_by_user_id=$1 WHERE id=$2',[h.userId('other'),company.id]);
+ await assert.rejects(h.pool.query('UPDATE companies SET created_by_user_id=$1 WHERE id=$2',[h.userId('other'),company.id]),/COMPANY_CREATOR_IS_IMMUTABLE/);
+ await h.pool.query('UPDATE companies SET steward_user_id=$1 WHERE id=$2',[h.userId('other'),company.id]);
+ assert.equal((await one('SELECT created_by_user_id FROM companies WHERE id=$1',[company.id])).created_by_user_id,h.userId('agent'),'ownership revocation preserves creator attribution');
  assert.equal((await call(writer.client,'company_edit',{proposalId:second.proposalId,commandId})).isError,true,'receipt replay cannot bypass revoked object access');
  await h.pool.query("UPDATE users SET account_version=account_version+1 WHERE id=$1",[h.userId('agent')]);
  await assert.rejects(()=>writer.client.listTools(),'revoked account session cannot list or invoke capabilities');

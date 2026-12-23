@@ -8,6 +8,9 @@ import pg from 'pg';
 import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from './local-rehearsal-core';
 import {launchSfp2060DisposableRedis} from './sfp2060-disposable-redis';
 const requested=process.env.PR17_QA_OUTPUT;
+const testCase=process.argv.find(value=>value.startsWith('--case='))?.slice(7)??'reporting';
+const script=({reporting:'scripts/test-pr17-reporting-runtime.ts',mcp:'scripts/qa/test-mcp-http.ts',timeline:'scripts/qa/test-timeline-work.ts'} as Record<string,string>)[testCase];
+if(!script)throw Error('Unknown focused PR17 QA case');
 if(!requested||!path.isAbsolute(requested)||!path.relative(process.cwd(),requested).startsWith('..'))throw Error('Set PR17_QA_OUTPUT to a task-owned directory outside the repository');
 const output=path.resolve(requested);mkdirSync(output,{recursive:true});
 const cluster=await launchLocalPostgres16();
@@ -29,5 +32,5 @@ try{
  const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  if(await run('scripts/migrate.ts',env))throw Error('PRIVATE_MIGRATION_FAILED');
- process.exitCode=await run('scripts/test-pr17-reporting-runtime.ts',env);
+ process.exitCode=await run(script,env);
 }finally{await admin.end();await redis?.stop();await cluster.stop();}
