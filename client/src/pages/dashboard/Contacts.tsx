@@ -525,6 +525,7 @@ export default function Contacts() {
   const notContactedIn30Only = peopleParams.get("notContactedIn30") === "true";
   const setNotContactedIn30Only = (v: boolean) => updatePeopleParam("notContactedIn30", v ? "true" : "");
 
+  const [rowDensity,setRowDensity]=useState<"standard"|"comfortable">("standard");
   const savedContactLayout=useSavedViewLayout("contact");
   const savedOrder=savedContactLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
   const { data: contactsResult, isLoading, isError, refetch } = useContacts({
@@ -1823,11 +1824,15 @@ export default function Contacts() {
                     ? `All ${selectedIds.size} on this page selected`
                     : selectedIds.size > 0
                     ? `${selectedIds.size} selected`
-                    : "Select all"}
+                    : "Select page"}
                 </span>
+                <button type="button" className="ml-auto min-h-11 px-2 text-xs font-medium text-foreground hover:underline focus-visible:ring-2 hidden md:block"
+                  aria-pressed={rowDensity==="comfortable"} onClick={()=>setRowDensity(value=>value==="standard"?"comfortable":"standard")}>
+                  Comfortable rows
+                </button>
               </div>
               <SavedContactsTable
-                caption="Contacts in the current view" pinIdentity density="standard" className="crm-contact-record-table"
+                caption="Contacts in the current view" pinIdentity density={rowDensity} className="crm-contact-record-table"
                 containerResponsive
                rows={sortedContacts ?? []}
               columns={[

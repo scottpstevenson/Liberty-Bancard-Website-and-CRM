@@ -887,3 +887,18 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Keep contact details readable without breaking email addresses into individual letters. */
+.crm-contact-record-table .crm-data-table [data-column=selection] { min-width: 64px; width: 64px; }
+.crm-contact-record-table .crm-data-table [data-column=name] { min-width: 216px; max-width: 320px; }
+.crm-contact-record-table .crm-data-table [data-column=company] { min-width: 156px; }
+.crm-contact-record-table .crm-data-table [data-column=email] { min-width: 228px; }
+.crm-contact-record-table .crm-data-table [data-column=phone] { min-width: 150px; }
+.crm-contact-record-table .crm-data-table :is([data-column=last-updated],[data-column=last-contacted],[data-column=assigned-rep]) { min-width: 136px; }
+.crm-contact-record-table .crm-data-table thead [data-column=actions] { z-index: 3; }
+@media (min-width: 1024px) {
+  .crm-contact-record-table .crm-data-table [data-column=name] {
+    position: sticky; left: 64px; z-index: 1; background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border));
+  }
+  .crm-contact-record-table .crm-data-table thead [data-column=name] { z-index: 3; }
+}

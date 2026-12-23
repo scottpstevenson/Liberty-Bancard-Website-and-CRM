@@ -532,11 +532,11 @@ try{
               await b.screenshot("create-"+kind);
             }
             assert.deepEqual(failures,[]);
-            const companyList="/dashboard/contacts-leads?tab=companies&companyQuery="+encodeURIComponent(h.prefix);
+            const companyList="/dashboard/contacts-leads?tab=companies&companyQuery="+encodeURIComponent("Harbor View");
             const companyLink='main a[href="/dashboard/companies/'+company.id+'"]';
             await b.navigate(companyList);
             await b.waitFor(/Search legal name/);
-            await b.waitFor(new RegExp(h.prefix+" Workspace"));
+            await b.waitFor(/Harbor View Studio/);
             await b.click(companyLink);
             await b.waitFor(/Related work/);
             await b.click(".crm-related-work > summary");
@@ -570,9 +570,9 @@ try{
 
             await b.click('[data-testid="btn-back-company"]');
             await b.waitFor(/Search legal name/);
-            await b.waitFor(new RegExp(h.prefix+" Workspace"));
-            assert.equal(await b.evaluate('document.getElementById("company-directory-search").value'),h.prefix);
-            assert.equal(await b.evaluate('new URLSearchParams(location.search).get("companyQuery")'),h.prefix);
+            await b.waitFor(/Harbor View Studio/);
+            assert.equal(await b.evaluate('document.getElementById("company-directory-search").value'),"Harbor View");
+            assert.equal(await b.evaluate('new URLSearchParams(location.search).get("companyQuery")'),"Harbor View");
             await b.click(companyLink);
             await b.waitFor(/Related work/);
             assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
