@@ -1,3 +1,4 @@
+import {readMasterArchive} from '../services/records-master-retention';
 import {readTaskRelationships,readTaskSourceReviewQueue} from '../services/records-task-context';
 import {localChangePlan,previewLocalRecordChange,commitLocalRecordChange} from '../services/records-local-change';
 import {migrationPlan,previewCompanyMigration,applyCompanyMigration,rollbackCompanyMigration,readCompanyHierarchy,changeCompanyHierarchy,hierarchyChange} from '../services/records-company-migration';
@@ -46,9 +47,10 @@ export function registerRecordsWorkspaceRoutes(app:Express){
  app.get('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>readOpportunityHandoff(actor(r),id(r.params.id))));
  app.post('/api/records/opportunities/:id/handoff',isDashboardUser,wrap(r=>reviewMerchantHandoff(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),expectedVersion:z.number().int().nonnegative(),locationBusinessId:localId,agentDisposition:z.enum(['assigned','house_account','not_applicable']),evidenceRef:z.string().regex(/^(application|account):[1-9]\d*$/),commandId:z.string().uuid()}).strict().parse(r.body))));
  app.post('/api/records/opportunities/:id/type',isDashboardUser,wrap(r=>classifyOpportunity(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),type:z.enum(['merchant','partner_recruitment']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
+ app.get('/api/records/master-retention',isDashboardUser,wrap(r=>{const b=z.object({kind:z.enum(['company','location']),q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);return readMasterArchive(actor(r),b.kind,b.q,b.after);}));
  app.get('/api/records/companies',isDashboardUser,wrap(r=>{
-  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);
-  return readCompanyDirectory(actor(r),q.q,q.after);
+  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0),state:z.enum(['active','archived','all']).default('active')}).parse(r.query);
+  return readCompanyDirectory(actor(r),q.q,q.after,q.state);
  }));
  app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>{const b=migrationPlan.extend(intentActor).parse(r.body);return previewCompanyMigration(bound(r,b),b);}));
  app.post('/api/records/company-migration/apply',isDashboardUser,wrap(r=>{const b=migrationPlan.extend({...intentActor,fingerprint:z.string().length(64),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).parse(r.body);return applyCompanyMigration(bound(r,b),b);}));

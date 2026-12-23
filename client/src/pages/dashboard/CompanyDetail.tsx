@@ -1,3 +1,4 @@
+import {RecordChangeActions} from '@/components/crm/RecordChangeActions';
 import {companyReturn} from "@/lib/company-return";
 import {CompanyIdentityRelationships} from "@/components/crm/CompanyIdentityRelationships";
 import {CompanyRecordEditor} from "@/components/crm/CompanyRecordEditor";
@@ -139,7 +140,7 @@ function CompanyWorkspace() {
     note: "",
   });
 
-  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company>({
+  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company & {localState?:string}>({
     queryKey: [`/api/companies/${companyId}`],
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/companies/${companyId}`, { credentials: "include", signal });
@@ -250,6 +251,8 @@ function CompanyWorkspace() {
     <CrmPage className="space-y-4 crm-domain-design crm-company-record">
       <RecordHeader>
       <CompanyRecordEditor company={company}/>
+      {canManageMa&&<RecordChangeActions kind="company" ids={[company.id]}/>}
+      <p className="text-sm text-muted-foreground">Local master: {company.localState??'active'}. Archive retains all relationships and history. Restore resumes no work.</p>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
         <Button variant="ghost" size="sm" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company">
