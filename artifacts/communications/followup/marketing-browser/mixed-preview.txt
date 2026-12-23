@@ -1,0 +1,42 @@
+Automotive campaign workspace
+Revision a09a922f
+Close workspace
+Overview
+Audience
+Content
+Sequence
+Messages
+Results
+Results
+Future revisions & durable content review
+Future campaign #2 · sequence #2
+
+AC17 qualified local campaign journey · Synthetic payment comparison
+
+Content: Matches saved revision · Review: Not current
+
+Exact frozen audience: Not reviewed · Requires review
+
+Content approval is stored against the immutable pair and audience snapshot. It grants no launch permission.
+
+Refresh this revision’s audience
+
+1 eligible at preview · 1 excluded
+
+Approve this content and setup only; retain the release hold
+Record content approval
+
+Future audience: Not adopted
+
+Adoption selects the reviewed identities for this immutable revision and keeps them held. Existing journeys retain their package. Preparation rechecks policy. Exact release uses the existing authority and does not lift sending gates.
+
+Confirm the selected exact audience and the action below
+Adopt exact audience, held
+Show this revision’s messages & results
+
+Configured state: campaign draft, sequence paused. Historical membership does not imply current eligibility.
+
+Publication sends zero messages. Review and release each future revision through its exact-recipient controls above. Open that revision’s messages & results to inspect its own receipts.
+
+Previous
+Next: Complete
