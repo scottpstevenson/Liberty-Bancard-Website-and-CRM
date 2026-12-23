@@ -7,7 +7,10 @@ function tokens(source:string):string[]{
   if(/\s/.test(c)||c==='`'){i++;continue;}
   if(rest.startsWith('--')){const end=source.indexOf('\n',i+2);i=end<0?source.length:end;continue;}
   if(rest.startsWith('/*')){let depth=1;i+=2;while(i<source.length&&depth){if(source.startsWith('/*',i)){depth++;i+=2;}else if(source.startsWith('*/',i)){depth--;i+=2;}else i++;}continue;}
-  if(c==="'"){i++;while(i<source.length){if(source[i++]==="'"){if(source[i]==="'"){i++;continue;}break;}}out.push('?');continue;}
+  if(c==="'"){
+   const escapes=i>0&&/[eE]/.test(source[i-1])&&(i<2||!/[\w$]/.test(source[i-2]));
+   i++;while(i<source.length){if(escapes&&source[i]==='\\'){i+=2;continue;}if(source[i++]==="'"){if(source[i]==="'"){i++;continue;}break;}}out.push('?');continue;
+  }
   if(c==='"'){let word='';i++;while(i<source.length){if(source[i]==='"'){i++;if(source[i]==='"'){word+='"';i++;continue;}break;}word+=source[i++];}out.push('"'+word.toLowerCase());continue;}
   const dollar=/^\$(?:[A-Za-z_]\w*)?\$/.exec(rest);
   if(dollar){const end=source.indexOf(dollar[0],i+dollar[0].length);i=end<0?source.length:end+dollar[0].length;out.push('?');continue;}

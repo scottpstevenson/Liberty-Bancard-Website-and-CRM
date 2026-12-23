@@ -7,6 +7,7 @@ assert.deepEqual(columns(`UPDATE contacts SET notes='where business_id=1', busin
 assert.deepEqual(columns(`-- UPDATE contacts SET business_id=1\nSELECT 'UPDATE contacts SET business_id=1'`),[]);
 assert.deepEqual(columns('UPDATE "contacts" AS c SET "business_id"=1 WHERE c.id=2'),['business_id']);
 assert.deepEqual(columns('UPDATE contacts SET "where"=1,business_id=2'),['business_id','where']);
+assert.deepEqual(columns("UPDATE contacts SET notes=E'it\\'s where', business_id=2"),['business_id','notes']);
 assert.deepEqual(columns('UPDATE public.contacts c SET c.business_id=1, c.record_class=\'test\' RETURNING id'),['business_id','record_class']);
 assert.deepEqual(columns('UPDATE contacts SET notes=(SELECT notes FROM contacts WHERE business_id=2), business_id=3 WHERE id=1'),['business_id','notes']);
 assert.deepEqual(columns('UPDATE contacts SET (business_id,record_class)=(1,\'test\') WHERE id=2'),['business_id','record_class']);
