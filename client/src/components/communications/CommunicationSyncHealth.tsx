@@ -1,3 +1,4 @@
+import {SalesMetadataRecovery} from './SalesMetadataRecovery';
 import {NativeMailboxRecovery} from './NativeMailboxRecovery';
 import {CommunicationReviewActions} from "./CommunicationReviewActions";
 import { useState } from 'react';
@@ -34,7 +35,8 @@ function AccountRepairs({account}:{account:Account}){
       return (await apiRequest('POST','/api/communications/recovery',{...payload,commandId:id})).json();
     },onSuccess:async()=>{await Promise.all([queryClient.invalidateQueries({queryKey:key}),query.refetch(),projections.refetch()]);},
   });
-  return <div className="space-y-3 border-t pt-3">{account.source==='gmail'&&<NativeMailboxRecovery accountId={account.accountId}/>}<CommunicationReviewActions source={account.source} accountId={account.accountId} version={account.version}/>
+  return <div className="space-y-3 border-t pt-3">{account.source==='sales'&&<SalesMetadataRecovery accountId={account.accountId} version={account.version}/>}
+    {account.source==='gmail'&&<NativeMailboxRecovery accountId={account.accountId}/>}<CommunicationReviewActions source={account.source} accountId={account.accountId} version={account.version}/>
     <label className="block text-sm">Reason for local recovery<Input className="mt-1 min-h-11" value={reason} onChange={e=>setReason(e.target.value)} maxLength={500}/></label>
     <Button variant="outline" className="min-h-11" disabled={reason.trim().length<3||command.isPending} onClick={()=>command.mutate({operation:account.state==='paused'?'resume_local_projection':'pause'})}>
       {account.state==='paused'?'Resume local projections':'Pause local projections'}
