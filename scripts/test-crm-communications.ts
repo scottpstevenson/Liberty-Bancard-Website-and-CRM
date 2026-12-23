@@ -1,5 +1,6 @@
 /** Disposable Unix-socket PostgreSQL only. No inherited DATABASE_URL or
  * provider adapter is used. Stop and remove only the cluster created here. */
+import {launchLocalPostgres16,buildLocalRehearsalEnvironment} from './local-rehearsal-core';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -10,13 +11,16 @@ import pg from 'pg';
 import {CommunicationRecoveryStore} from '../server/services/communications/recovery-store';
 import {nativeMessageKey,nativeThreadKey,identityCandidates,mayReadMessage,healthState,messagePopulation,workflowRuntime,upkeepDecision,type MessageObservation,type SourceHealth} from '../server/services/communications/contracts';
 import {decodeQueuePage,mergeQueuePages,queueReadState} from '../client/src/lib/communication-queue';
+const isolatedEnv={...buildLocalRehearsalEnvironment(),BACKGROUND_JOB_PROFILE:'off',APP_URL:'http://127.0.0.1:1',SESSION_SECRET:'synthetic-local-crm-check'};
+for(const key of Object.keys(process.env))if(!(key in isolatedEnv))delete process.env[key];Object.assign(process.env,isolatedEnv);
 const dir=mkdtempSync(join(tmpdir(),'crm-comms-'));
-let pool:pg.Pool|undefined,started=false,checks=0;
+let pool:pg.Pool|undefined,cluster:Awaited<ReturnType<typeof launchLocalPostgres16>>|undefined,checks=0;
 const check=(description:string,fn:()=>void)=>{fn();checks++;console.log(`PASS ${description}`);};
 const event:MessageObservation={source:'gmail',accountId:'synthetic@example.invalid',providerEventId:'history-1',providerMessageId:'message-1',nativeThreadId:'thread-1',occurredAt:'2026-12-22T12:00:00Z',direction:'inbound',kind:'message',participants:['test@example.invalid'],rfcMessageId:'<one@example.invalid>'};
 const health:SourceHealth={source:'gmail',accountId:event.accountId,direction:'read',permissions:['gmail.readonly'],state:'active',cursorPresent:true,cursorExpiresAt:null,lastReadAt:event.occurredAt,lastWriteAt:null,lastError:null,pending:0,failed:0,deadLetters:0,excluded:0,repairs:0,version:1};
 let providerCalls=0;
-globalThis.fetch=async()=>{providerCalls++;throw new Error('PROVIDERS_FORBIDDEN_IN_THIS_TEST');};
+const nativeFetch=globalThis.fetch;let allowedOrigin:string|null=null;
+globalThis.fetch=(async(input:any,init:any)=>{if(allowedOrigin&&String(input).startsWith(allowedOrigin+'/'))return nativeFetch(input,init);providerCalls++;throw new Error('PROVIDERS_FORBIDDEN_IN_THIS_TEST');}) as typeof fetch;
 try{
  check('Native keys preserve provider, mailbox and thread identity',()=>{
   assert.notEqual(nativeMessageKey(event),nativeMessageKey({...event,accountId:'other@example.invalid'}));
@@ -86,9 +90,8 @@ try{
   assert.equal(conversationFilterParams(selected).get('source'),'ghl_sms');assert.equal(conversationFilterParams(selected).get('filter'),'needs_reply');
   assert.equal(decodeConversationFilter('{bad'),undefined);assert.equal(decodeConversationFilter('{"owner":"team"}'),undefined);
  });
- execFileSync('initdb',['-D',join(dir,'db'),'-A','trust','--no-locale','-E','UTF8'],{stdio:'ignore'});
- execFileSync('pg_ctl',['-D',join(dir,'db'),'-l',join(dir,'postgres.log'),'-o',`-k ${dir} -h '' -F`,'-w','start'],{stdio:'ignore'});started=true;
- pool=new pg.Pool({host:dir,user:process.env.USER,database:'postgres',max:4});
+ cluster=await launchLocalPostgres16();
+ pool=new pg.Pool({host:cluster.socket.realpath,port:cluster.port,user:process.env.USER,database:'postgres',max:4});
  await pool.query(`CREATE TABLE users(id text PRIMARY KEY,email text,agent_id text,role text,auth_epoch integer,account_version integer,account_state text);
   CREATE TABLE communication_events(id serial PRIMARY KEY,contact_id integer,direction text,channel text,status text);
   CREATE TABLE contacts(id serial PRIMARY KEY,last_contacted_at timestamp,last_contact_channel text,updated_at timestamp DEFAULT now(),archived_at timestamp,record_class text DEFAULT 'production',email_opt_out boolean DEFAULT true);
@@ -209,7 +212,7 @@ try{
  await pool.query(readFileSync(new URL('../migrations/0421_campaign_future_revisions.sql',import.meta.url),'utf8'));
  await pool.query(readFileSync(new URL('../migrations/0424_future_revision_review.sql',import.meta.url),'utf8'));
  await pool.query(readFileSync(new URL('../migrations/0427_reviewed_exact_audience.sql',import.meta.url),'utf8'));
- process.env.DATABASE_URL=`postgresql:///postgres?host=${encodeURIComponent(dir)}&user=${encodeURIComponent(process.env.USER??'matt')}`;
+ process.env.DATABASE_URL=`postgresql:///postgres?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}&user=${encodeURIComponent(process.env.USER??'matt')}`;
  const runtime=await import('../server/db');
  try{
   const {computeLivePackageContentHash}=await import('../server/services/cro03/sfp-campaign-packages');
@@ -264,7 +267,8 @@ try{
   const facts=await readSequenceFacts(pool,[1]);
   assert.equal(facts.get(1).historicalEnrollments,1);assert.equal(facts.get(1).acceptedAttempts,2);assert.equal(facts.get(1).eligibleNow,0);assert.equal(facts.get(1).heldNow,1);
   checks++;console.log('PASS sequence accepted-attempt census covers real email transports without inferring eligibility');
-  await pool.query(`CREATE TABLE workflows(id serial PRIMARY KEY,enabled boolean,retired_at timestamp);
+  await pool.query(`CREATE TABLE workflows(id serial PRIMARY KEY,enabled boolean,retired_at timestamp,actions jsonb,trigger_config jsonb);
+    CREATE TABLE system_settings(key text PRIMARY KEY,value jsonb);
     CREATE TABLE workflow_runs(id serial PRIMARY KEY,workflow_id integer,created_at timestamp,completed_at timestamp,status text,log jsonb);
     INSERT INTO workflows(enabled) VALUES(true),(true),(true);
     INSERT INTO workflow_runs(workflow_id,created_at,completed_at,status,log) VALUES
@@ -371,7 +375,6 @@ try{
     CREATE TABLE outbound_messages(id serial PRIMARY KEY,contact_id integer,to_email text,personalized_subject text,subject text,status text,
       sent_at timestamp,created_at timestamp,opened_at timestamp,bounced_at timestamp,replied_at timestamp,channel text,campaign_id integer,step_id integer,ghl_message_id text,metadata jsonb);
     CREATE TABLE sfp_seed_sent_emails(id serial PRIMARY KEY,recipient text,sender text,subject text,sent_at timestamptz,step integer,smtp_receipt jsonb,occurrence_id uuid);
-    CREATE TABLE system_settings(key text PRIMARY KEY,value jsonb);
     CREATE TABLE email_engagement_signals(source text,message_id integer,signal text,observed_at timestamptz,UNIQUE(source,message_id,signal));
     UPDATE outbound_send_log SET contact_id=1,to_address='recipient@example.invalid',from_address='sender@example.invalid',subject='Synthetic',status='sent',idempotency_key='fixture:'||id;
     UPDATE outbound_send_log SET status='bounced',failed_at='2026-12-23' WHERE id=1;
@@ -396,6 +399,30 @@ try{
   const deniedReport=await runtime.db.execute(sql`SELECT ${sentEmailSummary} FROM (${manager}) receipt ${dated} AND receipt.owner='other-manager'`);
   assert.equal(deniedReport.rows[0].attempts,0);
   checks++;console.log('PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership');
+  await pool.query(`INSERT INTO communication_events(contact_id,direction,channel,status,automation_stop_reason,metadata,created_at)
+   VALUES(1,'inbound','email','received','sfp_sales_reply','{"sfp":{"sendId":"2","salesMessageId":"123:1"}}','2026-12-23 01:00:00')`);
+  const {default:express}=await import('express'),{registerSentEmailRoutes}=await import('../server/routes/sent-email');
+  const app=express();app.use((req,res,next)=>{const role=String(req.headers['x-test-role']??'admin');req.user={id:role==='manager'?'manager-one':'admin',role,email:role+'@example.invalid'} as any;(req as any).isAuthenticated=()=>true;next()});registerSentEmailRoutes(app);
+  const listener=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>listener.once('listening',resolve));allowedOrigin=`http://127.0.0.1:${(listener.address() as any).port}`;
+  try{
+   const params=new URLSearchParams({from:'2026-12-22T00:00:00Z',until:'2026-12-23T00:00:00Z',sequenceId:'1',totals:'true'});
+   const response=async(mode:string,role='admin')=>fetch(allowedOrigin+'/api/inbox/sent-email?'+new URLSearchParams({...Object.fromEntries(params),mode}),{headers:{'X-Test-Role':role}});
+   const card=await(await response('summary')).json(),source=await(await response('list')).json(),work=await(await response('work')).json();
+   const direct=(await pool.query(`SELECT count(*)::int attempts,count(DISTINCT lower(to_address))::int recipients,count(*) FILTER(WHERE status='bounced')::int bounced FROM outbound_send_log WHERE id IN (1,2)`)).rows[0];
+   assert.equal(direct.attempts,2);assert.equal(direct.recipients,1);assert.equal(direct.bounced,1);
+   for(const report of [card,source,work]){assert.equal(report.population.attempts,direct.attempts);assert.equal(report.population.recipients,direct.recipients);assert.equal(report.population.bounced,direct.bounced);assert.equal(report.population.replied_attempts,1);assert.equal(report.population.replied_recipients,1);assert.equal(report.contract.timezone,'UTC');assert.equal(report.contract.filters.sequenceId,'1');assert.equal(report.contract.sampleSize,2)}
+   assert.deepEqual(source.items.map((r:any)=>`sequence:${r.id}`).sort(),['sequence:1','sequence:2']);
+   assert.deepEqual(work.work.map((r:any)=>r.attemptKey).sort(),['sequence:1','sequence:2']);
+   assert.equal(work.work.find((w:any)=>w.attemptKey==='sequence:2').state,'reply_observed');assert.ok(work.work.find((w:any)=>w.attemptKey==='sequence:2').replyWorkRef.includes('salesMessage=123%3A1'));
+   const exported=await response('export');assert.equal(exported.status,200);assert.ok(exported.headers.get('content-type')?.includes('text/csv'));
+   const csv=await exported.text(),csvRows=csv.split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m=>m[1].replaceAll('""','"')));
+   assert.deepEqual(csvRows.filter(r=>r[0]==='attempt').map(r=>r[1]).sort(),['sequence:1','sequence:2']);
+   for(const name of ['attempts','recipients','bounced','replied_attempts','replied_recipients'])assert.equal(Number(csvRows.find(r=>r[0]==='population'&&r[1]===name)?.[2]),card.population[name]);
+   assert.equal((await response('work','agent')).status,403);assert.equal((await(await response('work','manager')).json()).population.attempts,2);
+   assert.ok(card.contract.drilldown.includes('sequenceId=1'));assert.ok(card.contract.drilldown.includes('mode=work'));
+   checks++;console.log('PASS AC09 actual HTTP source/card/receipt-work/full CSV export: two attempts, one recipient, late bounce/reply, same exact scoped IDs and staff denial');
+  }finally{allowedOrigin=null;await new Promise<void>((resolve,reject)=>listener.close(e=>e?reject(e):resolve()));}
+
 
 
   const readinessTx=await pool.connect();
@@ -477,6 +504,6 @@ try{
  console.log(`${checks} focused communication checks passed`);
 }finally{
  await pool?.end();
- if(started)execFileSync('pg_ctl',['-D',join(dir,'db'),'-m','fast','-w','stop'],{stdio:'ignore'});
+ await cluster?.stop();
  rmSync(dir,{recursive:true,force:true});
 }

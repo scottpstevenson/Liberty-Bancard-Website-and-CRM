@@ -334,10 +334,10 @@ export default function Overview() {
   }>({ queryKey: ["/api/kpi/pipeline-stats"] });
 
   const { data: comparative } = useQuery<{
-    newDeals: { current: number; previous: number; change: number };
-    newContacts: { current: number; previous: number; change: number };
-    closedWon: { current: number; previous: number; change: number };
-    tickets: { current: number; previous: number; change: number };
+    newDeals: { current: number; previous: number; change: number|null;available:boolean };
+    newContacts: { current: number; previous: number; change: number|null;available:boolean };
+    closedWon: { current: number; previous: number; change: number|null;available:boolean };
+    tickets: { current: number; previous: number; change: number|null;available:boolean };
   }>({ queryKey: ["/api/kpi/comparative"], refetchInterval: 60000 });
 
   const { data: leadSources } = useQuery<{ sources: LeadSource[] }>({
@@ -753,15 +753,15 @@ export default function Overview() {
                   <CardContent>
                     <div className="text-2xl font-bold">{item.data.current}</div>
                     <div className="flex items-center gap-1 text-xs flex-wrap">
-                      {item.data.change >= 0 ? (
+                      {item.data.change==null ? null : item.data.change >= 0 ? (
                         <ArrowUpRight className="w-3 h-3 text-green-600" />
                       ) : (
                         <ArrowDownRight className="w-3 h-3 text-red-600" />
                       )}
-                      <span className={item.data.change >= 0 ? "text-green-600" : "text-red-600"}>
-                        {item.data.change > 0 ? "+" : ""}{item.data.change}%
+                      <span className={item.data.change==null?"text-muted-foreground":item.data.change >= 0 ? "text-green-600" : "text-red-600"}>
+                        {item.data.change==null?"Unavailable (no prior sample)":`${item.data.change>0?"+":""}${item.data.change}%`}
                       </span>
-                      <span className="text-muted-foreground">vs last month ({item.data.previous})</span>
+                      <span className="text-muted-foreground">vs equal elapsed UTC time last month ({item.data.previous})</span>
                     </div>
                   </CardContent>
                 </Card>

@@ -100,7 +100,7 @@ export const sentEmailSummary=sql`count(*)::int AS attempts,count(DISTINCT lower
 /** Dated report totals and a drill/export page share one PostgreSQL snapshot. */
 export function sentEmailPageWithTotals(population:ReturnType<typeof sql>,filters:ReturnType<typeof sql>,before:ReturnType<typeof sql>,limit:number){
  return sql`WITH filtered AS MATERIALIZED(SELECT * FROM (${population}) receipt ${filters})
-  SELECT (SELECT row_to_json(t) FROM (SELECT ${sentEmailSummary} FROM filtered) t) AS population,
+  SELECT statement_timestamp() AS "asOf",(SELECT row_to_json(t) FROM (SELECT ${sentEmailSummary} FROM filtered) t) AS population,
    (SELECT coalesce(json_agg(page),'[]'::json) FROM (SELECT * FROM filtered receipt WHERE TRUE ${before}
      ORDER BY receipt.sort_time DESC,receipt.source DESC,receipt.id DESC LIMIT ${limit}) page) AS items`;
 }

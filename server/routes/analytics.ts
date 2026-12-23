@@ -1,3 +1,4 @@
+import {comparableMonthWindows,percentageChange} from "@shared/metric-contract";
 import {easternDate,easternDayStart} from "../../shared/conversion-funnel";
 import {registerConversionFunnelRoutes} from "./conversion-funnel";
 import { storedAmountNumericRawSql } from "../utils/amount-sql";
@@ -302,12 +303,11 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   app.get("/api/kpi/comparative", isDashboardUser, async (req, res) => {
     try {
       const now = new Date();
-      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      const windows=comparableMonthWindows(now);
+      const thisMonthStart=new Date(windows.currentFrom),lastMonthStart=new Date(windows.previousFrom);
 
       const actor=req.user as any;
-      const dealDates:unknown[]=[thisMonthStart,lastMonthStart,now];
+      const dealDates:unknown[]=[thisMonthStart,lastMonthStart,new Date(windows.currentUntil),new Date(windows.previousUntil)];
       const contactDates:unknown[]=[...dealDates];
       const dealWhere=dealReadPredicate(actor,{},dealDates);
       const contactWhere=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},contactDates);
@@ -317,7 +317,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
           FROM deals d
-          WHERE ${dealWhere} AND created_at >= $2 AND created_at <= $3
+          WHERE ${dealWhere} AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4))
           GROUP BY period
         `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
@@ -325,16 +325,16 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
           FROM contacts c
-          WHERE ${contactWhere} AND created_at >= $2 AND created_at <= $3
+          WHERE ${contactWhere} AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4))
           GROUP BY period
         `, contactDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
-            CASE WHEN updated_at >= $1 THEN 'current' ELSE 'previous' END AS period,
+            CASE WHEN closed_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
           FROM deals d
           WHERE ${dealWhere} AND stage = 'Closed Won'
-            AND updated_at >= $2 AND updated_at <= $3
+            AND ((closed_at >= $1 AND closed_at < $3) OR (closed_at >= $2 AND closed_at < $4))
           GROUP BY period
         `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
@@ -342,7 +342,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
           FROM tickets t
-          WHERE created_at >= $2 AND created_at <= $3 AND
+          WHERE ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4)) AND
           (EXISTS (SELECT 1 FROM contacts c WHERE c.id=t.contact_id AND ${contactWhere})
            OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
           GROUP BY period
@@ -358,21 +358,17 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         return { current, previous };
       };
 
-      const calcChange = (current: number, previous: number) => {
-        if (previous === 0) return current > 0 ? 100 : 0;
-        return Math.round(((current - previous) / previous) * 100);
-      };
-
       const deals = tally(dealsRows.rows);
       const contacts = tally(contactsRows.rows);
       const won = tally(wonRows.rows);
       const tickets = tally(ticketsRows.rows);
 
       res.json({
-        newDeals: { ...deals, change: calcChange(deals.current, deals.previous) },
-        newContacts: { ...contacts, change: calcChange(contacts.current, contacts.previous) },
-        closedWon: { ...won, change: calcChange(won.current, won.previous) },
-        tickets: { ...tickets, change: calcChange(tickets.current, tickets.previous) },
+        windows,eventDates:{newDeals:"deals.created_at",newContacts:"contacts.created_at",closedWon:"deals.closed_at",tickets:"tickets.created_at"},source:["deals","contacts","tickets"],scope:"Current canonical production ownership; each period uses equal elapsed UTC time",
+        newDeals: percentageChange(deals.current, deals.previous),
+        newContacts: percentageChange(contacts.current, contacts.previous),
+        closedWon: percentageChange(won.current, won.previous),
+        tickets: percentageChange(tickets.current, tickets.previous),
       });
     } catch (err: any) {
       serverError(res, err);
