@@ -18,7 +18,7 @@ export type Movement={id:number;dealId:number;recordedAt:string;eventKind:string
  * Corrections and late owner edits are recorded-time movements, never invented historical events. */
 export function rebuildMovementReport(events:Movement[],query:DepartmentReportQuery){
  const matches=(s:MovementState|null)=>!!s&&s.recordClass==="production"&&!s.archived&&
-  (!query.stage||s.stage===query.stage)&&(!query.pipeline||s.pipeline===query.pipeline)&&(!query.owner||s.owner===query.owner);
+  (!query.stage||s.stage===query.stage)&&(!query.pipeline||s.pipeline===query.pipeline)&&(!query.owner||s.owner?.trim().toLowerCase()===query.owner.trim().toLowerCase());
  const opening=new Set<number>(),closing=new Set<number>();
  const movements:Array<{eventId:number;dealId:number;at:string;direction:"in"|"out";from:MovementState|null;to:MovementState}>=[];
  const state=new Map<number,MovementState>();

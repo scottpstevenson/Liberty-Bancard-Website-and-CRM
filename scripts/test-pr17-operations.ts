@@ -60,5 +60,22 @@ try{
   const operation=(await sql('SELECT * FROM intake_operations WHERE task_id=$1',[task.id]))[0];assert.equal(operation.ready,false);
   const exact=await h.request('admin','GET','/api/tasks/'+task.id);assert.equal(exact.status,200,JSON.stringify(exact.body));assert.equal((await h.request('manager','GET','/api/tasks/'+task.id)).status,200);assert.equal((await h.request('agent','GET','/api/tasks/'+task.id)).status,404);assert.ok(!(await h.request('admin','GET','/api/tasks')).body.some((r:any)=>r.id===task.id));
  }
+ if(selected==='27'){
+  await sql(`WITH inserted AS(INSERT INTO tasks(title,assigned_to,deleted_at) SELECT 'Retained local work '||i,$1,now() FROM generate_series(1,61)i RETURNING id) INSERT INTO crm_work_trash(object_kind,object_id,trashed_by,reason) SELECT 'task',id,$2,'Synthetic retained work' FROM inserted`,[h.email('manager'),h.userId('manager')]);
+  let queryCount=0;const original=h.pool.query.bind(h.pool);(h.pool as any).query=(...a:any[])=>{queryCount++;return(original as any)(...a)};
+  const first=await h.request('manager','GET','/api/work-trash?limit=20');assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.items.length,20);assert.ok(first.body.next);assert.ok(queryCount<15,'Trash paging must batch database reads, not issue per-row transactions/queries');const firstPageQueries=queryCount;
+  const ids=new Set(first.body.items.map((r:any)=>r.id));let next=first.body.next;
+  while(next){const page=await h.request('manager','GET','/api/work-trash?limit=20&after='+encodeURIComponent(next));assert.equal(page.status,200);for(const r of page.body.items){assert.ok(!ids.has(r.id));ids.add(r.id)}next=page.body.next;}assert.equal(ids.size,61);
+  assert.equal((await h.request('agent','GET','/api/work-trash?limit=20')).body.items.length,0);
+  const coverage=(await h.request('manager','GET','/api/department-reports/coverage')).body.coverageStart;
+  const d=(await sql(`INSERT INTO deals(name,owner,stage,pipeline,record_class) VALUES('Long synthetic history',$1,'New Lead','sales','production') RETURNING id`,[h.email('manager')]))[0];
+  await sql(`DO $$ BEGIN FOR i IN 1..10050 LOOP UPDATE deals SET stage=CASE WHEN stage='New Lead' THEN 'Review In Progress' ELSE 'New Lead' END WHERE id=${Number(d.id)}; END LOOP; END $$`);
+  const opening=new Date().toISOString();await sql(`UPDATE deals SET stage='Closed Won' WHERE id=$1`,[d.id]);
+  let maxRows=0,observed=false;const wrapped=new WeakSet();
+  h.pool.on('acquire',(client:any)=>{if(wrapped.has(client))return;wrapped.add(client);const query=client.query.bind(client);client.query=(...a:any[])=>{const text=typeof a[0]==='string'?a[0]:a[0]?.text;const result=query(...a);if(text?.includes('crm_deal_movements')&&text?.includes('SELECT m.id')&&result?.then)return result.then((r:any)=>{observed=true;maxRows=Math.max(maxRows,r.rows.length);return r});return result}});
+  const narrow=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:opening,to:new Date(Date.now()+1000).toISOString()}));assert.equal(narrow.status,200,JSON.stringify(narrow.body));assert.equal(narrow.body.closing,1);assert.ok(observed,'measure the actual transaction query result');assert.ok(maxRows<=3,'only latest opening state and in-period movements may be returned from PostgreSQL');
+  const narrowRowsRead=maxRows;const broad=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:coverage,to:new Date(Date.now()+1000).toISOString()}));assert.equal(broad.status,409);assert.match(broad.body.message,/narrow|smaller|limit/i);
+  console.log(JSON.stringify({case:27,trashRows:61,pageSize:20,firstPageQueries,historyRows:10052,narrowRowsRead}));
+ }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}

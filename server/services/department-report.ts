@@ -15,8 +15,15 @@ async function read(tx:OperationsTx,actor:WorkActor,q:DepartmentReportQuery){
  chunks.push(sql.raw(predicate.slice(end)));
  const coverage=(await tx.execute(sql`SELECT started_at FROM crm_movement_coverage`)).rows[0];
  if(!coverage||Date.parse(q.from)<new Date(coverage.started_at as string).getTime())throw new WorkCommandError("History before movement capture began is unavailable. Choose a later opening date.",409);
- const rows=await tx.execute(sql`SELECT m.id,m.deal_id AS "dealId",m.recorded_at AS "recordedAt",m.event_kind AS "eventKind",m.before_state AS before,m.after_state AS after
-  FROM crm_deal_movements m JOIN deals d ON d.id=m.deal_id WHERE ${sql.join(chunks,sql``)} AND m.recorded_at<${q.to}::timestamptz ORDER BY m.recorded_at,m.id`);
+ const stateMatches=(state:ReturnType<typeof sql>)=>sql`(${q.stage}='' OR ${state}->>'stage'=${q.stage}) AND (${q.pipeline}='' OR ${state}->>'pipeline'=${q.pipeline}) AND (${q.owner}='' OR lower(btrim(${state}->>'owner'))=lower(btrim(${q.owner}::text)))`;
+ const relevant=q.stage||q.pipeline||q.owner?sql`AND EXISTS(SELECT 1 FROM crm_deal_movements candidate WHERE candidate.deal_id=d.id AND candidate.recorded_at<${q.to}::timestamptz AND ((${stateMatches(sql`candidate.after_state`)}) OR (${stateMatches(sql`candidate.before_state`)})))`:sql``;
+ const rows=await tx.execute(sql`WITH authorized AS MATERIALIZED(SELECT d.id FROM deals d WHERE ${sql.join(chunks,sql``)} ${relevant}),
+ opening AS(SELECT DISTINCT ON(m.deal_id) m.* FROM crm_deal_movements m JOIN authorized a ON a.id=m.deal_id WHERE m.recorded_at<${q.from}::timestamptz ORDER BY m.deal_id,m.recorded_at DESC,m.id DESC),
+ period AS(SELECT m.* FROM crm_deal_movements m JOIN authorized a ON a.id=m.deal_id WHERE m.recorded_at>=${q.from}::timestamptz AND m.recorded_at<${q.to}::timestamptz),
+ bounded AS(SELECT * FROM opening UNION ALL SELECT * FROM period)
+ SELECT m.id,m.deal_id AS "dealId",m.recorded_at AS "recordedAt",m.event_kind AS "eventKind",m.before_state AS before,m.after_state AS after
+ FROM bounded m ORDER BY m.recorded_at,m.id LIMIT 10001`);
+ if(rows.rows.length>10000)throw new WorkCommandError('Report exceeds 10,000 opening states and movements. Narrow the period or filter stage, owner or pipeline; no partial totals are shown.',409);
  const events=rows.rows.map(r=>({...r,id:Number(r.id),recordedAt:new Date(r.recordedAt as string).toISOString()})) as unknown as Movement[];
  const asOf=new Date().toISOString();
  return {...rebuildMovementReport(events,q),sourceRecordIds:[...new Set(events.map(e=>e.dealId))].sort((a,b)=>a-b),asOf,coverageStart:new Date(coverage.started_at as string).toISOString(),definition:{version:1,name:"Company opportunity movement",object:"deal",inclusions:"production, currently authorized records",exclusions:"test, archived at the measured instant, unavailable current records",ownerScope:u.role==="agent"?"currently owned":"staff",eventDate:"recorded transition time",source:"crm_deal_movements",...q},sampleSize:new Set(events.map(e=>e.dealId)).size};
