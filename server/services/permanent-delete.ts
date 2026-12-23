@@ -26,6 +26,14 @@ function overlay(kind:Kind,id:number|string){
  }
 }
 // Include non-FK legacy references as well as every incoming FK, even CASCADE and SET NULL.
+// Only display approved record labels. Never include note content, messages,
+// document payloads or unreviewed free-form metadata in a dependency preview.
+function linkedLabels(table:string){
+ const label=Object.values(tables).find(([name])=>name===table)?.[1];
+ const identifier=sql`'#'||(to_jsonb(r)->>'id')`;
+ const example=label?sql`concat_ws(' · ',nullif(trim(${sql.raw(label)}),''),${identifier})`:identifier;
+ return sql`(array_agg(${example} ORDER BY to_jsonb(r)->>'id'))[1:1000]`;
+}
 // Catalog identifiers are quoted, never supplied by the caller.
 async function dependencies(tx:OperationsTx,kind:Kind,id:number|string){
  const table=tables[kind][0];
@@ -40,7 +48,7 @@ async function dependencies(tx:OperationsTx,kind:Kind,id:number|string){
  for(const {tbl,col} of refs){
   if(kind==="user"&&tbl==="crm_user_trash"&&col==="user_id")continue;
   const [row]=(await tx.execute(sql`SELECT count(*)::int AS total,
-   (array_agg(to_jsonb(r)->>'id' ORDER BY to_jsonb(r)->>'id'))[1:20] AS examples
+   ${linkedLabels(tbl)} AS examples
    FROM public.${sql.identifier(tbl)} r WHERE ${sql.identifier(col)}::text=${String(id)}`)).rows;
   if(Number(row.total))links.push({table:tbl,column:col,count:Number(row.total),examples:(row.examples as string[]).filter(Boolean)});
  }
@@ -58,7 +66,7 @@ async function dependencies(tx:OperationsTx,kind:Kind,id:number|string){
  const aliases=[kind,table,kind==='deal'?'opportunity':kind==='location'?'business':kind==='sequence'?'follow_up_sequence':kind];
  for(const {tbl,col,discriminator} of typed){
   const [row]=(await tx.execute(sql`SELECT count(*)::int AS total,
-   (array_agg(to_jsonb(r)->>'id' ORDER BY to_jsonb(r)->>'id'))[1:20] AS examples
+   ${linkedLabels(tbl)} AS examples
    FROM public.${sql.identifier(tbl)} r WHERE ${sql.identifier(col)}::text=${String(id)}
     AND lower(trim(${sql.identifier(discriminator)}::text)) IN (${sql.join(aliases.map(a=>sql`${a}`),sql`,`)})`)).rows;
   if(Number(row.total))links.push({table:tbl,column:col,count:Number(row.total),examples:(row.examples as string[]).filter(Boolean)});
