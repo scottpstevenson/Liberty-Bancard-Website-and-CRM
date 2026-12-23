@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { readDeadline } from "@/lib/read-deadline";
-=======
 import {Link} from "wouter";
->>>>>>> 6e0c079
 import {ReadStatus} from "@/components/ui/data-state";
 import type {MetricContract} from '@shared/metric-contract';
 import {useState} from 'react';

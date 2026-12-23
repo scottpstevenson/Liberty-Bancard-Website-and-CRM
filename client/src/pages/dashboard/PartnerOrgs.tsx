@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import {PartnerOrgRetention} from "@/components/crm/PartnerOrgRetention";
-=======
 import {StaffTable} from "@/components/crm/StaffTable";
->>>>>>> 4ea8b43
 import {PartnerWorkspace} from "@/components/crm/PartnerWorkspace";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
