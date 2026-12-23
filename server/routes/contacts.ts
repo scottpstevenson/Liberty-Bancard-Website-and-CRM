@@ -43,7 +43,7 @@ import { LifecycleService, adminOverrideTransition, LIFECYCLE_STATES } from "../
 import type { LifecycleState } from "../services/lifecycle-service";
 import { applyConsentCommand } from "../services/consent-authority";
 import { agentOwnershipEmail, invalidPagination, parseStrictPagination } from "../services/crm-object-access";
-import { contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
+import { savedPeopleOrder, contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
 import { createCro03Batch } from "../services/cro03/enrichment-factory";
 import { enrichContactBatch, isContactEnrichRunning, getContactIdsNeedingEnrichment, getEnrichmentBacklogCount } from "../services/enrichment";
 import { claimInboundRequest, orchestrateInboundRequest } from "../services/inbound-request-authority";
@@ -286,7 +286,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
     const sort = req.query.sort ? String(req.query.sort) : undefined;
     const allowedSorts = new Set(["activity_desc", "activity_asc", "score_desc", "alpha", "name", "createdAtAsc", "updatedAt", "leadScore"]);
-    if (sort && !allowedSorts.has(sort)) {
+    if (sort && !allowedSorts.has(sort) && !savedPeopleOrder(sort)) {
       return { error: { code: "INVALID_PEOPLE_SORT", message: "Unsupported People sort" } };
     }
     const recordClass = req.query.recordClass ?? req.query.class;

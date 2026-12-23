@@ -316,6 +316,14 @@ try{
   await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) select $1,'Example','test',$2,'+1555311'||lpad(i::text,4,'0'),$1||i||'@example.test' from generate_series(1,505) i",[old,h.email("agent")]);
   await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) select $1,'Example','production',$2,'+1555312'||lpad(i::text,4,'0'),$1||i||'@example.test' from generate_series(1,505) i",[h.prefix+"-newer",h.email("agent")]);
   for(const role of ["admin","agent"]){
+    const people="/api/contacts?recordClass=production&search="+h.prefix+"&limit=1&sort=saved:name.asc,email.desc";
+    const firstPage=await read(role,people);
+    assert.equal(firstPage.status,200);
+    const secondPage=await read(role,people+"&offset=1");
+    assert.equal(secondPage.status,200);
+    assert.notEqual(firstPage.body.data[0].id,secondPage.body.data[0].id);
+    assert.deepEqual([firstPage.body.data[0].id,secondPage.body.data[0].id],(await read(role,people.replace("limit=1","limit=2"))).body.data.map((r:any)=>r.id));
+    assert.equal((await read(role,people+",bad.desc")).status,400);
     const quick=await read(role,"/api/search?q="+old);
     assert.equal(quick.status,200,JSON.stringify(quick.body));
     assert.deepEqual(quick.body.results.filter((x:any)=>x.type==="contact").map((x:any)=>x.id),[oldContact.id]);

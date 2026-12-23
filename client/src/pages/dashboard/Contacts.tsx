@@ -4,7 +4,7 @@ import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
 import {SavedContactsTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
-import {sortSavedRows} from "@shared/saved-view-presentation";
+
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { savedContactKeys } from "@shared/liberty-saved-view";
@@ -525,6 +525,8 @@ export default function Contacts() {
   const notContactedIn30Only = peopleParams.get("notContactedIn30") === "true";
   const setNotContactedIn30Only = (v: boolean) => updatePeopleParam("notContactedIn30", v ? "true" : "");
 
+  const savedContactLayout=useSavedViewLayout("contact");
+  const savedOrder=savedContactLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
   const { data: contactsResult, isLoading, isError, refetch } = useContacts({
     limit: pageSize,
     offset,
@@ -532,7 +534,7 @@ export default function Contacts() {
     noOutreach: noOutreach24hOnly ? "24h" : undefined,
     blocked: blockedOnly ? "true" : undefined,
     search: searchTerm || undefined,
-    sort: activitySort || undefined,
+    sort: savedOrder ? "saved:"+savedOrder : activitySort || undefined,
     archived: showArchived ? "true" : undefined,
     recordClass: recordClassFilter === "all" ? undefined : (recordClassFilter || undefined),
     status: statusFilter || undefined,
@@ -747,8 +749,7 @@ export default function Contacts() {
     }
     setIsDialogOpen(open);
   };
-  const savedContactLayout=useSavedViewLayout("contact");
-  const filteredContacts=sortSavedRows("contact",contacts??[],savedContactLayout);
+  const filteredContacts=contacts??[];
   const sortedContacts=filteredContacts;
 
   const summaryLoading = facetsLoading;
@@ -1972,10 +1973,10 @@ export default function Contacts() {
                   ),
                 },
                 {
-                  header: "Last Activity",
+                  header: "Last Updated",
                   hideOnMobile: true,
                   cell: (contact: any) => {
-                    const d = (contact as any).lastActivityAt;
+                    const d = contact.updatedAt;
                     if (!d) return <span className="text-muted-foreground/40 text-xs" data-testid={`text-last-activity-${contact.id}`}>—</span>;
                     const diff = Date.now() - new Date(d).getTime();
                     const days = Math.floor(diff / 86400000);

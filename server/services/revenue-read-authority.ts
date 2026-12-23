@@ -236,7 +236,30 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   return where.join(" AND ");
 }
 
+// Saved sort keys cross a trust boundary. Only fixed SQL expressions enter ORDER BY.
+export function savedPeopleOrder(sort: string): string | undefined {
+  if (!sort.startsWith("saved:") || sort.length > 100) return;
+  const fields: Record<string,string> = {
+    name: "NULLIF(lower(trim(concat_ws(' ', c.first_name, c.last_name))), '')",
+    company: "NULLIF(lower(c.company_name), '')", email: "NULLIF(lower(c.email), '')",
+    phone: "NULLIF(c.phone, '')", vertical: effectiveContactVerticalSql("c"),
+    status: "c.status", lastActivity: "c.updated_at", lastContacted: "c.last_contacted_at",
+    owner: "NULLIF(lower(c.assigned_to), '')",
+  };
+  const specs = sort.slice(6).split(",");
+  if (specs.length > 3) return;
+  const parts: string[] = [];
+  for (const spec of specs) {
+    const match = /^([a-zA-Z]+)\.(asc|desc)$/.exec(spec);
+    if (!match || !Object.hasOwn(fields,match[1])) return;
+    parts.push(fields[match[1]] + (match[2] === "desc" ? " DESC" : " ASC") + " NULLS LAST");
+  }
+  return [...parts,"c.id ASC"].join(", ");
+}
+
 function orderForPeople(sort?: string): string {
+  const saved = sort && savedPeopleOrder(sort);
+  if (saved) return saved;
   switch (sort) {
     case "name":
     case "alpha": return "last_name ASC NULLS LAST, first_name ASC NULLS LAST, id ASC";
