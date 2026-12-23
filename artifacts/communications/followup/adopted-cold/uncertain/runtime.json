@@ -1,0 +1,325 @@
+{
+  "scenario": "uncertain",
+  "provider": {
+    "account": "sales@meetlibertybancard.com",
+    "accepted": [
+      {
+        "id": "QA4da8d2c75c7040bfa45ae516533aa144",
+        "threadId": "QA4da8d2c75c7040bfa45ae516533aa144",
+        "messageId": "<lbw.b7c7af60ac2db0bab578287a1feaf020@libertybancard.com>",
+        "to": "c51ff3c9-5b1a-408f-a86e-2f6cfbc4742e@recipient.fixture.test",
+        "subject": "A question about payments",
+        "acceptedAt": "2026-12-23T19:10:19.189Z",
+        "attemptKey": "seq-1-s1",
+        "enrollmentId": 1
+      }
+    ],
+    "attempts": 1
+  },
+  "steps": [],
+  "sourceContact": {
+    "id": 1,
+    "sourceCategory": "csv_import",
+    "recordClass": "unknown"
+  },
+  "classification": {
+    "executed": true,
+    "eventId": 1
+  },
+  "nativePreview": {
+    "id": 1,
+    "campaign_id": 2,
+    "status": "done",
+    "eligible_count": 1,
+    "total_in_verticals": 1,
+    "blocked_count": 0,
+    "block_reasons": {},
+    "sample_contacts": [
+      {
+        "id": 1,
+        "name": "Adopted Recipient",
+        "email": "c51ff3c9-5b1a-408f-a86e-2f6cfbc4742e@recipient.fixture.test",
+        "vertical": "Automotive"
+      }
+    ],
+    "target_verticals": [],
+    "targeting_hash": "7096a3ee55aa0513",
+    "requested_by": "stage3b-c5ab68cd-a4d8-48b4-ae4d-cc21137db525-admin",
+    "created_at": "2026-12-23T19:10:18.338Z",
+    "completed_at": "2026-12-23T19:10:18.408Z",
+    "expires_at": "2026-12-23T20:10:18.408Z",
+    "consumed_at": null,
+    "readiness_threshold": null,
+    "readiness_model_version": 1,
+    "readiness_breakdown": {
+      "queueable": 1,
+      "alreadyQueued": 0,
+      "readinessThreshold": null,
+      "excludedByReadiness": 0,
+      "readinessSubReasons": {
+        "null_score": 0,
+        "stale_score": 0,
+        "below_threshold": 0
+      },
+      "blockedByContactability": 0,
+      "readinessModelVersionUsed": 1
+    },
+    "cr04_cohort_run_id": null,
+    "cr04_policy_version": 1,
+    "cr04_dependency_fingerprint": "a3b49bcc4e4411f66ff61fee355895c7f900873de9f03a8f05b094a88839820e"
+  },
+  "executionQualification": {
+    "id": "7882e9e5-da7c-4577-928a-3449fb04cd9c",
+    "contactId": 1,
+    "channel": "email",
+    "purpose": "marketing_outreach",
+    "policyVersion": 1,
+    "taxonomyVersion": "cr04-reasons-v1",
+    "decision": "unavailable",
+    "qualified": false,
+    "qualificationBoundary": "execution",
+    "outboundAuthorized": false,
+    "reasonCodes": [
+      "DEPENDENCY_UNAVAILABLE"
+    ],
+    "dependencyFingerprint": "1670c8ec1e12080aede66afc94fb11bf5b4d00167d023f3973fae2ab0e5e65c7",
+    "authorityFingerprint": "a6f7179bff7e2c09392a90974157e9cc740d487060c6b306d2ceccf38e790ca2",
+    "decidedAt": "2026-12-23T19:10:18.415Z",
+    "expiresAt": "2026-12-23T19:25:18.415Z",
+    "sequenceId": null,
+    "commercialResolutionSnapshotId": null
+  },
+  "prepared": {
+    "revisionId": "cd4cbda0-f463-4e1b-920c-876aa2b92898",
+    "results": [
+      {
+        "contactId": 1,
+        "replayed": false,
+        "blocked": false,
+        "intentId": "65262500-06e9-489b-9ecf-b264f820af4e",
+        "enrollmentId": 1,
+        "preparationState": "ready_held",
+        "reasonCode": "READY_HELD_OUTBOUND_NOT_AUTHORIZED",
+        "decision": {
+          "id": "e5b4549c-04f2-4a2e-b13d-d960e41aad66",
+          "contactId": 1,
+          "channel": "email",
+          "purpose": "marketing_outreach",
+          "policyVersion": 1,
+          "taxonomyVersion": "cr04-reasons-v1",
+          "decision": "blocked",
+          "qualified": false,
+          "qualificationBoundary": "execution",
+          "outboundAuthorized": false,
+          "reasonCodes": [
+            "SEQUENCE_INCOMPATIBLE"
+          ],
+          "dependencyFingerprint": "2b85a9f42196a9b892f74efa40105e633d41128a56bb881c0fae834ab1251577",
+          "authorityFingerprint": "08fd0176cb46663d77c6d540746a6b2f624b03d005284b54436d444e13c33e16",
+          "decidedAt": "2026-12-23T19:10:18.551Z",
+          "expiresAt": "2026-12-23T19:25:18.551Z",
+          "sequenceId": 2,
+          "commercialResolutionSnapshotId": null
+        },
+        "outboundAuthorized": false,
+        "receiptProjectionChanged": false
+      }
+    ],
+    "nextOffset": null,
+    "providerEffects": 0,
+    "releaseEligible": false
+  },
+  "release": {
+    "releaseId": "3203399b-0c2e-42e8-8ed7-fed6dd5fc8c3",
+    "commandKeyHash": "2e4916da53fb46818ff43165496c417eba657be6c8215d5f72ac1b77a5ba6e68",
+    "snapshotHash": "a804d35b2cfcafd027fc538c13e9922d320e5788ab1b643b81fb0018892d53f6",
+    "enrollmentIds": [
+      1
+    ],
+    "releasedBy": "stage3b-c5ab68cd-a4d8-48b4-ae4d-cc21137db525-admin",
+    "releasedAt": "2026-12-23T19:10:18.787Z",
+    "admissionClosesAt": "2026-12-23T20:10:18.787Z",
+    "journeyExpiresAt": "2027-01-16T19:10:18.787Z",
+    "admissionClosedAt": null,
+    "journeyEndedAt": null,
+    "revokedBy": null,
+    "revokedAt": null,
+    "firstEmailCtaRevision": "booking-and-statement-review-v1"
+  },
+  "worker": {
+    "processed": 0,
+    "errors": 0
+  },
+  "membership": {
+    "status": "paused",
+    "current_step": 0,
+    "next_action_at": null,
+    "metadata": {
+      "programId": "a37591d8-d0d4-47a7-9405-7daec396c7b4",
+      "canonicalRelease": {
+        "hold": "UNCERTAIN_DELIVERY",
+        "kind": "new",
+        "holdAt": "2026-12-23T19:10:19.196Z",
+        "binding": {
+          "county": "12086",
+          "intentId": "65262500-06e9-489b-9ecf-b264f820af4e",
+          "vertical": "Automotive",
+          "contactId": 1,
+          "emailHash": "568cec07ab209d9201779aecff697121255eb865269e9ab96152e0f1faa4f0e8",
+          "programId": "a37591d8-d0d4-47a7-9405-7daec396c7b4",
+          "businessId": 1,
+          "sequenceId": 2,
+          "contentHash": "a019b5dc75cd7444ea8515f09788c19c8a0c1ab415eedc6919d60cd399ce87ef",
+          "policyVersion": "1",
+          "emailGeneration": 1,
+          "packageVersionId": "8888c2a1-c3e5-4ae4-9cee-931eaca70315",
+          "businessFingerprint": "4f5314aec6ccb7df368f9bed59210ce7"
+        },
+        "evidence": {
+          "linkDecisionId": "e7fdc2ee-549f-440c-88b6-a1455cc794be",
+          "validationOperationId": "03ff8c88-19bd-4366-8649-bc0ff9e31e42"
+        },
+        "releaseId": "3203399b-0c2e-42e8-8ed7-fed6dd5fc8c3",
+        "holdDetail": {
+          "failureReason": "LOCAL_PROVIDER_ACCEPTED_RESPONSE_LOST",
+          "idempotencyKey": "seq-1-s1"
+        },
+        "releasedAt": "2026-12-23T19:10:18.787Z",
+        "releasedBy": "stage3b-c5ab68cd-a4d8-48b4-ae4d-cc21137db525-admin",
+        "bindingHash": "775d78e8885a7c423e110fc76d1c580ba166d606d93d49ab8948cb9efffe314c",
+        "heldReservation": {
+          "day": "2026-12-23",
+          "identityId": 1,
+          "accountScope": "sfp:new_contacts"
+        },
+        "journeyExpiresAt": "2027-01-16T19:10:18.787Z",
+        "admissionClosesAt": "2026-12-23T20:10:18.787Z",
+        "heldIdempotencyKey": "seq-1-s1"
+      },
+      "preparationState": "ready_held",
+      "outboundAuthorized": true,
+      "canonicalPreparationId": "65262500-06e9-489b-9ecf-b264f820af4e",
+      "canonicalReleaseHistory": []
+    }
+  },
+  "attempts": [
+    {
+      "id": 1,
+      "idempotency_key": "seq-1-s1",
+      "status": "dispatching",
+      "failure_reason": null,
+      "provider_message_id": null,
+      "sent_at": null
+    }
+  ],
+  "audit": [
+    {
+      "action": "sfp_canonical_hold_uncertain_delivery",
+      "details": {
+        "stepOrder": 1,
+        "enrollmentId": 1,
+        "idempotencyKey": "seq-1-s1"
+      }
+    },
+    {
+      "action": "contact_created",
+      "details": null
+    }
+  ],
+  "providerDirectory": "/var/folders/xp/qsctmxjn5r14ysn3v2zwx56h0000gn/T/crm-local-provider-ZWCCYs",
+  "acceptedReport": {
+    "items": [
+      {
+        "id": 1,
+        "source": "sequence",
+        "contactId": 1,
+        "recipient": "c51ff3c9-5b1a-408f-a86e-2f6cfbc4742e@recipient.fixture.test",
+        "sender": "sales@meetlibertybancard.com",
+        "subject": "A question about payments",
+        "status": "sent",
+        "rejection": null,
+        "sentAt": "2026-12-23T19:10:19.189Z",
+        "deliveredAt": null,
+        "openedAt": null,
+        "clickedAt": null,
+        "bouncedAt": null,
+        "repliedAt": null,
+        "salesMessageId": null,
+        "groupName": "Adopted native positive",
+        "step": 1,
+        "lineage": {
+          "variant": null,
+          "intentKey": "seq-1-s1",
+          "stepOrder": 1,
+          "sequenceId": 2,
+          "enrollmentId": 1,
+          "senderAccount": "sales@meetlibertybancard.com",
+          "packageVersionId": "8888c2a1-c3e5-4ae4-9cee-931eaca70315",
+          "revisionEvidence": "a019b5dc75cd7444ea8515f09788c19c8a0c1ab415eedc6919d60cd399ce87ef",
+          "providerMessageId": "<lbw.b7c7af60ac2db0bab578287a1feaf020@libertybancard.com>"
+        }
+      }
+    ],
+    "nextPage": null,
+    "population": {
+      "attempts": 1,
+      "recipients": 1,
+      "accepted": 1,
+      "delivered": 0,
+      "failed": 0,
+      "bounced": 0,
+      "replied_attempts": 0,
+      "replied_recipients": 0,
+      "uncertain": 0,
+      "delivery_unobserved": 1
+    }
+  },
+  "repliedReport": {
+    "items": [
+      {
+        "id": 1,
+        "source": "sequence",
+        "contactId": 1,
+        "recipient": "c51ff3c9-5b1a-408f-a86e-2f6cfbc4742e@recipient.fixture.test",
+        "sender": "sales@meetlibertybancard.com",
+        "subject": "A question about payments",
+        "status": "sent",
+        "rejection": null,
+        "sentAt": "2026-12-23T19:10:19.189Z",
+        "deliveredAt": null,
+        "openedAt": null,
+        "clickedAt": null,
+        "bouncedAt": null,
+        "repliedAt": "2026-12-23T19:10:22.9+00:00",
+        "salesMessageId": "999:1",
+        "groupName": "Adopted native positive",
+        "step": 1,
+        "lineage": {
+          "variant": null,
+          "intentKey": "seq-1-s1",
+          "stepOrder": 1,
+          "sequenceId": 2,
+          "enrollmentId": 1,
+          "senderAccount": "sales@meetlibertybancard.com",
+          "packageVersionId": "8888c2a1-c3e5-4ae4-9cee-931eaca70315",
+          "revisionEvidence": "a019b5dc75cd7444ea8515f09788c19c8a0c1ab415eedc6919d60cd399ce87ef",
+          "providerMessageId": "<lbw.b7c7af60ac2db0bab578287a1feaf020@libertybancard.com>"
+        }
+      }
+    ],
+    "nextPage": null,
+    "population": {
+      "attempts": 1,
+      "recipients": 1,
+      "accepted": 1,
+      "delivered": 0,
+      "failed": 0,
+      "bounced": 0,
+      "replied_attempts": 1,
+      "replied_recipients": 1,
+      "uncertain": 0,
+      "delivery_unobserved": 1
+    }
+  },
+  "verdict": "PASS_UNCERTAIN_ACCEPTED_RECONCILED_REPLY_NO_DUPLICATE"
+}
