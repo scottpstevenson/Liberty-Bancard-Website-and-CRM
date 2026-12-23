@@ -11,10 +11,12 @@ import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { WebsiteRequestsSummary } from "@/components/dashboard/WebsiteRequestsSummary";
+import { ListChecks, AlarmClock, ChartNoAxesCombined, UserRoundPlus, Headphones, UsersRound, Wallet } from "lucide-react";
+import { PriorityWorkspace, DepartmentHome } from "@/components/crm/DepartmentHome";
 import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
-import { Link } from "wouter";
+import { Link,useSearch } from "wouter";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
-import { todayDestinations } from "@/lib/crm-destination-state";
+import { todayDestinations,reportDrilldowns } from "@/lib/crm-destination-state";
 import { BUSINESS_TIMEZONE_QUERY } from "@shared/business-time";
 import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
@@ -245,6 +247,7 @@ function getGreeting(hour: number): string {
 
 export default function Overview() {
   const { user } = useAuth();
+  const department=new URLSearchParams(useSearch()).get("department")??"Sales";
   const aiCapability=useToolCapability("ai");
   const pause=useOutboundPauseObservation();
   const actorContext=JSON.stringify(protectedScope(user));
@@ -297,12 +300,12 @@ export default function Overview() {
   });
 
   const { data: kpi, isLoading: kpiLoading, isError } = useQuery<{
-    pipeline: { totalActive: number; totalActiveScope?: "all_owners" | "owned_or_unassigned"; closedWon30d: number; closedLost30d: number; conversionRate: number; stagesBreakdown: Record<string, number>; newLeads7d: number };
+    pipeline: { totalActive: number; totalActiveScope?: "all_owners" | "owned"; closedWon30d: number; closedLost30d: number; conversionRate: number; stagesBreakdown: Record<string, number>; newLeads7d: number };
     onboarding: { active: number; live: number };
     support: { openTickets: number; breachedSla: number; avgResolutionHours: number | null };
     tasks: { pending: number; overdue: number; meta?:{asOf?:string;timezone?:string} };
-    contacts: { total: number; new30d: number; noOutreach24h: number }; // #1063 — noOutreach24h is a full-table server aggregate
-    revenue: { totalEstVolume: number; totalEstResidual: number; totalEstProfit: number; avgDealProfit: number };
+    contacts: { total: number; blocked:number;new7d:number;new30d: number; noOutreach24h: number }; // #1063 — noOutreach24h is a full-table server aggregate
+    revenue: { totalEstVolume: number; totalEstResidual: number | null; totalEstProfit: number; avgDealProfit: number };
     topRepsByPipeline: Array<{ owner: string; openDeals: number }>; // #1144 — full-table server aggregate
   }>({ queryKey: ["/api/kpi/summary"], refetchInterval: 30000 });
 
@@ -390,7 +393,8 @@ export default function Overview() {
   if (kpiLoading) {
     return (
       <CrmPage className="space-y-6">
-        <CrmPageHeader title="Today" description="Your authorized sales work, current as of the latest available reads." />
+        <DepartmentHome role={user?.role??""} />
+        <TodayWorkQueue role={user?.role} />
         <div className="space-y-3" role="status" aria-label="Loading Today workspace">
           <div className="h-24 animate-pulse rounded-lg bg-muted" />
           <div className="h-40 animate-pulse rounded-lg bg-muted" />
@@ -403,7 +407,8 @@ export default function Overview() {
   if (isError) {
     return (
       <CrmPage className="space-y-6">
-        <CrmPageHeader title="Today" description="Your authorized sales work, current as of the latest available reads." />
+        <DepartmentHome role={user?.role??""} />
+        <TodayWorkQueue role={user?.role} />
         <div className="crm-state-panel" role="alert"><span className="crm-state-kicker">Today unavailable</span>
           <p>The summary could not be refreshed. No zero values are being substituted.</p>
           <Button className="mt-3" variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/kpi/summary"] })}>Retry summary</Button>
@@ -433,51 +438,48 @@ export default function Overview() {
   const maxFunnelCount = funnelData?.funnel ? Math.max(...funnelData.funnel.map(f => f.count), 1) : 1;
   const maxTrendLeads = dailyData?.trend ? Math.max(...dailyData.trend.map(t => t.leads), 1) : 1;
 
+  const metrics = {
+    pending:{label:"Pending tasks",value:kpi?.tasks?.pending,href:todayDestinations.pendingTasks},
+    overdue:{label:"Overdue tasks",value:kpi?.tasks?.overdue,href:todayDestinations.overdueTasks},
+    pipeline:{label:"Open sales deals",value:kpi?.pipeline?.totalActive,href:reportDrilldowns.pipeline},
+    leads:{label:"New leads · 7 days",value:kpi?.pipeline?.newLeads7d,href:todayDestinations.newLeads7d},
+    tickets:{label:"Open tickets",value:kpi?.support?.openTickets,href:reportDrilldowns.openTickets},
+    breached:{label:"Overdue tickets",value:kpi?.support?.breachedSla,href:reportDrilldowns.slaBreaches},
+    contacts:{label:"Contacts",value:kpi?.contacts?.total,href:"/dashboard/contacts-leads?tab=people"},
+    blocked:{label:"Outreach blocked",value:kpi?.contacts?.blocked,href:"/dashboard/contacts-leads?tab=people&blocked=true"},
+    won:{label:"Won · 30 days",value:kpi?.pipeline?.closedWon30d,href:"/dashboard/pipeline?won=30d"},
+    volume:{label:"Estimated volume",value:kpi?.revenue?.totalEstVolume,href:"/dashboard/reporting?tab=financial&financialTab=revenue"},
+    profit:{label:"Est. monthly gross profit",value:kpi?.revenue?.totalEstProfit,href:"/dashboard/reporting?tab=financial&financialTab=revenue"},
+  };
+  const preset:Record<string,(keyof typeof metrics)[]>={
+    Sales:["pending","overdue","pipeline","leads","tickets"],
+    Marketing:["contacts","leads","blocked","pending","overdue"],
+    Operations:["tickets","breached","pending","overdue","pipeline"],
+    Finance:["volume","profit","won","pending","overdue"],
+    Executive:["pipeline","won","volume","tickets"]
+  };
+  const keys=Object.hasOwn(preset,department)?preset[department]:preset.Sales;
+  const icons={pending:ListChecks,overdue:AlarmClock,pipeline:ChartNoAxesCombined,leads:UserRoundPlus,tickets:Headphones,breached:AlarmClock,contacts:UsersRound,blocked:Ban,won:Trophy,volume:Wallet,profit:TrendingUp};
+  const hints={pending:"View work",overdue:"Past due",pipeline:"Sales pipeline",leads:"Last seven days",tickets:"Service queue",breached:"SLA breaches",contacts:"People directory",blocked:"Review consent",won:"Closed deals",volume:"Monthly estimate",profit:"Monthly estimate"};
   return (
-    <CrmPage className="space-y-7">
-      <CrmPageHeader title="Today" description={`A focused briefing for ${user?.firstName || "your sales workspace"}.`}
-        primaryAction={<Link href="/dashboard/tasks-appointments" className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">Open Work</Link>} />
-      <ScopedMetricStrip className="crm-today-metrics" availability={kpi
-        ? [kpi.tasks?.pending,kpi.tasks?.overdue,kpi.pipeline?.totalActive,kpi.pipeline?.newLeads7d,kpi.support?.openTickets].every(Number.isFinite)?"available":"partial"
-        : "unknown"} sourceLabel="KPI summary · separate statements · UTC" asOf={kpi?.tasks?.meta?.asOf}>
-        {[
-          { label: "Pending tasks", value: kpi?.tasks?.pending },
-          { label: "Overdue tasks", value: kpi?.tasks?.overdue },
-          { label: kpi?.pipeline?.totalActiveScope === "owned_or_unassigned" ? "Open sales deals · yours and unassigned" : "Open sales deals", value: kpi?.pipeline?.totalActive },
-          { label: "New leads · 7 days", value: kpi?.pipeline?.newLeads7d },
-          { label: "Open tickets", value: kpi?.support?.openTickets },
-        ].map(metric => <div key={metric.label} className="rounded-lg border bg-card p-4 shadow-[var(--shadow-card)]">
-          <FactualStat value={metric.value} />
-          <div className="mt-1 text-xs text-muted-foreground">{metric.label}</div>
-        </div>)}
+    <CrmPage className="liberty-home space-y-5">
+      <DepartmentHome role={user?.role??""} />
+      <ScopedMetricStrip className="crm-today-metrics" availability={kpi?keys.every(key=>Number.isFinite(metrics[key].value))?"available":"partial":"unknown"}
+        sourceLabel="CRM" asOf={kpi?.tasks?.meta?.asOf?new Date(kpi.tasks.meta.asOf).toLocaleTimeString():undefined}>
+        {keys.filter(key=>key!=="overdue"||!keys.includes("pending")).map(key=>{
+          const metric=metrics[key];
+          const Icon=icons[key];
+          return <div className="liberty-stat" key={key}><Link href={metric.href}>
+            <span className="mb-2 flex items-center justify-between gap-2 text-sm text-muted-foreground">{metric.label}<Icon size={17} aria-hidden="true"/></span>
+            {(key==="volume"||key==="profit")&&metric.value!=null?<strong className="block text-xl tabular-nums break-words">{metric.value.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2})}</strong>:<FactualStat value={metric.value}/>}
+          </Link>
+          {key==="pending"?<Link className="liberty-overdue" href={metrics.overdue.href}>{metrics.overdue.value??"—"} overdue <ArrowUpRight size={14}/></Link>:<small>{hints[key]}</small>}
+          </div>;
+        })}
       </ScopedMetricStrip>
-      <ProductionScopeNote className="-mt-4" />
-      {/* UI-03: action queue. Each row is a fact from the scoped reads above; a missing read is stated, never shown as zero. */}
-      <section aria-labelledby="today-next-actions-heading" className="rounded-lg border bg-card p-4" data-testid="today-next-actions">
-        <h2 id="today-next-actions-heading" className="text-base font-semibold">Next actions</h2>
-        <ul className="mt-2 divide-y">
-          {[
-            { key: "overdue", label: "Overdue tasks", value: kpi?.tasks?.overdue, href: todayDestinations.overdueTasks, cta: "Review overdue" },
-            { key: "pending", label: "Pending tasks", value: kpi?.tasks?.pending, href: todayDestinations.pendingTasks, cta: "Open pending tasks" },
-            { key: "leads", label: "New leads in the last 7 days", value: kpi?.pipeline?.newLeads7d, href: todayDestinations.newLeads7d, cta: "Open new pipeline leads" },
-            { key: "tickets", label: "Open tickets", value: kpi?.support?.openTickets, href: "/dashboard/support-hub?tab=tickets", cta: "Open tickets" },
-          ].map(item => (
-            <li key={item.key} className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2" data-testid={`today-next-action-${item.key}`}>
-              <span className="text-sm">
-                <span className="font-semibold tabular-nums">{Number.isFinite(item.value) ? item.value : "Unavailable"}</span>{" "}{item.label}
-              </span>
-              <Link href={item.href} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-2">{item.cta}</Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <PriorityWorkspace role={user?.role??""} stages={kpi?.pipeline.stagesBreakdown}/>
+      <ProductionScopeNote className="text-xs" />
       <TodayWorkQueue role={user?.role} />
-      {/* #319 — Personalized time-of-day greeting */}
-      {user?.firstName && (
-        <p className="text-lg font-medium text-muted-foreground" data-testid="text-overview-greeting">
-          {greeting}, {user.firstName}!
-        </p>
-      )}
 
       {/* ── #1476 — Daily Briefing ── */}
       {/* The briefing is a cached, dated narrative: secondary to the live queue above, so it opens on demand. */}
@@ -1029,7 +1031,7 @@ export default function Overview() {
                 <Banknote className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold" data-testid="text-est-residual">${(kpi?.revenue.totalEstResidual || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold" data-testid="text-est-residual">{kpi?.revenue.totalEstResidual == null ? "Unavailable" : "$"+kpi.revenue.totalEstResidual.toLocaleString()}</div>
                 <p className="text-xs text-muted-foreground mt-1">Est. if pipeline converts</p>
               </CardContent>
             </Card>

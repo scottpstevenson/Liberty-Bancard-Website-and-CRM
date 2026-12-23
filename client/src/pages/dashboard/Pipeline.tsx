@@ -1,3 +1,5 @@
+import {ShareRecord} from "@/components/crm/Collaboration";
+import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { formatDistanceToNow } from "date-fns";
@@ -737,7 +739,7 @@ function SortableDealCard({
                   </DropdownMenuItem>
                 ) : (
                   <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); if (confirmDealArchive(1)) archiveDealMutation.mutate(deal.id); }}
+                    onClick={(e) => { e.stopPropagation(); archiveDealMutation.mutate(deal.id); }}
                     data-testid={`menu-archive-deal-${deal.id}`}
                   >
                     <Archive className="w-4 h-4 mr-2" /> Archive
@@ -1415,11 +1417,13 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
 }
 
 export default function Pipeline() {
+
   useAuth();
   return <PipelineWorkspace key={protectedContextToken()} />;
 }
 
 function PipelineWorkspace() {
+  const archiveReview=useArchiveReview();
   const { toast } = useToast();
   const { user } = useAuth();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
@@ -1428,6 +1432,7 @@ function PipelineWorkspace() {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
   const [createOpen, setCreateOpen] = useState(false);
+
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const selectedDealRef = useRef(selectedDeal);
   selectedDealRef.current = selectedDeal;
@@ -1449,6 +1454,14 @@ function PipelineWorkspace() {
   const [detailOpen, setDetailOpen] = useState(false);
   const search = useSearch();
   const [, navigatePipeline] = useLocation();
+  useEffect(()=>{
+    const params=new URLSearchParams(search);
+    if(params.get("create")!=="deal")return;
+    params.delete("create");
+    navigatePipeline("/dashboard/pipeline"+(params.size?"?"+params:""),{replace:true});
+    setCreateOpen(true);
+  },[search]);
+
   const selectedRecord=useAuthorizedSelectedRecord<Deal>("/api/deals",search);
   const dealIdParam=selectedRecord.id;
   const [configOpen, setConfigOpen] = useState(false);
@@ -1619,7 +1632,8 @@ function PipelineWorkspace() {
   // #739 — Filter by assigned rep
   const [repEmailFilter, setRepEmailFilter] = useState("");
   // #450 — Kanban / list view toggle
-  const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
+  const [showBoardTools,setShowBoardTools]=useState(false);
+  const [viewMode, setViewMode] = useState<"kanban" | "list">(()=>window.matchMedia("(max-width:767px)").matches?"list":"kanban");
   // #450 — List sort
   const [listSortField, setListSortField] = useState<"stage" | "volume" | "updatedAt" | "owner">("updatedAt");
   const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30); // #1443 — period toggle for rep summary bar
@@ -1662,9 +1676,10 @@ function PipelineWorkspace() {
 
   // Registered cohort selector from the Today "new leads" action; derived from the URL on every render so reload and
   // Back/Forward restore it. Same population as the Today figure: sales deals created in the last 7 days.
+  const wonLast30Days = new URLSearchParams(search).get("won")==="30d";
   const createdLast7Days = new URLSearchParams(search).get("created") === "7d";
   const clearCreatedCohort = () => { const params = new URLSearchParams(search); params.delete("created"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
-  const dealScopeFilters={pipeline:"sales",includeArchived:String(showArchived),...(createdLast7Days?{createdLast7Days:"true"}:{}),
+  const dealScopeFilters={pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
     noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
     ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(verticalFilter?{vertical:verticalFilter}:{}),
     ...(offerPathFilter?{offerPath:offerPathFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
@@ -1864,19 +1879,29 @@ function PipelineWorkspace() {
     },
   });
 
+  const pendingChange=useRef<{fingerprint:string;commandId:string}|null>(null);
   const localChange=async(ids:number[],operation:"archive"|"restore")=>{
     const items=ids.map(id=>{
       const row=deals?.find(d=>d.id===id)??(selectedDeal?.id===id?selectedDeal:null);
       if(!row) throw new Error("Reload the selected deals before making changes.");
       return {id,updatedAt:row.updatedAt?new Date(row.updatedAt).toISOString():null};
     });
-    return (await apiRequest("POST","/api/deals/bulk-"+operation,{commandId:crypto.randomUUID(),items})).json();
+    if(!await archiveReview.review({kind:"deal",ids,action:operation}))return null;
+    const expectedActorId=user?.id,expectedAccountVersion=user?.accountVersion;
+    const fingerprint=JSON.stringify([expectedActorId,expectedAccountVersion,operation,items]);
+    if(pendingChange.current?.fingerprint!==fingerprint)pendingChange.current={fingerprint,commandId:crypto.randomUUID()};
+    const {commandId}=pendingChange.current;
+    const response=await (await apiRequest("POST","/api/deals/bulk-"+operation,{commandId,items,expectedActorId,expectedAccountVersion})).json();
+    if(pendingChange.current?.commandId===commandId)pendingChange.current=null;
+    return response;
   };
   const archiveDealMutation = useMutation({
     mutationFn: async (id: number) => {
       return localChange([id],"archive");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Deal archived" });
     },
@@ -1889,7 +1914,9 @@ function PipelineWorkspace() {
     mutationFn: async (id: number) => {
       return localChange([id],"restore");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Deal restored" });
     },
@@ -2150,7 +2177,9 @@ function PipelineWorkspace() {
     mutationFn: async (dealIds: number[]) => {
       return localChange(dealIds,"archive");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       setSelectedDealIds(new Set());
       toast({ title: "Deals archived successfully" });
@@ -2239,6 +2268,10 @@ function PipelineWorkspace() {
   };
 
   const handleCreateDeal = () => {
+    if(user?.role==="agent"&&(!newDeal.contactId||newDeal.pipeline!=="sales")){
+      toast({title:"Choose an assigned contact",description:"Create a sales deal from a verified contact. Onboarding starts from a won deal.",variant:"destructive"});
+      return;
+    }
     if (!newDeal.stage) {
       toast({ title: "Stage required", description: "Select a pipeline stage before creating the deal.", variant: "destructive" });
       return;
@@ -2500,7 +2533,7 @@ function PipelineWorkspace() {
   const activeCohortCount = dealsResult && !hasLoadedSignalFilter
     ? OPEN_SALES_LEAD_STAGES.reduce((total, stage) => total + (dealsResult.stageDistribution[stage] ?? 0), 0) : null;
   const boardStages = focusedBoardStages({
-    onlyStages: activeCohort ? OPEN_SALES_LEAD_STAGES : null,
+    onlyStages: wonLast30Days ? ["Closed Won"] : activeCohort ? OPEN_SALES_LEAD_STAGES : null,
     stages: displayStages,
     showAll: showSecondaryStages,
     pinnedStage: stagePin.stage,
@@ -2537,7 +2570,8 @@ function PipelineWorkspace() {
   }
 
   return (
-    <CrmPage className="space-y-6">
+    <CrmPage className={"space-y-6 liberty-sales"+(showBoardTools?" show-tools":"")}>
+      {archiveReview.dialog}
       {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert">Requested record unavailable.
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
@@ -2552,9 +2586,13 @@ function PipelineWorkspace() {
               <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
             )}
           </PageTitle>
-          <ProductionScopeNote className="mt-1 max-w-xl" />
+          <ProductionScopeNote className="mt-1 max-w-xl hidden md:block" />
+          <div className="mt-2 flex gap-2 md:hidden">
+            <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
+            <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>
           </div>
-        <div className="flex items-center gap-3 flex-wrap">
+          </div>
+        <div className="liberty-board-tools flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2" data-testid="toggle-show-archived-deals">
             <Switch
               checked={showArchived}
@@ -2609,6 +2647,7 @@ function PipelineWorkspace() {
               List
             </Button>
           </div>
+          {wonLast30Days && <Button size="sm" variant="secondary" onClick={()=>{const params=new URLSearchParams(search);params.delete("won");navigatePipeline("/dashboard/pipeline"+(params.size?"?"+params:""));}}>Won in last 30 days ✕</Button>}
           {createdLast7Days && (
             <Button type="button" size="sm" variant="secondary" onClick={clearCreatedCohort} data-testid="pipeline-created-cohort" aria-label="Showing sales deals created in the last 7 days. Clear this filter.">
               Created in last 7 days ✕
@@ -2767,16 +2806,8 @@ function PipelineWorkspace() {
               </div>
               <div className="space-y-2">
                 <Label>Stage</Label>
-                <Select value={newDeal.stage} onValueChange={(v) => setNewDeal({ ...newDeal, stage: v })}>
-                  <SelectTrigger data-testid="select-stage">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SALES_STAGES.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Input value="New Lead" readOnly data-testid="select-stage"/>
+                <p className="text-xs text-muted-foreground">Change the stage after the deal is created.</p>
               </div>
               <div className="space-y-2">
                 <Label>Offer Path</Label>
@@ -2895,7 +2926,7 @@ function PipelineWorkspace() {
               )}
               <DropdownMenuItem
                 data-testid="button-bulk-archive"
-                onClick={() => {if(confirmDealArchive(selectedDealIds.size))bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
+                onClick={() => {bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
               >
                 <Archive className="w-4 h-4 mr-2" />
                 Archive Selected
@@ -2952,9 +2983,13 @@ function PipelineWorkspace() {
 
       <SavedFilterBar
         entityType="deal"
-        currentFilters={{ showArchived: String(showArchived) }}
+        currentFilters={{showArchived:String(showArchived),verticalFilter,offerPathFilter,repEmailFilter,hideEmptyStages,showUnassignedOnly,viewMode}}
         onApplyFilter={(filters) => {
-          setShowArchived(filters.showArchived === "true");
+          setSelectedDealIds(new Set());setShowArchived(filters.showArchived==="true");
+          setVerticalFilter(String(filters.verticalFilter??""));setOfferPathFilter(String(filters.offerPathFilter??""));
+          setRepEmailFilter(user?.role==="agent"?"":String(filters.repEmailFilter??""));
+          setHideEmptyStages(filters.hideEmptyStages===true);setShowUnassignedOnly(filters.showUnassignedOnly===true);
+          setViewMode(filters.viewMode==="list"?"list":"kanban");
         }}
       />
       {hasLoadedSignalFilter&&<CrmDataState state={midSummaryError?"unavailable":"degraded"}
@@ -2962,6 +2997,7 @@ function PipelineWorkspace() {
         onRetry={midSummaryError?()=>void refetchMidSummaries():undefined}/>}
       {agentsError&&<CrmDataState state="unavailable" message="Rep choices unavailable. The current Pipeline scope remains in effect; this is not an empty team." onRetry={()=>void refetchAgents()}/>}
 
+      <details className="rounded-lg border bg-card px-3"><summary className="py-3 text-sm font-medium cursor-pointer">Stage counts, upcoming dates and rep activity</summary>
       {/* #228 — Stage count summary bar above the kanban board */}
       {displayStages.length > 0 && deals && (
         <div className="flex flex-wrap gap-2 text-xs" data-testid="pipeline-stage-summary">
@@ -3089,6 +3125,7 @@ function PipelineWorkspace() {
         );
       })()}
 
+      </details>
       {/* #450 — Flat list view of deals */}
       {viewMode === "list" && (() => {
         const allVisibleDeals = (stagePin.stage ? [stagePin.stage] : displayStages).flatMap(s => getDealsByStage(s));
@@ -3100,8 +3137,8 @@ function PipelineWorkspace() {
         });
         return (
           <div className="space-y-2" data-testid="pipeline-list-view">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-              <span>Sort:</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1">
+              <span>Sort</span>
               {([["updatedAt","Recent"], ["stage","Stage"], ["volume","Volume"], ["owner","Owner"]] as const).map(([k, label]) => (
                 <button key={k} onClick={() => setListSortField(k as any)}
                   className={`px-2 py-0.5 rounded border ${listSortField === k ? "bg-secondary border-primary text-primary" : "border-border"}`}
@@ -3126,7 +3163,7 @@ function PipelineWorkspace() {
                     const identity = getDealCardIdentity(deal, deal.contactId);
                     return (
                       <tr key={deal.id} onClick={() => openDealDetail(deal)} className="cursor-pointer hover:bg-muted/30 border-b last:border-0 transition-colors" data-testid={`list-row-deal-${deal.id}`}>
-                        <td className="px-3 py-2 font-medium max-w-[200px] truncate">{identity.primary}</td>
+                        <td className="px-3 py-2 font-medium max-w-[200px] truncate"><button className="text-left underline-offset-4 hover:underline" onClick={e=>{e.stopPropagation();openDealDetail(deal)}}>{identity.primary}</button></td>
                         <td className="px-3 py-2">
                           <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`} />
                           {deal.stage}
@@ -3257,6 +3294,7 @@ function PipelineWorkspace() {
           </DialogHeader>
           {selectedDeal && (
             <div className="space-y-4 pt-2">
+              <ShareRecord key={selectedDeal.id} kind="deal" recordId={selectedDeal.id}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 {(() => {
                   const detailPrimary = getDealCardIdentity(selectedDeal, selectedDeal.contactId).primary;
@@ -3585,7 +3623,7 @@ function PipelineWorkspace() {
                 {!(selectedDeal as any).archivedAt && (
                   <Button
                     variant="outline"
-                    onClick={() => { if (confirmDealArchive(1)) { archiveDealMutation.mutate(selectedDeal.id); setDetailOpen(false); } }}
+                    onClick={() => { archiveDealMutation.mutate(selectedDeal.id); setDetailOpen(false); }}
                     data-testid="button-archive-deal-detail"
                   >
                     <Archive className="w-4 h-4 mr-1" /> Archive
@@ -4126,8 +4164,4 @@ function PipelineWorkspace() {
       </AlertDialog>
     </CrmPage>
   );
-}
-
-function confirmDealArchive(count:number){
-  return window.confirm(`Archive ${count} ${count===1?"deal":"deals"}? This only archives records in Liberty. You can restore them from Archived. GoHighLevel stays unchanged.`);
 }

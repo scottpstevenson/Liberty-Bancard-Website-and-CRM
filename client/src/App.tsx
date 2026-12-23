@@ -249,6 +249,8 @@ const SDRHub = lazy(() => import("@/pages/dashboard/SDRHub"));
 const DeliverabilityHub = lazy(() => import("@/pages/dashboard/DeliverabilityHub"));
 const FinancialHub = lazy(() => import("@/pages/dashboard/FinancialHub"));
 const SystemHealthHub = lazy(() => import("@/pages/dashboard/SystemHealthHub"));
+const SharedWork = lazy(() => import("@/components/crm/Collaboration"));
+const LocalArchive = lazy(() => import("@/pages/dashboard/LocalArchive"));
 const AdminHub = lazy(() => import("@/pages/dashboard/AdminHub"));
 const AutomationRegistry = lazy(() => import("@/pages/dashboard/AutomationRegistry"));
 const NbaPriorityPage = lazy(() => import("@/pages/dashboard/NbaPriorityPage"));
@@ -847,7 +849,7 @@ function Router() {
           <LegacyAlias from="/dashboard/pci-assessment" />
         </Route>
         <Route path="/dashboard/data-requests">
-          <ProtectedRoute component={DataRequests} />
+          <ProtectedRoute component={DataRequests} allowedRoles={["admin"]} />
         </Route>
         <Route path="/dashboard/audit-logs">
           <LegacyAlias from="/dashboard/audit-logs" />
@@ -983,6 +985,12 @@ function Router() {
         <Route path="/dashboard/system-health">
           <ProtectedRoute component={SystemHealthHub} allowedRoles={["admin", "manager"]} />
         </Route>
+        <Route path="/dashboard/shared">
+          <ProtectedRoute component={SharedWork} allowedRoles={["admin","manager","agent"]} />
+        </Route>
+        <Route path="/dashboard/trash">
+          <ProtectedRoute component={LocalArchive} allowedRoles={["admin","manager"]} />
+        </Route>
         <Route path="/dashboard/admin-hub">
           <ProtectedRoute component={AdminHub} allowedRoles={["admin", "manager"]} />
         </Route>
@@ -1047,7 +1055,7 @@ function Router() {
           <ProtectedRoute component={ExecutiveDashboard} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/sequence-report">
-          <ProtectedRoute component={SequenceReport} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={SequenceReport} allowedRoles={["admin"]} />
         </Route>
         {/* ─── Alias Redirects (legacy deep-links) ─────────────────────────── */}
         <Route path="/dashboard/ghl-workflow-ids">

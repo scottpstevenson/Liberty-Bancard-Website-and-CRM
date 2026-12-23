@@ -1,3 +1,4 @@
+import {DepartmentQueues} from "@/components/intake/DepartmentQueues";
 import { CoordinationReview } from "@/components/intake/CoordinationReview";
 import { IntakeTriage } from "@/components/intake/IntakeTriage";
 import { MerchantSubmittedReferrals } from "@/components/intake/MerchantSubmittedReferrals";
@@ -33,6 +34,7 @@ export default function IntakeCenter() {
   return (
     <CrmPage className="space-y-5 min-w-0" data-testid="intake-center">
       <CrmPageHeader title="Submissions" icon={<Inbox className="h-6 w-6" />} description="Every application, website request and referral. One place to review what came in and take the next step." />
+      <DepartmentQueues/>
       <IntakeAutomationStatus />
       <CoordinationReview />
       {selection.issues.map(issue => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}

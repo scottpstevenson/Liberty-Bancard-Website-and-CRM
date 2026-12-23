@@ -41,10 +41,13 @@ export function UnassignedQueueBanner({
           </Button>
         )}
       </div>
-      <p className="mt-1 text-xs" data-testid={`text-unassigned-policy-${kind}`}>
+      <details className="mt-1 text-xs">
+        <summary className="cursor-pointer py-2 font-medium">How assignment works</summary>
+        <p data-testid={`text-unassigned-policy-${kind}`}>
         {UNASSIGNED_POLICY_NOTE}
         {canClaim ? "" : " Ask a manager or administrator to claim or assign it."}
       </p>
+      </details>
     </section>
   );
 }

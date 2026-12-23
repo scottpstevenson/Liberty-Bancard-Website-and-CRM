@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react"
+import { libertyNavigation } from "@/lib/liberty-navigation";
+import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
@@ -36,6 +38,7 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 
 export default function UniversalSearch() {
   const [, setLocation] = useLocation();
+  const {user}=useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,7 +48,7 @@ export default function UniversalSearch() {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // #239 — Recent searches persisted in localStorage
-  const RECENT_KEY = "lb_recent_searches";
+  const RECENT_KEY = "lb_recent_searches:"+(user?.id??"anonymous");
   const MAX_RECENT = 8;
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; }
@@ -114,7 +117,11 @@ export default function UniversalSearch() {
         const data = await response.json();
         setSearchFailed(false);
         setCoverageNote(typeof data.coverage?.note === "string" ? data.coverage.note : null);
-        setResults(data.results || []);
+        if (controller.signal.aborted) return;
+        const tools=libertyNavigation(user?.role??"").flatMap(a=>a.items.map(item=>({...item,area:a.name})))
+          .filter(item=>(item.area+" "+item.label).toLowerCase().includes(query.trim().toLowerCase())).slice(0,5)
+          .map((item,index)=>({id:-1-index,type:"tool",title:item.label,subtitle:item.area,href:item.href}));
+        setResults([...tools,...(data.results || [])]);
         setSelectedIndex(-1);
         setIsOpen(true);
       } catch (err: unknown) {
@@ -129,8 +136,8 @@ export default function UniversalSearch() {
       }
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [query, showAdvanced]);
+    return () => {clearTimeout(timer);abortRef.current?.abort()};
+  }, [query, showAdvanced,user?.role]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -230,6 +237,15 @@ export default function UniversalSearch() {
     }
   }
 
+  // Shared labels are short-lived. Do not retain a revoked summary in an open result list.
+  useEffect(()=>{
+    if(!isOpen||!results.some(row=>row.type==="shared record"))return;
+    const expire=()=>{setResults(rows=>rows.filter(r=>r.type!=="shared record"));setSelectedIndex(-1)};
+    const timer=window.setTimeout(expire,10000);
+    document.addEventListener("visibilitychange",expire);
+    window.addEventListener("focus",expire);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",expire);window.removeEventListener("focus",expire)};
+  },[isOpen,results]);
   const grouped = results.reduce<Record<string, SearchResult[]>>((acc, item) => {
     if (!acc[item.type]) acc[item.type] = [];
     acc[item.type].push(item);
@@ -259,7 +275,7 @@ export default function UniversalSearch() {
           <Input
             ref={inputRef}
             data-testid="input-universal-search"
-            placeholder={`Search... ${shortcutHint}`}
+            placeholder="Search companies, people, tools…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="pl-8 pr-14 min-w-0"
@@ -465,7 +481,7 @@ export default function UniversalSearch() {
                 return Object.entries(grouped).map(([type, items]) => (
                   <div key={type}>
                     <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                      {type}s
+                      {type==="company"?"Companies":type+"s"}
                     </div>
                     {items.map((item) => {
                       const currentIndex = globalIndex++;

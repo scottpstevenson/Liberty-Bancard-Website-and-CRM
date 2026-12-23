@@ -569,7 +569,7 @@ export function buildWorkWorkspaceHref(href: string, tab: "tasks" | "calendar") 
 export const taskStateFilters = ["all", "open", "pending", "in_progress", "completed", "cancelled"] as const;
 export const taskDueFilters = ["all", "overdue"] as const;
 /** `unassigned` lists work with no recorded owner. It is a view of existing records; it never assigns anything. */
-export const taskOwnerFilters = ["all", "unassigned"] as const;
+export const taskOwnerFilters = ["all", "mine", "unassigned"] as const;
 /** Open request-linked work behind the Website requests counts. The ids come from the server's own count predicate, so the
  *  list and the count cannot drift. Eastern-time day boundaries; both groups are shown separately, never merged. */
 export const taskRequestCohorts = ["all", "due_today", "overdue"] as const;

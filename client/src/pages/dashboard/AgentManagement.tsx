@@ -163,6 +163,10 @@ export default function AgentManagement() {
   const [profileAgent, setProfileAgent] = useState<Agent | null>(null);
   const [calcResult, setCalcResult] = useState<CalcResult | null>(null);
   const [bindAgent, setBindAgent] = useState<Agent | null>(null);
+  const [loginQuery,setLoginQuery]=useState("");
+  const loginOptions=useQuery<{items:{id:string;name:string;email:string}[];more:boolean}>({
+    queryKey:["/api/agent-login-options?q="+encodeURIComponent(loginQuery)],enabled:!!bindAgent,staleTime:0,retry:false,gcTime:0
+  });
   const [bindUserId, setBindUserId] = useState("");
   const [bindPreview, setBindPreview] = useState<Record<string, unknown> | null>(null);
   const { toast } = useToast();
@@ -543,7 +547,7 @@ export default function AgentManagement() {
                         )} />
                       </div>
                       <FormField control={form.control} name="email" render={({ field }) => (
-                        <FormItem><FormLabel>Email</FormLabel><FormControl><Input {...field} type="email" data-testid="input-email" /></FormControl><FormMessage /></FormItem>
+                        <FormItem><FormLabel>{editingAgent?.userId ? "Email · linked login" : "Email"}</FormLabel><FormControl><Input {...field} type="email" readOnly={!!editingAgent?.userId} data-testid="input-email" /></FormControl><FormMessage /></FormItem>
                       )} />
                       <FormField control={form.control} name="phone" render={({ field }) => (
                         <FormItem><FormLabel>Phone</FormLabel><FormControl><Input {...field} data-testid="input-phone" /></FormControl><FormMessage /></FormItem>
@@ -658,6 +662,7 @@ export default function AgentManagement() {
                                     </Tooltip>
                                   </TooltipProvider>
                                 )}
+                                {agentReadiness?.reasons.some(r=>r==="login_conflict"||r==="user_missing") && <Badge variant="destructive">Review login</Badge>}
                                 {!isUnbound && isWrongRole && (
                                   <TooltipProvider>
                                     <Tooltip>
@@ -1149,17 +1154,23 @@ export default function AgentManagement() {
       {/* ─── BIND USER MODAL ─── */}
       <Dialog open={!!bindAgent} onOpenChange={(open) => { if (!open) { setBindAgent(null); setBindPreview(null); setBindUserId(""); } }}>
         <DialogContent data-testid="dialog-bind-user">
-          <DialogHeader><DialogTitle>Bind User to Agent: {bindAgent?.firstName} {bindAgent?.lastName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Link dashboard login to {bindAgent?.firstName} {bindAgent?.lastName}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-medium">User ID (dashboard user ID)</label>
-              <Input
-                value={bindUserId}
-                onChange={e => { setBindUserId(e.target.value); setBindPreview(null); }}
-                placeholder="Enter user ID..."
-                className="mt-1"
-                data-testid="input-bind-user-id"
-              />
+              <label className="block text-sm font-medium">Find an active rep login
+                <Input value={loginQuery} maxLength={100} onChange={e=>{setLoginQuery(e.target.value);setBindPreview(null);setBindUserId("")}}
+                  placeholder="Search by name or email" className="mt-1"/>
+              </label>
+              <label className="mt-3 grid gap-1 text-sm">Dashboard login
+                <select data-testid="input-bind-user-id" className="min-w-0 h-11 rounded-md border px-2 bg-card" value={bindUserId}
+                  onChange={e=>{setBindUserId(e.target.value);setBindPreview(null)}}>
+                  <option value="">{loginOptions.isLoading?"Loading…":"Select a rep"}</option>
+                  {loginOptions.data?.items.map(x=><option key={x.id} value={x.id}>{x.name} · {x.email}</option>)}
+                </select>
+              </label>
+              {loginOptions.isError?<Button variant="outline" onClick={()=>loginOptions.refetch()}>Retry login search</Button>:
+               loginOptions.data?.more?<p className="text-sm">Showing the first 25 results. Narrow the search to find more.</p>:
+               loginOptions.data&&!loginOptions.data.items.length?<p className="text-sm">No active rep found. An admin can invite a rep from Settings → Users.</p>:null}
             </div>
             {bindPreview && (
               <div className="rounded-lg border p-3 text-sm space-y-1 bg-muted/30" data-testid="bind-preview-result">
@@ -1168,7 +1179,7 @@ export default function AgentManagement() {
                     <div className="font-medium text-green-700 dark:text-green-400">Preview looks good</div>
                     <div>Binding <strong>{(bindPreview as any).userEmail}</strong> to <strong>{(bindPreview as any).agentName}</strong></div>
                     {(bindPreview as any).currentUserId && (
-                      <div className="text-muted-foreground text-xs">This will replace existing binding (user ID: {(bindPreview as any).currentUserId})</div>
+                      <div className="text-muted-foreground text-xs">This replaces the current dashboard login.</div>
                     )}
                   </>
                 ) : (
@@ -1195,12 +1206,12 @@ export default function AgentManagement() {
               >Preview</Button>
               <Button
                 className="flex-1"
-                disabled={!bindPreview || !(bindPreview as any).valid}
+                disabled={!bindPreview?.valid || bindPreview?.userId!==bindUserId || bindPreview?.agentId!==bindAgent?.id}
                 data-testid="button-confirm-bind"
                 onClick={async () => {
                   if (!bindAgent) return;
                   try {
-                    await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: false });
+                    await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: false, review:bindPreview?.review });
                     toast({ title: "User bound successfully" });
                     queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
                     queryClient.invalidateQueries({ queryKey: ["/api/agents/readiness"] });
@@ -1211,7 +1222,7 @@ export default function AgentManagement() {
                     toast({ title: "Failed to bind user", description: err.message, variant: "destructive" });
                   }
                 }}
-              >Confirm Bind</Button>
+              >Confirm link</Button>
             </div>
           </div>
         </DialogContent>

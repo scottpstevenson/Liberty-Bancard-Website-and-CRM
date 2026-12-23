@@ -1,3 +1,6 @@
+import { MobileDock } from "@/components/crm/LibertyNavigation";
+import { Ellipsis } from "lucide-react";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { decodeInboxSourcePage } from "@/lib/inbox-source";
 import { apiRequest as readInbox } from "@/lib/queryClient";
@@ -111,7 +114,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { LibertyNavigation } from "@/components/crm/LibertyNavigation";
+import { WorkspaceTabs, LibertyNavigation } from "@/components/crm/LibertyNavigation";
 import { PageHeadingOwnerProvider } from "@/components/ui/page-header";
 import { WorkspaceTitle } from "@/components/crm/WorkspaceTitle";
 import { noteRouteChange } from "@/lib/record-origin";
@@ -301,7 +304,7 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
     >
       <Workflow className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
       <span className="flex-1">
-        <strong>{isUnconfigured?"GHL is not connected.":"GHL sync needs attention."}</strong> Messages and activity may be incomplete.
+        <strong>{isUnconfigured?"GHL is not connected.":"GHL sync needs attention."}</strong><span className="hidden sm:inline"> Messages and activity may be incomplete.</span>
       </span>
       <Link
         href="/dashboard/ghl-integration"
@@ -347,9 +350,7 @@ function TwoFaBanner({ role }: { role: UserRole }) {
     >
       <ShieldOff className="w-4 h-4 shrink-0" />
       <span className="flex-1">
-        {isAdmin
-          ? "Two-factor authentication is off for this admin account."
-          : "Two-factor authentication is off."}
+        Two-factor authentication is off<span className="hidden sm:inline">{isAdmin?" for this admin account":""}</span>.
       </span>
       <Link
         href="/dashboard/security"
@@ -381,6 +382,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const { openTour } = useTour();
   const [location, setLocation] = useLocation();
   const isMobile = useIsMobile();
+  const compactHeader=useIsMobile(1024);
   const [, setDesktopChoiceVersion] = useState(0);
   const mobileDesktopOptOut = typeof window !== "undefined" && localStorage.getItem("prefer_desktop") === "true";
   const { logout, user } = useAuth();
@@ -389,7 +391,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // A mobile-width browser goes to the equivalent mobile record or workspace (same contact, inbox selection, task list),
   // replacing this history entry so Back does not return here. Views the mobile app cannot reproduce exactly are not
   // swapped for the mobile home page: the address stays and the person chooses (see MobileDestinationNotice).
-  const mobileDestination = isMobile && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
+  const mobileDestination = isMobile && user && !["admin","manager","agent"].includes(user.role??"") && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
     ? mobileDestinationFor(location, layoutSearch, typeof window !== "undefined" ? window.location.hash : "")
     : null;
   const mobileRedirectHref = mobileDestination?.kind === "redirect" ? mobileDestination.href : null;
@@ -404,8 +406,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const isEmployeeCrm = ["admin", "manager", "agent"].includes(role)
     && location.startsWith("/dashboard")
     && !location.startsWith("/dashboard/merchant-portal")
-    && !location.startsWith("/dashboard/mobile")
-    && (!isMobile || mobileDesktopOptOut);
+    && !location.startsWith("/dashboard/mobile");
   const isContactRecordRoute = /^\/dashboard\/contacts\/[^/]+/.test(location);
   const adoptedSearch=useSearch();
   const isPeopleRoute = location === "/dashboard/contacts" || (location === "/dashboard/contacts-leads"
@@ -574,7 +575,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   ], []);
 
   const style = {
-    "--sidebar-width": "16rem",
+    "--sidebar-width": "14.25rem",
     "--sidebar-width-icon": "3rem",
   };
 
@@ -717,6 +718,28 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     [role, filteredAgentTools]
   );
 
+  useEffect(()=>{
+    const close=(event:Event)=>{
+      document.querySelectorAll<HTMLDetailsElement>(".liberty-top details[open]").forEach(panel=>{
+        if(panel.matches(".liberty-utilities") && !window.matchMedia("(max-width: 1023px)").matches)return;
+        if(event instanceof KeyboardEvent){
+          if(event.key!=="Escape") return;
+          panel.querySelector("summary")?.focus();
+        }else if(event.target instanceof Node && panel.contains(event.target))return;
+        panel.open=false;
+      });
+    };
+    document.addEventListener("pointerdown",close);
+    document.addEventListener("keydown",close);
+    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)};
+  },[]);
+  useEffect(()=>{
+    const main=document.getElementById("liberty-main");
+    if(main && !document.querySelector('[role="dialog"]')){
+      main.scrollTop=0;
+      main.focus({preventScroll:true});
+    }
+  },[location]);
   if (mobileDestination?.kind === "choose") {
     return <MobileDestinationNotice destination={mobileDestination} onOpenDesktop={() => {
       localStorage.setItem("prefer_desktop", "true");
@@ -726,8 +749,9 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
   return (
     <EmployeeCrmProvider enabled={isEmployeeCrm}>
-    <SidebarProvider style={style as React.CSSProperties}>
+    <SidebarProvider mobileBreakpoint={isEmployeeRole?1024:768} style={style as React.CSSProperties}>
       <div className={`flex h-dvh w-full${isEmployeeCrm || role==="merchant" ? " crm-theme" : ""}`}>
+        <a className="liberty-skip" href="#liberty-main">Skip to workspace</a>
         <Sidebar className={isEmployeeRole?"liberty-rail":undefined}>
           <SidebarHeader className="p-4 border-b">
             <Link href={isEmployeeRole ? (role==="agent"?"/dashboard/my-day":"/dashboard") : "/"} data-testid="link-sidebar-logo">
@@ -823,20 +847,20 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
         </Sidebar>
 
         <div className="flex flex-col flex-1 overflow-hidden">
-          <header className="min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
+          <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
               <WorkspaceTitle role={role} location={location} search={layoutSearch} fallbackLabel={currentLabel} className="font-display font-semibold text-base sm:text-lg truncate" />
             </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-1 lg:w-auto lg:flex-nowrap sm:gap-2 min-w-0">
-              {isMobile && mobileDesktopOptOut && (
+              {isMobile && !isEmployeeRole && mobileDesktopOptOut && (
                 <Button variant="ghost" className="h-11 w-11 shrink-0 p-0" aria-label="Use mobile layout" title="Use mobile layout" data-testid="button-use-mobile-layout"
                   onClick={() => { localStorage.removeItem("prefer_desktop"); window.location.reload(); }}>
                   <Smartphone className="h-4 w-4" />
                 </Button>
               )}
-              <div className="min-w-0">
-                <UniversalSearch />
+              <div className="liberty-search min-w-0">
+                <UniversalSearch key={user?.id} />
               </div>
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 {/* #348 — Online/offline badge */}
@@ -866,18 +890,12 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     </span>
                   )}
                 </Link>
+                <details className="liberty-utilities" open={!compactHeader}>
+                  <summary aria-label="More actions" title="More actions"><Ellipsis size={20}/></summary>
+                  <div className="liberty-utility-items">
                 <ThemeToggle />
                 {["admin", "manager", "agent"].includes(role) && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={openTour}
-                    aria-label="Open onboarding tour"
-                    title="Help — replay onboarding tour"
-                    data-testid="button-tour-help"
-                  >
-                    <HelpCircle className="w-4 h-4" />
-                  </Button>
+                  <WorkflowHelp role={role} openTour={openTour}/>
                 )}
                 <Button size="icon" variant="ghost" onClick={() => setEmailOpen(true)} aria-label="Compose email" data-testid="button-compose-email">
                   <Mail className="w-4 h-4" />
@@ -893,18 +911,29 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <Bot className="w-4 h-4" />
                   </Button>
                 )}
+                {isEmployeeRole && <DashboardDataAgent />}
+                  </div>
+                </details>
+                {isEmployeeRole && <details className="relative liberty-create">
+                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold">+ New</summary>
+                  <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
+                    {([["Task","tasks-appointments?tab=tasks&create=task"],["Contact","contacts-leads?tab=people&create=contact"],["Deal","pipeline?create=deal"]]).map(([name,to])=>
+                      <Link key={name} className="block rounded p-3 text-sm hover:bg-muted" href={"/dashboard/"+to} onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>{name}</Link>)}
+                  </div>
+                </details>}
               </div>
             </div>
           </header>
           <EmailComposer open={emailOpen} onClose={() => setEmailOpen(false)} />
-          <div className="liberty-alerts">
+          {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
+          <div className="flex flex-1 overflow-hidden min-h-0">
+            <main tabIndex={-1} id="liberty-main" className={`flex-1 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
+          <div className="liberty-alerts" aria-label="Account notices">
           {user && !user.totpEnabled && (
             <TwoFaBanner role={role} />
           )}
           <GhlAlertBanner role={role} />
           </div>
-          <div className="flex flex-1 overflow-hidden min-h-0">
-            <main className={`flex-1 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
               <ErrorBoundary key={location}>
                 {children}
               </ErrorBoundary>
@@ -916,8 +945,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               />
             )}
           </div>
-          {/* Floating data & reporting AI assistant — bottom-right, dashboard-only */}
-          <DashboardDataAgent />
+          {isEmployeeRole && <MobileDock role={role}/>}
         </div>
       </div>
     </SidebarProvider>

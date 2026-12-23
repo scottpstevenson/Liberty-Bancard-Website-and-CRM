@@ -60,14 +60,20 @@ export default function OutboundCenter() {
 
   return (
     <CrmPage className="space-y-4" data-testid="page-campaigns">
-      <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Campaigns</PageTitle>
+      <div className="flex justify-between flex-wrap items-center gap-2">
+        <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Campaigns</PageTitle>
+        <select className="md:hidden rounded-md border bg-card px-3 min-h-11" aria-label="Marketing area" value={area}
+          onChange={e=>navigate(AREA_HREF[e.target.value as keyof typeof AREA_HREF])}>
+          {campaignAreas.map(a=><option key={a} value={a}>{AREA_LABEL[a]}</option>)}
+        </select>
+      </div>
       {selector.issues.length > 0 && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="outbound-selection-issue">{selector.issues[0].reason}</p>
       )}
-      <CrmAreaNav
+      <div className="hidden md:block"><CrmAreaNav
         current={AREA_HREF[area]}
         entries={campaignAreas.map(a => ({ label: AREA_LABEL[a], href: AREA_HREF[a], allowed: true }))}
-      />
+      /></div>
       <PageHeadingLevel level={2}>
       <Tabs value={tab} onValueChange={handleTabChange}>
         <TabsList className="h-auto flex-wrap gap-1" aria-label="Campaign tools">
@@ -107,7 +113,7 @@ export default function OutboundCenter() {
         </TabsContent>
 
         <TabsContent value="campaigns" data-testid="tab-content-campaigns">
-          <CampaignsPage />
+          <CampaignsPage embedded />
         </TabsContent>
         <TabsContent value="release" data-testid="tab-content-release">
           {user?.role === "admin"

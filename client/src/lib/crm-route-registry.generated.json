@@ -4659,11 +4659,11 @@
     "id": "R-078",
     "pattern": "/dashboard/data-requests",
     "currentTarget": "DataRequests",
-    "guard": "ProtectedRoute: authenticated dashboard roles; merchant/partner boundaries",
+    "guard": "ProtectedRoute: admin",
     "owner": "C5",
     "workspace": "C5 / Administration / operational controls",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/data-requests\">\n          <ProtectedRoute component={DataRequests} />\n        </Route>"
+      "<Route path=\"/dashboard/data-requests\">\n          <ProtectedRoute component={DataRequests} allowedRoles={[\"admin\"]} />\n        </Route>"
     ],
     "renderOwner": "C5 / Administration / operational controls",
     "actualWrapperKinds": [
@@ -4677,7 +4677,9 @@
       "children": [],
       "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
     },
-    "wrapperRoles": null,
+    "wrapperRoles": [
+      "admin"
+    ],
     "childCapabilities": {},
     "entityParameters": [],
     "queryPolicy": {
@@ -8748,11 +8750,11 @@
     "id": "R-142",
     "pattern": "/dashboard/sequence-report",
     "currentTarget": "SequenceReport",
-    "guard": "ProtectedRoute: admin/manager",
+    "guard": "ProtectedRoute: admin",
     "owner": "C3",
     "workspace": "C3 / Campaigns",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/sequence-report\">\n          <ProtectedRoute component={SequenceReport} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+      "<Route path=\"/dashboard/sequence-report\">\n          <ProtectedRoute component={SequenceReport} allowedRoles={[\"admin\"]} />\n        </Route>"
     ],
     "renderOwner": "C3 / Campaigns",
     "actualWrapperKinds": [
@@ -8767,8 +8769,7 @@
       "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
     },
     "wrapperRoles": [
-      "admin",
-      "manager"
+      "admin"
     ],
     "childCapabilities": {},
     "entityParameters": [],
@@ -9117,6 +9118,95 @@
     },
     "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
     "futureTarget": "/dashboard/merchant-opportunities",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
+  },
+  {
+    "id": "R-150",
+    "pattern": "/dashboard/trash",
+    "currentTarget": "LocalArchive",
+    "guard": "ProtectedRoute: admin/manager",
+    "owner": "C5",
+    "workspace": "C5 / Administration / operational controls",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/trash\">\n          <ProtectedRoute component={LocalArchive} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C5 / Administration / operational controls",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "LocalArchive",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/LocalArchive.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/trash",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
+  },
+  {
+    "id": "R-151",
+    "pattern": "/dashboard/shared",
+    "currentTarget": "SharedWork",
+    "guard": "ProtectedRoute: admin/manager",
+    "owner": "C3",
+    "workspace": "C3 / Work / Shared with me",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/shared\">\n          <ProtectedRoute component={SharedWork} allowedRoles={[\"admin\",\"manager\",\"agent\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C3 / Work / Shared with me",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "SharedWork",
+    "componentPolicy": {
+      "source": "client/src/components/crm/Collaboration.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager",
+      "agent"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "grantId"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/shared",
     "status": "current render retained; future target is NOT activated by this registry",
     "outcomes": {
       "invalid": "reason + permitted fallback; no name lookup",

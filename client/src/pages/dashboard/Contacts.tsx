@@ -1,3 +1,6 @@
+import {useArchiveReview} from "@/components/crm/ArchiveReview";
+import SavedFilterBar from "@/components/SavedFilterBar";
+import { savedContactKeys } from "@shared/liberty-saved-view";
 
 import React, { useState, useMemo, useEffect,useRef } from "react";
 import { useContacts, useContactsFacets, useCreateContact, useUpdateContact } from "@/hooks/use-contacts";
@@ -11,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Search, Plus, MoreHorizontal, UserPlus, Mail, MessageSquare, Zap, AlertTriangle, Sparkles, Activity, ArrowRight, Clock, TrendingUp, Ticket, Download, CheckSquare, ExternalLink, Users, Merge, ChevronRight, Archive, RotateCcw, Star, UserCheck, Filter, Calendar, RefreshCw, BellOff, PhoneMissed, Trash2, ShieldAlert, X } from "lucide-react";
+import { Search, Plus, MoreHorizontal, UserPlus, Mail, MessageSquare, Zap, AlertTriangle, Sparkles, Activity, ArrowRight, Clock, TrendingUp, Ticket, Download, CheckSquare, ExternalLink, Users, Merge, ChevronRight, Archive, RotateCcw, Star, UserCheck, Filter, Calendar, RefreshCw, BellOff, PhoneMissed, ShieldAlert, X } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useLocation, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
@@ -396,6 +399,7 @@ function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?:
 }
 
 export default function Contacts() {
+  const archiveReview=useArchiveReview();
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const { user } = useAuth();
@@ -403,6 +407,7 @@ export default function Contacts() {
   const assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search,isManagerOrAdmin,assignmentFilterSupported);
   const peopleParams = parsedPeople.params;
+  if(new URLSearchParams(search).get("create")==="contact")peopleParams.set("create","contact");
   // A Contact opened from this list returns here, with the same filters, search and page.
   useEffect(() => {
     rememberReturnUrl("people", user?.id, `${location}${search ? `?${search.replace(/^\?/, "")}` : ""}`);
@@ -569,7 +574,9 @@ export default function Contacts() {
 
   const totalContacts = facetsResult?.total;   // undefined while loading
   const totalPages = totalContacts != null ? Math.ceil(totalContacts / pageSize) : undefined;
+  const [showTools,setShowTools]=useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+
   const [selectedContact, setSelectedContact] = useState<any>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
@@ -606,6 +613,7 @@ export default function Contacts() {
     return lifecycleIntents.current[slot].payload;
   };
   const refreshContactWork=()=>{
+    void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
     for(const key of ["/api/contacts","/api/tasks","/api/analytics","/api/daily-briefing","/api/notifications"]) {
       void queryClient.invalidateQueries({queryKey:[key]});
     }
@@ -617,10 +625,12 @@ export default function Contacts() {
 
   const archiveContactMutation = useMutation({
     mutationFn: async (id: number) => {
+      if(!await archiveReview.review({kind:"contact",ids:[id],action:"archive"}))return null;
       const res = await apiRequest("POST", `/api/contacts/${id}/archive`,lifecyclePayload("archive",[id]));
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
       refreshContactWork();
       toast({ title: "Contact archived" });
     },
@@ -631,10 +641,12 @@ export default function Contacts() {
 
   const restoreContactMutation = useMutation({
     mutationFn: async (id: number) => {
+      if(!await archiveReview.review({kind:"contact",ids:[id],action:"restore"}))return null;
       const res = await apiRequest("POST", `/api/contacts/${id}/restore`,lifecyclePayload("restore",[id]));
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
       refreshContactWork();
       toast({ title: "Contact restored" });
     },
@@ -657,120 +669,11 @@ export default function Contacts() {
     onError: (err: any) => toast({ title: "Assign failed", description: err.message, variant: "destructive" }),
   });
 
-  // #1784 — Hard-delete workflow state
-  const [snapshotId, setSnapshotId] = useState<string | null>(null);
-  const [snapshotTotal, setSnapshotTotal] = useState<number>(0);
-  const [deletePreviewData, setDeletePreviewData] = useState<any | null>(null);
-  const [hardDeleteDialogOpen, setHardDeleteDialogOpen] = useState(false);
-  const [hardDeleteConfirmPhrase, setHardDeleteConfirmPhrase] = useState("");
-  const [isHardDeleting, setIsHardDeleting] = useState(false);
-  const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
-
   const { data: classCounts } = useQuery<Record<string, number>>({
     queryKey: ["/api/contacts/class-counts"],
     enabled: user?.role === "admin",
     refetchInterval: 120_000,
   });
-
-  const handleSelectAllMatching = async () => {
-    const cls = recordClassFilter;
-    if (!["test", "demo", "synthetic"].includes(cls)) return;
-    setIsLoadingSnapshot(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-delete-snapshot", {
-        selectAllFilter: { recordClass: cls },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Snapshot failed");
-      setSnapshotId(data.snapshotId);
-      setSnapshotTotal(data.total);
-      // Replace selectedIds with a sentinel to indicate frozen snapshot
-      setSelectedIds(new Set([-1])); // placeholder; actual IDs are server-side
-      toast({
-        title: "All matching contacts selected",
-        description: `${data.total} ${cls} contacts frozen into a selection snapshot.`,
-      });
-    } catch (err: any) {
-      toast({ title: "Failed to select all", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoadingSnapshot(false);
-    }
-  };
-
-  const handleHardDeletePreview = async () => {
-    let sid = snapshotId;
-    // If no frozen snapshot, create one from selectedIds
-    if (!sid || selectedIds.size !== 1 || !selectedIds.has(-1)) {
-      const ids = Array.from(selectedIds).filter((id) => id > 0);
-      if (ids.length === 0) return;
-      setIsLoadingSnapshot(true);
-      try {
-        const res = await apiRequest("POST", "/api/admin/contacts/bulk-delete-snapshot", {
-          contactIds: ids,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Snapshot failed");
-        sid = data.snapshotId;
-        setSnapshotId(data.snapshotId);
-        setSnapshotTotal(data.total);
-      } catch (err: any) {
-        toast({ title: "Failed to create snapshot", description: err.message, variant: "destructive" });
-        setIsLoadingSnapshot(false);
-        return;
-      } finally {
-        setIsLoadingSnapshot(false);
-      }
-    }
-    // Run preview
-    setIsLoadingSnapshot(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-hard-delete/preview", {
-        snapshotId: sid,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Preview failed");
-      setDeletePreviewData(data);
-      setHardDeleteConfirmPhrase("");
-      setHardDeleteDialogOpen(true);
-    } catch (err: any) {
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoadingSnapshot(false);
-    }
-  };
-
-  const handleHardDeleteExecute = async () => {
-    if (!deletePreviewData) return;
-    const expectedPhrase = deletePreviewData.confirmationPhrase;
-    if (hardDeleteConfirmPhrase.trim() !== expectedPhrase) {
-      toast({ title: "Phrase mismatch", description: `Type exactly: ${expectedPhrase}`, variant: "destructive" });
-      return;
-    }
-    setIsHardDeleting(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-hard-delete", {
-        previewId: deletePreviewData.previewId,
-        idempotencyKey: crypto.randomUUID(),
-        confirmationPhrase: hardDeleteConfirmPhrase.trim(),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Deletion failed");
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts/class-counts"] });
-      setHardDeleteDialogOpen(false);
-      setSnapshotId(null);
-      setDeletePreviewData(null);
-      setSelectedIds(new Set());
-      toast({
-        title: "Contacts permanently deleted",
-        description: `Deleted: ${data.deleted} | Blocked: ${data.blocked} | Failed: ${data.failed}`,
-      });
-    } catch (err: any) {
-      toast({ title: "Deletion failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsHardDeleting(false);
-    }
-  };
 
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [bulkChannel, setBulkChannel] = useState<"email" | "sms">("email");
@@ -815,7 +718,7 @@ export default function Contacts() {
   const onSubmit = async (data: FormData) => {
     try {
       await createContact.mutateAsync({ ...data, status: "New" });
-      setIsDialogOpen(false);
+      changeCreateDialog(false);
       form.reset();
     } catch {
       // onError handler in useCreateContact shows toast
@@ -831,6 +734,16 @@ export default function Contacts() {
   ];
 
   // Rows, totals and ordering come from the same canonical server predicate.
+
+  const creatingContact = new URLSearchParams(search).get("create")==="contact";
+  const changeCreateDialog=(open:boolean)=>{
+    if(!open && creatingContact){
+      const params=new URLSearchParams(search);
+      params.delete("create");
+      setLocation("/dashboard/contacts-leads"+(params.size?"?"+params:""),{replace:true});
+    }
+    setIsDialogOpen(open);
+  };
   const filteredContacts = contacts;
   const sortedContacts = contacts;
 
@@ -843,16 +756,16 @@ export default function Contacts() {
     opted_out:facetsResult.byEmailHealth.opted_out ?? 0,
   };
 
-  const contactsFilterState = { searchTerm, statusFilter, emailHealthFilter, showArchived: String(showArchived), assignedToMe: String(assignedToMe) };
-
-  const handleApplySavedFilter = (filters: Record<string, unknown>) => {
-    setSearchTerm(String(filters.searchTerm || ""));
-    setStatusFilter(String(filters.statusFilter || ""));
-    setEmailHealthFilter(String(filters.emailHealthFilter || ""));
-    if (filters.showArchived === "true") setShowArchived(true);
-    else setShowArchived(false);
-    if (filters.assignedToMe === "true") setAssignedToMe(true);
-    else setAssignedToMe(false);
+  const contactsFilterState=Object.fromEntries(Array.from(peopleParams).filter(([key])=>savedContactKeys.has(key)));
+  const handleApplySavedFilter=(filters:Record<string,unknown>)=>{
+    const next=new URLSearchParams();
+    for(const [key,value] of Object.entries(filters)) if(savedContactKeys.has(key)&&typeof value==="string")next.set(key,value);
+    if(peoplePath==="/dashboard/contacts-leads") next.set("tab","people");
+    const checked=peopleState(next.toString(),isManagerOrAdmin,assignmentFilterSupported);
+    if(checked.issues.length){toast({title:checked.issues[0].reason,variant:"destructive"});return}
+    setSelectedIds(new Set());
+    setSearchTerm(checked.params.get("search")??"");
+    setLocation(destinationUrl(peoplePath,checked.params,window.location.hash));
   };
 
   // #318 — Shift+click range selection
@@ -971,12 +884,16 @@ export default function Contacts() {
   ] as const;
 
   return (
-    <CrmPage className="space-y-3">
+    <CrmPage className={"space-y-3 liberty-people"+(showTools?" show-tools":"")}>
+      {archiveReview.dialog}
       <CrmPageHeader title="Contacts"
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
       </div>}
+      <Button variant="outline" className="md:hidden w-full justify-between" onClick={()=>setShowTools(!showTools)} data-testid="toggle-contact-tools" aria-expanded={showTools}>
+        {showTools?"Hide contact tools":"Filters, views and email health"} <Filter size={16}/>
+      </Button>
       {/* Email Health Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="email-health-stats-bar">
         {/* Total */}
@@ -1034,12 +951,12 @@ export default function Contacts() {
         })}
       </div>
 
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="liberty-people-tools flex flex-wrap items-start gap-3">
         <div className="flex min-w-52 flex-1 flex-col gap-1">
           <div className="relative w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input 
-              placeholder="Search contacts..." 
+              aria-label="Search contacts" placeholder="Search contacts…"
               className="pl-9"
               value={searchDraft}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -1099,23 +1016,6 @@ export default function Contacts() {
             <Activity className="w-3.5 h-3.5" />
             Filters
           </Button>
-          {/* #1784 — Select-all-matching button for eligible classes */}
-          {user?.role === "admin" && ["test", "demo", "synthetic"].includes(recordClassFilter) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/20"
-              disabled={isLoadingSnapshot}
-              onClick={handleSelectAllMatching}
-              data-testid="button-select-all-matching"
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-              {isLoadingSnapshot ? "Freezing…" : `Select all ${recordClassFilter}`}
-              {classCounts?.[recordClassFilter] !== undefined && (
-                <span className="ml-1 opacity-70">({classCounts[recordClassFilter]})</span>
-              )}
-            </Button>
-          )}
           {selectedIds.size > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1138,7 +1038,7 @@ export default function Contacts() {
                     disabled={bulkUpdating}
                     data-testid="bulk-archive"
                     onClick={async () => {
-                      if (!confirm(`Archive ${selectedIds.size} contact(s)?`)) return;
+                      if(!await archiveReview.review({kind:"contact",ids:Array.from(selectedIds),action:"archive"}))return;
                       setBulkUpdating(true);
                       try {
                         await bulkArchive(Array.from(selectedIds));
@@ -1356,7 +1256,7 @@ export default function Contacts() {
           }} data-testid="button-export-contacts">
             <Download className="w-4 h-4" /> Export CSV
           </Button>
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <Dialog open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Create New Contact</DialogTitle>
@@ -1518,7 +1418,7 @@ export default function Contacts() {
               className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
               disabled={bulkUpdating}
               onClick={async () => {
-                if (!confirm(`Archive ${selectedContacts.length} contact(s)? They will be hidden but recoverable.`)) return;
+                if(!await archiveReview.review({kind:"contact",ids:Array.from(selectedIds),action:"archive"}))return;
                 setBulkUpdating(true);
                 try {
                   await bulkArchive(Array.from(selectedIds));
@@ -1534,19 +1434,6 @@ export default function Contacts() {
               data-testid="button-bulk-archive"
             >
               <Archive className="w-4 h-4 mr-1" /> Archive
-            </Button>
-          )}
-          {user?.role === "admin" && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-900/20"
-              disabled={isLoadingSnapshot || isHardDeleting}
-              onClick={handleHardDeletePreview}
-              data-testid="button-bulk-delete"
-            >
-              <Trash2 className="w-4 h-4 mr-1" />
-              {isLoadingSnapshot ? "Loading…" : "Delete"}
             </Button>
           )}
           <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">
@@ -1738,8 +1625,6 @@ export default function Contacts() {
                   <button
                     key={cls}
                     onClick={() => {
-                      // Clear frozen snapshot when filter changes
-                      if (snapshotId) { setSnapshotId(null); setSelectedIds(new Set()); }
                       updatePeopleParam("recordClass", cls === "production" ? "" : cls);
                     }}
                     data-testid={`chip-record-class-${cls}`}
@@ -1887,6 +1772,7 @@ export default function Contacts() {
       </CrmFilterPanel>
 
       <div className="flex flex-wrap gap-2" aria-label="People URL presets">
+        <SavedFilterBar entityType="contact" currentFilters={contactsFilterState} onApplyFilter={handleApplySavedFilter}/>
         <Button variant="outline" onClick={() => {
           const next = new URLSearchParams();
           if (peoplePath === "/dashboard/contacts-leads") next.set("tab", "people");
@@ -1970,8 +1856,7 @@ export default function Contacts() {
                   data-testid="checkbox-select-all"
                 />
                 <span
-                  className="cursor-pointer select-none"
-                  onClick={toggleSelectAll}
+                  className="select-none"
                   data-testid="label-select-all"
                 >
                   {selectedIds.size > 0 && selectedIds.size === (filteredContacts?.length ?? 0)
@@ -2255,7 +2140,7 @@ export default function Contacts() {
                               </DropdownMenuItem>
                             ) : (
                               <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation();
-                                if(window.confirm("Archive this contact? Existing history will be retained. You can restore it from the archived list.")) archiveContactMutation.mutate(contact.id);
+                                archiveContactMutation.mutate(contact.id);
                               }} data-testid={`menu-archive-contact-${contact.id}`}>
                                 <Archive className="w-4 h-4 mr-2" /> Archive
                               </DropdownMenuItem>
@@ -2348,111 +2233,6 @@ export default function Contacts() {
       </Card>
 
       <DuplicateFinderDialog open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
-
-      {/* #1784 — Hard-delete confirmation dialog */}
-      <Dialog open={hardDeleteDialogOpen} onOpenChange={(v) => { if (!v) { setHardDeleteDialogOpen(false); setHardDeleteConfirmPhrase(""); } }}>
-        <DialogContent data-testid="hard-delete-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-600 dark:text-red-400">
-              <ShieldAlert className="h-5 w-5" />
-              Permanently Delete Contacts
-            </DialogTitle>
-          </DialogHeader>
-          {deletePreviewData && (
-            <div className="space-y-4">
-              <div className="rounded-md border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 p-3 space-y-1">
-                <p className="text-sm font-semibold text-red-700 dark:text-red-300">
-                  This action is permanent and cannot be undone.
-                </p>
-                <p className="text-xs text-red-600 dark:text-red-400">
-                  All disposable FK data will be permanently removed. Protected contacts will be skipped.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center" data-testid="hard-delete-preview-counts">
-                <div className="rounded-md border p-2">
-                  <div className="text-lg font-bold text-foreground" data-testid="preview-count-selected">
-                    {deletePreviewData.selected}
-                  </div>
-                  <div className="text-xs text-muted-foreground">Selected</div>
-                </div>
-                <div className="rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/30 p-2">
-                  <div className="text-lg font-bold text-green-700 dark:text-green-400" data-testid="preview-count-eligible">
-                    {deletePreviewData.eligibleCount}
-                  </div>
-                  <div className="text-xs text-green-600 dark:text-green-400">Will delete</div>
-                </div>
-                <div className="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 p-2">
-                  <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="preview-count-blocked">
-                    {deletePreviewData.blockedCount}
-                  </div>
-                  <div className="text-xs text-amber-600 dark:text-amber-400">Blocked</div>
-                </div>
-              </div>
-
-              {deletePreviewData.blockedCount > 0 && (
-                <div className="text-xs text-muted-foreground rounded-md border p-2 max-h-32 overflow-y-auto">
-                  <p className="font-medium mb-1">Blocked contacts (skipped, not deleted):</p>
-                  {deletePreviewData.blocked.slice(0, 10).map((b: any) => (
-                    <div key={b.contactId} data-testid={`blocked-contact-${b.contactId}`}>
-                      ID {b.contactId}: {b.reason}
-                    </div>
-                  ))}
-                  {deletePreviewData.blocked.length > 10 && (
-                    <div>…and {deletePreviewData.blocked.length - 10} more</div>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <p className="text-sm font-medium">
-                  Type <span className="font-mono text-red-600 dark:text-red-400" data-testid="text-confirm-phrase">
-                    {deletePreviewData.confirmationPhrase}
-                  </span> to confirm:
-                </p>
-                <Input
-                  value={hardDeleteConfirmPhrase}
-                  onChange={(e) => setHardDeleteConfirmPhrase(e.target.value)}
-                  placeholder={deletePreviewData.confirmationPhrase}
-                  className="font-mono border-red-300 focus-visible:ring-red-400"
-                  data-testid="input-confirm-phrase"
-                  disabled={isHardDeleting}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => { setHardDeleteDialogOpen(false); setHardDeleteConfirmPhrase(""); }}
-                  disabled={isHardDeleting}
-                  data-testid="button-hard-delete-cancel"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleHardDeleteExecute}
-                  disabled={
-                    isHardDeleting ||
-                    hardDeleteConfirmPhrase.trim() !== deletePreviewData.confirmationPhrase ||
-                    deletePreviewData.eligibleCount === 0
-                  }
-                  data-testid="button-hard-delete-confirm"
-                >
-                  {isHardDeleting ? (
-                    "Deleting…"
-                  ) : (
-                    <>
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete {deletePreviewData.eligibleCount} contacts
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={bulkDialogOpen} onOpenChange={(open) => { setBulkDialogOpen(open); if (!open) setBulkResults(null); }}>
         <DialogContent>

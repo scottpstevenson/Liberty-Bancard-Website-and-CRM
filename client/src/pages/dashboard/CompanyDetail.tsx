@@ -1,4 +1,5 @@
-import { useParams, useLocation } from "wouter";
+import {ShareRecord} from "@/components/crm/Collaboration";
+import { Link, useParams, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -22,6 +23,7 @@ import { CrmPage, CrmPageHeader, RecordHeader } from "@/components/crm/CrmPresen
 import { AuthorizedContactPicker } from "@/components/crm/AuthorizedContactPicker";
 
 interface Company {
+  recordClass?: string;
   id: number;
   legalName: string;
   dba: string | null;
@@ -142,6 +144,15 @@ function CompanyWorkspace() {
     enabled: validCompanyId,
   });
 
+  type Related={id:number;title:string;status:string};
+  const related=useQuery<{opportunities:{id:number;stage:string;pipeline:string}[];work:Related[];service:Related[]|null}>({
+    queryKey:[`/api/companies/${companyId}/work`],enabled:validCompanyId&&!!company&&!companyError,staleTime:0,refetchOnWindowFocus:true,
+  });
+  const groups=related.data?[
+    {name:"Recent deals",href:"/dashboard/pipeline?id=",items:related.data.opportunities.map(d=>({id:d.id,title:d.stage,status:d.pipeline}))},
+    {name:"Open tasks",href:"/dashboard/tasks-appointments?tab=tasks&taskId=",items:related.data.work},
+    ...(related.data.service?[{name:"Recent tickets",href:"/dashboard/support-hub?tab=tickets&id=",items:related.data.service}]:[]),
+  ]:[];
   const { data: linkedContacts, isLoading: contactsLoading, isError: contactsError, refetch: retryContacts } = useQuery<CompanyContact[]>({
     queryKey: [`/api/companies/${companyId}/contacts`],
     queryFn: async ({ signal }) => {
@@ -235,11 +246,27 @@ function CompanyWorkspace() {
       <RecordHeader>
       <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
         secondaryActions={
-        <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard/contacts")} data-testid="btn-back-company">
+        <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard/contacts-leads?tab=companies")} data-testid="btn-back-company">
           <ArrowLeft className="h-4 w-4 mr-1" /> Back
         </Button>
       } />
       </RecordHeader>
+      <ShareRecord kind="company" recordId={companyId}/>
+      {company.recordClass==="unknown"&&<p role="status" className="rounded-md border p-3 text-sm">Pending review · This company needs verification before onboarding.</p>}
+      <section aria-label="Related work" className="space-y-2">
+        <div className="flex flex-wrap gap-2 items-baseline justify-between"><h2>Related work</h2><span className="text-xs text-muted-foreground">Up to five per list · Based on your access</span></div>
+        {related.isError?<Button variant="outline" onClick={()=>related.refetch()}>Retry related work</Button>:related.isLoading?<Skeleton className="h-24"/>:
+        <div className={canManageMa?"grid gap-3 lg:grid-cols-3":"grid gap-3 md:grid-cols-2"}>
+          {groups.map(group=><Card key={group.name} className="min-w-0">
+            <h3 className="border-b p-3 font-semibold text-sm">{group.name}</h3>
+            {group.items.length?group.items.map(item=><Link key={item.id} href={group.href+item.id}
+              className="flex min-h-12 items-center gap-2 justify-between px-3 py-2 text-sm hover:bg-muted border-b last:border-0">
+              <span className="break-words min-w-0">{item.title} <span className="text-muted-foreground">#{item.id}</span></span>
+              <span className="text-xs text-muted-foreground capitalize">{item.status.replaceAll("_"," ")}</span>
+            </Link>):<p className="p-3 text-sm text-muted-foreground">No matching records</p>}
+          </Card>)}
+        </div>}
+      </section>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card>
@@ -249,6 +276,7 @@ function CompanyWorkspace() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-1 text-sm">
+            {![company.vertical,company.address,company.website,company.volumeRange,company.currentProvider].some(Boolean)&&<p className="text-muted-foreground">No industry, address, website or processing details on file.</p>}
             {company.vertical && <div><span className="text-muted-foreground">Vertical:</span> {company.vertical}</div>}
             {company.address && <div className="flex items-center gap-1"><MapPin className="h-3 w-3 text-muted-foreground" /> {company.address}</div>}
             {company.website && <div className="flex items-center gap-1"><Globe className="h-3 w-3 text-muted-foreground" /> <a href={`https://${company.website.replace(/^https?:\/\//, "")}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{company.website}</a></div>}

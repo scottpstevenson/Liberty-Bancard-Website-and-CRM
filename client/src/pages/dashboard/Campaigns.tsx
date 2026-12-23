@@ -1067,7 +1067,7 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-export default function Campaigns() {
+export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const { toast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -1139,10 +1139,10 @@ export default function Campaigns() {
         <StuckSendingBanner onDismiss={() => setStuckBannerDismissed(true)} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        {embedded?<h2 className="font-semibold text-lg">Drafts and sends</h2>:<div>
           <h2 className="text-2xl font-bold" data-testid="text-campaigns-title">Campaigns</h2>
           <p className="text-sm text-muted-foreground">Manage outbound email campaigns for lead generation</p>
-        </div>
+        </div>}
 
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
@@ -1405,12 +1405,12 @@ export default function Campaigns() {
       </div>
 
       <Tabs defaultValue="campaigns" data-testid="tabs-campaigns-page">
-        <TabsList className="mb-4">
+        <TabsList className="mb-4" aria-label="Email campaign view">
           <TabsTrigger value="campaigns" className="gap-1.5" data-testid="tab-campaigns">
-            <Mail className="w-3.5 h-3.5" /> Campaigns
+            <Mail className="w-3.5 h-3.5" /> {embedded?"Campaign list":"Campaigns"}
           </TabsTrigger>
           <TabsTrigger value="readiness" className="gap-1.5" data-testid="tab-readiness">
-            <BarChart2 className="w-3.5 h-3.5" /> Readiness Intelligence
+            <BarChart2 className="w-3.5 h-3.5" /> Delivery readiness
           </TabsTrigger>
         </TabsList>
 

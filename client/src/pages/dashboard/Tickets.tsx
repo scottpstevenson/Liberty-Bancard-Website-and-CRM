@@ -28,10 +28,10 @@ import DashboardErrorState from "@/components/DashboardErrorState";
 import { DataState } from "@/components/ui/data-state";
 import { PageHeader } from "@/components/crm/CrmPresentation";
 import { toastError } from "@/lib/toast-helpers";
-import { isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
+import { workOwner, isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
 import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
 import { buildTicketCohortHref, ticketCohortState } from "@/lib/crm-destination-state";
-import { ticketCohortLabel, ticketInCohort } from "@/lib/ticket-cohort";
+import { ticketCohortLabel } from "@/lib/ticket-cohort";
 import type { Ticket, Contact, TicketComment } from "@shared/schema";
 import { TICKET_CATEGORIES, SUPPORT_STAGES } from "@shared/schema";
 import { useTicketDraft } from "@/hooks/use-ticket-draft";
@@ -392,27 +392,24 @@ export default function Tickets() {
   const [aiResult, setAiResult] = useState<{category: string; priority: string; suggestedResponse: string; tags: string[]; estimatedResolutionHours: number} | null>(null);
   const [draftToInsert, setDraftToInsert] = useState<{ text: string; nonce: number } | null>(null);
 
-  const { data: ticketsResult, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number }>({
-    queryKey: ["/api/tickets"],
-    queryFn: async () => {
-      const res = await fetch("/api/tickets?limit=500", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch tickets");
+  const filters=new URLSearchParams({scope:cohortActive?"production":"queue",state:cohort.state,sla:cohort.sla,
+    owner:assignedToMe?"mine":unassignedOnly?"unassigned":"any",q:searchTerm,status:statusFilter,limit:"100"});
+  const filterKey=JSON.stringify([user?.id,filters.toString()]);
+  const [paging,setPaging]=useState<{key:string;stack:number[]}>({key:"",stack:[]});
+  const stack=paging.key===filterKey?paging.stack:[];
+  const before=stack.at(-1);
+  if(before)filters.set("before",String(before));
+  useEffect(()=>{setSelectedTicketIds(new Set());},[filterKey,before]);
+  const { data: ticketsResult, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number;next:number|null }>({
+    queryKey: ["/api/tickets",filterKey,before??null],
+    queryFn: async ({signal}) => {
+      const res=await fetch("/api/tickets?"+filters,{credentials:"include",signal});
+      if(!res.ok)throw new Error("Failed to fetch tickets");
       return res.json();
     },
   });
-  const allTickets = ticketsResult?.data;
-  // #532 — Apply status filter; #551 — Apply search
-  const tickets = allTickets?.filter(t => {
-    if (statusFilter && t.status !== statusFilter) return false;
-    if (cohortActive && !ticketInCohort(t, cohort, new Date())) return false;
-    if (assignedToMe && t.assignedTo !== user?.email) return false;
-    if (unassignedOnly && !isUnassignedWork(t)) return false;
-    if (searchTerm) {
-      const s = searchTerm.toLowerCase();
-      if (!t.subject?.toLowerCase().includes(s) && !t.description?.toLowerCase().includes(s)) return false;
-    }
-    return true;
-  });
+  const allTickets=ticketsResult?.data;
+  const tickets=allTickets;
 
   const { data: contactsResult } = useQuery<{ data: Contact[]; total: number }>({
     queryKey: ["/api/contacts"],
@@ -460,7 +457,7 @@ export default function Tickets() {
     onSuccess: (_data, variables) => {
       setSelectedTicket(_data);
       setEditStatus(_data.status ?? "");
-      setEditAssignedTo(_data.assignedTo ?? "");
+      setEditAssignedTo(workOwner(_data) ?? "");
       invalidateWorkFacts();
       queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
       if (variables.id) {
@@ -534,7 +531,7 @@ export default function Tickets() {
     if (!selectedTicket) return;
     const updates: Record<string, unknown> = {};
     if (editStatus && editStatus !== selectedTicket.status) updates.status = editStatus;
-    if (editAssignedTo !== (selectedTicket.assignedTo || "")) updates.assignedTo = editAssignedTo || null;
+    if (editAssignedTo !== (workOwner(selectedTicket) || "")) updates.assignedTo = editAssignedTo || null;
     if (Object.keys(updates).length === 0) {
       return;
     }
@@ -544,7 +541,7 @@ export default function Tickets() {
   const openTicketDetail = (ticket: Ticket) => {
     setSelectedTicket(ticket);
     setEditStatus(ticket.status || "New Ticket");
-    setEditAssignedTo(ticket.assignedTo || "");
+    setEditAssignedTo(workOwner(ticket) || "");
     setAiResult(null);
     setDraftToInsert(null);
     setDetailOpen(true);
@@ -588,13 +585,14 @@ export default function Tickets() {
             <Button
               size="sm"
               variant="outline"
+              disabled={isError||!tickets?.length}
               onClick={() => {
                 const exportData = (tickets || []).map(t => ({
                   subject: t.subject,
                   status: t.status || "",
                   priority: t.priority || "",
                   category: t.category || "",
-                  assignedTo: t.assignedTo || "",
+                  assignedTo: workOwner(t) || "",
                   createdAt: t.createdAt ? new Date(t.createdAt).toLocaleDateString() : "",
                 }));
                 exportToCSV(exportData, "tickets", [
@@ -608,7 +606,7 @@ export default function Tickets() {
               }}
               data-testid="button-export-tickets"
             >
-              <Download className="w-4 h-4 mr-1" /> Export Tickets
+              <Download className="w-4 h-4 mr-1" /> Export current page
             </Button>
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
@@ -722,7 +720,7 @@ export default function Tickets() {
         </Select>
         {/* #575 — Assigned to me chip */}
         <button
-          onClick={() => setAssignedToMe(v => !v)}
+          onClick={() => {setUnassignedOnly(false);setAssignedToMe(v => !v)}}
           data-testid="chip-assigned-to-me-tickets"
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
             assignedToMe
@@ -734,11 +732,15 @@ export default function Tickets() {
         </button>
       </div>
 
+      {(!!ticketsResult?.next || stack.length>0) && <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
+        <Button size="sm" variant="outline" disabled={!stack.length} onClick={()=>setPaging({key:filterKey,stack:stack.slice(0,-1)})}>Previous</Button>
+        <span aria-live="polite">Page {stack.length+1} · {ticketsResult?.total??"…"} matching tickets</span>
+        <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPaging({key:filterKey,stack:[...stack,ticketsResult.next]})}>Next</Button>
+      </nav>}
       {cohortActive && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="ticket-cohort-banner">
           <span data-testid="text-ticket-cohort">
-            Showing: {ticketCohortLabel(cohort)}. {tickets?.length ?? 0} of the {allTickets?.length ?? 0} loaded tickets match
-            {ticketsResult && allTickets && ticketsResult.total > allTickets.length ? `; only the first ${allTickets.length} of ${ticketsResult.total} tickets are loaded` : ""}.
+            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} tickets are loaded on this page. All loaded tickets match the selected filters.` : "Loading ticket totals…"}
           </span>
           <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => navigateCohort(buildTicketCohortHref({ state: "all" }))} data-testid="button-clear-ticket-cohort">Show all tickets</Button>
         </div>
@@ -752,8 +754,14 @@ export default function Tickets() {
 
       <SavedFilterBar
         entityType="ticket"
-        currentFilters={{}}
-        onApplyFilter={() => {}}
+        currentFilters={{searchTerm,statusFilter,assignedToMe,unassignedOnly,state:cohort.state,sla:cohort.sla}}
+        onApplyFilter={filters=>{
+          setSelectedTicketIds(new Set());
+          setSearchTerm(String(filters.searchTerm??""));setStatusFilter(String(filters.statusFilter??""));
+          setAssignedToMe(filters.assignedToMe===true);setUnassignedOnly(filters.assignedToMe!==true&&filters.unassignedOnly===true);
+          navigateCohort(buildTicketCohortHref({state:filters.state==="open"||filters.state==="resolved"?filters.state:"all",
+            sla:filters.sla==="breached"?"breached":"all"}));
+        }}
       />
 
       {/* #425 — Bulk resolve action bar */}
@@ -934,7 +942,7 @@ export default function Tickets() {
                     </TableCell>
                     {/* #384 — Assignee cell */}
                     <TableCell className="hidden sm:table-cell" data-testid={`text-ticket-assignee-${ticket.id}`}>
-                      {(ticket as any).assignedTo || (
+                      {workOwner(ticket) || (
                         <div className="flex flex-col items-start gap-1">
                           <span className="text-muted-foreground text-xs">Unassigned</span>
                           {canClaim && !["Resolved", "Closed"].includes(ticket.status ?? "") && (

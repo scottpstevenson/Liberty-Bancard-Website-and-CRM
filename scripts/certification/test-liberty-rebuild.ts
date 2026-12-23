@@ -1,0 +1,528 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import {stage3BHttpFixture} from "../fixtures/stage3-b-http";
+import {privateStage3Browser} from "../fixtures/private-stage3-browser";
+import {libertyNavigation,activeDestination} from "../../client/src/lib/liberty-navigation";
+
+const nav=libertyNavigation("admin");
+assert.equal(nav.length,13);
+for(const role of ["admin","manager","agent"]) for(const area of libertyNavigation(role)){
+  for(const entry of area.items){
+    const [p,q=""]=entry.href.split("?");
+    assert.equal(activeDestination(role,p,q).area,area.name,entry.href);
+  }
+}
+assert.equal(libertyNavigation("merchant").length,0);
+process.env.APP_URL="https://liberty.example.test";
+process.env.LIBERTY_MCP_READ_ENABLED="true";
+const h=await stage3BHttpFixture(async app=>{
+  (await import("../../server/routes/tickets-tasks")).registerTicketsTasksRoutes(app);
+  (await import("../../server/routes/templates-settings")).registerTemplatesSettingsRoutes(app);
+  (await import("../../server/routes/admin")).registerAdminRoutes(app);
+  (await import("../../server/routes/contacts")).registerContactsRoutes(app);
+  (await import("../../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../../server/routes/crm-directory")).registerDirectory(app);
+  (await import("../../server/routes/campaigns")).registerCampaignsRoutes(app);
+  (await import("../../server/routes/search")).registerSearchRoutes(app);
+  (await import("../../server/routes/routes-revenue")).registerRevenueRoutes(app);
+  (await import("../../server/routes/deals")).registerDealsRoutes(app);
+  (await import("../../server/routes/analytics")).registerAnalyticsRoutes(app);
+  (await import("../../server/routes/partners")).registerPartnersRoutes(app);
+  (await import("../../server/routes/intake-center")).registerIntakeCenterRoutes(app);
+  (await import("../../server/routes/notifications")).registerNotificationsRoutes(app);
+  (await import("../../server/routes/training")).registerTrainingRoutes(app);
+  (await import("../../server/routes/inbox")).registerInboxRoutes(app);
+  (await import("../../server/routes/residuals")).registerResidualsRoutes(app);
+  (await import("../../server/routes/statement-review")).registerStatementReviewRoutes(app);
+  (await import("../../server/routes/toolkit")).registerToolkitRoutes(app);
+  (await import("../../server/routes/workflows")).registerWorkflowsRoutes(app);
+  (await import("../../server/routes/prospects")).registerProspectsRoutes(app);
+  (await import("../../server/routes/lead-ops")).registerLeadOpsRoutes(app);
+  (await import("../../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
+  (await import("../../server/routes/contact-deletion")).registerContactDeletionRoutes(app);
+  app.use("/api",(_req,res)=>res.status(501).json({message:"Reader unavailable in isolated walkthrough"}));
+  const root=path.resolve("dist/public");
+  app.use((await import("express")).static(root));
+  app.use((_req,res)=>res.sendFile("index.html",{root}));
+},undefined,{backgroundProfile:"off"});
+const read=(role:string,url:string)=>h.request(role,"GET",url);
+const one=async(sql:string,values:unknown[]=[])=> (await h.pool.query(sql,values)).rows[0];
+let browser:Awaited<ReturnType<typeof privateStage3Browser>>|undefined;
+try{
+  await one("UPDATE users SET tour_completed_at=now() WHERE id=$1",[h.userId("admin")]);
+  const contact=await one("insert into contacts(first_name,last_name,email,phone,company_name) values('Lee','Fixture',$1,$2,'Liberty Fixture') returning id",[h.prefix+"@example.test","+1555"+Math.floor(Math.random()*10000000)]);
+  await one("insert into merchant_profiles(user_id,contact_id) values($1,$2)",[h.userId("merchant"),contact.id]);
+  const url="/api/merchant-portal/tickets";
+  assert.equal((await read("merchant","/api/tickets")).status,403);
+  assert.equal((await read("agent",url)).status,403);
+  const input={commandId:randomUUID(),subject:"Receipt printer",description:"Paper feed",priority:"Normal"};
+  const post=(body:unknown)=>h.request("merchant","POST",url,body);
+  assert.equal((await post({...input,contactId:contact.id+1})).status,400);
+  const result=await post(input);
+  assert.equal(result.status,201,JSON.stringify(result.body));
+  assert.equal((await post(input)).body.id,result.body.id);
+  assert.equal((await post({...input,priority:"High"})).status,409);
+  const cases=await read("merchant",url);
+  assert.equal(cases.body.data.length,1);
+  assert.equal(cases.body.data[0].description,undefined);
+  console.log("PASS merchant scope, idempotency, conflict and field projection");
+  const filter=await one("insert into saved_filters(user_id,name,entity_type,filters) values($1,'Fixture','contacts','{}') returning id",[h.userId("agent")]);
+  const remove=(role:string)=>h.request(role,"DELETE","/api/saved-filters/"+filter.id);
+  assert.equal((await remove("other")).status,404);
+  assert.equal((await remove("agent")).status,200);
+  const agent=await one("insert into agents(first_name,last_name,email) values('Lee','Fixture',$1) returning id,updated_at",[h.email("agent")]);
+  const version=(await read("admin","/api/agents/"+agent.id)).body.updatedAt;
+  const patch=(data:unknown)=>h.request("admin","PATCH","/api/agents/"+agent.id,{...(data as object),expectedUpdatedAt:version});
+  assert.equal((await patch({userId:"foreign"})).status,400);
+  assert.equal((await patch({commissionSplitPercent:101})).status,400);
+  assert.equal((await patch({commissionSplitPercent:34})).status,200);
+  assert.equal((await patch({commissionSplitPercent:35})).status,409);
+  const audit=await one("select before_state,after_state from audit_logs where action='agent.update' and entity_id=$1",[agent.id]);
+  assert.equal(audit.before_state.commissionSplitPercent,50);
+  assert.equal(audit.after_state.commissionSplitPercent,34);
+  const optionsUrl="/api/agent-login-options?q="+encodeURIComponent(h.email("agent"));
+  assert.equal((await read("agent",optionsUrl)).status,403);
+  assert.deepEqual((await read("manager",optionsUrl)).body.items.map((r:any)=>r.id),[h.userId("agent")]);
+  const bind=(previewOnly:boolean,review?:unknown)=>h.request("manager","POST","/api/agents/"+agent.id+"/bind-user",{userId:h.userId("agent"),previewOnly,review});
+  assert.equal((await h.request("admin","POST","/api/agents",{firstName:"Lee",lastName:"Other",email:h.email("other"),userId:h.userId("other")})).status,400);
+  assert.equal((await h.request("manager","POST","/api/agents/"+agent.id+"/bind-user",{userId:h.userId("other"),previewOnly:true})).status,409);
+  const beforeBind=await bind(true);
+  assert.equal(beforeBind.status,200,JSON.stringify(beforeBind.body));
+  await one("update agents set territory='East' where id=$1",[agent.id]);
+  assert.equal((await bind(false,beforeBind.body.review)).status,409);
+  assert.equal((await bind(false,(await bind(true)).body.review)).status,200);
+  const linkedAgent=await one("select updated_at from agents where id=$1",[agent.id]);
+  assert.equal((await h.request("manager","PATCH","/api/agents/"+agent.id,{expectedUpdatedAt:new Date(linkedAgent.updated_at).toISOString(),email:h.email("other")})).status,409);
+  await one("update users set agent_id='conflict' where id=$1",[h.userId("agent")]);
+  assert.ok((await read("manager","/api/agents/readiness")).body.find((r:any)=>r.agentId===agent.id).reasons.includes("login_conflict"));
+  await one("update users set agent_id=null where id=$1",[h.userId("agent")]);
+  console.log("PASS named rep lookup, access control and stale binding rejection");
+  console.log("PASS saved filter ownership and audited agent changes");
+  const {tasks,inboundRequests}=await import("../../shared/schema");
+  const [task]=await h.db.insert(tasks).values({title:"Staff test",status:"pending",source:"staff_test"} as never).returning();
+  const taskUrl="/api/tasks/"+task.id;
+  assert.equal((await read("admin",taskUrl)).status,404);
+  const [request]=await h.db.insert(inboundRequests).values({idempotencyKey:randomUUID(),occurrenceKey:randomUUID(),requestFingerprint:"a".repeat(64),sourceCategory:"website_form",sourceType:"estimate_form",sourceClass:"sales_request",callerScope:"test:"+h.prefix,actorType:"system",manifestVersion:"test",manifestHash:"a".repeat(64)} as never).returning();
+  await one("insert into intake_operations(source_kind,source_id,task_id,request_id,ready) values('forms',$1,$2,$3,true)",[request.id,task.id,request.id]);
+  assert.equal((await read("admin",taskUrl)).status,200);
+  assert.equal((await read("manager",taskUrl+"/evidence")).body.request.requestReceipt,request.id);
+  assert.equal((await read("agent",taskUrl)).status,404);
+  assert.equal((await read("agent",taskUrl+"/evidence")).status,404);
+  const queueUrl="/api/intake-center/department?kind=forms&team=";
+  assert.equal((await read("manager",queueUrl+"sales")).body.rows.some((row:any)=>row.id===request.id),false);
+  for (const endpoint of ["/api/sequence-report","/api/data-requests"]) {
+    assert.equal((await read("manager",endpoint)).status,403);
+    assert.equal((await read("admin",endpoint)).status,200);
+    assert.equal(libertyNavigation("manager").some(a=>a.items.some(item=>item.href===endpoint.replace("/api","/dashboard"))),false);
+  }
+  console.log("PASS admin-only reporting and privacy links, staff test linked through intake operations excluded");
+  const supportRows=await Promise.all(Array.from({length:25},async()=> (await h.db.insert(inboundRequests).values({idempotencyKey:randomUUID(),occurrenceKey:randomUUID(),requestFingerprint:"a".repeat(64),sourceCategory:"website_form",sourceType:"support_form",sourceClass:"sales_request",callerScope:"test:"+h.prefix,actorType:"system",manifestVersion:"test",manifestHash:"a".repeat(64)} as never).returning())[0]));
+  await one("update inbound_requests set attribution_refs=jsonb_build_object('businessName','Liberty internal QA') where id=$1",[supportRows[0].id]);
+  assert.equal((await read("manager",queueUrl+"service")).body.total,24);
+  await one("update inbound_requests set attribution_refs='{}' where id=$1",[supportRows[0].id]);
+  const support=await read("admin",queueUrl+"service");
+  assert.equal(support.status,200,JSON.stringify(support.body));
+  assert.equal(support.body.recipient,"scott@libertybancard.com");
+  assert.equal(support.body.total,25);
+  const remaining=await read("manager",queueUrl+"service&page=2");
+  assert.equal(remaining.body.rows.length,1);
+  assert.equal((await read("manager",queueUrl+"service&page=3")).body.total,25);
+  assert.deepEqual(new Set([...support.body.rows,...remaining.body.rows].map(r=>r.id)),new Set(supportRows.map(r=>r.id)));
+  assert.equal((await read("agent",queueUrl+"service")).status,403);
+  assert.equal((await read("manager",queueUrl+"operations")).status,400);
+  assert.equal((await read("admin",queueUrl+"analysis")).body.total,0);
+  console.log("PASS staff-only department queues, source filters before pagination and unchanged Scott recipient");
+  console.log("PASS scoped staff review and operation evidence");
+  const batch=(role:string,operation:string,body:unknown)=>h.request(role,"POST","/api/deals/bulk-"+operation,{expectedActorId:h.userId(role),expectedAccountVersion:1,...body as object});
+  const ids=(await h.pool.query("insert into deals(contact_id,owner,pipeline,stage,record_class) values($1,$2,'sales','New Lead','production'),($1,null,'sales','New Lead','production') returning id,updated_at at time zone \'UTC\' as \"updatedAt\"",[contact.id,h.email("agent")])).rows;
+  const excluded=await one("insert into deals(contact_id,owner,pipeline,stage,record_class) values($1,$2,'sales','New Lead','test') returning id, null as \"updatedAt\"",[contact.id,h.email("agent")]);
+  assert.equal((await batch("agent","archive",{commandId:randomUUID(),items:[excluded]})).status,404);
+  assert.equal((await h.request("agent","POST","/api/local-archive/preview",{kind:"deal",ids:[excluded.id]})).status,404);
+  const frozen={commandId:randomUUID(),items:ids};
+  const stale=await batch("admin","archive",{...frozen,items:[ids[0],{...ids[1],updatedAt:"2020-01-01T00:00:00.000Z"}]});
+  assert.equal(stale.status,409,JSON.stringify(stale.body));
+  assert.equal((await one("select count(*)::int n from deals where id=any($1) and archived_at is not null",[ids.map(x=>x.id)])).n,0);
+  assert.equal((await batch("agent","archive",frozen)).status,404);
+  assert.equal((await batch("admin","archive",{...frozen,expectedAccountVersion:5})).status,409);
+  const impact=(role:string)=>h.request(role,"POST","/api/local-archive/preview",{kind:"deal",ids:ids.map(item=>item.id)});
+  assert.equal((await impact("agent")).status,404);
+  assert.equal((await impact("admin")).body.rows.length,2);
+  assert.equal((await read("agent","/api/local-archive")).status,403);
+  const archived=await batch("admin","archive",frozen);
+  assert.equal(archived.body.changed,2,JSON.stringify(archived.body));
+  assert.equal((await batch("admin","archive",frozen)).body.replayed,true);
+  assert.equal((await batch("admin","archive",{...frozen,items:[ids[0]]})).status,409);
+  const archivePage=await read("admin","/api/local-archive?kind=deal");
+  assert.equal(archivePage.status,200,JSON.stringify(archivePage.body));
+  for(const item of ids)assert.ok(archivePage.body.rows.some((x:any)=>x.id===item.id&&x.archivedAt));
+  assert.equal((await read("manager","/api/local-archive?from=2026-12-22&to=2026-12-21")).status,400);
+  const readback=(await h.pool.query('select id,updated_at at time zone \'UTC\' as "updatedAt" from deals where id=any($1) and archived_at is not null',[ids.map(x=>x.id)])).rows;
+  assert.equal(readback.length,2);
+  assert.equal((await batch("admin","restore",{commandId:randomUUID(),items:readback})).body.changed,2);
+  for(const path of ["bulk-hard-delete","bulk-hard-delete/preview","bulk-delete-snapshot"])
+    assert.equal((await h.request("admin","POST","/api/admin/contacts/"+path,{})).status,403);
+  console.log("PASS atomic local archive, stale rollback, scope, replay, conflict, restore and purge denial");
+  const {recordCommunicationEvent}=await import("../../server/services/communication-events");
+  const event={channel:"sms",provider:"twilio",direction:"inbound",externalMessageId:randomUUID(),contactId:contact.id};
+  const receipts=await Promise.all([recordCommunicationEvent(event),recordCommunicationEvent(event)]);
+  assert.ok(receipts[0]&&receipts[0]===receipts[1]);
+  assert.notEqual(await recordCommunicationEvent({...event,direction:"outbound"}),receipts[0]);
+  const orphan=await one("insert into documents(type,file_name) values('statement','orphan.pdf') returning id");
+  assert.equal((await h.request("admin","POST","/api/statement-reviews",{documentId:orphan.id,contactId:contact.id,createCommandKey:randomUUID()})).status,409);
+  console.log("PASS provider event replay, direction separation and orphan statement denial");
+  const pendingCompany=await one("insert into companies(legal_name,created_by_user_id) values($1,$2) returning id",[h.prefix+" Pending",h.userId("agent")]);
+  assert.equal((await read("agent","/api/companies/"+pendingCompany.id)).body.recordClass,"unknown");
+  assert.equal((await read("other","/api/companies/"+pendingCompany.id)).status,404);
+  await one("update companies set record_class='test' where id=$1",[pendingCompany.id]);
+  assert.equal((await read("agent","/api/companies/"+pendingCompany.id)).status,404);
+  console.log("PASS pending company limited to creator and staff, test company excluded");
+  const company=await one("insert into companies(legal_name,record_class) values($1,'production') returning id",[h.prefix+" Workspace"]);
+  await one("insert into contact_companies(contact_id,company_id) values($1,$2)",[contact.id,company.id]);
+  const findCompany=async(role:string)=>(await read(role,"/api/search?q="+encodeURIComponent(h.prefix))).body.results.some((item:any)=>item.type==="company"&&item.id===company.id);
+  const mcp=(role:string,method:string,params:unknown,origin=new URL(process.env.APP_URL!).origin)=>h.request(role,"POST","/api/liberty/mcp",
+    {jsonrpc:"2.0",id:1,method,params},true,{Origin:origin,"MCP-Protocol-Version":"2025-06-18",Accept:"application/json, text/event-stream"});
+  assert.equal((await mcp("admin","initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}})).body.result.protocolVersion,"2025-06-18");
+  assert.equal((await mcp("admin","tools/list",{})).body.result.tools.length,2);
+  assert.equal((await mcp("admin","tools/list",{},"https://foreign.invalid")).status,403);
+  assert.equal((await mcp("merchant","tools/list",{})).status,403);
+  assert.equal((await mcp("admin","tools/call",{name:"delete",arguments:{}})).body.error.code,-32602);
+  const members=async()=> (await mcp("agent","tools/call",{name:"company_members",arguments:{companyId:company.id}})).body.result;
+  assert.equal((await members()).isError,true);
+  assert.ok(await findCompany("admin"));
+  assert.ok(!await findCompany("agent"));
+  await one("update contacts set assigned_to=$1,record_class='production' where id=$2",[h.email("agent"),contact.id]);
+  assert.ok(await findCompany("agent"));
+  assert.equal(JSON.parse((await members()).content[0].text)[0].id,contact.id);
+  assert.equal(JSON.parse((await mcp("agent","tools/call",{name:"companies_search",arguments:{q:h.prefix}})).body.result.content[0].text).items[0].id,company.id);
+  const linked=await read("agent","/api/contacts/"+contact.id+"/deals");
+  const workUrl="/api/companies/"+company.id+"/work";
+  const agentWork=await read("agent",workUrl);
+  assert.equal(agentWork.status,200,JSON.stringify(agentWork.body));
+  assert.deepEqual(agentWork.body.opportunities.map((row:any)=>row.id),[ids[0].id]);
+  assert.equal(agentWork.body.service,null);
+  assert.deepEqual(linked.body.map((item:any)=>item.id),[ids[0].id]);
+  assert.ok((await read("agent","/api/task-options?kind=contact&q=Fixture")).body.some((row:any)=>row.id===contact.id));
+  await one("update contacts set assigned_to=null where id=$1",[contact.id]);
+  assert.ok(!await findCompany("agent"));
+  assert.ok(!(await read("agent","/api/task-options?kind=contact&q=Fixture")).body.some((row:any)=>row.id===contact.id));
+  assert.equal((await members()).isError,true);
+  assert.equal((await read("agent",workUrl)).status,404);
+  console.log("PASS MCP session, tool allowlist, same-origin guard, scoped reads and revocation");
+  const direct=await read("agent","/api/deals/"+ids[0].id);
+  assert.equal(direct.status,200);
+  for(const field of ["contactName","companyName","contactEmail","contactPhone"])assert.ok(!direct.body[field],field);
+  assert.equal((await read("agent","/api/deals/"+excluded.id)).status,404);
+  console.log("PASS scoped direct deal and company revocation");
+  const ownDeals=await read("agent","/api/deals");
+  const scopedDeal=ownDeals.body.data.find((item:any)=>item.id===ids[0].id);
+  assert.ok(scopedDeal && !scopedDeal.contactEmail && !scopedDeal.contactCompanyName);
+  console.log("PASS assignment grant, revocation and unassigned suppression");
+  await one("update users set first_name='Jordan', last_name='Morgan' where id=$1",[h.userId("admin")]);
+  await one("insert into partners(company_name,contact_name,email,affiliate_code,status) values('Sample Partners','Jordan Parker',$1,$2,'active')",[h.email("partner"),h.prefix]);
+  for (const [i,title] of ["Review merchant application","Verify bank statement","Send equipment proposal","Follow up on pricing","Request missing ID"].entries()){
+    const business=["Harbor Café Group","Northstar Dental","Cedar & Pine Market","Lakeview Auto Care","Willow Street Salon"][i];
+    const ref=await one("insert into contacts(first_name,last_name,company_name,email,record_class,assigned_to,phone) values($1,'Sample',$2,$3,'production',$4,$5) returning id",[["Alex","Taylor","Drew","Jamie","Morgan"][i],business,randomUUID()+"@example.test",h.email("admin"),"+1555"+Math.floor(Math.random()*10000000)]);
+    await one("insert into tasks(title,assigned_to,due_date,status,source,contact_id) values($1,$2,now()+$3::int*interval '1 day','pending','manual',$4)",[title,h.email("admin"),i-1,ref.id]);
+  }
+  for(const role of ["admin","agent"]){
+    const kpi=(await read(role,"/api/kpi/summary")).body;
+    assert.equal(kpi.revenue.totalEstResidual,null);
+    for(const [sla,expected] of [["all",kpi.support.openTickets],["breached",kpi.support.breachedSla]]){
+      const page=await read(role,"/api/tickets?scope=production&state=open&sla="+sla);
+      assert.equal(page.status,200);
+      assert.equal(page.body.total,expected);
+    }
+  }
+  const won=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,closed_at) values($1,$2,'sales','Closed Won','production',now()) returning id",[contact.id,h.email("admin")]);
+  assert.ok((await read("admin","/api/deals?pipeline=sales&wonLast30Days=true")).body.data.some((d:any)=>d.id===won.id));
+  const old=h.prefix+"-old";
+  const oldContact=await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) values($1,'Example','production',$2,'+15553111222',$1||'@example.test') returning id",[old,h.email("agent")]);
+  await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) select $1,'Example','test',$2,'+1555311'||lpad(i::text,4,'0'),$1||i||'@example.test' from generate_series(1,505) i",[old,h.email("agent")]);
+  await one("insert into contacts(first_name,last_name,record_class,assigned_to,phone,email) select $1,'Example','production',$2,'+1555312'||lpad(i::text,4,'0'),$1||i||'@example.test' from generate_series(1,505) i",[h.prefix+"-newer",h.email("agent")]);
+  for(const role of ["admin","agent"]){
+    const quick=await read(role,"/api/search?q="+old);
+    assert.equal(quick.status,200,JSON.stringify(quick.body));
+    assert.deepEqual(quick.body.results.filter((x:any)=>x.type==="contact").map((x:any)=>x.id),[oldContact.id]);
+    const advanced=await read(role,"/api/search/advanced?entityType=contact&q="+old);
+    assert.deepEqual(advanced.body.contacts.map((x:any)=>x.id),[oldContact.id]);
+  }
+  await one("delete from contacts where first_name in ($1,$2)",[old,h.prefix+"-newer"]);
+  console.log("PASS scoped quick and advanced search beyond 500 records");
+  const marker=h.prefix+"-large";
+  await one("insert into tickets(subject,description,sla_deadline) select $1,'Sample',now()-interval '1 day' from generate_series(1,503)",[marker]);
+  const list="/api/tickets?scope=production&state=open&sla=breached&limit=500&q="+encodeURIComponent(marker);
+  const page1=(await read("admin",list)).body;
+  assert.equal(page1.total,503);assert.equal(page1.data.length,500);
+  await one("insert into tickets(subject,description,sla_deadline) values($1,'New',now()-interval '1 day')",[marker]);
+  const page2=(await read("admin",list+"&before="+page1.next)).body;
+  assert.equal(page2.data.length,3);
+  assert.equal(new Set([...page1.data,...page2.data].map(t=>t.id)).size,503);
+  assert.equal((await read("admin",list+"&offset=1000")).body.total,504);
+  assert.equal((await read("agent",list)).body.total,0);
+  assert.ok((await read("admin","/api/kpi/summary")).body.support.breachedSla>=504);
+  await one("delete from tickets where subject=$1",[marker]);
+  console.log("PASS ticket cursor under concurrent insert, empty page total and recent win");
+  const viewUrl="/api/saved-filters";
+  const view=await h.request("admin","POST",viewUrl,{name:"Private",entityType:"task",filters:{filterDue:"overdue",filterOwner:"mine",filterStatus:"open"}});
+  assert.equal(view.status,201);
+  assert.equal(view.body.filters.filterOwner,"mine");
+  assert.equal((await h.request("admin","POST",viewUrl,{name:"Bad",entityType:"task",filters:{unsafe:true}})).status,400);
+  assert.ok((await read("admin",viewUrl+"?entityType=task")).body.some((x:any)=>x.id===view.body.id));
+  assert.ok(!(await read("agent",viewUrl)).body.some((x:any)=>x.id===view.body.id));
+  assert.equal((await h.request("agent","DELETE",viewUrl+"/"+view.body.id)).status,404);
+  assert.equal((await h.request("admin","DELETE",viewUrl+"/"+view.body.id)).status,200);
+  for(const endpoint of ["/api/kpi/summary","/api/kpi/comparative"]){
+    const admin=await read("admin",endpoint),agent=await read("agent",endpoint);
+    assert.equal(admin.status,200);assert.equal(agent.status,200);
+    const count=(x:any)=>x.body.support?.openTickets ?? x.body.tickets.current;
+    assert.ok(count(admin)>count(agent),endpoint+" must exclude another owner's ticket");
+  }
+  console.log("PASS private saved filters and ticket KPI ownership");
+  const consent=await read("admin","/api/consent-audit?page=0");
+  assert.equal(consent.status,200);
+  assert.ok(consent.body.items.length<=50);
+  assert.equal((await read("agent","/api/consent-audit")).status,403);
+  await one("INSERT INTO consent_audit_logs(contact_id,channel,action,consented) SELECT $1,'sms','opt_in',true FROM generate_series(1,51)",[contact.id]);
+  const first=(await read("admin","/api/consent-audit?contact="+contact.id)).body;
+  const last=(await read("admin","/api/consent-audit?page=1&contact="+contact.id)).body;
+  assert.equal(first.items.length,50);
+  assert.equal(first.hasMore,true);
+  assert.equal(last.items.length,1);
+  assert.equal(last.hasMore,false);
+  assert.equal(new Set([...first.items,...last.items].map(row=>row.id)).size,51);
+  assert.equal(first.totals.sms,consent.body.totals.sms+51);
+  await one("DELETE FROM consent_audit_logs WHERE contact_id=$1",[contact.id]);
+  assert.equal((await read("admin","/api/pipeline-owner-options")).status,200);
+  assert.equal((await read("agent","/api/pipeline-owner-options")).status,403);
+  assert.equal((await read("admin","/api/sms-inbox/unread-count")).status,503);
+  assert.equal((await read("agent","/api/sms-inbox/unread-count")).status,403);
+  const search=await read("admin","/api/companies/search?limit=25");
+  assert.equal(search.status,200);
+  if(process.argv.includes("--browser")){
+    await one("update companies set legal_name='Harbor View Studio',website='harbor.example.test' where id=$1",[company.id]);
+    await one("update contacts set first_name='Lee',last_name='Morgan',email='lee@harbor.example.test' where id=$1",[contact.id]);
+    const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
+    for(const role of ["admin","manager","agent","merchant","partner"]){
+      const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{realInput:true,startupTimeoutMs:30000});
+      await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:role==="admin"?"light":"dark"}]});
+      await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await b.navigate(role==="partner"?"/partner-portal":role==="merchant"?"/dashboard/merchant-portal":"/dashboard/contacts-leads?tab=companies");
+      if(role==="partner"){
+        await b.waitFor(/Welcome back, Jordan Parker|Sample Partners/);
+        assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),0);
+      }else if(role==="merchant"){
+        await b.waitFor(/Merchant Portal/);
+        await b.click('[data-testid="tab-support"]');
+        await b.waitFor(/Receipt printer/);
+      }else{
+        await b.waitFor(/Find a tool|No matching companies|[0-9]+ companies/);
+        assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
+        if(role==="admin"){
+          await b.screenshot("records");
+          await b.click('[data-testid="button-tour-help"]');
+          await b.waitFor(/Work with a company/);
+          assert.equal(await b.evaluate('document.querySelectorAll(\'[role="dialog"] details\').length'),5);
+          await new Promise(resolve=>setTimeout(resolve,450));
+          await b.screenshot("workflow-help");
+          await b.navigate("/dashboard/pipeline?won=30d");
+          await b.waitFor(/Won in last 30 days/);
+          const wonSelector='[data-testid="card-deal-'+won.id+'"]';
+          for(let n=0;n<40 && !await b.evaluate(`!!document.querySelector('${wonSelector}')`);n++)await new Promise(resolve=>setTimeout(resolve,200));
+          await b.screenshot("won");
+          assert.ok(await b.evaluate(`document.querySelector('${wonSelector}')?.getBoundingClientRect().height>0`),"Recent win must appear on the board");
+          for(const area of nav){
+            const href=area.items[0].href;
+            await b.navigate(href);
+            let ok=false;
+            for(let retry=0;retry<80;retry++){
+              if(await b.evaluate(`document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim().startsWith(${JSON.stringify(area.name)}) && !!document.querySelector("main")`)){ok=true;break}
+              await new Promise(resolve=>setTimeout(resolve,125));
+            }
+            assert.ok(ok,area.name+" navigation failed");
+            await new Promise(resolve=>setTimeout(resolve,350));
+            const text=await b.evaluate(content);
+            console.log("WALK",area.name,text.slice(0,75).replaceAll("\n"," "));
+            assert.ok(!/Something went wrong|Unexpected Application Error/.test(text),area.name);
+            assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),area.name+" overflow");
+            await b.screenshot("area-"+area.name);
+          }
+          for (const [name,label] of Object.entries({Sales:"Pending tasks",Marketing:"Outreach blocked",Operations:"Overdue tickets",Finance:"monthly gross profit",Executive:"Estimated volume"})){
+            await b.navigate("/dashboard?department="+name);
+            await b.waitFor(new RegExp(label,"i"));
+            await b.screenshot("home-"+name);
+          }
+          if (process.argv.includes("--tools")) {
+            const failures:string[]=[];
+            for (const area of nav) for (const item of area.items.slice(1)) {
+              await b.navigate(item.href);
+              let summary="";
+              for(let retry=0;retry<24;retry++){
+                await new Promise(resolve=>setTimeout(resolve,200));
+                summary=await b.evaluate(content);
+                if(summary.length>5 && !/^loading/i.test(summary)) break;
+              }
+              const selected=await b.evaluate('document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()');
+              const current=await b.evaluate('location.pathname+location.search');
+              console.log("TOOL",area.name,item.label,current,selected,summary.slice(0,55).replaceAll("\n"," "));
+              if(item.href==="/assets" && /^\/assets\/?$/.test(current) && summary.includes("Back to Resources")) continue;
+              const target=new URL(item.href,"http://localhost"), actual=new URL(current,"http://localhost");
+              if(target.pathname!==actual.pathname || Array.from(target.searchParams).some(([key,value])=>actual.searchParams.get(key)!==value)) failures.push(item.label+" route "+current);
+              if(!selected?.startsWith(area.name)||!summary||/Something went wrong|Unexpected Application Error|Page Not Found|Access denied/i.test(summary)) failures.push(item.label);
+            }
+            for (const kind of ["contact","deal","task"]) {
+              await b.navigate("/dashboard");
+              await b.waitFor(/Pending tasks/i);
+              await b.click(".liberty-create summary");
+              await b.click('.liberty-create a[href*="create='+kind+'"]');
+              for(let retry=0;retry<30;retry++){
+                if(await b.evaluate('!!document.querySelector(\'[role="dialog"]\')')) break;
+                await new Promise(resolve=>setTimeout(resolve,200));
+              }
+              if(!await b.evaluate('!!document.querySelector(\'[role="dialog"]\')')) failures.push("New "+kind);
+              const selector=kind==="contact"?"input-create-contact-first-name":"dialog-create-"+kind;
+              if(!await b.evaluate(`!!document.querySelector('[data-testid="${selector}"]')`)) failures.push("Missing "+selector);
+              await b.screenshot("create-"+kind);
+            }
+            assert.deepEqual(failures,[]);
+            await b.navigate("/dashboard/companies/"+company.id);
+            await b.waitFor(/Recent deals/);
+            await b.screenshot("company-work");
+            await b.click('[aria-label="Related work"] a[href*="pipeline"]');
+            await b.waitFor(/Sales Pipeline/);
+            assert.match(await b.evaluate("location.search"),/id=\d+/);
+            await b.navigate("/dashboard/intake");
+            await b.waitFor(/Department queues/);
+            await b.click("[data-testid=department-queues]");
+            await b.click("[data-testid=department-service]");
+            await b.waitFor(/25 submissions/);
+            await b.waitFor(/Request received/);
+            await b.screenshot("department-queues");
+            await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+            await new Promise(resolve=>setTimeout(resolve,450));
+            assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"));
+            await b.screenshot("department-phone");
+            await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+            await b.click("[data-testid=department-next]");
+            await b.waitFor(/Page 2 of 2/);
+            const recovery=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,archived_at) values($1,$2,'sales','New Lead','production',now()) returning id",[contact.id,h.email("admin")]);
+            await b.navigate("/dashboard/trash");
+            await b.waitFor(/Restore/);
+            for (const confirm of [false,true]) {
+              await b.click('[data-testid="restore-deal-'+recovery.id+'"]');
+              await b.waitFor(/Restore in Liberty/);
+              for(let attempt=0;attempt<40;attempt++){
+                if(await b.evaluate('!!document.querySelector("[data-testid=confirm-local-change]:enabled")'))break;
+                await new Promise(resolve=>setTimeout(resolve,150));
+              }
+              if(!confirm)await b.screenshot("archive-review");
+              await b.click(confirm?"[data-testid=confirm-local-change]":"[data-testid=cancel-local-change]");
+              if(confirm)await b.waitFor(/restored\./);
+              assert.equal((await one("select archived_at is null as active from deals where id=$1",[recovery.id])).active,confirm);
+            }
+            await one("delete from deals where id=$1",[recovery.id]);
+            console.log("PASS browser cancellation and local restore");
+          }
+          await b.navigate("/dashboard/contacts-leads?tab=companies");
+          await b.waitFor(/No matching companies|[0-9]+ companies/);
+          await b.click('[data-testid="link-sidebar-service"]');
+          await b.waitFor(/RFIs/);
+          await b.screenshot("service");
+          await b.click('[aria-label="Resources tools"]');
+          await b.waitFor(/Playbooks/);
+          await b.click('.liberty-tools a[href="/dashboard/playbooks"]');
+          await b.waitFor(/Marketing Playbook|Growth Playbook|Marketing & Growth|Marketing Operations/);
+        }else if(role==="agent") assert.ok(!b.requests.some(r=>r.url.includes("sms-inbox/unread-count")));
+      }
+      await b.screenshot(role);
+      if(role==="admin"){
+        await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        await b.navigate("/dashboard/support-hub");
+        await new Promise(resolve=>setTimeout(resolve,1100));
+        if(await b.evaluate(`!!document.querySelector('[data-testid="button-tour-skip-text"]')`)) await b.click('[data-testid="button-tour-skip-text"]');
+        assert.ok(!await b.evaluate('!!document.querySelector(\'[data-testid="button-open-desktop-layout"]\')'));
+        await b.waitFor(/RFIs/);
+        await b.screenshot("narrow");
+        await b.click('[data-testid="button-sidebar-toggle"]');
+        await b.waitFor(/Relationships/i);
+        await new Promise(resolve=>setTimeout(resolve,500));
+        await b.screenshot("narrow-navigation");
+        await b.click('[data-testid="link-sidebar-work"]');
+        await b.waitFor(/Appointments/);
+        assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"mobile overflow");
+        await b.waitFor(/My open tasks/);
+        await b.click("[data-testid=toggle-work-filters]");
+        await b.waitFor(/Assigned to me/);
+        await b.click("[data-testid=toggle-work-filters]");
+        await b.click('.liberty-dock a[href*="contacts-leads"]');
+        await b.waitFor(/Filters, views and email health/);
+        await b.click('[data-testid=toggle-contact-tools]');
+        await b.waitFor(/Hide contact tools/);
+        await b.screenshot("mobile-filters");
+        await b.click('[data-testid=toggle-contact-tools]');
+        await b.waitFor(/Filters, views and email health/);
+        await b.click('.liberty-dock a[href*="tasks-appointments"]');
+        await b.waitFor(/My open tasks/);
+        await b.click("[data-testid=toggle-work-filters]");
+        await b.waitFor(/Assigned to me/);
+        await b.click("[data-testid=toggle-work-filters]");
+        assert.ok(await b.evaluate('new URLSearchParams(location.search).get("taskState")==="open"'));
+        console.log("PASS phone dock, contact tools and assigned open work");
+        const problems:string[]=[];
+        for(const [width,height,mode] of [[375,812,"light"],[812,375,"light"],[768,1024,"dark"],[430,932,"dark"]] as const){
+          await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+          await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode},{name:"prefers-reduced-motion",value:"reduce"}]});
+          for(const area of nav){
+            if(width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;
+            await b.navigate(area.items[0].href);
+            for(let i=0;i<50;i++){
+              const ready=await b.evaluate(content+".length>40");
+              if(ready)break;
+              await new Promise(resolve=>setTimeout(resolve,120));
+            }
+            await new Promise(resolve=>setTimeout(resolve,700));
+            const audit=await b.evaluate(`(()=>{const m=document.querySelector('main'),h=document.querySelector('.liberty-top');return {width:innerWidth,main:m?.clientHeight??0,overflow:Math.max(document.documentElement.scrollWidth-innerWidth,m?m.scrollWidth-m.clientWidth:0,h?h.scrollWidth-h.clientWidth:0),text:m?.innerText.slice(0,600),path:location.pathname}})()`);
+            console.log("DEVICE",width,area.name,audit.main,audit.overflow,audit.path);
+            if(!audit.text||audit.main<115||audit.overflow>2||/Something went wrong|Page Not Found|Unexpected Application Error/i.test(audit.text))problems.push(width+" "+area.name);
+            await b.screenshot("screen-"+width+"-"+area.name);
+          }
+        }
+        assert.deepEqual(problems,[]);
+      }
+      assert.deepEqual(b.exceptions,[]);
+      await b.close();browser=undefined;
+      console.log("PASS browser",role);
+    }
+  }
+  await one("update contacts set assigned_to=$1 where id=$2",[h.email("agent"),contact.id]);
+  const sale=await one("insert into deals(contact_id,owner,pipeline,stage,record_class,closed_at) values($1,$2,'sales','Closed Won','production',now()) returning id",[contact.id,h.email("agent")]);
+  const prep="/api/deals/"+sale.id+"/onboarding-preparation";
+  assert.equal((await read("agent",prep)).status,409,"display name alone cannot confirm the business");
+  await one("update deals set company_id=$1 where id=$2",[company.id,sale.id]);
+  const descriptor=await read("agent",prep);
+  assert.equal(descriptor.status,200,JSON.stringify(descriptor.body));
+  const commandId=randomUUID();
+  const prepare=()=>h.request("agent","POST",prep,{contactId:contact.id,expectedSourceVersion:descriptor.body.expectedSourceVersion,
+    expectedActorId:h.userId("agent"),expectedAccountVersion:1,terminalNeeded:"yes",goLiveDate:"2027-02-15",fundingNotes:"Local acceptance",underwritingDocs:[]},true,{"Idempotency-Key":commandId});
+  const prepared=await prepare();
+  assert.equal(prepared.status,202,JSON.stringify(prepared.body));
+  const linkedId=prepared.body.command.onboardingDealId;
+  assert.equal(prepared.body.command.nativeOutcome,"not_requested");
+  assert.equal(prepared.body.command.steps.length,6);
+  assert.deepEqual((await prepare()).body.command,prepared.body.command);
+  assert.deepEqual(await one("select company_id,stage from deals where id=$1",[linkedId]),{company_id:company.id,stage:"Application Started"});
+  await one("update deals set company_id=null where id=$1",[linkedId]);
+  assert.equal((await prepare()).status,409);
+  assert.equal((await read("agent",prep+"?commandId="+commandId)).status,409);
+  console.log("PASS onboarding identity, local checklist, replay and changed business rejection");
+  await one("update deals set stage='New Lead' where id=$1",[sale.id]);
+  const key=randomUUID();
+  await one("insert into deal_stage_effect_intents(deal_id,transition_key,effect_type,idempotency_key) values($1,$2,'onboarding_kickoff',$2)",[sale.id,key]);
+  const {dispatchDealStageEffectIntents}=await import("../../server/services/deal-stage-effect-worker");
+  await dispatchDealStageEffectIntents(1);
+  const obsolete=await one("select result from deal_stage_effect_intents where idempotency_key=$1",[key]);
+  assert.equal(obsolete.result?.disposition,"obsolete_source");
+  console.log("PASS reopened sales deal retires pending onboarding without delivery");
+  assert.equal(h.externalCalls(),0);
+  console.log("PASS Liberty CRM focused acceptance");
+}finally{await browser?.close();await h.close()}

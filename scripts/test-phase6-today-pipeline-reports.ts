@@ -80,7 +80,8 @@ const inboundPanel = read("client/src/components/lead-ops/InboundOperationsPanel
 ok(leadOps.includes("<InboundOperationsPanel") && inboundPanel.includes("Intake: website requests") && inboundPanel.includes('data-testid="card-inbound-operations"'), "the website-request card is titled Intake and keeps its test id");
 ok(leadOps.includes('data-testid="details-pipeline-maintenance"') && /<details[^>]*details-pipeline-maintenance/.test(leadOps.replace(/\s+/g, " ")), "maintenance panels sit behind a collapsed disclosure");
 ok(!/<details[^>]*details-pipeline-maintenance[^>]*\sopen[\s>]/.test(leadOps), "the maintenance disclosure is collapsed by default");
-ok(read("client/src/pages/dashboard/TasksAppointments.tsx").includes('data-testid="link-work-intake"'), "Work links to Intake for management");
+const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
+ok(["admin","manager"].every(role=>libertyNavigation(role).some(area=>area.name==="Work"&&area.items.some(item=>item.href==="/dashboard/intake"))),"Work links to Intake for management");
 ok(read("client/src/pages/dashboard/CommsHub.tsx").includes("Open Intake") && read("client/src/pages/dashboard/CommsHub.tsx").includes("link-site-scope-inbound-operations"), "Inbox cross-links to Intake");
 
 // ── CRM-21 Pipeline focus ───────────────────────────────────────────────────────────────────────────────────────────
@@ -158,11 +159,10 @@ for (const id of ["link-card-kpi-winrate", "link-card-kpi-active-pipeline", "lin
 ok(!/conversion funnel[^"]*:\s*\d/.test(reporting) && reporting.includes("does not estimate a conversion funnel"), "Reports states it does not fabricate a conversion funnel");
 ok(reporting.includes("reporting-unavailable") && reporting.includes("support.meta?.exact"), "Reports still refuses to show inexact aggregates");
 const tickets_ = read("client/src/pages/dashboard/Tickets.tsx");
-ok(tickets_.includes("ticketInCohort(t, cohort, new Date())") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support applies the shared cohort predicate, states it and can clear it");
+ok(tickets_.includes("state:cohort.state,sla:cohort.sla") && tickets_.includes('filters.set("before"') && fs.readFileSync("server/routes/tickets-tasks.ts","utf8").includes("t.sla_deadline < NOW()") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support requests server-filtered ticket pages, states it and can clear it");
 ok(tickets_.includes("loaded tickets match") && tickets_.includes("tickets are loaded"), "Support states how many tickets were loaded when it is fewer than the total");
 const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
 ok(hub.includes('title="Reports"') && hub.includes('aria-pressed={activeArea === "sales"}') && hub.includes("aria-label=\"Report areas\""), "Reports title and the selected area are apparent");
-const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
 const sidebar=libertyNavigation("admin");
 ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
 ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");

@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -64,6 +65,7 @@ interface Props {
 }
 
 export function CreateDialogs(p: Props) {
+  const { user } = useAuth();
   const cs = p.companySearchState;
   return (
     <>
@@ -76,22 +78,22 @@ export function CreateDialogs(p: Props) {
           <div className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Pipeline</label>
-              <Select value={p.dealForm.pipeline} onValueChange={v => p.setDealForm(prev => ({ ...prev, pipeline: v }))}>
+              <Select value={p.dealForm.pipeline} onValueChange={v => p.setDealForm(prev => ({ ...prev, pipeline: v,stage:v==="onboarding"?"Application Started":"New Lead" }))}>
                 <SelectTrigger data-testid="select-deal-pipeline">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="sales">Sales</SelectItem>
-                  <SelectItem value="onboarding">Onboarding</SelectItem>
-                  <SelectItem value="retention">Retention</SelectItem>
+                  {user && user.role !== "agent" && <><SelectItem value="onboarding">Onboarding</SelectItem>
+                  <SelectItem value="retention">Retention</SelectItem></>}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Stage</label>
               <Input
+                readOnly
                 value={p.dealForm.stage}
-                onChange={e => p.setDealForm(prev => ({ ...prev, stage: e.target.value }))}
                 data-testid="input-deal-stage"
               />
             </div>

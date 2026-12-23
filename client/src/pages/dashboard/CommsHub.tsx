@@ -865,7 +865,7 @@ function ContactInbox() {
       {/* ── Page header ── */}
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap shrink-0">
         <div>
-          <CrmPageHeader title="Inbox" description="Incoming conversations captured by the CRM." />
+          <CrmPageHeader title="Inbox" />
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <Badge variant="destructive" className="text-xs" data-testid="badge-unread-count">
@@ -873,6 +873,8 @@ function ContactInbox() {
               </Badge>
             )}
           </div>
+          <details className="liberty-inbox-sources text-sm">
+          <summary className="cursor-pointer font-medium py-2">{inboxDegraded?"Some sources disconnected":"Inbox sources and help"}</summary>
           <p className="text-sm text-muted-foreground">
             View CRM email records, HighLevel messages and site chat.
             {user?.role === "admin" && <> <a className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</a>{". "}
@@ -882,6 +884,7 @@ function ContactInbox() {
             Site chat shows conversations visitors start in the website chat. Website forms and statement uploads are not chat messages; review them in Intake or your review tasks.
             {(user?.role === "admin" || user?.role === "manager") && <> <a className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</a></>}
           </p>
+          </details>
           {failedSources.length > 0 && (
             <p className="mt-1 text-xs text-destructive" role="alert" data-testid="inbox-failed-sources">
               Unavailable right now: {failedSources.join(", ")}. Missing messages from these sources are not an all-clear.{" "}
@@ -917,7 +920,17 @@ function ContactInbox() {
       </div>
 
       {/* ── Channel filter pills ── */}
-      <div className="flex items-center gap-1.5 flex-wrap mb-2 shrink-0">
+      <div className="liberty-inbox-filters flex items-center gap-1.5 flex-wrap mb-2 shrink-0">
+        <label className="md:hidden flex-1 text-sm">Channel
+          <select className="block w-full border rounded-md bg-card px-2" value={channelFilter} onChange={e=>changeWorkspace({channel:e.target.value as typeof channelFilter,thread:""})}>
+            {CHANNEL_FILTERS.map(f=><option key={f.key} value={f.key}>{f.label}</option>)}
+          </select>
+        </label>
+        <label className="md:hidden flex-1 text-sm">Show
+          <select className="block w-full border rounded-md bg-card px-2" value={smartFilter} onChange={e=>changeWorkspace({filter:e.target.value as SmartFilter,thread:""})}>
+            <option value="all">All messages</option><option value="unread">Unread</option><option value="needs_reply">Needs reply</option>
+          </select>
+        </label>
         {CHANNEL_FILTERS.map((f) => (
           <Button
             key={f.key}
@@ -925,6 +938,7 @@ function ContactInbox() {
             size="sm"
             className="h-7 text-xs gap-1.5 px-2.5"
             onClick={() => changeWorkspace({ channel: f.key, thread: "" })}
+            aria-pressed={channelFilter === f.key}
             data-testid={`filter-channel-${f.key}`}
           >
             {f.icon}
@@ -940,6 +954,7 @@ function ContactInbox() {
             size="sm"
             className="h-7 text-xs px-2.5"
             onClick={() => changeWorkspace({ filter: f, thread: "" })}
+            aria-pressed={smartFilter === f}
             data-testid={`filter-smart-${f}`}
           >
             {f === "all" ? "All" : f === "unread" ? "Unread" : "Needs Reply"}

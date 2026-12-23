@@ -129,7 +129,9 @@ for (const [path, source] of Object.entries(headingSources)) {
   eq(rule.page, source.text, `${path}: registry heading matches the expected text`);
   const text = page(source.file);
   const escaped = source.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const rendered = new RegExp(`(?:title=["'{]+${escaped}["'}]|<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
+  const rendered = path==="/dashboard" ? text.includes("<DepartmentHome") && read("client/src/components/crm/DepartmentHome.tsx").includes('data-testid="text-overview-greeting"') :
+    path==="/dashboard/tasks-appointments" ? text.includes('data-testid="tab-content-tasks"') && read("client/src/components/crm/LibertyNavigation.tsx").includes("WorkspaceTabs") :
+    new RegExp(`(?:title=["'{]+${escaped}["'}]|<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
   ok(rendered, `${path}: ${source.file} renders the heading "${source.text}"`);
 }
 
@@ -157,7 +159,7 @@ for(const [value,label] of Object.entries(PAGE_RULES["/dashboard/contacts-leads"
   ok(page("ContactsAndLeads").includes('"'+value+'"')||value==="people","shared hub renders "+value);
 }
 for (const hub of hubs) {
-  const found = triggers(`client/src/pages/dashboard/${hub.file}.tsx`);
+  const found = hub.file==="TasksAppointments" ? Object.fromEntries((await import("../client/src/lib/liberty-navigation")).libertyNavigation("admin").find(a=>a.name==="Work")!.items.filter(item=>item.href.includes("tasks-appointments?")).map(item=>[new URL(item.href,"https://crm.invalid").searchParams.get("tab")!,item.label])) : triggers(`client/src/pages/dashboard/${hub.file}.tsx`);
   for (const skip of hub.exclude ?? []) delete found[skip];
   Object.assign(found, hub.extra ?? {});
   eq(PAGE_RULES[hub.path].tabs, found, `${hub.path}: registry tabs equal the ${hub.file} tabs and labels`);

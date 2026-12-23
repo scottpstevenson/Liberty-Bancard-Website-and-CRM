@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { savedView } from "@shared/liberty-saved-view";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,11 +23,11 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
   const [filterName, setFilterName] = useState("");
   const [activeFilterId, setActiveFilterId] = useState<number | null>(null);
 
-  const { data: savedFilters } = useQuery<SavedFilter[]>({
+  const { data: savedFilters,isError,refetch } = useQuery<SavedFilter[]>({
     queryKey: ["/api/saved-filters", { entityType }],
     queryFn: async () => {
       const res = await fetch(`/api/saved-filters?entityType=${entityType}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Saved views unavailable");
       return res.json();
     },
   });
@@ -74,6 +76,9 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
   };
 
   const handleApply = (filter: SavedFilter) => {
+    if(filter.entityType!==entityType||!savedView.safeParse(filter).success){
+      toast({title:"This saved view uses an older format. Save a new view.",variant:"destructive"});return;
+    }
     setActiveFilterId(filter.id);
     onApplyFilter(filter.filters as Record<string, unknown>);
   };
@@ -85,7 +90,8 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
 
   return (
     <div className="flex items-center gap-2 flex-wrap" data-testid="saved-filter-bar">
-      <Bookmark className="w-4 h-4 text-muted-foreground shrink-0" />
+      {isError&&<button type="button" className="text-sm underline" onClick={()=>refetch()}>Saved views unavailable · Retry</button>}
+      {!!savedFilters?.length&&<Bookmark className="w-4 h-4 text-muted-foreground shrink-0" />}
 
       {savedFilters && savedFilters.length > 0 && (
         savedFilters.map((filter) => (
@@ -93,6 +99,8 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
             <Badge
               variant={activeFilterId === filter.id ? "default" : "outline"}
               className="cursor-pointer gap-1"
+              role="button" tabIndex={0}
+              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();handleApply(filter)}}}
               onClick={() => handleApply(filter)}
               data-testid={`button-apply-filter-${filter.id}`}
             >

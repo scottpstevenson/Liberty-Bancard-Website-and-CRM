@@ -164,7 +164,7 @@ export function DashboardDataAgent() {
 
   return (
     <div
-      className="relative z-50 flex shrink-0 flex-col items-end gap-3 border-t bg-background p-2 sm:fixed sm:bottom-6 sm:right-6 sm:border-0 sm:bg-transparent sm:p-0"
+      className="relative z-50 shrink-0"
       data-testid="dashboard-data-agent"
     >
       {/* Chat panel */}
@@ -172,7 +172,7 @@ export function DashboardDataAgent() {
         <div
           className={cn(
             "bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200",
-            "absolute bottom-full right-2 mb-2 sm:static sm:m-0",
+            "fixed top-16 right-2 sm:right-5",
             minimized ? "w-[min(18rem,calc(100vw-1rem))] h-12" : "w-[min(24rem,calc(100vw-1rem))] h-[520px] max-h-[80vh]"
           )}
           style={{ boxShadow: "0 8px 40px rgba(0,0,0,0.18)" }}
@@ -331,10 +331,10 @@ export function DashboardDataAgent() {
           setMinimized(false);
         }}
         className={cn(
-          "w-14 h-14 rounded-full shadow-lg flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
+          "w-10 h-10 rounded-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
           open
             ? "bg-primary text-primary-foreground"
-            : "bg-primary text-primary-foreground hover:bg-primary/90"
+            : "text-foreground hover:bg-muted"
         )}
         aria-label={open ? "Close data assistant" : "Open data & reporting assistant"}
         data-testid="button-data-agent-fab"

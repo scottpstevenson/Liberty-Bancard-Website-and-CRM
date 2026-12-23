@@ -148,23 +148,23 @@ async function runtimeOwnershipProof() {
     assert.equal(list.status, 200, "agent A contact list must load");
     const listed = await list.json() as { data: Array<{ id: number }>; limit: number; scope: string };
     assert.ok(listed.data.some((row) => row.id === aId), "agent A must see own contact");
-    assert.ok(listed.data.some((row) => row.id === unassignedId), "agent A must see unassigned contact");
+    assert.ok(!listed.data.some((row) => row.id === unassignedId), "agent A must not see unassigned contact");
     assert.ok(!listed.data.some((row) => row.id === bId), "agent A must not enumerate agent B contact");
     assert.equal(listed.limit, 100, "contact list must preserve the requested page size");
-    assert.equal(listed.scope, "owned_or_unassigned", "agent contact list must identify its ownership scope");
+    assert.equal(listed.scope, "owned", "agent contact list must identify its ownership scope");
 
     assert.equal((await get(`/api/contacts/${bId}`, agentACookie)).status, 404, "agent A must receive non-leaking denial for agent B contact");
     assert.equal((await get(`/api/contacts/${aId}`, agentACookie)).status, 200, "agent A must read own contact");
-    assert.equal((await get(`/api/contacts/${unassignedId}`, agentACookie)).status, 200, "agent A must read unassigned contact");
+    assert.equal((await get(`/api/contacts/${unassignedId}`, agentACookie)).status, 404, "agent A must not read unassigned contact");
     assert.equal((await get(`/api/contacts/${aId}`, agentBCookie)).status, 404, "agent B must not read agent A contact");
     const dealList = await get("/api/deals?limit=100&offset=0", agentACookie);
     assert.equal(dealList.status, 200, "agent A deal list must load");
     const listedDeals = await dealList.json() as { data: Array<{ id: number }>; limit: number; scope: string };
     assert.ok(listedDeals.data.some((row) => row.id === aDealId), "agent A must see own deal");
-    assert.ok(listedDeals.data.some((row) => row.id === unassignedDealId), "agent A must see unassigned deal");
+    assert.ok(!listedDeals.data.some((row) => row.id === unassignedDealId), "agent A must not see unassigned deal");
     assert.ok(!listedDeals.data.some((row) => row.id === bDealId), "agent A must not enumerate agent B deal");
     assert.equal(listedDeals.limit, 100, "deal list must preserve the requested page size");
-    assert.equal(listedDeals.scope, "owned_or_unassigned", "agent deal list must identify its ownership scope");
+    assert.equal(listedDeals.scope, "owned", "agent deal list must identify its ownership scope");
     assert.equal((await get(`/api/deal-competitors/deal/${bDealId}`, agentACookie)).status, 404, "agent A must not read agent B deal subresources");
     assert.equal((await get(`/api/review-requests/deal/${bDealId}`, agentACookie)).status, 404, "agent A must not read agent B deal review requests");
     assert.equal((await get(`/api/audit-logs/entity/contact/${bId}`, agentACookie)).status, 404, "agent A must not read agent B contact audit history");
@@ -175,7 +175,7 @@ async function runtimeOwnershipProof() {
     assert.equal((await get(`/api/chargebacks/contact/${bId}`, agentACookie)).status, 404, "agent A must not read agent B chargebacks");
     assert.equal((await post("/api/call-follow-ups/send", agentACookie, { contactId: bId, dealId: bDealId, outcome: "Interested", sendEmail: false, sendSms: false })).status, 404, "agent A must not trigger call-follow-up side effects for agent B");
     assert.equal((await get(`/api/live-chat/sessions/${aChatId}/messages`, agentACookie)).status, 200, "agent A must read own mapped live chat");
-    assert.equal((await get(`/api/live-chat/sessions/${unassignedChatId}/messages`, agentACookie)).status, 200, "agent A must read unassigned mapped live chat");
+    assert.equal((await get(`/api/live-chat/sessions/${unassignedChatId}/messages`, agentACookie)).status, 404, "agent A must not read unassigned mapped live chat");
     assert.equal((await get(`/api/live-chat/sessions/${bChatId}/messages`, agentACookie)).status, 404, "agent A must not read agent B live chat by substituted ID");
     assert.equal((await get(`/api/live-chat/sessions/${anonymousChatId}/messages`, agentACookie)).status, 404, "agents must not read unlinked live chats");
     assert.equal((await get(`/api/live-chat/sessions/${anonymousChatId}/messages`, managerCookie)).status, 200, "managers must inspect unlinked live chats for triage");
