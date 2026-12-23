@@ -66,6 +66,10 @@ try{
   await b.click(viewButton(3));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"clicking Records writes canonicalView=records");
+  await until(async()=>Boolean(await b!.evaluate(`(() => {
+    const tab = document.querySelector('${viewButton(6)}');
+    return tab && getComputedStyle(tab).pointerEvents !== "none";
+  })()`)), "Settings & Health accepts pointer events after the Records transition");
   await b.click(viewButton(6));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=health");i++) await settle();
   check((await url()).includes("canonicalView=health"),"clicking Settings & Health writes canonicalView=health");

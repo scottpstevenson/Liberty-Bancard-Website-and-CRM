@@ -38,7 +38,7 @@ try{
         await until(async()=>await count('[data-testid="nav-employee-sidebar"]')>0,`${item.entry.id} sidebar present`);
         const ids=await b.evaluate(`[...document.querySelectorAll('[data-testid="nav-employee-sidebar"] .liberty-area > a')].map(a=>a.getAttribute('href'))`) as string[];
         if(item===expected[0]){
-          check(JSON.stringify(ids)===JSON.stringify(expected.map(e=>e.href)),`${role}: sidebar lists ${expected.length} entries in exact order with role hrefs`);
+          check(JSON.stringify(ids)===JSON.stringify(expected.map(e=>e.entry.id==="inbox"?"/dashboard/comms-hub?channel=all&filter=unread":e.href)),`${role}: sidebar lists ${expected.length} entries in exact order with role hrefs`);
           if(role!=="agent")check(expected.map(e=>e.entry.label).join()===[...EMPLOYEE_SIDEBAR_ORDER].join(),`${role}: all thirteen labels in order`);
           else check(!expected.some(e=>e.entry.id==="marketing"||e.href.includes("admin-hub")),"agent: no Campaigns or Administration");
         }
