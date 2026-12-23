@@ -22,10 +22,10 @@ function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promis
   <p>Content: {revision.contentCurrent?'Matches saved revision':'Drift detected'} · Review: {revision.reviewCurrent?'Approved and held':'Not current'}</p>
   <p className="text-xs text-muted-foreground">Content approval is stored against the immutable pair and audience snapshot. It grants no launch permission.</p>
   <Button variant="outline" className="min-h-11" disabled={preview.isPending} onClick={()=>preview.mutate()}>Refresh this revision’s audience</Button>
-  {audience.data?.status==='done'&&<p>{audience.data.result?.eligibleCount??'Unknown'} eligible at preview · {audience.data.result?.blockedCount??'Unknown'} excluded</p>}
+  {!audience.isError&&audience.data?.status==='done'&&<p>{audience.data.result?.eligibleCount??'Unknown'} eligible at preview · {audience.data.result?.blockedCount??'Unknown'} excluded</p>}
   <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Approve this content and setup only; retain the release hold</label>
-  <Button className="min-h-11" disabled={!confirm||!revision.setup||!revision.contentCurrent||audience.data?.status!=='done'||approve.isPending} onClick={()=>approve.mutate()}>Record content approval</Button>
-  {(approve.isError||preview.isError)&&<p role="alert" className="text-destructive">{getApiErrorMessage(approve.error??preview.error,'Review unavailable. Refresh and retain the release hold.')}</p>}
+  <Button className="min-h-11" disabled={!confirm||!revision.setup||!revision.contentCurrent||audience.isError||preview.isPending||audience.data?.status!=='done'||approve.isPending} onClick={()=>approve.mutate()}>Record content approval</Button>
+  {(approve.isError||preview.isError||audience.isError)&&<p role="alert" className="text-destructive">{getApiErrorMessage(approve.error??preview.error??audience.error,'Review unavailable. Refresh and retain the release hold.')}</p>}
  </article>;
 }
 export function FutureRevisionApproval({packageKey}:{packageKey:string}){

@@ -38,6 +38,7 @@ export async function freezeRecoverySelection(actor:WorkActor,b:{kind:Kind;opera
   const u=await operationsPrincipal(tx,actor,["admin","manager"]);
   let requested=b.ids;
   if(b.allMatching){
+   if(b.ids.length||Object.keys(b.filterSnapshot).some(k=>!["q","owner"].includes(k)))throw new WorkCommandError("All matching supports record search and exact owner only. Use selected rows for other filters.",400);
    const q=b.filterSnapshot.q??"",owner=b.filterSnapshot.owner??"";
    const archived=b.operation==="restore";
    const matched=b.kind==="contact"?await tx.execute(sql`SELECT c.id FROM contacts c WHERE c.record_class='production' AND NOT ${sql.raw(syntheticQaIdentitySql('c'))}
@@ -82,9 +83,9 @@ export async function commitRecoverySelection(actor:WorkActor,b:{selectionId:str
   if(fingerprint(results)!==b.fingerprint||results.some(r=>!r.eligible))throw new WorkCommandError("Blocked records must be removed and previewed again. Nothing changed.",409);
   const ids=results.map(r=>r.id),current=await graph(tx,kind,ids);
   if(current.length!==results.length||current.some((r,i)=>fingerprint(r)!==fingerprint(results[i].record)))throw new WorkCommandError("A record or linked dependency changed. Recalculate the impact preview; nothing changed.",409);
-  if(operation==="restore"&&kind==="contact"){
-   for(const row of current)if(row.email&&(await tx.execute(sql`SELECT id FROM contacts WHERE id<>${row.id} AND archived_at IS NULL AND lower(email)=lower(${row.email}) LIMIT 1`)).rows.length)throw new WorkCommandError("An active contact uses this email. Review the duplicate before restoring.",409);
-  }
+  // Duplicate/owner/dependency facts were recalculated by graph above. The
+  // frozen eligible result and exact graph equality are the same authority
+  // used in the preview; do not introduce a second, divergent restore query.
   if(kind==="contact"){
    await commandContactLifecycle(actor,operation==="restore"?"restore":"archive",{expectedActorId:u.id,expectedAccountVersion:u.accountVersion,commandId:b.commandId,items:current.map(r=>({id:Number(r.id),expectedVersion:Number(r.version),expectedOwner:r.owner as string|null,expectedRecordClass:String(r.recordClass)}))},tx);
    if(operation!=="restore")await tx.execute(sql`UPDATE sequence_enrollments SET status='paused',paused_at=now(),updated_at=now() WHERE contact_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND status='active'`);

@@ -57,7 +57,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
     },
     onSuccess: (created,data,submitted) => {
       if(submitted!==currentActor.current)return;
-      handleApply({...data,id:created.id,version:created.version,pinned:false,editable:true,archivedAt:null} as WorkspaceView);
+      handleApply({...data,id:created.id});
       queryClient.invalidateQueries({ queryKey: ["/api/saved-filters"] });
       setSaveDialogOpen(false);
       setFilterName("");creationIntent.current={fingerprint:"",commandId:crypto.randomUUID()};
@@ -102,7 +102,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
   };
 
   const appliedView=useRef<string|null>(null),layoutScope=useRef<string|null>(null);
-  const handleApply = (filter: WorkspaceView) => {
+  const handleApply = (filter: {id:number;entityType:string;filters:unknown;layout:unknown}) => {
     if(filter.entityType!==entityType||!savedView.safeParse(filter).success){
       toast({title:"This saved view uses an older format. Save a new view.",variant:"destructive"});return;
     }
