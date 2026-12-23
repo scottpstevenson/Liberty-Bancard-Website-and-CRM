@@ -38,6 +38,7 @@ try {
   await wait(`!!document.querySelector('${selector}')`);
   const expected='/dashboard/companies/'+fixture.companyId+'?facet='+facet;
   assert.equal(await browser.evaluate(`document.querySelector('${selector}').getAttribute('href')`),expected);
+  assert.ok(!(await browser.text()).includes('[object Object]'));await browser.waitFor(/Synthetic fixture/);
   if(kind==='account')await browser.screenshot('statement-links');
   await browser.click(selector);
   const target='[data-testid=company-related-'+kind+'-'+id+']';

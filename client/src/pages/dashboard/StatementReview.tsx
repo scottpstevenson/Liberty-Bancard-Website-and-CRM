@@ -64,6 +64,25 @@ import { workReturnFromSearch } from "@/lib/crm-destination-state";
 import { withWorkReturn } from "@shared/task-evidence";
 
 // ─── Statement Review Types ────────────────────────────────────────────────────
+function summaryFields(summary: unknown) {
+  const fields: Array<[string,string]> = [];
+  function visit(value: unknown, label: string, depth: number) {
+    if(fields.length >= 9 || depth > 3 || value == null) return;
+    if(typeof value === "object"){
+      for(const [key,item] of Object.entries(value)){
+        if(/raw|full.?text|token|password|secret|credential|account.?number|routing.?number/i.test(key))continue;
+        const part=Array.isArray(value)?String(Number(key)+1):key.replace(/([A-Z])/g," $1").replaceAll("_"," ").trim();
+        visit(item,label ? label+" · "+part : part,depth+1);
+        if(fields.length>=9)break;
+      }
+    }else if(typeof value==="string"||typeof value==="number"||typeof value==="boolean"){
+      fields.push([label||"Summary",typeof value==="boolean"?(value?"Yes":"No"):String(value)]);
+    }
+  }
+  visit(summary,"",0);
+  return fields;
+}
+
 interface StatementReviewRecord {
   id: number;
   documentId: number | null;
@@ -469,14 +488,11 @@ function StatementOperationsPanel() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                      {Object.entries(selectedReview.aiSummary as Record<string, any>)
-                        .filter(([k]) => !["raw", "fullText"].includes(k))
-                        .slice(0, 9)
-                        .map(([k, v]) => (
-                          <div key={k} className="space-y-0.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {summaryFields(selectedReview.aiSummary).map(([k, v]) => (
+                          <div key={k} className="min-w-0 break-words space-y-0.5">
                             <p className="text-[10px] text-muted-foreground uppercase font-medium">
-                              {k.replace(/([A-Z])/g, " $1").trim()}
+                              {k}
                             </p>
                             <p className="text-sm font-semibold">{String(v)}</p>
                           </div>
