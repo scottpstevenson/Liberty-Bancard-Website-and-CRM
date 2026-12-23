@@ -1,6 +1,6 @@
 import {revenuePredicateSql} from "./revenue-read-authority";
 import {taskReadPredicate} from "./task-read-authority";
-import {and,asc,desc,eq,sql,getTableColumns,type SQL} from "drizzle-orm";
+import {and,asc,desc,eq,inArray,sql,getTableColumns,type SQL} from "drizzle-orm";
 import {db} from "../db";
 import {users,contacts,deals,tasks,tickets,companies,contactCompanies} from "@shared/schema";
 import type {InsertCompany} from "@shared/schema";
@@ -89,7 +89,7 @@ export function decodeCompanyCursor(raw:string):{n:string;i:number} {
 /** Bounded, authorized company search. The actor predicate is applied in SQL before ordering and the page limit,
  * so an agent can never receive (or page into) a company outside readCompanies' policy. Stable order is
  * lower(legal_name), id; the cursor is that pair. `total` is the exact authorized match count for the same filter. */
-export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:number;cursor?:string;excludeContactId?:number}) {
+export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:number;cursor?:string;excludeContactId?:number;companyIds?:number[]}) {
   const q=(input.q ?? "").trim().slice(0,COMPANY_SEARCH_MAX_QUERY);
   const limit=Math.min(Math.max(Math.trunc(input.limit ?? COMPANY_SEARCH_DEFAULT_LIMIT),1),COMPANY_SEARCH_MAX_LIMIT);
   const cursor=input.cursor?decodeCompanyCursor(input.cursor):null;
@@ -98,6 +98,7 @@ export async function searchCompanies(actor:WorkActor,input:{q?:string;limit?:nu
     if(input.excludeContactId!==undefined) await pinContact(tx,principal,input.excludeContactId);
     const pattern=q?`%${likeEscape(q.toLowerCase())}%`:null;
     const filter=sql`${companyPredicate(principal)}
+      ${input.companyIds===undefined?sql``:input.companyIds.length?sql`AND ${inArray(companies.id,input.companyIds)}`:sql`AND FALSE`}
       ${pattern?sql`AND (lower(${companies.legalName}) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(${companies.dba},'')) LIKE ${pattern} ESCAPE '\\' OR ${companies.id}::text=${q})`:sql``}
       ${input.excludeContactId!==undefined?sql`AND NOT EXISTS (SELECT 1 FROM contact_companies x WHERE x.company_id=${companies.id} AND x.contact_id=${input.excludeContactId})`:sql``}`;
     const totalRow=await tx.select({n:sql<number>`count(*)::int`}).from(companies).where(filter);
@@ -121,8 +122,8 @@ export async function createOwnedCompany(actor:WorkActor,input:InsertCompany) {
     return company;
   });
 }
-export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial<InsertCompany>,expectedVersion?:number) {
-  return db.transaction(async tx=>{
+export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial<InsertCompany>,expectedVersion?:number,transaction?:Tx) {
+  const run=async(tx:Tx)=>{
     const principal=await pinActor(tx,actor),before=await pinCompany(tx,principal,id);
     const versionRow=(await tx.execute(sql`SELECT edit_version FROM companies WHERE id=${id}`)).rows[0];
     if(!Number.isSafeInteger(expectedVersion) || Number(versionRow.edit_version)!==expectedVersion)
@@ -130,7 +131,9 @@ export async function updateOwnedCompany(actor:WorkActor,id:number,input:Partial
     const [company]=await tx.update(companies).set(input).where(eq(companies.id,id)).returning();
     await auditChange({userId:actor.id,actorType:"user",action:"company_updated",entityType:"company",entityId:id,before,after:company},tx);
     return {...company,editVersion:expectedVersion!+1};
-  });
+  };
+  // Adapters can include the same edit/audit in an outer atomic command receipt.
+  return transaction ? run(transaction) : db.transaction(run);
 }
 export async function readContactCompanies(actor:WorkActor,contactId:number) {
   return db.transaction(async tx=>{
