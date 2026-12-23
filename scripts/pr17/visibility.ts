@@ -9,6 +9,8 @@ try{
  const id='canonical:local::event:'+event.id;
  assert.equal((await h.request('manager','GET','/api/inbox/items/'+encodeURIComponent(id))).status,404,'Restricted detail cannot bypass the queue visibility scope');
  assert.equal((await h.request('agent','GET','/api/inbox/items/'+encodeURIComponent(id))).status,200);
+ assert.equal((await h.request('manager','POST','/api/inbox/reply',{sourceItemId:id,body:'Synthetic unsent draft'})).status,404,'The body-based reply endpoint must not bypass the Restricted fence');
+ const identityResponse=await fetch(h.base+'/api/inbox/items/'+encodeURIComponent(id)+'/reply-identity',{headers:{Cookie:h.sessions.get('agent')!.cookie}});assert.equal(identityResponse.status,200,'Composer must show the server-selected reply identity');const identity=await identityResponse.json();assert.equal(identity.from,'support@libertybancard.com');assert.equal(identity.canSend,false);
  const denied=await h.request('manager','GET','/api/inbox/contacts/'+contact.id+'/thread');assert.equal(denied.status,200);assert.ok(!JSON.stringify(denied.body).includes('synthetic private content'));
  const allowed=await h.request('agent','GET','/api/inbox/contacts/'+contact.id+'/thread');assert.ok(JSON.stringify(allowed.body).includes('synthetic private content'));assert.ok(JSON.stringify(allowed.body).includes('Restricted'));
  await h.pool.query("UPDATE inbox_items SET source_projection=jsonb_set(source_projection,'{allowedUserIds}','[]') WHERE source_namespace='canonical:local' AND source_item_id=$1",['event:'+event.id]);
