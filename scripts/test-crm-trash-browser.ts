@@ -84,12 +84,12 @@ try{
   await wait(`document.querySelectorAll('${actions} > button').length===2`);
   await activate(actions+' > button:first-child');
   await wait('!!document.getElementById("local-change-field")');
-  await press('Escape');
+  await activate('[data-testid="cancel-record-change"]');
   await wait('!document.getElementById("local-change-field")');
   await activate(actions+' > button:nth-child(2)');
   await wait('!!document.getElementById("master-retention-reason")');
   await browser.screenshot('company-trash-preview-'+width);
-  await press('Escape');
+  await activate('[data-testid="cancel-record-change"]');
   await wait('!document.getElementById("master-retention-reason")');
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
   console.log('PASS company list edit, Delete to Trash and cancel',width);
