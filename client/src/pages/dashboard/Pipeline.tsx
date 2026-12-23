@@ -1,3 +1,5 @@
+import {useRecoveryReview} from "@/hooks/use-recovery-review";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
@@ -632,6 +634,9 @@ function SortableDealCard({
   openDealDetail,
   archiveDealMutation,
   restoreDealMutation,
+  onTrash,
+  onRestore,
+  retentionStates,
   getDealCardIdentity,
   getContactVertical,
   getContactEmployeeCount,
@@ -651,6 +656,9 @@ function SortableDealCard({
   openDealDetail: (deal: Deal) => void;
   archiveDealMutation: any;
   restoreDealMutation: any;
+  onTrash?: (id:number)=>void;
+  onRestore?: (id:number)=>void;
+  retentionStates:Record<string,string>;
   getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
   getContactVertical: (id: number | null) => string | null;
   getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
@@ -742,7 +750,7 @@ function SortableDealCard({
                 </DropdownMenuItem>
                 {isDealArchived ? (
                   <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); restoreDealMutation.mutate(deal.id); }}
+                    onClick={(e) => { e.stopPropagation(); onRestore?onRestore(deal.id):restoreDealMutation.mutate(deal.id); }}
                     data-testid={`menu-restore-deal-${deal.id}`}
                   >
                     <RotateCcw className="w-4 h-4 mr-2" /> Restore
@@ -755,6 +763,7 @@ function SortableDealCard({
                     <Archive className="w-4 h-4 mr-2" /> Archive
                   </DropdownMenuItem>
                 )}
+                {!isDealArchived&&onTrash&&<DropdownMenuItem data-testid={`menu-trash-deal-${deal.id}`} onSelect={()=>onTrash(deal.id)}>Delete to Trash</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -784,7 +793,7 @@ function SortableDealCard({
           </Button>
           {isDealArchived && (
             <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-archived-deal-${deal.id}`}>
-              <Archive className="w-3 h-3 mr-1" /> Archived
+              <Archive className="w-3 h-3 mr-1" /> {retentionLabel(retentionStates[deal.id])}
             </Badge>
           )}
           {/* #400 — Submitted stage stale badge (7+ days) */}
@@ -1169,6 +1178,9 @@ function DroppableColumn({
   openDealDetail,
   archiveDealMutation,
   restoreDealMutation,
+  onTrash,
+  onRestore,
+  retentionStates,
   getDealCardIdentity,
   getContactVertical,
   getContactEmployeeCount,
@@ -1190,6 +1202,9 @@ function DroppableColumn({
   openDealDetail: (deal: Deal) => void;
   archiveDealMutation: any;
   restoreDealMutation: any;
+  onTrash?: (id:number)=>void;
+  onRestore?: (id:number)=>void;
+  retentionStates:Record<string,string>;
   getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
   getContactVertical: (id: number | null) => string | null;
   getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
@@ -1244,6 +1259,9 @@ function DroppableColumn({
                 openDealDetail={openDealDetail}
                 archiveDealMutation={archiveDealMutation}
                 restoreDealMutation={restoreDealMutation}
+                onTrash={onTrash}
+                onRestore={onRestore}
+                retentionStates={retentionStates}
                 getDealCardIdentity={getDealCardIdentity}
                 getContactVertical={getContactVertical}
                 getContactEmployeeCount={getContactEmployeeCount}
@@ -1434,6 +1452,7 @@ export default function Pipeline() {
 
 function PipelineWorkspace() {
   const archiveReview=useArchiveReview();
+  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${n} opportunities changed locally`})});
   const { toast } = useToast();
   const { user } = useAuth();
   const { openTour } = useTour();
@@ -1737,6 +1756,7 @@ function PipelineWorkspace() {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, allDealPages.length]);
   const deals = dealsResult?.data;
+  const retentionStates=useRecoveryStates("deal",(deals??[]).filter(d=>!!d.archivedAt).map(d=>d.id),isManagerOrAdmin);
   const hasCompleteDealSnapshot = Boolean(deals && dealsResult?.total === deals.length);
   const { data: pipelineMetrics } = useQuery<{
     sales: { total: number; stageDistribution: Record<string, number>; wonLast30Days: number };
@@ -2571,7 +2591,7 @@ function PipelineWorkspace() {
 
   return (
     <CrmPage className={"space-y-6 liberty-sales crm-domain-design"+(showBoardTools?" show-tools":"")}>
-      {archiveReview.dialog}
+      {archiveReview.dialog}{trashReview.dialog}
       {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert">Requested record unavailable.
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
@@ -3165,6 +3185,7 @@ function PipelineWorkspace() {
                 {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
                 {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"},
                 {id:"updated",label:"Updated",render:deal=>deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"},
+                {id:"retention",label:"Local actions",render:deal=><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>},
               ]}
               mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
                 <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
@@ -3176,6 +3197,7 @@ function PipelineWorkspace() {
                   <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?new Date(deal.nextFollowUp).toLocaleDateString():"—"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?new Date(deal.updatedAt).toLocaleDateString():"—"}</dd></div>
                 </dl>
+                <div className="mt-3 flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<Button variant="outline" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore {retentionLabel(retentionStates[deal.id])}</Button>:<><Button variant="outline" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" data-testid={`mobile-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>
               </div>}
             />
           </div>
@@ -3243,6 +3265,9 @@ function PipelineWorkspace() {
                   openDealDetail={openDealDetail}
                   archiveDealMutation={archiveDealMutation}
                   restoreDealMutation={restoreDealMutation}
+                  onTrash={isManagerOrAdmin?id=>trashReview.review("trash",[id]):undefined}
+                  onRestore={isManagerOrAdmin?id=>trashReview.review("restore",[id]):undefined}
+                  retentionStates={retentionStates}
                   getDealCardIdentity={getDealCardIdentity}
                   getContactVertical={getContactVertical}
                   getContactEmployeeCount={getContactEmployeeCount}
@@ -3515,11 +3540,11 @@ function PipelineWorkspace() {
               {(selectedDeal as any).archivedAt && (
                 <div className="flex items-center gap-2 p-2 rounded-md bg-muted">
                   <Archive className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground flex-1">This deal is archived</span>
+                  <span className="text-sm text-muted-foreground flex-1">{retentionLabel(retentionStates[selectedDeal.id])} · local opportunity</span>
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => { restoreDealMutation.mutate(selectedDeal.id); setDetailOpen(false); }}
+                    onClick={() => {setDetailOpen(false);isManagerOrAdmin?trashReview.review("restore",[selectedDeal.id]):restoreDealMutation.mutate(selectedDeal.id)}}
                     data-testid="button-restore-deal-detail"
                   >
                     <RotateCcw className="w-4 h-4 mr-1" /> Restore
@@ -3620,7 +3645,8 @@ function PipelineWorkspace() {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                {isManagerOrAdmin&&!(selectedDeal as any).archivedAt&&<Button variant="outline" data-testid="button-trash-deal-detail" onClick={()=>{setDetailOpen(false);trashReview.review("trash",[selectedDeal.id])}}>Delete to Trash</Button>}
                 {!(selectedDeal as any).archivedAt && (
                   <Button
                     variant="outline"
