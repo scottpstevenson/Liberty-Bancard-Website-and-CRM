@@ -291,7 +291,7 @@ export async function authorizeSequenceDispatch(params: {
 }
 
 export type SentEmailContent = { html: string; text: string | null };
-export type SmtpAcceptanceReceipt = { response: string; queueId: string | null };
+export type SmtpAcceptanceReceipt = { response: string; queueId: string | null; route?: { host: string; port: number; tls: string } };
 
 /** Mark a send as successfully sent and record the provider message ID. */
 export async function markSendSent(params: {
