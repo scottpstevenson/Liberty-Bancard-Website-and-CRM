@@ -89,3 +89,13 @@ Confirmed manual tasks had only an absent website-request link. Every authorized
 Before: real manually created task evidence had no manual type. After: nine HTTP checks passed for manual creation, assigned-rep origin without request access, native/automated/legacy origins, authorized ready staff-test evidence and staff-test rep denial. Six mounted UI/contract checks passed. A fixture UUID/text cast was corrected during setup; no product failure is attributed to it.
 
 Status: implemented for recorded producers; legacy tasks with no recorded origin remain explicitly unrecorded and require human review. The separate not-ready staff-test access issue is assigned under item 24.
+
+## Records — LB-UX-05 response proposals and overdue queue
+
+Confirmed task/SLA overdue triage did not include independently recorded response deadlines. Added a distinct Response overdue view, also counted under Needs attention, using the recorded response target and excluding responded, paused, closed or trashed requests. It preserves original due times and does not infer a first response from task completion. Added request-type target proposals to the accountability read/UI.
+
+Proposed for Matt's approval: support 2 business hours; general/equipment inquiries 4 business hours; partner recruitment applications 2 business days; remaining intake types 1 business day, in the New York business timezone. These are draft proposals only: no global policy or deadline is applied automatically. Existing explicitly agreed per-request targets remain authoritative.
+
+Before: actual accountability API had no pending target proposal. After: nine HTTP/PostgreSQL checks passed for no automatic deadline, response-only overdue without a task, response/pause removal and rep denial; four mounted UI checks passed.
+
+Status: Partly — response queue and draft request-type proposals implemented; Matt's target approval remains outstanding.

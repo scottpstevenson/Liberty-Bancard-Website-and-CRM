@@ -14,6 +14,7 @@ type TriageRow = {
   received_at: string;
   owner: string | null;
   due_at: string | null;
+  response_due_at?:string|null;response_overdue?:boolean;
   deadline_open: boolean;
   receipt_state: string | null;
   staff_alert_state: string | null;
@@ -22,6 +23,7 @@ type TriageRow = {
 const views = [
   { key: "attention", label: "Needs attention" }, { key: "unassigned", label: "Unassigned" },
   { key: "due_today", label: "Due today" }, { key: "overdue", label: "Overdue" },
+  { key:"response_overdue",label:"Response overdue" },
   { key: "delivery", label: "Delivery issues" }, { key: "recent", label: "Recent" },
   { key: "tests", label: "Staff tests" },
 ] as const;
@@ -72,6 +74,8 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                 <div className="min-w-0">
                   <p className="break-words">{row.owner || "Unassigned"}</p>
                   <p className="text-muted-foreground">{Number.isFinite(due) ? `Due ${deadlineFormat.format(due)}` : "No deadline recorded"}</p>
+                  {row.response_due_at&&<p className="text-muted-foreground">Response target {deadlineFormat.format(Date.parse(row.response_due_at))}</p>}
+                  {row.response_overdue&&<Badge variant="destructive">Response overdue</Badge>}
                   {missed && <Badge variant="destructive" className="mt-1">SLA missed</Badge>}
                 </div>
                 <div className="text-muted-foreground">
