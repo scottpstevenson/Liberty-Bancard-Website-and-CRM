@@ -22,7 +22,7 @@ export async function changeLocalDeals(actor:WorkActor,operation:"archive"|"rest
       throw new WorkCommandError("Reload your account.",409);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"local-deal:"+actor.id+":"+body.commandId},0))`);
     const rows=await tx.select().from(deals).where(and(inArray(deals.id,ids),principal.role==="agent"?revenuePredicateSql({role:"agent",email:principal.email},"deal",{includeArchived:true}):undefined)).orderBy(asc(deals.id)).for("update");
-    if(rows.length!==ids.length || (principal.role==="agent" && (!principal.email?.trim() || rows.some(row=>row.owner!==principal.email))))
+    if(rows.length!==ids.length || (principal.role==="agent" && (!principal.email?.trim() || rows.some(row=>row.owner?.trim().toLowerCase()!==principal.email!.trim().toLowerCase()))))
       throw new WorkCommandError("Selection unavailable.",404);
     const prior=await tx.execute(sql`SELECT operation=${operation} AND selection=${JSON.stringify(items)}::jsonb AS matches
       FROM crm_deal_changes WHERE actor_id=${actor.id} AND command_id=${body.commandId}::uuid`);

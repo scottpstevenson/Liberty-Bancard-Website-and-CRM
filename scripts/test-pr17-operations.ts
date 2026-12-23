@@ -27,12 +27,22 @@ try{
  }
  if(selected==='9'){
   const email=h.email('agent'),owner='  '+email.toUpperCase()+'  ';
-  const contact=(await sql(`INSERT INTO contacts(first_name,last_name,assigned_to,record_class) VALUES('Owned','Case',$1,'production') RETURNING id`,[email]))[0];
+  const contact=(await sql(`INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Owned','Case','2025550199',$1,'production') RETURNING id`,[email]))[0];
   const deal=(await sql(`INSERT INTO deals(name,contact_id,owner,stage,pipeline,record_class) VALUES('Mixed case owner',$1,$2,'New Lead','sales','production') RETURNING id,updated_at`,[contact.id,owner]))[0];
   await sql(`INSERT INTO deals(name,stage,pipeline,record_class) VALUES('Unassigned private exclusion','New Lead','sales','production')`);
   const list=await h.request('agent','GET','/api/deals?pipeline=sales');assert.equal(list.status,200,JSON.stringify(list.body));assert.equal(list.body.total,1);assert.equal(list.body.data[0].id,deal.id);
-  const archive=await h.request('agent','POST','/api/deals/local-archive',{items:[{id:deal.id,updatedAt:deal.updated_at.toISOString()}],expectedActorId:h.userId('agent'),expectedAccountVersion:1,commandId:(await import('node:crypto')).randomUUID()},true);assert.equal(archive.status,200,JSON.stringify(archive.body));
+  const archive=await h.request('agent','POST','/api/deals/bulk-archive',{items:[{id:deal.id,updatedAt:deal.updated_at.toISOString()}],expectedActorId:h.userId('agent'),expectedAccountVersion:1,commandId:(await import('node:crypto')).randomUUID()},true);assert.equal(archive.status,200,JSON.stringify(archive.body));
   assert.equal((await h.request('other','GET','/api/deals?pipeline=sales')).body.total,0);
+ }
+ if(selected==='10'){
+  const c=(await sql(`INSERT INTO contacts(first_name,last_name,phone,email,assigned_to,record_class) VALUES('No','Contact','','',$1,'production') RETURNING id`,[h.email('manager')]))[0];
+  const d=(await sql(`INSERT INTO deals(name,contact_id,owner,stage,pipeline,record_class) VALUES('No contact method',$1,$2,'New Lead','sales','production') RETURNING id`,[c.id,h.email('manager')]))[0];
+  const rows=await sql(`INSERT INTO tasks(title,contact_id,deal_id,assigned_to) SELECT 'SLA synthetic '||i,$1,$2,$3 FROM generate_series(1,2)i RETURNING id,authority_fence`,[c.id,d.id,h.email('manager')]);
+  const b={kind:'task',operation:'trash',items:[{id:rows[1].id,expectedFence:rows[1].authority_fence}],reason:'Retain synthetic obligation',expectedActorId:h.userId('manager'),expectedAccountVersion:1};
+  const p=await h.request('manager','POST','/api/work-trash/preview',b,true);assert.equal(p.status,200);const gone=await h.request('manager','POST','/api/work-trash/confirm',{...b,fingerprint:p.body.fingerprint,commandId:(await import('node:crypto')).randomUUID(),confirmed:true},true);assert.equal(gone.status,200);
+  const clear=await h.request('manager','POST','/api/lead-ops/clear-sla-tasks',{},true);assert.equal(clear.status,200,JSON.stringify(clear.body));assert.equal(clear.body.cleared,1);
+  const active=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[0].id]))[0],trashed=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(active.authority_state,'cancelled');assert.equal(trashed.authority_state,'open');assert.equal(trashed.authority_fence,1);assert.ok(trashed.deleted_at);
+  const {storage}=await import('../server/storage');await storage.bulkAssignTasks(rows.map(r=>r.id),h.email('agent'));const after=(await sql('SELECT * FROM tasks WHERE id=$1',[rows[1].id]))[0];assert.equal(after.assigned_to,trashed.assigned_to);assert.equal(after.authority_fence,trashed.authority_fence);
  }
  assert.equal(h.externalCalls(),0);console.log('PASS PR17 Operations case '+selected+'; real sessions/PostgreSQL, providers blocked.');
 }finally{await h.close()}
