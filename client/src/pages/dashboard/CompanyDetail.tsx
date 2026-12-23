@@ -1,5 +1,5 @@
 import {companyReturn} from "@/lib/company-return";
-import {CompanyIdentityRelationships} from "@/components/crm/CompanyIdentityRelationships";
+import {CompanyWorkspaceFacets} from "@/components/crm/CompanyWorkspaceFacets";
 import {CompanyRecordEditor} from "@/components/crm/CompanyRecordEditor";
 import "@/styles/crm-domain-design.css";
 import {ShareRecord} from "@/components/crm/Collaboration";
@@ -259,6 +259,7 @@ function CompanyWorkspace() {
       </RecordHeader>
       <ShareRecord kind="company" recordId={companyId}/>
       {company.recordClass==="unknown"&&<p role="status" className="rounded-md border p-3 text-sm">Pending review · This company needs verification before onboarding.</p>}
+      <CompanyWorkspaceFacets companyId={companyId}>
       <details className="crm-related-work rounded-lg border bg-card">
         <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold">Related work · deals, tasks and service{related.isError?" · unavailable":related.isLoading?" · loading":""}</summary>
       <section aria-label="Related work" className="space-y-2 px-4 pb-4">
@@ -325,7 +326,7 @@ function CompanyWorkspace() {
         </Card>
       </div>
 
-      <CompanyIdentityRelationships companyId={companyId}/>
+
       {/* Linked Contacts — Delivery Health & Decision Maker Status */}
       <Card data-testid="card-company-contacts">
         <CardHeader className="pb-2">
@@ -492,6 +493,7 @@ function CompanyWorkspace() {
           </CardContent>
         </Card>
       )}
+      </CompanyWorkspaceFacets>
     </CrmPage>
   );
 }

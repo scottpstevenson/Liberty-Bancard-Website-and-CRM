@@ -1,3 +1,4 @@
+import {readCompanyFacets} from '../services/company-workspace-facets';
 import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
 import { recruitmentBoard, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
 import { recruitmentStages } from "../../shared/partner-recruitment";
@@ -36,6 +37,7 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   return readCompanyDirectory(actor(r),q.q,q.after);
  }));
  app.get('/api/records/business-inventory',isDashboardUser,wrap(r=>searchCompanyInventory(actor(r),z.string().trim().max(100).parse(r.query.q??''))));
+ app.get('/api/records/companies/:id/facets',isDashboardUser,wrap(r=>readCompanyFacets(actor(r),id(r.params.id))));
  app.get('/api/records/companies/:id/identity',isDashboardUser,wrap(r=>readCompanyIdentity(actor(r),id(r.params.id))));
  app.post('/api/records/company-identity/proposals',isDashboardUser,wrap(r=>proposeCompanyIdentity(actor(r),z.object({companyId:localId,businessId:localId,
   sourceKind:z.string().trim().min(1).max(80),sourceId:z.string().trim().min(1).max(200),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));

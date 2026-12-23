@@ -1,4 +1,4 @@
-import { useId, type ReactNode, type HTMLAttributes } from "react";
+import { useEffect,useId, type ReactNode, type HTMLAttributes } from "react";
 import { Link } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -377,6 +377,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   fullWidthMobile?: boolean;
 }) {
   const mobile = useIsMobile();
+  useEffect(()=>{if(!open||!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[open,dirty]);
   const requestOpenChange = (next: boolean) => {
     if (!next && saving) return;
     if (!next && dirty && !window.confirm("Discard unsaved changes?")) return;
@@ -384,7 +385,7 @@ export function CrmDetailDrawer({ open, onOpenChange, title, description, childr
   };
   return (
     <Sheet open={open} onOpenChange={requestOpenChange}>
-      <SheetContent style={presentation==="workspace" || (fullWidthMobile && mobile) ? { width: "100vw", maxWidth: "none" } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
+      <SheetContent aria-modal="true" style={presentation==="workspace" || (fullWidthMobile && mobile) ? { width: "100vw", maxWidth: "none" } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
         <SheetHeader className="border-b p-4 pr-16 text-left">
           <SheetTitle>{title}</SheetTitle>
           {description && <SheetDescription>{description}</SheetDescription>}

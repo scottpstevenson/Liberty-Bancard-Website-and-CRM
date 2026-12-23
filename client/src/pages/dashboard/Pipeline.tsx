@@ -1,3 +1,4 @@
+import {useUrlParam} from "@/hooks/use-url-param";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
@@ -1642,9 +1643,9 @@ function PipelineWorkspace() {
   const [repEmailFilter, setRepEmailFilter] = useState("");
   // #450 — Kanban / list view toggle
   const [showBoardTools,setShowBoardTools]=useState(false);
-  const [viewMode, setViewMode] = useState<"kanban" | "list">(()=>window.matchMedia("(max-width:767px)").matches?"list":"kanban");
+  const [viewMode, setViewMode] = useUrlParam<"kanban"|"list">("view",window.matchMedia("(max-width:767px)").matches?"list":"kanban",raw=>raw==="kanban"||raw==="list"?raw:undefined);
   const savedPipelineLayout=useSavedViewLayout("deal");
-  useEffect(()=>{if(savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
+  useEffect(()=>{if(!new URLSearchParams(window.location.search).has("view")&&savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
   // #450 — List sort
   const [listSortField, setListSortField] = useState<"stage" | "volume" | "updatedAt" | "owner">("updatedAt");
   const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30); // #1443 — period toggle for rep summary bar

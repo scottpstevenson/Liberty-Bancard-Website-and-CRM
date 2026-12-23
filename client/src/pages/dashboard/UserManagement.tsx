@@ -1,3 +1,4 @@
+import {CrmDetailDrawer} from "@/components/crm/CrmPresentation";
 import {UserOperationsActions} from "@/components/crm/UserOperationsActions";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -207,6 +208,8 @@ function SessionsPanel({ userId, currentUserId }: { userId: string; currentUserI
 }
 
 export default function UserManagement() {
+  const [inviteOpen,setInviteOpen]=useState(false);
+  const [directorySearch,setDirectorySearch]=useState("");
   const [directoryView,setDirectoryView]=useState("active");
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -321,7 +324,7 @@ export default function UserManagement() {
 
   return (
     <div className="space-y-6" data-testid="page-user-management">
-      <Card data-testid="card-mfa-enforcement">
+      <details><summary className="min-h-11 cursor-pointer py-2 font-medium">Account security controls</summary><Card data-testid="card-mfa-enforcement">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5" />
@@ -349,15 +352,14 @@ export default function UserManagement() {
             {toggleMfaRequiredMutation.isPending && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
           </div>
         </CardContent>
-      </Card>
+      </Card></details>
 
       <Card data-testid="card-user-management">
         <CardHeader>
-          <CardTitle data-testid="text-user-management-title">User Management</CardTitle>
+          <CardTitle data-testid="text-user-management-title">User Management</CardTitle><Button className="w-fit" data-testid="button-add-user" onClick={()=>setInviteOpen(true)}>Add user / invite rep</Button>
         </CardHeader>
         <CardContent>
-          <details open className="mb-4 space-y-3 rounded-lg border p-4">
-            <summary className="cursor-pointer text-base font-semibold text-accent">Invite a sales rep</summary>
+          <CrmDetailDrawer open={inviteOpen} onOpenChange={open=>{setInviteOpen(open);if(!open)setRep({firstName:"",lastName:"",email:""})}} dirty={!!(rep.firstName||rep.lastName||rep.email)} saving={inviteMutation.isPending} title="Invite a sales rep" description="Create a dashboard login using the existing account invitation service.">
             <p className="text-sm">This creates a staff login. Manage the rep’s commercial profile and commission split under Agents.</p>
             <p className="text-sm text-muted-foreground">Provisioning or resending may send an account invitation when SMTP is configured. This does not activate outreach.</p>
             <form className="grid gap-3 sm:grid-cols-3" onSubmit={event => { event.preventDefault(); inviteMutation.mutate(undefined); }}>
@@ -366,7 +368,7 @@ export default function UserManagement() {
               <Input aria-label="Rep email" required type="email" maxLength={190} value={rep.email} onChange={e => setRep({ ...rep, email: e.target.value })} placeholder="Email" />
               <Button type="submit" disabled={inviteMutation.isPending}>Send invitation</Button>
             </form>
-          </details>
+          </CrmDetailDrawer>
           {usersError ? <div role="alert"><p>Account list unavailable. No account state can be inferred.</p><Button onClick={() => void retryUsers()}>Retry accounts</Button></div> : isLoading ? (
             <div className="space-y-3" data-testid="skeleton-loading">
               {Array.from({ length: 5 }).map((_, i) => (
@@ -375,7 +377,8 @@ export default function UserManagement() {
             </div>
           ) : (
             <div className="space-y-4">
-              <label className="block">Accounts<select className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
+              <label className="block">Search accounts<Input value={directorySearch} onChange={e=>setDirectorySearch(e.target.value)} aria-label="Search user accounts" placeholder="Name, email or team"/></label>
+              <label className="block">Accounts<select aria-label="User account status" className="block min-h-11 rounded border bg-background px-3" value={directoryView} onChange={e=>setDirectoryView(e.target.value)}><option value="active">Active humans</option><option value="test">Test identities</option><option value="retired">Deactivated logins</option><option value="all">All accounts</option></select></label>
               <Table data-testid="table-users">
                 <TableHeader>
                   <TableRow>
@@ -391,7 +394,7 @@ export default function UserManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users?.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
+                  {users?.filter(u=>{if(![u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(' ').toLowerCase().includes(directorySearch.toLowerCase()))return false;const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??"");return directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test;}).map((u) => (
                     <>
                       <TableRow
                         key={u.id}
@@ -399,22 +402,12 @@ export default function UserManagement() {
                         className={expandedSessionsUserId === u.id ? "bg-muted/30" : ""}
                       >
                         <TableCell data-testid={`text-name-${u.id}`}>
-                          {u.firstName || ""} {u.lastName || ""}<p className="text-xs text-muted-foreground">{u.team||"No team"} · Last active {u.lastActiveAt?formatRelativeTime(u.lastActiveAt):"Unavailable"}</p><UserOperationsActions user={u}/>
+                          {u.firstName || ""} {u.lastName || ""}<p className="text-xs text-muted-foreground">{u.team||"No team"} · Last active {u.lastActiveAt?formatRelativeTime(u.lastActiveAt):"Unavailable"}</p>
                         </TableCell>
                         <TableCell data-testid={`text-email-${u.id}`}>
                           {u.email || "-"}
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
-                            <Button size="sm" variant="outline" disabled={u.id === user?.id || lifecycleMutation.isPending}
-                              onClick={() => {
-                                if (window.confirm(u.accountState === "active"
-                                  ? "Deactivate this login and invalidate its sessions? Attribution and open assignments will be retained."
-                                  : "Reactivate this login? It will not enable any sends or restore old sessions.")) lifecycleMutation.mutate(u);
-                              }}>{u.accountState === "active" ? "Deactivate login" : "Reactivate login"}</Button>
-                            {["agent", "manager"].includes(u.role || "") && <Button size="sm" variant="outline"
-                              disabled={u.accountState !== "active" || inviteMutation.isPending}
-                              onClick={() => { if (window.confirm("Resend this account invitation if the existing service permits it?")) inviteMutation.mutate(u.id); }}>Resend invitation</Button>}
-                          </div>
+                          <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
+
                         </TableCell>
                         <TableCell data-testid={`cell-role-${u.id}`}>
                           <Select
@@ -465,7 +458,18 @@ export default function UserManagement() {
                         <TableCell data-testid={`text-joined-${u.id}`}>
                           {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-"}
                         </TableCell>
-                        <TableCell data-testid={`cell-actions-${u.id}`}>
+                        <TableCell data-testid={`cell-actions-${u.id}`}><UserOperationsActions user={u}/><details className="mt-2"><summary className="min-h-11 cursor-pointer text-sm">Login lifecycle</summary>                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
+                            <Button size="sm" variant="outline" disabled={u.id === user?.id || lifecycleMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(u.accountState === "active"
+                                  ? "Deactivate this login and invalidate its sessions? Attribution and open assignments will be retained."
+                                  : "Reactivate this login? It will not enable any sends or restore old sessions.")) lifecycleMutation.mutate(u);
+                              }}>{u.accountState === "active" ? "Deactivate login" : "Reactivate login"}</Button>
+                            {["agent", "manager"].includes(u.role || "") && <Button size="sm" variant="outline"
+                              disabled={u.accountState !== "active" || inviteMutation.isPending}
+                              onClick={() => { if (window.confirm("Resend this account invitation if the existing service permits it?")) inviteMutation.mutate(u.id); }}>Resend invitation</Button>}
+                          </div></details>
                           <div className="flex items-center gap-1">
                             {u.totpEnabled && u.id !== user?.id && (
                               <Button
@@ -509,10 +513,10 @@ export default function UserManagement() {
                       )}
                     </>
                   ))}
-                  {(!users || users.length === 0) && (
+                  {(!users || users.filter(u=>{const test=u.isTest||/@(?:example\.test|.*libertybancard\.internal)$/i.test(u.email??" ");return [u.firstName,u.lastName,u.email,u.team].filter(Boolean).join(" ").toLowerCase().includes(directorySearch.toLowerCase())&&(directoryView==="all"||directoryView==="test"?directoryView==="all"||test:directoryView==="retired"?u.accountState==="deactivated":u.accountState==="active"&&!test)}).length === 0) && (
                     <TableRow>
                       <TableCell colSpan={9} className="text-center text-muted-foreground" data-testid="text-no-users">
-                        No users found
+                        No accounts match this view. Change the account filter or search.
                       </TableCell>
                     </TableRow>
                   )}

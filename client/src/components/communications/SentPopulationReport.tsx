@@ -1,4 +1,5 @@
 import type {MetricContract} from '@shared/metric-contract';
+import {ReadStatus} from "@/components/ui/data-state";
 import {useState} from 'react';
 import {useCrmInfiniteQuery} from '@/hooks/use-crm-infinite-query';
 import {apiRequest} from '@/lib/queryClient';
@@ -18,7 +19,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    const p=new URLSearchParams({from:from+'T00:00:00Z',until:until+'T00:00:00Z',status,totals:'true',mode});
    if(campaignId)p.set('campaignId',String(campaignId));if(sequenceId)p.set('sequenceId',String(sequenceId));
    if(pageParam)p.set('before',String(pageParam));
-   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,signal)).json();
+   return(await apiRequest('GET','/api/inbox/sent-email?'+p,undefined,undefined,AbortSignal.any([signal,AbortSignal.timeout(10000)]))).json();
   },getNextPageParam:page=>page.nextPage??undefined});
  const pages=query.data?.pages??[],current=pages.at(-1),rows=pages.flatMap(page=>page.items);
  const downloadPage=async()=>{
@@ -30,7 +31,7 @@ export function SentPopulationReport({campaignId,sequenceId}:{campaignId?:number
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`sent-receipts-${from}-${until}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){setExportError(e instanceof Error?e.message:'Export unavailable')}finally{setExporting(false)}
  };
- return <section className="space-y-3" aria-label="Exact sent receipt population"><h3 className="font-semibold">Dated messages & results</h3><p className="text-xs text-muted-foreground">{campaignId||sequenceId?`Campaign #${campaignId??"—"} and sequence #${sequenceId??"—"}`:"All permitted sent receipts"}</p>
+ return <section className="space-y-3" aria-label="Exact sent receipt population"><ReadStatus query={query} source="Delivery receipts" scope={`${from} to ${until} · ${status}`}/><h3 className="font-semibold">Dated messages & results</h3><p className="text-xs text-muted-foreground">{campaignId||sequenceId?`Campaign #${campaignId??"—"} and sequence #${sequenceId??"—"}`:"All permitted sent receipts"}</p>
   <div className="flex gap-2"><Button variant={mode==='list'?'default':'outline'} onClick={()=>setMode('list')}>Receipt source</Button><Button variant={mode==='work'?'default':'outline'} onClick={()=>setMode('work')}>Receipt work</Button></div><div className="flex flex-wrap gap-3"><label className="text-sm">From (UTC)<Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="text-sm">Until (UTC, excluded)<Input type="date" value={until} onChange={e=>setUntil(e.target.value)}/></label>
    <label className="text-sm">Observation<select className="ml-2 min-h-11 rounded-md border bg-background px-2" value={status} onChange={e=>setStatus(e.target.value)}>{['all','accepted','delivered','failed','bounced','replied','uncertain'].map(s=><option key={s}>{s}</option>)}</select></label>
   </div>
