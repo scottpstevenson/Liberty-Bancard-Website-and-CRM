@@ -1,3 +1,4 @@
+import {PortfolioEligibility} from '@/components/crm/PortfolioEligibility';
 import {ReadStatus} from "@/components/ui/data-state";
 import "@/styles/crm-domain-design.css";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
@@ -389,6 +390,7 @@ export default function MerchantPortfolio() {
       </div>
 
       <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Merchant portfolio" scope="Current authorized merchant population"/>
+      <PortfolioEligibility/>
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Card>

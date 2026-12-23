@@ -141,3 +141,9 @@ Before: the real drawer HTTP response had no identity matches. After: nine HTTP 
 ## Records — independent title / lead-source history regression
 
 Reproduced QA's independent HTTP failure: both values persisted while the separate history allow-list omitted them. History now derives profile coverage from the shared editor field contract, retaining additional protected history fields. The same independent HTTP test then passed, including exact prior/new title/source values, unrelated-rep denial and zero provider calls. Added those fields to the worker's retained regression case.
+
+## Records — LB-UX-19 portfolio exclusion explanations
+
+Added a bounded, searched eligibility review on the portfolio using actual contact classification/retention and registered account status/activation. It names specific reasons, distinguishes a won opportunity from an activated account and links to the authorized contact. Agent discovery remains limited to current assigned production contacts; management may inspect classification and retention exclusions. It neither reveals full account numbers nor changes account evidence.
+
+Before: the actual eligibility API returned 404. After: nine real HTTP checks passed for missing accounts/activation, test and archived records, eligible account, private scope and zero provider calls; four mounted component assertions passed for reasons, links and result-limit disclosure. Production Eleve history and MID verification remain Matt's read-only review.

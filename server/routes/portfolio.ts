@@ -1,3 +1,6 @@
+import {portfolioEligibility} from '../services/portfolio-eligibility';
+import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
+import {z} from 'zod';
 import type { Express } from "express";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { pool } from "../db";
@@ -14,6 +17,11 @@ import { sanitizeAuditPayload } from "../services/audit-sanitizer";
  * not on HTTP requests.
  */
 export function registerPortfolioRoutes(app: Express) {
+  app.get('/api/portfolio/eligibility',isDashboardUser,async(req,res)=>{try{
+    const q=z.string().trim().min(2).max(100).parse(req.query.q);
+    res.set('Cache-Control','no-store').json(await portfolioEligibility(bindWorkActor(req.user),q));
+  }catch(e){if(e instanceof z.ZodError)return void res.status(400).json({message:'Enter a contact or company name between 2 and 100 characters.'});if(e instanceof WorkCommandError)return void res.status(e.status).json({message:e.message});serverError(res,e)}});
+
   app.get("/api/portfolio", isDashboardUser, async (req, res) => {
     try {
       const user = req.user as any;
