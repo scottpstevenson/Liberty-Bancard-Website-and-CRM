@@ -950,8 +950,11 @@ export default function Sequences() {
                       </div>
                       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid={`sequence-runtime-${seq.id}`}>
                         <span>Enrolled history: {(seq as any).runtimeFacts?.historicalEnrollments ?? "Unavailable"}</span>
-                        <span>Held/paused memberships: {(seq as any).runtimeFacts?.heldEnrollments ?? "Unavailable"}</span>
-                        <span>Eligible now: {(seq as any).runtimeFacts?.eligibleNow ?? "Not observed"}</span>
+                        <span>Held/paused history: {(seq as any).runtimeFacts?.heldEnrollments ?? "Unavailable"}</span>
+                        <span>Held now (observed): {(seq as any).runtimeFacts?.heldNow ?? "Not observed"}</span>
+                        {Object.entries((seq as any).runtimeFacts?.holdReasons??{}).map(([reason,count])=><span key={reason}>{reason}: {String(count)}</span>)}
+                        <span>Eligible now (read-only preflight): {(seq as any).runtimeFacts?.eligibleNow ?? "Not observed"}</span>
+                        <span>Readiness: {(seq as any).runtimeFacts?.eligibilityState??"unavailable"} · dispatch gates revalidate at claim</span>
                         <span>Revision: {(seq as any).runtimeFacts?.packageRevision?.slice(0,8) ?? "Not package-pinned"}</span>
                         <span>Next recorded action: {(seq as any).runtimeFacts?.nextActionAt ? new Date((seq as any).runtimeFacts.nextActionAt).toLocaleString() : "None recorded"}</span>
                         <span>Last accepted send: {(seq as any).runtimeFacts?.lastSentAt ? new Date((seq as any).runtimeFacts.lastSentAt).toLocaleString() : "Not observed"}</span>

@@ -1,3 +1,5 @@
+import {ConversationSourceFilters,useConversationSourceFilters} from './ConversationSourceFilters';
+import {conversationFilterParams,type ConversationFilter} from '@/lib/conversation-source-filter';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { useCrmInfiniteQuery } from '@/hooks/use-crm-infinite-query';
@@ -9,13 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { CrmDataState } from '@/components/crm/CrmPresentation';
-function useMailbox(mailbox:QueueMailbox,enabled:boolean,q:string){
+function useMailbox(mailbox:QueueMailbox,enabled:boolean,q:string,work?:ConversationFilter){
   return useCrmInfiniteQuery<QueuePage>({
-    queryKey:['communication-queue',mailbox,q],enabled,initialPageParam:null as string|null,
+    queryKey:['communication-queue',mailbox,q,work],enabled,initialPageParam:null as string|null,
     queryFn:async({pageParam,signal})=>{
       const params=new URLSearchParams();
       const path=mailbox==='crm'?'/api/inbox/items':`/api/inbox/${mailbox==='gmail'?'scott-gmail':'sales'}`;
-      if(mailbox==='crm'){params.set('limit','60');params.set('channel','all');params.set('filter','all');if(pageParam)params.set('cursor',String(pageParam));}
+      if(mailbox==='crm'){params.set('limit','60');params.set('channel','all');params.set('filter','all');if(work)for(const [key,value] of conversationFilterParams(work))params.set(key,value);if(pageParam)params.set('cursor',String(pageParam));}
       else {params.set(mailbox==='gmail'?'q':'search',q);if(pageParam)params.set(mailbox==='gmail'?'page':'before',String(pageParam));}
       return decodeQueuePage(mailbox,await(await apiRequest('GET',`${path}?${params}`,undefined,undefined,signal)).json());
     },getNextPageParam:page=>page.next??undefined,staleTime:30000,
@@ -25,12 +27,14 @@ function useMailbox(mailbox:QueueMailbox,enabled:boolean,q:string){
  * reader/composer. Messages are never merged across accounts or thread IDs. */
 export function UnifiedConversationQueue(){
   const {user}=useAuth();
-  const [mailbox,setMailbox]=useState<'all'|QueueMailbox>('all');
+  const work=useConversationSourceFilters();
+  const [mailboxChoice,setMailbox]=useState<'all'|QueueMailbox>('all');
+  const mailbox=work.active?'crm':mailboxChoice;
   const [input,setInput]=useState(''),[search,setSearch]=useState('');
   const [unread,setUnread]=useState(false);
   const salesAllowed=user?.role==='admin';
   const gmailAllowed=salesAllowed && user?.email?.toLowerCase()===SCOTT_GMAIL_ADDRESS;
-  const crm=useMailbox('crm',mailbox==='all'||mailbox==='crm','');
+  const crm=useMailbox('crm',mailbox==='all'||mailbox==='crm','',work.filters);
   const gmail=useMailbox('gmail',gmailAllowed&&(mailbox==='all'||mailbox==='gmail'),search);
   const sales=useMailbox('sales',salesAllowed&&(mailbox==='all'||mailbox==='sales'),search);
   const feeds=[{id:'crm',label:'CRM channels',query:crm,allowed:true},
@@ -44,18 +48,19 @@ export function UnifiedConversationQueue(){
     (row.mailbox!=='crm'||!search||`${row.sender} ${row.subject} ${row.company??''} ${row.preview}`.toLowerCase().includes(search.toLowerCase())));
   const incomplete=pages.some(page=>!page.complete);
   const state=queueReadState({loading:feeds.some(f=>f.query.isLoading),failed:feeds.some(f=>f.query.isError),
-    denied:feeds.length>0&&feeds.every(f=>denied(f.query.error)),count:rows.length,filtered:!!search||unread,
+    denied:feeds.length>0&&feeds.every(f=>denied(f.query.error)),count:rows.length,filtered:!!search||unread||work.active,
     complete:!incomplete,hasMore:feeds.some(f=>f.query.hasNextPage)});
   return <section aria-label="Unified conversation queue" className="space-y-3 p-4 md:p-6">
     <div className="flex flex-wrap items-end gap-3">
       <div className="mr-auto"><h2 className="text-lg font-semibold">Conversation queue</h2>
         <p className="text-sm text-muted-foreground">{rows.length} loaded matching messages · Source identities preserved</p></div>
-      <label className="text-sm">Mailbox<select aria-label="Queue mailbox" className="ml-2 min-h-11 rounded-md border bg-background px-3" value={mailbox} onChange={e=>setMailbox(e.target.value as typeof mailbox)}>
+      <label className="text-sm">Mailbox<select aria-label="Queue mailbox" className="ml-2 min-h-11 rounded-md border bg-background px-3" value={mailbox} onChange={e=>{if(e.target.value!=="crm")work.reset();setMailbox(e.target.value as typeof mailbox);}}>
         <option value="all">All permitted mailboxes</option><option value="crm">CRM channels</option>
         {gmailAllowed&&<option value="gmail">Scott’s Gmail</option>}{salesAllowed&&<option value="sales">Sales mailbox</option>}
       </select></label>
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={unread} onChange={e=>setUnread(e.target.checked)}/>Unread loaded messages</label>
     </div>
+    <ConversationSourceFilters value={work.filters} onApply={value=>{setMailbox("crm");work.apply(value);}} onReset={work.reset}/>
     <form className="flex gap-2" onSubmit={e=>{e.preventDefault();setSearch(input.trim());}}>
       <Input aria-label="Search conversation queue" className="min-h-11" value={input} maxLength={160} onChange={e=>setInput(e.target.value)} placeholder="Search conversations"/>
       <Button className="min-h-11" type="submit">Search</Button>

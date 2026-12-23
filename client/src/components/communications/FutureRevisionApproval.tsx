@@ -5,7 +5,7 @@ import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
-interface Revision {id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;setup:{goal:string;offer:string}|null;}
+interface Revision {id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
 function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promise<unknown>}){
  const [confirm,setConfirm]=useState(false),intent=useRef<{payload:string;id:string}|null>(null);
  const path=`/api/campaigns/${revision.campaignId}/audience-preview`;
@@ -20,6 +20,7 @@ function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promis
   <h4 className="font-semibold">Future campaign #{revision.campaignId} · sequence #{revision.sequenceId}</h4>
   <p>{revision.setup?.goal??'Setup missing'} · {revision.setup?.offer??'Create a new revision with explicit setup'}</p>
   <p>Content: {revision.contentCurrent?'Matches saved revision':'Drift detected'} · Review: {revision.reviewCurrent?'Approved and held':'Not current'}</p>
+  <p>Exact frozen audience: {revision.audienceSize??"Not reviewed"} · {revision.audienceCurrent?"Current":"Requires review"}</p>
   <p className="text-xs text-muted-foreground">Content approval is stored against the immutable pair and audience snapshot. It grants no launch permission.</p>
   <Button variant="outline" className="min-h-11" disabled={preview.isPending} onClick={()=>preview.mutate()}>Refresh this revision’s audience</Button>
   {!audience.isError&&audience.data?.status==='done'&&<p>{audience.data.result?.eligibleCount??'Unknown'} eligible at preview · {audience.data.result?.blockedCount??'Unknown'} excluded</p>}

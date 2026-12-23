@@ -1,3 +1,4 @@
+import {parseWorklistQuery,matchesWorklist} from "../services/communications/worklist-filters";
 /**
  * AI Inbox Routes — /api/inbox/*
  *
@@ -126,6 +127,7 @@ export interface InboxItem {
   confidence: number | null;
   isRead: boolean;
   assignedTo?: string | null;
+  work?:{ownerId:string|null;department:string|null};
   aiIntent?: string | null;
   phone?: string;
   ghlConversationId?: string;
@@ -317,8 +319,10 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       if (!["all", "unread", "needs_reply"].includes(filter)) {
         return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "filter" });
       }
+      let worklist:ReturnType<typeof parseWorklistQuery>;
+      try{worklist=parseWorklistQuery(req.query);}catch{return res.status(400).json({code:"INVALID_INBOX_QUERY",reason:"source_work_filters"});}
       const cursor = req.query.cursor as string | undefined;
-      const queryFingerprint = fingerprint(JSON.stringify({ channel, filter, limit }));
+      const queryFingerprint = fingerprint(JSON.stringify({ channel, filter, limit,worklist }));
       const actorFingerprint = fingerprint(JSON.stringify({
         id: (req.user as any)?.id || null,
         role: (req.user as any)?.role || null,
@@ -334,9 +338,11 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "cursor" });
         }
       }
-      const requestedSources = channel === "all"
+      const channelSources = channel === "all"
         ? ["email_audit", "ghl_sms", "ghl_email", "ghl_chat", "ghl_voicemail", "live_chat"]
         : channel === "email" ? ["email_audit", "ghl_email"] : [channel === "sms" ? "ghl_sms" : channel === "ghl_chat" ? "ghl_chat" : channel === "voicemail" ? "ghl_voicemail" : "live_chat"];
+      if(worklist.source!=="all"&&!channelSources.includes(worklist.source))return res.status(400).json({code:"INVALID_INBOX_QUERY",reason:"source_channel_conflict"});
+      const requestedSources=worklist.source==="all"?channelSources:[worklist.source];
       // At most one overfetch item per source is needed for a stable merge, so
       // the signed remainder stays small even at the maximum API limit.
       const bufferedCount = cursorPayload?.remainder?.length || 0;
@@ -349,7 +355,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       const snapshotAt=cursorPayload?.snapshotAt ?? new Date().toISOString();
 
       // 1. Inbound email events from audit_logs
-      if (!drainRemainderOnly && (channel === "all" || channel === "email") && sourceContinuations.email_audit?.exhausted !== true)
+      if (!drainRemainderOnly && requestedSources.includes("email_audit") && sourceContinuations.email_audit?.exhausted !== true)
       try {
         const continuation=sourceContinuations.email_audit;
         if(continuation?.offset && !continuation.afterCreatedAt)
@@ -435,7 +441,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         return messageReads.get(c.id)!;
       };
       if (config && !drainRemainderOnly) {
-        if ((channel === "all" || channel === "sms") && sourceContinuations.ghl_sms?.exhausted!==true)
+        if (requestedSources.includes("ghl_sms") && sourceContinuations.ghl_sms?.exhausted!==true)
         try {
           const result = await readProvider(
             `/conversations/search?locationId=${config.locationId}&limit=${perSourceLimit}&lastMessageType=TYPE_SMS&lastMessageDirection=inbound${sourceContinuations.ghl_sms?.highWater ? `&startAfterDate=${encodeURIComponent(sourceContinuations.ghl_sms.highWater)}` : ""}`
@@ -569,7 +575,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         }
 
         // 4. Voicemail items from GHL (TYPE_VOICE conversations)
-        if ((channel === "all" || channel === "voicemail") && process.env.VOICEMAIL_SYNC_ENABLED !== "false"
+        if (requestedSources.includes("ghl_voicemail") && process.env.VOICEMAIL_SYNC_ENABLED !== "false"
           && sourceContinuations.ghl_voicemail?.exhausted!==true) {
           try {
             const result = await readProvider(
@@ -623,14 +629,14 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
             sources.push({ source: "ghl_voicemail", status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
           }
         }
-        if ((channel === "all" || channel === "voicemail") && process.env.VOICEMAIL_SYNC_ENABLED === "false") {
+        if (requestedSources.includes("ghl_voicemail") && process.env.VOICEMAIL_SYNC_ENABLED === "false") {
           sourceContinuations.ghl_voicemail = { ...sourceContinuations.ghl_voicemail, exhausted: false };
           sources.push({ source: "ghl_voicemail", status: "not_configured", fetched: 0, truncated: true });
         }
       }
 
       // 5. Live-chat sessions as "site" channel items
-      if (!drainRemainderOnly && (channel === "all" || channel === "site") && sourceContinuations.live_chat?.exhausted !== true) {
+      if (!drainRemainderOnly && requestedSources.includes("live_chat") && sourceContinuations.live_chat?.exhausted !== true) {
         try {
           const liveChatLimit = perSourceLimit;
           const previous=sourceContinuations.live_chat;
@@ -727,7 +733,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       }
       await Promise.all(items
         .filter((item) => item.contactId !== null || item.detailAccess === "unlinked_email_read" || item.detailAccess === "unlinked_chat_read")
-        .map((item) => rememberInboxSourceItem({
+        .map(async(item) => {const work=await rememberInboxSourceItem({
           sourceItemId: item.id,
           sourceItemType: item.channel,
           sourceNamespace: item.id.split("::")[0],
@@ -735,15 +741,23 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           sourceBody: item.body,
           sourceReceivedAt: new Date(item.receivedAt),
           contactId: item.contactId,
-        })));
-
+        });item.work={ownerId:work.ownerId??null,department:work.department??null};}));
+      let companyContactIds:Set<number>|undefined;
+      if(worklist.companyId){
+        const allowed=[...new Set(items.flatMap(item=>item.contactId?[item.contactId]:[]))];
+        const linked=allowed.length?await db.execute(sql`SELECT contact_id FROM contact_companies WHERE company_id=${worklist.companyId}
+          AND contact_id IN (${sql.join(allowed.map(id=>sql`${id}`),sql`,`)})`):{rows:[]};
+        companyContactIds=new Set((linked.rows as Array<{contact_id:number}>).map(row=>row.contact_id));
+      }
+      // Permission filtering above always precedes source/work filtering and counts.
+      const scoped=items.filter(item=>matchesWorklist(item,worklist,String((req.user as any)?.id??""),companyContactIds));
       // Apply smart filters
-      let filtered = items;
+      let filtered = scoped;
       if (filter === "unread") {
-        filtered = items.filter(i => !i.isRead);
+        filtered = scoped.filter(i => i.isRead===false);
       } else if (filter === "needs_reply") {
         // Items that are unread and have an intent that warrants a reply
-        filtered = items.filter(i => !i.isRead && i.intentLabel !== "stop" && i.intentLabel !== "not_interested");
+        filtered = scoped.filter(i => i.isRead===false && i.intentLabel !== "stop" && i.intentLabel !== "not_interested");
       }
 
       const merged = mergeInboxPage([], filtered, limit);

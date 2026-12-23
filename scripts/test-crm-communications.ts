@@ -66,6 +66,26 @@ try{
   assert.equal(mergeQueuePages([gmail,gmail,sales]).length,2);
   assert.throws(()=>decodeQueuePage('gmail',{items:[],nextPage:123}));
  });
+ const {parseWorklistQuery,matchesWorklist,projectionSource}=await import('../shared/inbox-worklist');
+ const {decodeConversationFilter,conversationFilterParams}=await import('../client/src/lib/conversation-source-filter');
+ check('LB-UX-12 source/work filter contract preserves source IDs and exact assigned/unassigned/team/company scope',()=>{
+  const a={id:'audit:local::email:1',channel:'email',contactId:1,companyName:'Synthetic Company',work:{ownerId:'rep-a',department:'sales'}};
+  const b={...a,id:'ghl:test::message:1',work:{ownerId:'rep-b',department:'support'}};
+  assert.equal(projectionSource(a),'email_audit');assert.equal(projectionSource(b),'ghl_email');
+  assert.equal(matchesWorklist(a,parseWorklistQuery({source:'email_audit',owner:'me'}),'rep-a'),true);
+  assert.equal(matchesWorklist(b,parseWorklistQuery({source:'email_audit'}),'rep-a'),false);
+  assert.equal(matchesWorklist(b,parseWorklistQuery({owner:'me'}),'rep-a'),false);
+  assert.equal(matchesWorklist({...a,work:undefined},parseWorklistQuery({owner:'unassigned'}),'rep-a'),false);
+  assert.equal(matchesWorklist({...a,work:{...a.work,ownerId:null}},parseWorklistQuery({owner:'unassigned'}),'rep-a'),true);
+  assert.equal(matchesWorklist(a,parseWorklistQuery({owner:'team',department:'sales',company:'synthetic'}),'rep-a'),true);
+  assert.equal(matchesWorklist(b,parseWorklistQuery({owner:'team',department:'sales'}),'rep-a'),false);
+  assert.equal(matchesWorklist(a,parseWorklistQuery({companyId:'7'}),'rep-a',new Set([1])),true);
+  assert.equal(matchesWorklist(a,parseWorklistQuery({companyId:'8'}),'rep-a',new Set()),false);
+  assert.throws(()=>parseWorklistQuery({source:['email_audit','ghl_sms']}));
+  const selected=decodeConversationFilter(JSON.stringify({source:'ghl_sms',owner:'team',department:'sales',filter:'needs_reply',company:'Synthetic'}))!;
+  assert.equal(conversationFilterParams(selected).get('source'),'ghl_sms');assert.equal(conversationFilterParams(selected).get('filter'),'needs_reply');
+  assert.equal(decodeConversationFilter('{bad'),undefined);assert.equal(decodeConversationFilter('{"owner":"team"}'),undefined);
+ });
  execFileSync('initdb',['-D',join(dir,'db'),'-A','trust','--no-locale','-E','UTF8'],{stdio:'ignore'});
  execFileSync('pg_ctl',['-D',join(dir,'db'),'-l',join(dir,'postgres.log'),'-o',`-k ${dir} -h '' -F`,'-w','start'],{stdio:'ignore'});started=true;
  pool=new pg.Pool({host:dir,user:process.env.USER,database:'postgres',max:4});
@@ -165,7 +185,7 @@ try{
  const {getTableConfig,PgDialect}=await import('drizzle-orm/pg-core');
  const {SQL}=await import('drizzle-orm');
  const dialect=new PgDialect();
- for(const table of [schema.campaigns,schema.campaignSteps,schema.followUpSequences,schema.sequenceSteps,schema.auditLogs,schema.campaignPreviews,schema.tasks,schema.taskAuthorityEvents]){
+ for(const table of [schema.campaigns,schema.campaignSteps,schema.followUpSequences,schema.sequenceSteps,schema.auditLogs,schema.campaignPreviews,schema.campaignPreviewMembers,schema.consentSubjects,schema.consentSubjectChannelStates,schema.consentSubjectGlobalSuppressions,schema.tasks,schema.taskAuthorityEvents]){
   const config=getTableConfig(table);
   const columns=config.columns.map(c=>{
    let definition=`"${c.name}" ${c.getSQLType()}${c.primary?' PRIMARY KEY':''}${c.notNull?' NOT NULL':''}`;
@@ -179,7 +199,7 @@ try{
  }
  await pool.query(`CREATE TABLE sfp_campaign_package_versions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),package_key text,vertical text,campaign_id integer,campaign_name text,
   sequence_id integer,sequence_name text,sequence_family text,content_hash text,lifecycle_state text,actor_id text,notes text,created_at timestamptz DEFAULT now());
-  CREATE TABLE sequence_enrollments(id serial PRIMARY KEY,sequence_id integer,current_step integer,status text,next_action_at timestamp);
+  CREATE TABLE sequence_enrollments(id serial PRIMARY KEY,sequence_id integer,current_step integer,status text,next_action_at timestamp,contact_id integer DEFAULT 1,created_at timestamp DEFAULT (now() AT TIME ZONE 'UTC'),website_admission_id integer,metadata jsonb);
   INSERT INTO campaigns(name,status,total_steps,created_by) VALUES('Synthetic original','active',3,'admin');
   INSERT INTO follow_up_sequences(name,status,total_steps,sequence_family) VALUES('Synthetic original','active',3,'synthetic');
   INSERT INTO sequence_enrollments(sequence_id,current_step,status) VALUES(1,2,'active');
@@ -188,6 +208,7 @@ try{
   UPDATE users SET account_version=1 WHERE id='admin';`);
  await pool.query(readFileSync(new URL('../migrations/0421_campaign_future_revisions.sql',import.meta.url),'utf8'));
  await pool.query(readFileSync(new URL('../migrations/0424_future_revision_review.sql',import.meta.url),'utf8'));
+ await pool.query(readFileSync(new URL('../migrations/0427_reviewed_exact_audience.sql',import.meta.url),'utf8'));
  process.env.DATABASE_URL=`postgresql:///postgres?host=${encodeURIComponent(dir)}&user=${encodeURIComponent(process.env.USER??'matt')}`;
  const runtime=await import('../server/db');
  try{
@@ -220,8 +241,8 @@ try{
   const [futureCampaign]=await runtime.db.select().from(schema.campaigns).where(equal(schema.campaigns.id,future.campaignId));
   const futureSteps=await runtime.db.select().from(schema.campaignSteps).where(equal(schema.campaignSteps.campaignId,future.campaignId));
   const futurePackage=(await pool.query('SELECT content_hash FROM sfp_campaign_package_versions WHERE id=$1',[future.packageVersionId])).rows[0];
-  const previewId=(await pool.query(`INSERT INTO campaign_previews(campaign_id,status,targeting_hash,expires_at)
-    VALUES($1,'done',$2,(now() AT TIME ZONE 'UTC')+interval '1 hour') RETURNING id`,[future.campaignId,computeTargetingHash(futureCampaign,futureSteps)])).rows[0].id;
+  const previewId=(await pool.query(`INSERT INTO campaign_previews(campaign_id,status,targeting_hash,eligible_count,expires_at)
+    VALUES($1,'done',$2,0,(now() AT TIME ZONE 'UTC')+interval '1 hour') RETURNING id`,[future.campaignId,computeTargetingHash(futureCampaign,futureSteps)])).rows[0].id;
   const approval={commandId:randomUUID(),revisionId:future.revisionId,expectedContentHash:futurePackage.content_hash,expectedCampaignRevision:1,previewId,confirm:'APPROVE CONTENT ONLY'};
   await assert.rejects(()=>reviewFutureRevision(actor,{...approval,previewId:999999}));
   const {commandSequence}=await import('../server/services/sequence-command');
@@ -241,7 +262,7 @@ try{
     INSERT INTO outbound_send_log(sequence_id,channel,sent_at) VALUES(1,'email_smtp','2026-12-22'),(1,'email_gmail','2026-12-22'),(1,'email_ghl',NULL),(1,'sms','2026-12-22');`);
   const {readSequenceFacts}=await import('../server/services/communications/sequence-facts');
   const facts=await readSequenceFacts(pool,[1]);
-  assert.equal(facts.get(1).historicalEnrollments,1);assert.equal(facts.get(1).acceptedAttempts,2);assert.equal(facts.get(1).eligibleNow,null);
+  assert.equal(facts.get(1).historicalEnrollments,1);assert.equal(facts.get(1).acceptedAttempts,2);assert.equal(facts.get(1).eligibleNow,0);assert.equal(facts.get(1).heldNow,1);
   checks++;console.log('PASS sequence accepted-attempt census covers real email transports without inferring eligibility');
   await pool.query(`CREATE TABLE workflows(id serial PRIMARY KEY,enabled boolean,retired_at timestamp);
     CREATE TABLE workflow_runs(id serial PRIMARY KEY,workflow_id integer,created_at timestamp,completed_at timestamp,status text,log jsonb);
@@ -344,7 +365,7 @@ try{
   await pool.query(`ALTER TABLE outbound_send_log ADD COLUMN contact_id integer,ADD COLUMN to_address text,ADD COLUMN from_address text,
     ADD COLUMN subject text,ADD COLUMN status text,ADD COLUMN failed_at timestamptz,ADD COLUMN created_at timestamptz DEFAULT now(),
     ADD COLUMN delivered_at timestamptz,ADD COLUMN idempotency_key text,ADD COLUMN step_order integer,ADD COLUMN smtp_receipt jsonb,ADD COLUMN sequence_enrollment_id integer,ADD COLUMN provider_message_id text;
-    ALTER TABLE sequence_enrollments ADD COLUMN metadata jsonb;
+    ALTER TABLE sequence_enrollments ADD COLUMN IF NOT EXISTS metadata jsonb;
     CREATE TABLE cro07_receipt_exposures(id serial PRIMARY KEY,outbound_log_id integer);
     CREATE TABLE cro07_verified_outcomes(id serial PRIMARY KEY,exposure_id integer,occurred_at timestamptz,kind text,receipt_kind text);
     CREATE TABLE outbound_messages(id serial PRIMARY KEY,contact_id integer,to_email text,personalized_subject text,subject text,status text,
@@ -375,6 +396,81 @@ try{
   const deniedReport=await runtime.db.execute(sql`SELECT ${sentEmailSummary} FROM (${manager}) receipt ${dated} AND receipt.owner='other-manager'`);
   assert.equal(deniedReport.rows[0].attempts,0);
   checks++;console.log('PASS adopted sent list/totals/export population reconciles date scope, attempts, late bounce, seed replay and manager ownership');
+
+
+  const readinessTx=await pool.connect();
+  try{
+   await readinessTx.query('BEGIN');
+   const ids=(await readinessTx.query(`INSERT INTO follow_up_sequences(name,status,trigger_config) VALUES
+    ('QA transactional','active','{"communicationPurpose":"transactional"}'),('QA paused','paused','{"communicationPurpose":"transactional"}'),('QA promotional','active','{}') RETURNING id`)).rows.map(row=>row.id);
+   const seeded=(await readinessTx.query(`INSERT INTO sequence_enrollments(sequence_id,status,next_action_at,current_step,metadata) VALUES
+     ($1,'active','2026-12-22 11:00:00',1,'{"_holdDeferredStep":0,"_holdDeferredReason":"obsolete_hold"}'),
+     ($1,'paused','2026-12-22 11:00:00',0,'{}'),($1,'active','2026-12-24 11:00:00',0,'{}'),
+     ($1,'active','2026-12-22 11:00:00',0,'{}'),($1,'active','2026-12-22 11:00:00',0,'{}'),
+     ($2,'active','2026-12-22 11:00:00',0,'{}'),($3,'active','2026-12-22 11:00:00',0,'{}'),
+     ($1,'completed',NULL,3,'{}') RETURNING id`,ids)).rows.map(row=>row.id);
+   const now=new Date('2026-12-23T12:00:00Z');
+   const probe=async(member:any)=>member.id===seeded[3]?{state:'unknown' as const,reason:'synthetic_timeout'}:
+     member.id===seeded[4]?{state:'held' as const,reason:'synthetic_opt_out'}:{state:'eligible' as const,reason:'synthetic_read_only_policy_ready'};
+   const observed=await readSequenceFacts({query:readinessTx.query.bind(readinessTx)} as never,ids,{now,probe});
+   assert.equal(observed.get(ids[0]).eligibleNow,null);assert.equal(observed.get(ids[0]).eligibleObserved,1);
+   assert.equal(observed.get(ids[0]).historicalEnrollments,6);assert.equal(observed.get(ids[0]).heldNow,2);
+   assert.equal(observed.get(ids[0]).lastObservedHolds.obsolete_hold,undefined);
+   assert.equal(observed.get(ids[1]).eligibleNow,0);assert.equal(observed.get(ids[1]).holdReasons.sequence_paused,1);
+   assert.equal(observed.get(ids[2]).eligibleNow,0);assert.equal(observed.get(ids[2]).holdReasons.CR06_PROMOTIONAL_EXECUTION_DISABLED,1);
+   const complete=await readSequenceFacts({query:readinessTx.query.bind(readinessTx)} as never,[ids[0]],{now,probe:async member=>member.id===seeded[4]?{state:'held',reason:'synthetic_opt_out'}:{state:'eligible',reason:'synthetic_ready'}});
+   assert.equal(complete.get(ids[0]).eligibleNow,2);assert.equal(complete.get(ids[0]).eligibilityState,'observed');assert.equal(complete.get(ids[0]).eligibilityIsSendPermission,false);
+   const limited=await readSequenceFacts({query:readinessTx.query.bind(readinessTx)} as never,[ids[0]],{now,probe,memberLimit:2});
+   assert.equal(limited.get(ids[0]).eligibleNow,null);assert.equal(limited.get(ids[0]).eligibilityState,'partial');
+  }finally{await readinessTx.query('ROLLBACK');readinessTx.release();}
+  checks++;console.log('PASS LB-UX-16 live membership census: per-sequence holds, ready/delayed/unknown/paused, stale-marker exclusion and bounded read coverage; local rows rolled back');
+  const beforeRehearsal=(await pool.query(`SELECT jsonb_build_object(
+    'campaigns',(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM campaigns c),
+    'sequences',(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM follow_up_sequences s),
+    'enrollments',(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM sequence_enrollments e),
+    'reviews',(SELECT jsonb_agg(to_jsonb(r) ORDER BY revision_id) FROM crm_campaign_revision_reviews r),
+    'outbound',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM outbound_send_log o),
+    'settings',(SELECT jsonb_agg(to_jsonb(s) ORDER BY key) FROM system_settings s)) AS snapshot`)).rows[0].snapshot;
+  await assert.rejects(()=>runtime.db.transaction(async tx=>{
+    const rehearsal=await createFutureCampaignRevision(actor,{...input,commandId:randomUUID(),name:'QA exact audience rollback'},tx);
+    const [campaign]=await tx.select().from(schema.campaigns).where(equal(schema.campaigns.id,rehearsal.campaignId));
+    const steps=await tx.select().from(schema.campaignSteps).where(equal(schema.campaignSteps.campaignId,rehearsal.campaignId));
+    const contactResult=await tx.execute(sql`INSERT INTO contacts(email,record_class,email_mutation_generation,email_status,do_not_contact,do_not_auto_contact,consent_tier,lifecycle_stage)
+      VALUES('exact-audience@example.invalid','production',0,'valid',false,false,'cold_no_consent','prospect') RETURNING id`);
+    const contactId=Number(contactResult.rows[0].id);
+    const {hashEmailToken}=await import('../server/services/provider-readiness-decision');
+    const [preview]=await tx.insert(schema.campaignPreviews).values({campaignId:campaign.id,status:'done',targetingHash:computeTargetingHash(campaign,steps),eligibleCount:2,expiresAt:new Date(Date.now()+3600000)}).returning();
+    await tx.insert(schema.campaignPreviewMembers).values({previewId:preview.id,contactId,subjectGeneration:0,normalizedEmailTokenHash:hashEmailToken('exact-audience@example.invalid')!,eligibilityDecision:'eligible',cr04DecisionId:randomUUID()});
+    const [subject]=await tx.insert(schema.consentSubjects).values({subjectType:'contact',subjectRecordId:contactId,canonicalKey:`contact:${contactId}`,status:'active'}).returning();
+    await tx.insert(schema.consentSubjectChannelStates).values({subjectId:subject.id,channel:'email',purpose:'outreach',permissionState:'permitted'});
+    const pkg=(await tx.execute(sql`SELECT content_hash FROM sfp_campaign_package_versions WHERE id=${rehearsal.packageVersionId}::uuid`)).rows[0];
+    const review={commandId:randomUUID(),revisionId:rehearsal.revisionId,expectedContentHash:String(pkg.content_hash),expectedCampaignRevision:1,previewId:preview.id,confirm:'APPROVE CONTENT ONLY'};
+    await assert.rejects(()=>reviewFutureRevision(actor,review,tx),/EXACT_AUDIENCE_INCOMPLETE/);
+    await tx.update(schema.campaignPreviews).set({eligibleCount:1}).where(equal(schema.campaignPreviews.id,preview.id));
+    const reviewed=await reviewFutureRevision(actor,review,tx);
+    assert.equal(reviewed.audienceSize,1);assert.equal(reviewed.releaseEligible,false);
+    assert.equal((await readFutureRevisions(actor,'sfp.restaurant.v1',tx)).find(r=>r.id===rehearsal.revisionId).reviewCurrent,true);
+    await tx.execute(sql`SAVEPOINT qa_suppression`);
+    await tx.update(schema.consentSubjectChannelStates).set({permissionState:'withdrawn'}).where(equal(schema.consentSubjectChannelStates.subjectId,subject.id));
+    assert.equal((await readFutureRevisions(actor,'sfp.restaurant.v1',tx)).find(r=>r.id===rehearsal.revisionId).reviewCurrent,false);
+    await assert.rejects(()=>reviewFutureRevision(actor,review,tx),/AUDIENCE_RECIPIENT_RESTRICTED/);
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT qa_suppression`);
+    await tx.execute(sql`SAVEPOINT qa_member_mutation`);
+    await assert.rejects(()=>tx.execute(sql`UPDATE campaign_preview_members SET subject_generation=1 WHERE preview_id=${preview.id}`));
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT qa_member_mutation`);
+    const [stillDraft]=await tx.select().from(schema.campaigns).where(equal(schema.campaigns.id,campaign.id));
+    assert.equal(stillDraft.approvedRevision,null);assert.equal(stillDraft.status,'draft');
+    throw new Error('QA_REHEARSAL_ROLLBACK');
+  }),/QA_REHEARSAL_ROLLBACK/);
+  const afterRehearsal=(await pool.query(`SELECT jsonb_build_object(
+    'campaigns',(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM campaigns c),
+    'sequences',(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM follow_up_sequences s),
+    'enrollments',(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM sequence_enrollments e),
+    'reviews',(SELECT jsonb_agg(to_jsonb(r) ORDER BY revision_id) FROM crm_campaign_revision_reviews r),
+    'outbound',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM outbound_send_log o),
+    'settings',(SELECT jsonb_agg(to_jsonb(s) ORDER BY key) FROM system_settings s)) AS snapshot`)).rows[0].snapshot;
+  assert.deepEqual(afterRehearsal,beforeRehearsal);
+  checks++;console.log('PASS LB-UX-26/51 exact-recipient future approval, late suppression, immutable members and complete local rollback; release remains off');
   await import('./test-task1721-inbox-pagination');checks++;
  }finally{await runtime.pool.end();}
  assert.equal(providerCalls,0);checks++;console.log('PASS zero outbound provider calls');
