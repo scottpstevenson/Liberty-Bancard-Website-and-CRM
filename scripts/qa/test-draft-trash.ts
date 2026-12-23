@@ -13,9 +13,14 @@ const base='/api/communications/draft-trash';
 const preview=async(kind:string,id:number,operation='trash',role='admin')=>{const intent={kind,id,operation,reason:'Synthetic local Trash acceptance'};const p=await h.request(role,'POST',base+'/preview',intent);assert.equal(p.status,200,JSON.stringify(p.body));return {intent,view:p.body};};
 const confirm=async(p:any,role='admin')=>{const payload={...p.intent,fingerprint:p.view.fingerprint,commandId:randomUUID(),confirmed:true};const r=await h.request(role,'POST',base+'/confirm',payload);assert.equal(r.status,200,JSON.stringify(r.body));return {payload,result:r.body};};
 try{
+ const contact=await one("INSERT INTO contacts(first_name,last_name,phone,email) VALUES('Synthetic','Recipient','+15555550128','trash@fixture.test') RETURNING id");
  const c=await one("INSERT INTO campaigns(name,status,created_by,approved_revision) VALUES('Trash local draft','draft',$1,1) RETURNING *",[h.userId('admin')]);
  const step=await one("INSERT INTO campaign_steps(campaign_id,step_order,step_type,subject,body_template) VALUES($1,1,'initial_outreach','Retained subject','Retained body') RETURNING id",[c.id]);
  const msg=await one("INSERT INTO outbound_messages(campaign_id,step_id,status,scheduled_for,to_email) VALUES($1,$2,'queued',now()+interval '1 day','synthetic@fixture.test') RETURNING id",[c.id,step.id]);
+ const audience=await one("INSERT INTO campaign_previews(campaign_id,status,targeting_hash,expires_at) VALUES($1,'done','synthetic-native-preview',now()+interval '1 hour') RETURNING id",[c.id]);
+ await q("INSERT INTO campaign_preview_members(preview_id,contact_id,subject_generation,normalized_email_token_hash,eligibility_decision) VALUES($1,$2,1,repeat('a',64),'eligible')",[audience.id,contact.id]);
+ const run=await one("INSERT INTO campaign_queue_runs(campaign_id,preview_id,idempotency_key,state) VALUES($1,$2,$3,'pending') RETURNING id",[c.id,audience.id,randomUUID()]);
+ const item=await one("INSERT INTO campaign_queue_items(queue_run_id,preview_id,contact_id,step_id,disposition) VALUES($1,$2,$3,$4,'pending') RETURNING id",[run.id,audience.id,contact.id,step.id]);
  assert.equal((await h.request('agent','GET',base)).status,403);
  assert.equal((await h.request('manager','POST',base+'/preview',{kind:'campaign',id:c.id,operation:'trash',reason:'Foreign draft check'})).status,404);
  assert.equal((await h.request('manager','GET',base)).body.items.some((r:any)=>r.id===c.id),false);
@@ -41,7 +46,12 @@ try{
  const restored=await confirm(await preview('campaign',c.id,'restore'));assert.equal(restored.result.resumesWork,false);
  const live=await one('SELECT * FROM campaigns WHERE id=$1',[c.id]);assert.equal(live.status,'draft');assert.equal(live.approved_revision,null);assert.equal(live.content_revision,3);
  await assert.rejects(()=>q("UPDATE outbound_messages SET status='queued',scheduled_for=now() WHERE id=$1",[msg.id]),/TRASHED_MESSAGE|TRASHED_SCHEDULE/);
- pass('Restore returns campaign to unapproved draft; old queued work remains permanently held');
+ assert.equal((await one('SELECT state FROM campaign_queue_runs WHERE id=$1',[run.id])).state,'cancelled');
+ assert.equal((await one('SELECT disposition FROM campaign_queue_items WHERE id=$1',[item.id])).disposition,'excluded');
+ assert.ok(new Date((await one('SELECT expires_at FROM campaign_previews WHERE id=$1',[audience.id])).expires_at)<=new Date());
+ await assert.rejects(()=>q("UPDATE campaign_queue_runs SET state='pending' WHERE id=$1",[run.id]),/TRASHED_QUEUE/);
+ await assert.rejects(()=>q("UPDATE campaign_queue_items SET disposition='pending' WHERE id=$1",[item.id]),/TRASHED_QUEUE/);
+ pass('Restore returns unapproved draft; frozen preview expires, pending queue is cancelled, items excluded, and stale queue work cannot resume');
  const editable=await one("INSERT INTO campaigns(name,status,created_by,approved_revision) VALUES('Editable step undo','draft',$1,1) RETURNING id",[h.userId('admin')]);
  const undoStep=await one("INSERT INTO campaign_steps(campaign_id,step_order,step_type,subject,body_template,delay_days) VALUES($1,1,'initial_outreach','Undo original subject','Undo original body',0) RETURNING *",[editable.id]);
  await assert.rejects(()=>q('DELETE FROM campaign_steps WHERE id=$1',[undoStep.id]),/STEP_REMOVAL_REQUIRES/);
@@ -55,9 +65,11 @@ try{
  assert.equal((await h.request('admin','POST',base+'/confirm',restoredStep.payload)).status,200);
  assert.equal((await one('SELECT approved_revision FROM campaigns WHERE id=$1',[editable.id])).approved_revision,null);
  pass('Ordinary editable-step DELETE requires retained full snapshot; foreign manager refused; undo restores original ID/body/order, invalidates approval and replays once');
- const contact=await one("INSERT INTO contacts(first_name,last_name,phone,email) VALUES('Synthetic','Recipient','+15555550128','trash@fixture.test') RETURNING id");
  const seq=await one("INSERT INTO follow_up_sequences(name,status,trigger_type,created_by) VALUES('Trash local sequence','paused','manual',$1) RETURNING *",[h.userId('manager')]);
- const en=await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,status,next_action_at) VALUES($1,$2,'active',now()) RETURNING id",[seq.id,contact.id]);
+ const deal=await one("INSERT INTO deals(name,contact_id,stage,pipeline,owner) VALUES('Synthetic Trash intake',$1,'New Lead','sales',$2) RETURNING id",[contact.id,h.email('manager')]);
+ const pendingIntent=await one("INSERT INTO post_enrichment_enrollment_intents(deal_id,contact_id,sequence_id,idempotency_key,status) VALUES($1,$2,$3,$4,'pending') RETURNING id",[deal.id,contact.id,seq.id,randomUUID()]);
+ const en=await one("INSERT INTO sequence_enrollments(sequence_id,contact_id,status,next_action_at) VALUES($1,$2,'active',now()+interval '1 day') RETURNING id",[seq.id,contact.id]);
+ await q('UPDATE sequence_enrollments SET next_action_at=now() WHERE id=$1',[en.id]);assert.equal((await preview('sequence',seq.id,'trash','manager')).view.eligible,false);await q("UPDATE sequence_enrollments SET next_action_at=now()+interval '1 day' WHERE id=$1",[en.id]);
  await confirm(await preview('sequence',seq.id,'trash','manager'),'manager');
  const e=await one('SELECT * FROM sequence_enrollments WHERE id=$1',[en.id]);assert.equal(e.status,'paused');assert.equal(e.next_action_at,null);assert.ok(e.metadata.draftTrashHold);
  await assert.rejects(()=>q("UPDATE sequence_enrollments SET status='active',next_action_at=now() WHERE id=$1",[en.id]),/DRAFT_|TRASHED_/);
@@ -65,11 +77,18 @@ try{
  assert.equal((await one('SELECT status FROM follow_up_sequences WHERE id=$1',[seq.id])).status,'paused');
  await assert.rejects(()=>q("UPDATE sequence_enrollments SET status='active',next_action_at=now(),metadata='{}'::jsonb WHERE id=$1",[en.id]),/TRASHED_/);
  await assert.rejects(()=>q("INSERT INTO outbound_send_log(idempotency_key,channel,status,sequence_enrollment_id,contact_id) VALUES($1,'email_smtp','dispatching',$2,$3)",[randomUUID(),en.id,contact.id]),/TRASHED_/);
+ assert.equal((await one('SELECT status FROM post_enrichment_enrollment_intents WHERE id=$1',[pendingIntent.id])).status,'cancelled');
+ await assert.rejects(()=>q("UPDATE post_enrichment_enrollment_intents SET status='pending' WHERE id=$1",[pendingIntent.id]),/TRASHED_INTAKE/);
  pass('Manager-owned paused sequence Trash stops future enrollment; restore never resumes it; stripping hold and sequence-less stale send claims are refused');
  await q("UPDATE campaigns SET status='active' WHERE id=$1",[c.id]);assert.equal((await preview('campaign',c.id)).view.eligible,false);
  await q("UPDATE campaigns SET status='draft' WHERE id=$1",[c.id]);await q("INSERT INTO outbound_messages(campaign_id,status,sent_at,ghl_message_id) VALUES($1,'sent',now(),'retained-provider')",[c.id]);assert.equal((await preview('campaign',c.id)).view.eligible,false);
  await q("INSERT INTO ghl_workflow_mappings(sequence_name,ghl_workflow_id) VALUES('Trash local sequence','native-workflow')");assert.equal((await preview('sequence',seq.id,'trash','manager')).view.eligible,false);
  pass('Live campaigns, sent/native rows and provider-linked sequences are ineligible without touching their history');
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);pass('Zero provider/network effects; only task-owned disposable state changed');
+ await(await import('./draft-trash-ui')).exerciseDraftTrashPanel(h);
  if(process.env.CRM_DRAFT_TRASH_BROWSER==='1')await(await import('./serve-draft-trash-fixture')).serveDraftTrashFixture(h);
 }finally{writeFileSync('artifacts/communications/draft-trash/runtime.json',JSON.stringify({evidence,externalCalls:h.externalCalls(),blockedNetwork:getBlockedCertificationNetworkAttemptCount()},null,2)+'\n');await h.close();}
+
+// React/TanStack install browser-style GC timers in this Node UI fixture.
+// Reached only after all assertions and awaited server/pool cleanup succeed.
+process.exit(0);

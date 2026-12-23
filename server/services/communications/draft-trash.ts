@@ -38,12 +38,14 @@ async function inspect(tx:RecordsTx,actor:WorkActor,input:Intent){
    const pending=await read('pendingIntents',sql`SELECT * FROM post_enrichment_enrollment_intents WHERE sequence_id=${input.id} ORDER BY id FOR UPDATE`);
    if(pending.some(i=>i.status==='processing'||i.status==='completed'||i.claim_token||i.lease_expires_at))reasons.push('Claimed or completed intake enrollment work prevents draft deletion.');
    const members=await read('enrollments',sql`SELECT * FROM sequence_enrollments WHERE sequence_id=${input.id} ORDER BY id FOR UPDATE`);
+   if(members.some(e=>e.status==='active'&&e.next_action_at&&new Date(e.next_action_at)<=new Date()))reasons.push('Due enrollment work must finish its existing pause/recovery review before deletion.');
+   if(members.length&&deps.steps.some(s=>!['email','sms','wait'].includes(s.action_type)))reasons.push('Scheduled call or task steps require their existing work controls before deletion.');
    if(members.some(e=>Number(e.current_step)>0||e.website_admission_id||e.metadata?.canonicalRelease||!['active','paused'].includes(e.status)))reasons.push('Started, released, website or historical journeys prevent draft deletion.');
-   if((await read('sendLogs',sql`SELECT id,status FROM outbound_send_log WHERE sequence_id=${input.id} ORDER BY id`)).length)reasons.push('Retained send attempts prevent draft deletion.');
+   if((await read('sendLogs',sql`SELECT id,status FROM outbound_send_log WHERE sequence_id=${input.id} OR sequence_enrollment_id IN(SELECT id FROM sequence_enrollments WHERE sequence_id=${input.id}) ORDER BY id`)).length)reasons.push('Retained send attempts prevent draft deletion.');
    if((await read('events',sql`SELECT id FROM communication_events WHERE sequence_id=${input.id} LIMIT 1`)).length)reasons.push('Communication history prevents draft deletion.');
   }
  }
- return {row:r,trash,reasons,dependencies:Object.fromEntries(Object.entries(deps).map(([k,v])=>[k,v.length])),fingerprint:recordsHash([input,r,trash??null,deps])};
+ return {row:r,trash,reasons,dependencies:Object.fromEntries(Object.entries(deps).map(([k,v])=>[k,v.length])),fingerprint:recordsHash([input,p.id,p.authEpoch,p.accountVersion,p.role,r,trash??null,deps])};
 }
 export async function previewDraftTrash(actor:WorkActor,raw:unknown){
  if((raw as any)?.kind==='campaign_step')return previewDraftStepRestore(actor,raw);
@@ -61,7 +63,7 @@ export async function commandDraftTrash(actor:WorkActor,raw:unknown){
    if(input.kind==='campaign'){
     await tx.execute(sql`UPDATE outbound_messages SET status='cancelled',scheduled_for=NULL,error='DRAFT_IN_TRASH',metadata=CASE WHEN metadata ? 'draftTrashHold' THEN metadata ELSE coalesce(metadata,'{}'::jsonb)||jsonb_build_object('draftTrashHold',${commandId}::text) END WHERE campaign_id=${input.id}`);
     await tx.execute(sql`UPDATE campaign_queue_items SET disposition='excluded',reason_code='DRAFT_IN_TRASH',completed_at=now() WHERE queue_run_id IN(SELECT id FROM campaign_queue_runs WHERE campaign_id=${input.id}) AND disposition='pending'`);
-    await tx.execute(sql`UPDATE campaign_queue_runs SET state='failed',failure_code='DRAFT_IN_TRASH',claim_token=NULL,lease_expires_at=NULL,completed_at=now() WHERE campaign_id=${input.id}`);
+    await tx.execute(sql`UPDATE campaign_queue_runs SET state='cancelled',failure_code='DRAFT_IN_TRASH',claim_token=NULL,lease_expires_at=NULL,completed_at=now() WHERE campaign_id=${input.id}`);
     await tx.execute(sql`UPDATE campaign_previews SET expires_at=least(coalesce(expires_at,now()),now()) WHERE campaign_id=${input.id}`);
     await tx.execute(sql`UPDATE campaigns SET status='trashed',approved_revision=NULL,content_revision=content_revision+1,updated_at=now() WHERE id=${input.id}`);
    }else{
