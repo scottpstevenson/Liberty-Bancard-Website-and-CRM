@@ -1,4 +1,4 @@
-import { Directory } from "@/components/crm/Directory";
+
 import React, { useState, useMemo, useEffect,useRef } from "react";
 import { useContacts, useContactsFacets, useCreateContact, useUpdateContact } from "@/hooks/use-contacts";
 import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batch";
@@ -400,9 +400,7 @@ export default function Contacts() {
   const search = useSearch();
   const { user } = useAuth();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
-  // The registered reader resolves assignedToMe only through agentOwnershipEmail.
-  // Other roles silently receive an unfiltered result; never label that "mine".
-  const assignmentFilterSupported = user?.role === "agent";
+  const assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search,isManagerOrAdmin,assignmentFilterSupported);
   const peopleParams = parsedPeople.params;
   // A Contact opened from this list returns here, with the same filters, search and page.
@@ -973,18 +971,12 @@ export default function Contacts() {
   ] as const;
 
   return (
-    <CrmPage className="space-y-6">
-      <CrmPageHeader title="People" description="Contacts in your authorized scope. Filters and paging are shareable in the URL."
+    <CrmPage className="space-y-3">
+      <CrmPageHeader title="Contacts"
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
       </div>}
-      {user?.role === "admin" && <>
-        <a href="/dashboard/merchant-opportunities" className="flex items-center justify-between rounded-lg border p-4 font-semibold hover:bg-muted">
-          Merchant Opportunities <ArrowRight className="h-4 w-4" />
-        </a>
-        <Directory />
-      </>}
       {/* Email Health Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="email-health-stats-bar">
         {/* Total */}
@@ -1042,9 +1034,9 @@ export default function Contacts() {
         })}
       </div>
 
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <div className="relative w-full sm:w-72">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex min-w-52 flex-1 flex-col gap-1">
+          <div className="relative w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input 
               placeholder="Search contacts..." 
@@ -1056,13 +1048,13 @@ export default function Contacts() {
           </div>
           {/* #592 — Filtered count: shows "—" while loading, "Unavailable" on error, never a stale 0 */}
           {sortedContacts && (
-            <span className="text-sm text-muted-foreground whitespace-nowrap" data-testid="text-filtered-count">
+            <span className="text-xs text-muted-foreground" data-testid="text-filtered-count">
               {facetsLoading
                 ? "— contacts"
                 : facetsError
                 ? "Count unavailable"
                 : totalContacts != null
-                ? `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"} matching the current filters (${recordClassFilter === "all" ? "all record classes" : `${recordClassFilter || "production"} records`})${facetsResult?.asOf ? ` · as of ${new Date(facetsResult.asOf).toLocaleTimeString()}` : ""}`
+                ? `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"} · ${recordClassFilter === "all" ? "all record classes" : `${recordClassFilter || "production"} records`}${facetsResult?.asOf ? ` · as of ${new Date(facetsResult.asOf).toLocaleTimeString()}` : ""}`
                 : "— contacts"}
             </span>
           )}
@@ -1911,7 +1903,7 @@ export default function Contacts() {
           const next = new URLSearchParams();
           if (peoplePath === "/dashboard/contacts-leads") next.set("tab", "people");
           setLocation(destinationUrl(peoplePath, next, window.location.hash));
-        }} data-testid="preset-people-all">Production people</Button>
+        }} data-testid="preset-people-all">Production contacts</Button>
         <Button variant="outline" disabled={!assignmentFilterSupported}
           aria-describedby={!assignmentFilterSupported ? "people-assignment-filter-support" : undefined}
           onClick={() => updatePeopleParam("assignedToMe", "true")}
@@ -1919,8 +1911,8 @@ export default function Contacts() {
         <Button variant="outline" onClick={() => updatePeopleParam("blocked", "true")}
           data-testid="preset-people-blocked">Outreach blocked</Button>
         {!assignmentFilterSupported && <span id="people-assignment-filter-support"
-          className="text-sm text-muted-foreground self-center">Assigned-to-me filtering is unavailable for this role.</span>}
-        <span className="text-sm text-muted-foreground self-center">URL presets only — no saved-filter writes.</span>
+          className="text-sm text-muted-foreground self-center">Personal queues require a rep login.</span>}
+
       </div>
 
       <Card>

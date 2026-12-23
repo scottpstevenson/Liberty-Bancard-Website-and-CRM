@@ -46,7 +46,7 @@ function Entry({x}:{x:Merchant}){
   const id=x.kind==="contact"?x.source_id:x.best_contact;
   return <details className="group border-t">
     <summary className="grid cursor-pointer grid-cols-[3rem_1fr] items-center gap-3 px-3 py-4 hover:bg-muted/50 md:grid-cols-[3rem_2fr_1.3fr_1.6fr]">
-      <strong className="rounded-lg bg-teal-50 p-2 text-center text-teal-900">{x.score}</strong>
+      <strong className="rounded-lg bg-accent p-2 text-center text-accent-foreground">{x.score}</strong>
       <div className="min-w-0 break-words"><strong>{x.company||x.host||"Unnamed record"}</strong><p className="text-muted-foreground">{x.person||"No selected contact"} {x.title&&" · "+x.title}</p></div>
       <div className="col-start-2 md:col-auto">{x.industry} · {x.region}</div>
       <div className="col-start-2 md:col-auto">{guidance(x)} <span aria-hidden>⌄</span></div>

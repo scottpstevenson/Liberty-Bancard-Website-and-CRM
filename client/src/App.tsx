@@ -568,16 +568,16 @@ function Router() {
 
         {/* Compatibility redirects — /dashboard/mobile/* was never a valid route */}
         <Route path="/dashboard/mobile/contacts/:id">
-          {(params) => { window.location.replace(`/mobile/contacts/${params.id}`); return null; }}
+          {params => <Redirect to={`/mobile/contacts/${encodeURIComponent(params.id)}${window.location.search}${window.location.hash}`} replace />}
         </Route>
         <Route path="/dashboard/mobile/pipeline">
-          {() => { window.location.replace("/mobile/pipeline"); return null; }}
+          <Redirect to={"/mobile/pipeline"+window.location.search+window.location.hash} replace />
         </Route>
         <Route path="/dashboard/mobile/tasks">
-          {() => { window.location.replace("/mobile/tasks"); return null; }}
+          <Redirect to={"/mobile/tasks"+window.location.search+window.location.hash} replace />
         </Route>
         <Route path="/dashboard/mobile">
-          {() => { window.location.replace("/mobile"); return null; }}
+          <Redirect to={"/mobile"+window.location.search+window.location.hash} replace />
         </Route>
 
         {/* Sales Tools Hub */}

@@ -150,7 +150,8 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
 
   async getTicketsForActor(email: string, params?: PaginationParams) {
     const { limit, offset } = normalizePagination(params);
-    const scope = or(isNull(contacts.assignedTo), eq(contacts.assignedTo, email));
+    if (!email?.trim()) return {data:[],total:0,limit,offset};
+    const scope = and(isNull(contacts.archivedAt),eq(contacts.assignedTo, email));
     const [totalResult] = await db.select({ count: count() }).from(tickets)
       .innerJoin(contacts, eq(tickets.contactId, contacts.id)).where(scope);
     const data = await db.select({ ticket: tickets }).from(tickets)

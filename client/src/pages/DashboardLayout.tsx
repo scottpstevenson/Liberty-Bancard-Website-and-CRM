@@ -1,3 +1,6 @@
+import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
+import { decodeInboxSourcePage } from "@/lib/inbox-source";
+import { apiRequest as readInbox } from "@/lib/queryClient";
 import { ReactNode, useState, useMemo, useEffect, useCallback } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { peopleHubState } from "@/lib/crm-destination-state";
@@ -108,12 +111,12 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { activeSidebarId, employeeSidebarFor, type SidebarIconKey } from "@/lib/employee-sidebar";
+import { LibertyNavigation } from "@/components/crm/LibertyNavigation";
 import { PageHeadingOwnerProvider } from "@/components/ui/page-header";
 import { WorkspaceTitle } from "@/components/crm/WorkspaceTitle";
 import { noteRouteChange } from "@/lib/record-origin";
 import { EmployeeCrmProvider } from "@/components/crm/employee-crm-context";
-import { canShowMerchantOperationsNav, MerchantOperationsLayout } from "@/components/crm/MerchantOperationsNav";
+
 
 export interface DashboardLayoutProps {
   children: ReactNode;
@@ -142,12 +145,6 @@ interface MenuItem {
 }
 
 const DEV_MODE_KEY = "sidebar_dev_mode";
-
-const employeeSidebarIcons: Record<SidebarIconKey, any> = {
-  today: LayoutDashboard, records: Users, pipeline: TrendingUp, inbox: Inbox, work: ClipboardList,
-  merchant: Briefcase, prospecting: Target, campaigns: Megaphone, reports: BarChart3,
-  administration: UserCog, resources: BookOpen,
-};
 
 // ─── DAILY WORK ────────────────────────────────────────────────────────────────
 const dailyWorkItems: MenuItem[] = [
@@ -304,30 +301,7 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
     >
       <Workflow className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
       <span className="flex-1">
-        {isUnconfigured ? (
-          <>
-            <strong>GHL not configured.</strong>{" "}
-            Set <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_PRIVATE_INTEGRATION_TOKEN</code> and{" "}
-            <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_LOCATION_ID</code> in Replit Secrets to enable sync.
-          </>
-        ) : (
-          <>
-            <strong>GHL token expired or rejected.</strong>{" "}
-            {data.error && <span className="opacity-80">{data.error}. </span>}
-            To fix: go to{" "}
-            <a
-              href="https://app.gohighlevel.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold hover:opacity-80"
-              data-testid="link-ghl-ext-regen"
-            >
-              app.gohighlevel.com
-            </a>
-            {" "}→ Settings → Private Integrations → regenerate token → update{" "}
-            <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_PRIVATE_INTEGRATION_TOKEN</code>.
-          </>
-        )}
+        <strong>{isUnconfigured?"GHL is not connected.":"GHL sync needs attention."}</strong> Messages and activity may be incomplete.
       </span>
       <Link
         href="/dashboard/ghl-integration"
@@ -374,8 +348,8 @@ function TwoFaBanner({ role }: { role: UserRole }) {
       <ShieldOff className="w-4 h-4 shrink-0" />
       <span className="flex-1">
         {isAdmin
-          ? "Security warning: Your admin account does not have two-factor authentication enabled. Enable 2FA immediately to protect your account."
-          : "Protect your account by enabling two-factor authentication (2FA)."}
+          ? "Two-factor authentication is off for this admin account."
+          : "Two-factor authentication is off."}
       </span>
       <Link
         href="/dashboard/security"
@@ -467,12 +441,24 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     };
   }, []);
 
-  const { data: smsUnreadData } = useQuery<{ count: number }>({
-    queryKey: ["/api/sms-inbox/unread-count"],
-    refetchInterval: 60000,
-    enabled: ["admin", "manager", "agent"].includes(role),
+  // Observe the same actor-scoped pages as the SMS drill-through. Never present a provider-wide message sum as a thread count.
+  const sms=useCrmInfiniteQuery<ReturnType<typeof decodeInboxSourcePage>>({
+    queryKey:["/api/inbox/items",{channel:"sms",filter:"unread",limit:60}],
+    initialPageParam:null,staleTime:30000,
+    enabled:isPrivileged && location==="/dashboard/comms-hub",
+    queryFn:async({pageParam,signal})=>{
+      const params=new URLSearchParams({channel:"sms",filter:"unread",limit:"60"});
+      if(typeof pageParam==="string" && pageParam)params.set("cursor",pageParam);
+      const body=await (await readInbox("GET","/api/inbox/items?"+params,undefined,undefined,signal)).json();
+      decodeInboxSourcePage(body);
+      return body;
+    },
+    getNextPageParam:page=>page.nextCursor||undefined,
   });
-  const smsUnreadCount = smsUnreadData?.count || 0;
+  const smsPages=sms.data?.pages;
+  const smsUnreadCount=isPrivileged && location==="/dashboard/comms-hub" && !sms.isError &&
+    smsPages?.at(-1)?.complete && smsPages.every(page=>page.sourceStatus.every(source=>source.status==="ok"))
+    ? smsPages.reduce((count,page)=>count+page.items.length,0) : null;
 
   const { data: pendingAppsData } = useQuery<{ count: number }>({
     queryKey: ["/api/merchant-applications/pending-count"],
@@ -505,7 +491,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   }, [liveChatSessions]);
 
   // #385 — Overdue task badge in sidebar
-  const { data: overdueTasksData } = useQuery<{ count: number }>({
+  const { data: overdueTasksData, isError: overdueError } = useQuery<{ count: number }>({
     queryKey: ["/api/tasks/overdue-count"],
     refetchInterval: 60000,
     enabled: ["admin", "manager", "agent"].includes(role),
@@ -534,7 +520,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   }, [notificationsUnreadCount, smsUnreadCount]);
 
   const badges: Record<string, number> = {
-    smsUnread: smsUnreadCount,
+    smsUnread: smsUnreadCount ?? 0,
     notificationsUnread: notificationsUnreadCount,
     liveChatUnread: liveChatUnreadCount,
     pendingApplications: pendingApplicationsCount,
@@ -723,41 +709,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     );
   };
 
-  // Final employee shell: eleven destinations in fixed order, filtered by role.
-  const isEmployeeRole = role === "admin" || role === "manager" || role === "agent";
-  const renderEmployeeNav = () => {
-    const items = employeeSidebarFor(role);
-    const activeId = activeSidebarId(role, location);
-    return (
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu aria-label="Employee navigation" data-testid="nav-employee-sidebar">
-            {items.map(({ entry, href }) => {
-              const Icon = employeeSidebarIcons[entry.icon];
-              const badgeCount = entry.badgeKey ? (badges[entry.badgeKey] || 0) : 0;
-              const isActive = activeId === entry.id;
-              return (
-                <SidebarMenuItem key={entry.id}>
-                  <SidebarMenuButton asChild isActive={isActive} data-testid={`link-sidebar-${entry.id}`}>
-                    <Link href={href} aria-current={isActive ? "page" : undefined}>
-                      <Icon className="w-4 h-4" />
-                      <span className="flex-1">{entry.label}</span>
-                      {badgeCount > 0 && (
-                        <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
-                          data-testid={`badge-sidebar-${entry.badgeKey}`} aria-label={`${badgeCount} need attention`}>
-                          {badgeCount > 99 ? "99+" : badgeCount}
-                        </span>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-    );
-  };
+  const isEmployeeRole = ["admin","manager","agent"].includes(role);
 
   // Agent daily work includes their VT if permitted
   const agentDailyWork = useMemo(
@@ -775,10 +727,10 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   return (
     <EmployeeCrmProvider enabled={isEmployeeCrm}>
     <SidebarProvider style={style as React.CSSProperties}>
-      <div className={`flex h-screen w-full${isEmployeeCrm ? " crm-theme" : ""}`}>
-        <Sidebar>
+      <div className={`flex h-dvh w-full${isEmployeeCrm || role==="merchant" ? " crm-theme" : ""}`}>
+        <Sidebar className={isEmployeeRole?"liberty-rail":undefined}>
           <SidebarHeader className="p-4 border-b">
-            <Link href="/" data-testid="link-sidebar-logo">
+            <Link href={isEmployeeRole ? (role==="agent"?"/dashboard/my-day":"/dashboard") : "/"} data-testid="link-sidebar-logo">
               {isEmployeeCrm ? (
                 <>
                   {/* Approved inverse wordmark for the dark employee sidebar; the navy one disappears on navy. */}
@@ -792,7 +744,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </SidebarHeader>
 
           <SidebarContent>
-            {isEmployeeRole ? renderEmployeeNav() : (
+            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueError?null:overdueTasksData?.count??null}/> : (
               <>
                 {renderGroup("MERCHANT OPS", merchantOpsItems)}
                 {renderResourcesGroup()}
@@ -816,7 +768,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             )}
           </SidebarContent>
 
-          <SidebarFooter className="p-4 border-t">
+          <SidebarFooter className="p-3 border-t max-h-[32dvh] overflow-y-auto">
             <div className="flex items-center gap-3 px-2 mb-3">
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
                 {user?.firstName?.[0] || "U"}
@@ -837,7 +789,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <button
                   onClick={toggleDevMode}
                   data-testid="button-sidebar-dev-mode"
-                  title={devMode ? "Dev mode on — showing all pages. Click to hide advanced items." : "Dev mode off — click to show all pages including legacy tools."}
+                  title={devMode ? "Legacy links shown. Click to hide advanced items." : "Show legacy links and advanced tools."}
                   className={`flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-xs transition-colors ${
                     devMode
                       ? "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900"
@@ -845,34 +797,13 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                   }`}
                 >
                   <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  <span className="flex-1 text-left">{devMode ? "Dev Mode: On" : "Dev Mode"}</span>
+                  <span className="flex-1 text-left">{devMode ? "Hide legacy links" : "Legacy links"}</span>
                   <span className={`w-2 h-2 rounded-full shrink-0 ${devMode ? "bg-amber-500" : "bg-muted-foreground/40"}`} />
                 </button>
               </div>
             )}
 
             <SidebarMenu>
-              {isEmployeeRole && (
-                <>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild data-testid="link-sidebar-ai-advisor">
-                      <Link href="/dashboard/chat"><Brain className="w-4 h-4" /><span>AI Advisor</span></Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {role === "agent" && (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild data-testid="link-sidebar-my-leads">
-                        <Link href="/dashboard/my-leads"><Target className="w-4 h-4" /><span>My Leads</span></Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  )}
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild data-testid="link-sidebar-security">
-                      <Link href="/dashboard/security"><ShieldCheck className="w-4 h-4" /><span>Account security</span></Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </>
-              )}
               {["admin", "manager", "agent"].includes(role) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={openTour} data-testid="button-sidebar-replay-tour">
@@ -966,16 +897,16 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             </div>
           </header>
           <EmailComposer open={emailOpen} onClose={() => setEmailOpen(false)} />
+          <div className="liberty-alerts">
           {user && !user.totpEnabled && (
             <TwoFaBanner role={role} />
           )}
           <GhlAlertBanner role={role} />
+          </div>
           <div className="flex flex-1 overflow-hidden min-h-0">
-            <main className={`flex-1 overflow-y-auto overflow-x-hidden max-w-7xl mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "6rem", paddingBottom: "6rem" }}>
+            <main className={`flex-1 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
               <ErrorBoundary key={location}>
-                {canShowMerchantOperationsNav(role, location) ? (
-                  <MerchantOperationsLayout role={role} path={location}>{children}</MerchantOperationsLayout>
-                ) : children}
+                {children}
               </ErrorBoundary>
             </main>
             {aiChatOpen && (

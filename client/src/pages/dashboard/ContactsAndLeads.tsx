@@ -1,7 +1,30 @@
-import { useLocation, useSearch, Redirect } from "wouter";
-import { useEffect } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Target } from "lucide-react";
+import { Link, useLocation, useSearch, Redirect } from "wouter";
+import { useEffect, useState } from "react";
+
+import { useAuth } from "@/hooks/use-auth";
+import { DirectoryPanel } from "@/components/crm/Directory";
+import { useCompanySearch } from "@/hooks/use-company-search";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+function Companies(){
+  const [query,setQuery]=useState("");
+  const result=useCompanySearch({enabled:true,query});
+  return <section className="space-y-4">
+    <div className="flex flex-wrap justify-between gap-3"><h1>Companies</h1>
+    <Input type="search" aria-label="Search companies" className="max-w-sm" placeholder="Legal name or DBA" maxLength={100}
+      value={query} onChange={event=>setQuery(event.target.value)}/></div>
+    {result.status==="error"?<div role="alert">Company search unavailable. <Button onClick={result.retry}>Retry</Button></div>:
+    result.status!=="ready"?<p role="status">Finding companies…</p>:<>
+      <p role="status">{result.total===0?"No matching companies":result.total+" companies"}</p>
+      <div className="divide-y rounded-lg border bg-card">{result.items.map(item=>
+        <Link className="flex min-h-12 items-center justify-between gap-4 px-4 hover:bg-muted" key={item.id} href={"/dashboard/companies/"+item.id}>
+          <strong>{item.legalName}</strong><span className="text-sm text-muted-foreground">{item.dba} · #{item.id}</span></Link>)}</div>
+      {result.hasMore&&<Button variant="outline" disabled={result.loadingMore} onClick={result.loadMore}>{result.moreError?"Retry loading":"Load more"}</Button>}
+    </>}
+  </section>;
+}
+
 import ContactsPage from "./Contacts";
 import LeadsPage from "./Leads";
 import { destinationUrl, safeParams, safeContextKeys, peopleHubState } from "@/lib/crm-destination-state";
@@ -21,6 +44,7 @@ export default function ContactsAndLeads() {
   const search = useSearch();
   const [, navigate] = useLocation();
 
+  const {user}=useAuth();
   const state = peopleHubState(search);
 
   // The old "prospect-staging" deep link now lives under Lead Ops → Source
@@ -34,14 +58,6 @@ export default function ContactsAndLeads() {
     }
   },[search,tab,navigate,state.issues.length]);
 
-  // Keep URL in sync when tab changes
-  const handleTabChange = (value: string) => {
-    if(value!=="people" && value!=="leads")return;
-    const next = new URLSearchParams(search);
-    next.set("tab", value);
-    navigate(destinationUrl("/dashboard/contacts-leads", next, window.location.hash));
-  };
-
   // All hooks run on both entrances; same-component history transitions cannot
   // change the hook count or mount People before resolving the staging alias.
   if (tab === "prospect-staging") {
@@ -50,29 +66,8 @@ export default function ContactsAndLeads() {
     return <Redirect to={destinationUrl("/dashboard/lead-ops", next, window.location.hash)} />;
   }
 
-  return (
-    <div className="space-y-4">
-      {state.issues[0] && <p role="status">{state.issues[0].reason}</p>}
-      <Tabs value={tab} onValueChange={handleTabChange}>
-        <TabsList className="h-auto flex-wrap gap-1">
-          <TabsTrigger value="people" className="gap-2" data-testid="tab-contacts-people">
-            <Users className="w-4 h-4" />
-            People
-          </TabsTrigger>
-          <TabsTrigger value="leads" className="gap-2" data-testid="tab-contacts-leads">
-            <Target className="w-4 h-4" />
-            Leads
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="people" data-testid="tab-content-people">
-          <ContactsPage />
-        </TabsContent>
-
-        <TabsContent value="leads" data-testid="tab-content-leads">
-          <LeadsPage />
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
+  if(tab==="directory") return user?.role==="admin" ? <DirectoryPanel/> : <p role="alert">Administrator access required.</p>;
+  if(tab==="companies") return <Companies/>;
+  if(tab==="leads") return <LeadsPage/>;
+  return <>{state.issues[0] && <p role="status">{state.issues[0].reason}</p>}<ContactsPage/></>;
 }

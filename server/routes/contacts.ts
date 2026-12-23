@@ -273,8 +273,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     if(req.query.isParentAccount!==undefined&&!["true","false"].includes(req.query.isParentAccount))
       return {error:{code:"INVALID_PARENT_ACCOUNT_FILTER",message:"isParentAccount must be true or false"}};
     const ownerEmail = agentOwnershipEmail(req.user);
+    if (req.query.assignedToMe === "true" && !req.user?.email?.trim()) {
+      return {error:{code:"NO_ASSIGNMENT_IDENTITY",message:"Your account has no assignment email."}};
+    }
     const assignedTo = req.query.assignedToMe === "true"
-      ? ownerEmail
+      ? req.user.email
       : ownerEmail ? undefined : req.query.assignedTo ? String(req.query.assignedTo) : undefined;
     const archived = req.query.archived === "true";
     const role = String(req.user?.role ?? "");
@@ -618,7 +621,12 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // Deduplicate before querying
       const unique = Array.from(new Set(parsed.data.contactIds));
       const { getContactConfirmationStatusBatch } = await import("../services/confirmation-status");
-      const result = await getContactConfirmationStatusBatch(unique);
+      const actor=req.user as {role?:string;email?:string};
+      if (actor.role==="agent" && !actor.email?.trim()) return res.json({});
+      const visible = actor.role==="agent" ? (await db.select({id:contactsTable.id}).from(contactsTable)
+        .where(and(inArray(contactsTable.id,unique),isNull(contactsTable.archivedAt),eq(contactsTable.assignedTo,actor.email!))))
+        .map(row=>row.id) : unique;
+      const result = visible.length ? await getContactConfirmationStatusBatch(visible) : {};
       res.json(result);
     } catch (err: any) {
       console.error("[confirmation-status batch POST]", err.message);

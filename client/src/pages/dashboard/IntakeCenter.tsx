@@ -32,7 +32,7 @@ export default function IntakeCenter() {
   if (user?.role !== "admin" && user?.role !== "manager") return <CrmDataState state="denied" message="The Intake Center is available to administrators and managers." />;
   return (
     <CrmPage className="space-y-5 min-w-0" data-testid="intake-center">
-      <CrmPageHeader title="Intake Center" icon={<Inbox className="h-6 w-6" />} description="Every application, website request and referral. One place to review what came in and take the next step." />
+      <CrmPageHeader title="Submissions" icon={<Inbox className="h-6 w-6" />} description="Every application, website request and referral. One place to review what came in and take the next step." />
       <IntakeAutomationStatus />
       <CoordinationReview />
       {selection.issues.map(issue => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}

@@ -737,24 +737,29 @@ export function registerAdminRoutes(app: Express) {
   app.patch("/api/agents/:id", requireRole('admin', 'manager'), async (req, res) => {
     try {
       const id = z.coerce.number().int().positive().safeParse(req.params.id);
+      const {expectedUpdatedAt,...changes}=req.body ?? {};
+      if (!z.string().datetime().nullable().safeParse(expectedUpdatedAt).success) return res.status(400).json({message:"Reload the agent before editing."});
       const patch = z.object({
         firstName:z.string().trim().min(1).max(120), lastName:z.string().trim().min(1).max(120),
         email:z.string().email().max(254), phone:z.string().max(50), territory:z.string().max(250),
         status:z.enum(["active","inactive","pending"]), role:z.enum(["sales_rep","manager","iso_agent"]),
         hireDate:z.string().datetime().transform(value=>new Date(value)), notes:z.string().max(5000),
         commissionSplitPercent:z.number().int().min(0).max(100), vestingMonths:z.number().int().min(0).max(120),
-      }).partial().strict().safeParse(req.body);
+      }).partial().strict().safeParse(changes);
       if (!id.success || !patch.success || !Object.keys(patch.data).length) return res.status(400).json({message:"Invalid agent changes"});
       const updated = await db.transaction(async tx => {
         const [before]=await tx.select().from(agents).where(eq(agents.id,id.data)).for("update");
         if (!before) return null;
-        const [after]=await tx.update(agents).set({...patch.data,updatedAt:new Date()}).where(eq(agents.id,id.data)).returning();
+        if ((before.updatedAt?.toISOString() ?? null)!==expectedUpdatedAt) return "stale" as const;
+        const updatedAt=new Date(Math.max(Date.now(),(before.updatedAt?.getTime()??0)+1));
+        const [after]=await tx.update(agents).set({...patch.data,updatedAt}).where(eq(agents.id,id.data)).returning();
         const snapshot=(row:typeof before)=>Object.fromEntries(Object.keys(patch.data).map(key=>
           [key,["notes","phone","email"].includes(key) ? "[redacted]" : row[key as keyof typeof row]]));
         await tx.insert(auditLogs).values({userId:(req.user as any).id, action:"agent.update",entityType:"agent",entityId:id.data,
           beforeState:snapshot(before),afterState:snapshot(after)});
         return after;
       });
+      if (updated==="stale") return res.status(409).json({message:"Another user changed this agent. Reload and review the latest values."});
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {

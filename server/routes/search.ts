@@ -2,6 +2,8 @@ import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { contacts } from "@shared/schema";
+import { searchCompanies } from "../services/company-authority";
+import { bindWorkActor } from "../services/work-item-command";
 import { serverError } from "../utils/server-error";
 
 const SEARCH_TYPE_LIMIT = 500;
@@ -19,40 +21,27 @@ export function registerSearchRoutes(app: Express) {
       const user = req.user as any;
       const role = user?.role;
       const isPrivileged = role === "admin" || role === "manager";
-      const canSearchProspects = isPrivileged;
-      // Agents get object-level filtering on every entity type; prospects have no
-      // per-agent ownership model so they're excluded from agent search entirely (#2021).
-      const [contactsResult, dealsResult, ticketsResult, tasks, prospectsResult] = await Promise.all([
-        storage.getContacts({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getDeals({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getTickets({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getTasks(),
-        canSearchProspects ? storage.getProspects(undefined, { limit: SEARCH_TYPE_LIMIT }) : Promise.resolve({ data: [] }),
-      ]);
-      let contacts = contactsResult.data;
-      let deals = dealsResult.data;
-      let tickets = ticketsResult.data;
-      let allTasks: any[] = tasks;
-      const prospects = prospectsResult.data;
-
-      if (!isPrivileged && role === "agent") {
-        const email = user?.email;
-        contacts = contacts.filter(c => c.assignedTo === email || c.assignedTo == null);
-        deals = deals.filter(d => !d.archivedAt && d.owner === email);
-        const contactMap = new Map(contacts.map(c => [c.id, c]));
-        tickets = tickets.filter(t => t.contactId != null && contactMap.has(t.contactId));
-        allTasks = allTasks.filter((t: any) => {
-          if (t.contactId) return contactMap.has(t.contactId);
-          if (t.dealId) return deals.some(d => d.id === t.dealId);
-          return false;
-        });
-      } else if (!isPrivileged) {
-        // Unknown/other staff roles get no CRM object visibility from search.
-        contacts = []; deals = []; tickets = []; allTasks = [];
+      if (!isPrivileged && (role !== "agent" || typeof user.email !== "string" || !user.email.trim())) {
+        return res.json({ results: [] });
       }
+      const owner = role === "agent" ? user.email : undefined;
+      const [contactsResult, dealsResult, ticketsResult, allTasks, prospectsResult, companies] = await Promise.all([
+        storage.getContacts({ limit: SEARCH_TYPE_LIMIT, assignedTo:owner }),
+        storage.getDeals({ limit: SEARCH_TYPE_LIMIT, exactOwner:owner }),
+        isPrivileged ? storage.getTickets({limit:SEARCH_TYPE_LIMIT}) : Promise.resolve({data:[]}),
+        storage.getTasks({scope:{actor:user,asOf:new Date(),timezone:"UTC"}}),
+        isPrivileged ? storage.getProspects(undefined, {limit:SEARCH_TYPE_LIMIT}) : Promise.resolve({data:[]}),
+        searchCompanies(bindWorkActor(user),{q,limit:5}),
+      ]);
+      const contacts=contactsResult.data, deals=dealsResult.data;
+      const tickets=ticketsResult.data, prospects=prospectsResult.data;
 
       const results: Array<{ type: string; id: number; title: string; subtitle: string; href: string }> = [];
 
+      for (const company of companies.items) {
+        results.push({type:"company",id:company.id,title:company.legalName,
+          subtitle:company.dba || "Company",href:"/dashboard/companies/"+company.id});
+      }
       contacts.forEach(c => {
         const searchStr = `${c.firstName} ${c.lastName} ${c.email} ${c.companyName || ""} ${c.phone || ""}`.toLowerCase();
         if (searchStr.includes(q)) results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, subtitle: c.companyName || c.email || c.phone || "", href: `/dashboard/contacts/${c.id}` });
@@ -83,7 +72,7 @@ export function registerSearchRoutes(app: Express) {
         results: results.slice(0, 20),
         coverage: {
           perTypeLimit: SEARCH_TYPE_LIMIT,
-          note: `Search reads the first ${SEARCH_TYPE_LIMIT} contacts, deals, tickets and prospects you can access. Use the page filters to find older records.`,
+          note: `Companies are searched by legal name and DBA. Other lists are limited to ${SEARCH_TYPE_LIMIT} recent records. Use the page filters to find older records.`,
         },
       });
     } catch (err: any) {
@@ -105,27 +94,12 @@ export function registerSearchRoutes(app: Express) {
     const effectiveAssignedTo = role === "agent" ? user?.email : (assignedTo ? String(assignedTo) : undefined);
     const agentBlocked = !isPrivileged && role !== "agent";
 
-    // Ownership sets are derived independently of query/entityType/pagination so
-    // agent visibility never depends on what a search happens to match (#2021).
-    let ownedContactIds: Set<number> | null = null; // null = unrestricted (privileged)
-    let ownedDealIds: Set<number> | null = null;
-    if (role === "agent") {
-      const [{ data: ownedContacts }, { data: ownedDeals }] = await Promise.all([
-        storage.getContacts({ limit: 5000 }),
-        storage.getDeals({ limit: 5000 }),
-      ]);
-      ownedContactIds = new Set(
-        ownedContacts.filter(c => c.assignedTo === user?.email).map(c => c.id)
-      );
-      ownedDealIds = new Set(
-        ownedDeals.filter(d => !d.archivedAt && d.owner === user?.email).map(d => d.id)
-      );
-    }
+    if (agentBlocked || (role === "agent" && (typeof user.email !== "string" || !user.email.trim()))) return res.json(results);
+    const owner=role==="agent"?user.email:undefined;
 
     if (!agentBlocked && (!entityType || entityType === 'contact')) {
-      const { data: allContacts } = await storage.getContacts({ limit: 500 });
+      const { data: allContacts } = await storage.getContacts({ limit: 500, assignedTo:owner });
       results.contacts = allContacts.filter(c => {
-        if (ownedContactIds && !ownedContactIds.has(c.id)) return false;
         if (query && !`${c.firstName} ${c.lastName} ${c.email} ${c.companyName || ''}`.toLowerCase().includes(query)) return false;
         if (dateFrom && new Date(c.createdAt!) < new Date(String(dateFrom))) return false;
         if (dateTo && new Date(c.createdAt!) > new Date(String(dateTo))) return false;
@@ -138,10 +112,9 @@ export function registerSearchRoutes(app: Express) {
     }
 
     if (!agentBlocked && (!entityType || entityType === 'deal')) {
-      const { data: allDeals } = await storage.getDeals({ limit: 500 });
+      const { data: allDeals } = await storage.getDeals({ limit: 500, exactOwner:owner });
       results.deals = allDeals.filter(d => {
         if (d.archivedAt) return false;
-        if (ownedDealIds && !ownedDealIds.has(d.id)) return false;
         if (query && !`${d.stage} ${d.pipeline} ${d.notes || ''} ${d.owner || ''}`.toLowerCase().includes(query)) return false;
         if (effectiveAssignedTo && d.owner !== effectiveAssignedTo) return false;
         if (dateFrom && new Date(d.createdAt!) < new Date(String(dateFrom))) return false;
@@ -150,10 +123,9 @@ export function registerSearchRoutes(app: Express) {
       }).slice(0, 50);
     }
 
-    if (!agentBlocked && (!entityType || entityType === 'ticket')) {
+    if (isPrivileged && (!entityType || entityType === 'ticket')) {
       const { data: allTickets } = await storage.getTickets({ limit: 500 });
       results.tickets = allTickets.filter(t => {
-        if (ownedContactIds && !(t.contactId != null && ownedContactIds.has(t.contactId))) return false;
         if (query && !`${t.subject} ${t.description} ${t.category || ''}`.toLowerCase().includes(query)) return false;
         if (effectiveAssignedTo && t.assignedTo !== effectiveAssignedTo) return false;
         if (dateFrom && new Date(t.createdAt!) < new Date(String(dateFrom))) return false;
@@ -163,13 +135,8 @@ export function registerSearchRoutes(app: Express) {
     }
 
     if (!agentBlocked && (!entityType || entityType === 'task')) {
-      const allTasks = await storage.getTasks();
+      const allTasks = await storage.getTasks({scope:{actor:user,asOf:new Date(),timezone:"UTC"}});
       results.tasks = allTasks.filter((t: any) => {
-        if (ownedContactIds && ownedDealIds) {
-          const linkedToOwnedContact = t.contactId != null && ownedContactIds.has(t.contactId);
-          const linkedToOwnedDeal = t.dealId != null && ownedDealIds.has(t.dealId);
-          if (!linkedToOwnedContact && !linkedToOwnedDeal) return false;
-        }
         if (query && !`${t.title} ${t.description || ''}`.toLowerCase().includes(query)) return false;
         if (effectiveAssignedTo && t.assignedTo !== effectiveAssignedTo) return false;
         if (dateFrom && new Date(t.createdAt!) < new Date(String(dateFrom))) return false;

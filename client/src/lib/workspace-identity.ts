@@ -12,7 +12,8 @@
  * drift apart.
  */
 import { intakeViewLabels } from "./crm-destination-state";
-import { activeSidebarId, employeeSidebarFor, type SidebarRole } from "./employee-sidebar";
+import { activeDestination, libertyNavigation } from "./liberty-navigation";
+import type { SidebarRole } from "./employee-sidebar";
 
 export interface WorkspaceCrumb { label: string; href: string | null }
 export interface WorkspaceIdentity {
@@ -37,12 +38,12 @@ interface PageRule {
 
 /** Heading text of each landing page and the labels of its tabs, per path. Keys are exact paths. */
 export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
-  "/dashboard/intake": { page: "Intake Center", tabParam: "tab", tabs: intakeViewLabels },
-  "/dashboard": { page: "Today" },
+  "/dashboard/intake": { page: "Submissions", tabParam: "tab", tabs: intakeViewLabels },
+  "/dashboard": { page: "Home" },
   "/dashboard/my-day": { page: "My Day" },
   "/dashboard/nba": { page: "Next best action" },
-  "/dashboard/contacts": { page: "People" },
-  "/dashboard/contacts-leads": { tabParam: "tab", tabs: { people: "People", leads: "Leads" } },
+  "/dashboard/contacts": { page: "Contacts" },
+  "/dashboard/contacts-leads": { tabParam: "tab", tabs: { people: "Contacts", leads: "Leads", companies:"Companies", directory:"Directory" } },
   "/dashboard/pipeline": { page: "Sales Pipeline" },
   "/dashboard/comms-hub": { page: "Inbox" },
   "/dashboard/tasks-appointments": { page: "Work", tabParam: "tab", tabs: { tasks: "Tasks", calendar: "Appointments" } },
@@ -66,7 +67,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   },
   "/dashboard/my-earnings": { page: "My Earnings" },
   "/dashboard/admin-hub": {
-    page: "Administration", tabParam: "tab",
+    page: "Settings", tabParam: "tab",
     tabs: {
       users: "User Management", permissions: "Permissions", "audit-log": "Audit Log", consent: "Consent Audit", pci: "PCI Assessment",
       agents: "Agent Management", integrations: "Integrations", ghl: "GHL Integration", "info-flow": "Information Flow",
@@ -113,18 +114,19 @@ function single(params: URLSearchParams, key: string): string | null {
 export function resolveWorkspaceIdentity(role: string, location: string): WorkspaceIdentity | null {
   if (role !== "admin" && role !== "manager" && role !== "agent") return null;
   const { path, params } = splitLocation(location);
-  const areaId = activeSidebarId(role, path);
-  if (!areaId) return null;
-  const item = employeeSidebarFor(role).find(candidate => candidate.entry.id === areaId);
-  if (!item) return null;
-  const areaLabel = item.entry.label;
+  const destination=activeDestination(role,path,params.toString());
+  const area=libertyNavigation(role).find(entry=>entry.name===destination.area);
+  if (!area) return null;
+  const areaLabel=area.name;
+  const areaId=areaLabel.toLowerCase();
+  const item=area.items[0];
 
   const record = RECORD_ROUTES.find(route => route.pattern.test(path)) ?? null;
   const rule = PAGE_RULES[path];
-  const pageTitle = rule?.page ?? areaLabel;
+  const pageTitle = areaLabel==="Finance" && path==="/dashboard/reporting" ? destination.label : rule?.page ?? (rule?.tabs ? areaLabel : destination.label || areaLabel);
   let tabLabel: string | null = null;
   let tabHref: string | null = null;
-  if (rule?.tabParam && rule.tabs) {
+  if (areaLabel!=="Finance" && rule?.tabParam && rule.tabs) {
     const selected = single(params, rule.tabParam);
     const adminRelease = path === "/dashboard/outbound-center" && selected === "release";
     if (selected && (!adminRelease || role === "admin") && slug.test(selected) && Object.prototype.hasOwnProperty.call(rule.tabs, selected)) {

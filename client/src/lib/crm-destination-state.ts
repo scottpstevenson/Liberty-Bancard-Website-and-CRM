@@ -386,7 +386,7 @@ export function selectionMessage(search: string): string | null {
     ? `The requested selection was ${issue}. A permitted default is shown.` : null;
 }
 export function peopleHubState(search: string) {
-  return selectValue(new URLSearchParams(search),"tab",["people","leads","prospect-staging"] as const,"people");
+  return selectValue(new URLSearchParams(search),"tab",["people","leads","companies","directory","prospect-staging"] as const,"people");
 }
 
 // Published, source-matching contracts only. C2/C3 own actual adoption.

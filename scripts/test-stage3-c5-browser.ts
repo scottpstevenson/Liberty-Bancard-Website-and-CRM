@@ -36,15 +36,15 @@ try{
       for(const item of expected){
         await b.navigate(item.href);
         await until(async()=>await count('[data-testid="nav-employee-sidebar"]')>0,`${item.entry.id} sidebar present`);
-        const ids=await b.evaluate(`[...document.querySelectorAll('[data-testid="nav-employee-sidebar"] a')].map(a=>a.getAttribute('href'))`) as string[];
+        const ids=await b.evaluate(`[...document.querySelectorAll('[data-testid="nav-employee-sidebar"] .liberty-area > a')].map(a=>a.getAttribute('href'))`) as string[];
         if(item===expected[0]){
           check(JSON.stringify(ids)===JSON.stringify(expected.map(e=>e.href)),`${role}: sidebar lists ${expected.length} entries in exact order with role hrefs`);
-          if(role!=="agent")check(expected.map(e=>e.entry.label).join()===[...EMPLOYEE_SIDEBAR_ORDER].join(),`${role}: all eleven labels in order`);
-          else check(!expected.some(e=>e.entry.id==="campaigns"||e.entry.id==="administration"),"agent: no Campaigns or Administration");
+          if(role!=="agent")check(expected.map(e=>e.entry.label).join()===[...EMPLOYEE_SIDEBAR_ORDER].join(),`${role}: all thirteen labels in order`);
+          else check(!expected.some(e=>e.entry.id==="marketing"||e.href.includes("admin-hub")),"agent: no Campaigns or Administration");
         }
         const here=await b.evaluate("location.pathname") as string;
         check(here===item.href.split("?")[0],`${role}: ${item.entry.id} stays on ${item.href.split("?")[0]} (no redirect to login or forbidden) — now ${here}`);
-        const active=await b.evaluate(`document.querySelector('[data-testid="nav-employee-sidebar"] a[aria-current="page"]')?.getAttribute('data-testid')??null`) as string|null;
+        const active=await b.evaluate(`document.querySelector('[data-testid="nav-employee-sidebar"] .liberty-area[data-selected=true] > a')?.getAttribute('data-testid')??null`) as string|null;
         check(active===`link-sidebar-${item.entry.id}`,`${role}: ${item.entry.id} is the highlighted destination (got ${active})`);
         results.push({role,target:item.href,path:here,activeAria:active});
       }

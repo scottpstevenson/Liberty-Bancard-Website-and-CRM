@@ -709,7 +709,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         const visibility = await Promise.all(items.map(async (item) => {
           if (!item.contactId) return false;
           const contact = await storage.getContact(item.contactId);
-          return !!contact && (!contact.assignedTo || contact.assignedTo === agentEmail);
+          return !!contact && !!agentEmail && contact.assignedTo === agentEmail;
         }));
         for (let i = items.length - 1; i >= 0; i--) if (!visibility[i]) items.splice(i, 1);
       }
@@ -1392,7 +1392,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         WHERE lc.contact_id = ${contactId}
         ORDER BY lcm.created_at DESC
         LIMIT 50
-      `).catch(() => ({ rows: [] }));
+      `);
 
       const chatEvents = (chatRows.rows as any[])
         .filter(r => r.msg_id)

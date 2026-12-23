@@ -515,3 +515,44 @@
 
 /* UI-04: metric values are Sans with tabular figures; Mono is reserved for IDs (.crm-record-id). */
 .crm-page .crm-metric-rail, .crm-page .crm-metric-rail * { font-family: var(--font-body, inherit); font-variant-numeric: tabular-nums; }
+
+/* Liberty employee workspace. Use the brand mark on a white or dark header,
+   with a solid navy rail and a separate keyboard-visible tool hierarchy. */
+.liberty-rail [data-sidebar="sidebar"] { background:hsl(222 47% 11%); color:hsl(210 40% 98%); --muted-foreground:215 23% 76%; --border:217 27% 25%; --sidebar-foreground:210 40% 98%; --sidebar-accent:217 35% 22%; --sidebar-accent-foreground:210 40% 98%; }
+.liberty-rail [data-sidebar="header"] { background:hsl(var(--card)); padding:16px 22px; }
+.liberty-rail [data-sidebar="footer"] { gap:4px; font-size:14px; }
+.liberty-rail [data-sidebar="footer"] .mb-3 { margin-bottom:4px; }
+.liberty-nav { padding:12px; font:500 14px/20px var(--font-body,'IBM Plex Sans',sans-serif); background:hsl(222 47% 11%); color:white; flex:1; }
+.liberty-nav h2 { color:hsl(215 26% 73%); font:600 11px/16px var(--font-body,'IBM Plex Sans',sans-serif); letter-spacing:.11em; text-transform:uppercase; margin:18px 10px 5px; }
+.liberty-area,.liberty-find,.liberty-area a,.liberty-area button,.liberty-tools a { display:flex; align-items:center; gap:10px; min-height:44px; }
+.liberty-area,.liberty-find { border-radius:6px; }
+.liberty-find { border:1px solid hsl(217 24% 33%); padding-inline:10px; }
+.liberty-find input { background:transparent; outline:none; min-width:0; width:100%; color:white; }
+.liberty-find input::placeholder { color:hsl(214 22% 76%); }
+.liberty-area a { flex:1; padding-left:10px; }
+.liberty-area button { width:44px; justify-content:center; }
+.liberty-area button[aria-expanded=true] svg { transform:rotate(180deg); }
+.liberty-area:hover,.liberty-tools a:hover { background:hsl(217 32% 22%); }
+.liberty-area[data-selected=true] { background:hsl(221 78% 48%); color:white; }
+.liberty-tools { margin:4px 0 6px 18px; border-left:1px solid hsl(218 22% 34%); }
+.liberty-tools a { padding:5px 8px 5px 18px; color:hsl(214 24% 83%); font-weight:400; }
+.liberty-tools a[aria-current=page] { box-shadow:inset 2px 0 hsl(215 100% 72%); color:white; font-weight:600; background:hsl(218 34% 19%); }
+.liberty-nav small { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; }
+.liberty-nav :is(a,button):focus-visible,.liberty-find:focus-within { outline:2px solid white; outline-offset:-2px; }
+.crm-theme main :is(th,td) { font-size:14px; line-height:20px; padding-block:8px; }
+.crm-theme main th { font-weight:600; background:hsl(var(--muted)); }
+.crm-theme main td { height:48px; font-variant-numeric:tabular-nums; }
+.crm-theme main h1 { font:600 var(--crm-title-size)/var(--crm-title-line) var(--font-display); letter-spacing:-.02em; }
+.crm-theme main button[role="checkbox"] { min-width:20px; min-height:20px; width:20px; height:20px; position:relative; }
+.crm-theme main button[role="checkbox"]::after { content:""; position:absolute; inset:-12px; }
+.crm-theme .liberty-journey [role="tab"] { border-radius:0; border-bottom:2px solid transparent; box-shadow:none; background:transparent; }
+.crm-theme .liberty-journey [role="tab"][data-state=active] { border-color:hsl(var(--accent)); color:hsl(var(--foreground)); font-weight:600; }
+.liberty-journey [role="tabpanel"][hidden] { display:none; }
+.liberty-nav a:focus-visible { scroll-margin-block:20px; }
+.liberty-alerts { display:flex; flex-wrap:wrap; flex-shrink:0; }
+.liberty-alerts > div { flex:1 1 480px; min-height:44px; padding:0 12px; align-items:center; gap:8px; background:hsl(var(--card)); color:hsl(var(--foreground)); border-bottom:1px solid hsl(var(--border)); border-left:3px solid hsl(var(--brand-red)); font-size:13px; }
+.liberty-alerts > div a { display:flex; align-items:center; color:hsl(var(--foreground)); min-height:44px; }
+.liberty-alerts > div svg { color:hsl(var(--foreground)); }
+.liberty-alerts > div button { display:grid; place-items:center; min-height:44px; }
+.liberty-rail [data-sidebar="content"] { scrollbar-width:thin; }
+@media(max-width:640px) { .liberty-alerts { max-height:25dvh; overflow:auto; } .liberty-alerts > div { padding:4px 8px; } }

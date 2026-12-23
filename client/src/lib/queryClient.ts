@@ -40,6 +40,13 @@ export function parseApiRequestError(message: string): { code?: string; reason?:
   }
 }
 
+function readSignal(url:string, signal?:AbortSignal){
+  const budget=url.startsWith("/api/inbox/items")?12000:
+    /^\/api\/(outreach\/status|lead-ops\/|sunbiz\/|consent-audit)/.test(url)?8000:20000;
+  const timeout=AbortSignal.timeout(budget);
+  return signal ? AbortSignal.any([timeout,signal]) : timeout;
+}
+
 export async function apiRequest(
   method: string,
   url: string,
@@ -65,7 +72,7 @@ export async function apiRequest(
     credentials: "include",
     // Optional cancellation is used for reads. Durable commands retain their
     // existing idempotency/version/retry authority and are never auto-aborted.
-    signal: upperMethod === "GET" || upperMethod === "HEAD" ? signal : undefined,
+    signal: upperMethod === "GET" || upperMethod === "HEAD" ? readSignal(url,signal) : undefined,
   });
 
   await throwIfResNotOk(res);
@@ -87,7 +94,7 @@ export const getQueryFn: <T>(options: {
   async ({ queryKey, signal }) => {
     const res = await fetch(queryKey.join("/") as string, {
       credentials: "include",
-      signal,
+      signal: readSignal(queryKey.join("/"),signal),
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {

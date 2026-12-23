@@ -11,12 +11,10 @@ const guardRoles = (guard: string) => {
 };
 
 assert.deepEqual(employeeSidebarEntries.map(e => e.label), [...EMPLOYEE_SIDEBAR_ORDER], "approved intake entry order");
-assert.equal(employeeSidebarEntries.length, 12);
-
-const expected: Record<string, string[]> = {
-  admin: [...EMPLOYEE_SIDEBAR_ORDER],
-  manager: [...EMPLOYEE_SIDEBAR_ORDER],
-  agent: EMPLOYEE_SIDEBAR_ORDER.filter(l => l !== "Campaigns" && l !== "Administration" && l !== "Intake Center"),
+assert.deepEqual(EMPLOYEE_SIDEBAR_ORDER,["Home","Work","Inbox","Records","Sales","Marketing","Partners","Merchants","Service","Finance","Reports","Resources","Settings"]);
+const expected:Record<string,string[]>={
+  admin:EMPLOYEE_SIDEBAR_ORDER,manager:EMPLOYEE_SIDEBAR_ORDER,
+  agent:EMPLOYEE_SIDEBAR_ORDER.filter(name=>!["Marketing","Service"].includes(name))
 };
 for (const role of ["admin", "manager", "agent"]) {
   assert.deepEqual(employeeSidebarFor(role).map(i => i.entry.label), expected[role], `${role} visible entries`);
@@ -26,18 +24,14 @@ assert.deepEqual(employeeSidebarFor(""), []);
 
 // Role-specific destinations from the plan.
 const href = (role: string, id: string) => employeeSidebarFor(role).find(i => i.entry.id === id)?.href;
-assert.equal(href("admin", "administration"), "/dashboard/admin-hub?tab=users");
-assert.equal(href("manager", "administration"), "/dashboard/admin-hub?tab=agents");
-assert.equal(href("agent", "today"), "/dashboard/my-day");
-assert.equal(href("agent", "reports"), "/dashboard/my-earnings");
-assert.equal(href("agent", "prospecting"), "/dashboard/outreach-queue");
-assert.equal(href("agent", "campaigns"), undefined, "no invented agent campaign access");
-
-assert.equal(href("agent", "intake-center"), undefined);
-assert.equal(href("manager", "intake-center"), "/dashboard/intake");
-assert.equal(activeSidebarId("admin", "/dashboard/intake?tab=applications"), "intake-center");
-
-// Every visible target resolves to a registered route whose guard admits that role.
+assert.equal(href("admin","settings"),"/dashboard/admin-hub?tab=users");
+assert.equal(href("manager","settings"),"/dashboard/admin-hub?tab=agents");
+assert.equal(href("agent","home"),"/dashboard/my-day");
+assert.equal(href("agent","finance"),"/dashboard/my-earnings");
+assert.equal(href("agent","marketing"),undefined);
+assert.equal(activeSidebarId("admin","/dashboard/intake?tab=applications"),"work");
+assert.equal(activeSidebarId("agent","/dashboard/intake"),null);
+assert.equal(activeSidebarId("admin","/dashboard/merchant-opportunities"),"records");
 for (const role of ["admin", "manager", "agent"]) {
   for (const item of employeeSidebarFor(role)) {
     if (item.href.startsWith("/assets")) continue;
@@ -55,20 +49,26 @@ for (const entry of employeeSidebarEntries) {
 }
 // Active highlight: child routes belong to their destination; the first match wins.
 const active = (role: string, path: string) => activeSidebarId(role, path);
-assert.equal(active("admin", "/dashboard"), "today");
+assert.equal(active("admin", "/dashboard"), "home");
 assert.equal(active("admin", "/dashboard/contacts/123"), "records");
-assert.equal(active("admin", "/dashboard/lead-ops?tab=sources"), "prospecting");
-assert.equal(active("admin", "/dashboard/onboarding"), "merchant-operations");
-assert.equal(active("admin", "/dashboard/outbound-center?tab=sequences"), "campaigns");
+assert.equal(active("admin", "/dashboard/lead-ops?tab=sources"), "sales");
+assert.equal(active("admin", "/dashboard/onboarding"), "merchants");
+assert.equal(active("admin", "/dashboard/outbound-center?tab=sequences"), "marketing");
 assert.equal(active("admin", "/dashboard/knowledge-admin?tab=feedback"), "resources");
-assert.equal(active("admin", "/dashboard/queue-holds"), "administration");
+assert.equal(active("admin", "/dashboard/queue-holds"), "settings");
 assert.equal(active("agent", "/dashboard/leaderboard"), "reports");
 assert.equal(active("admin", "/dashboard/no-such-page"), null);
 
 // Layout wiring: employees get the final nav; merchants and Dev Mode keep the legacy entrances.
 const layout = fs.readFileSync("client/src/pages/DashboardLayout.tsx", "utf8");
-assert.ok(layout.includes("renderEmployeeNav()"));
-assert.ok(layout.includes("PageHeadingOwnerProvider") && layout.includes("canShowMerchantOperationsNav"), "C3/C4 adoption preserved");
+assert.ok(layout.includes("<LibertyNavigation"));
+assert.ok(layout.includes("PageHeadingOwnerProvider") && !layout.includes("<MerchantOperationsLayout"), "C3/C4 adoption preserved");
 assert.ok(layout.includes('"LEGACY: DAILY WORK"') && layout.includes("button-sidebar-dev-mode"), "legacy entrances retained behind Dev Mode");
-for (const id of ["link-sidebar-ai-advisor", "link-sidebar-security", "button-logout"]) assert.ok(layout.includes(id), `${id} stays reachable`);
+assert.ok(layout.includes("button-logout"));
+const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
+for (const role of ["admin","manager","agent"]) {
+ const links=libertyNavigation(role).flatMap(area=>area.items);
+ for(const destination of ["/dashboard/chat","/dashboard/security"])assert.ok(links.some(item=>item.href===destination));
+ for(const link of links)if(link.href!=="/assets")assert.ok(route(link.href),link.href);
+}
 console.log("Stage 3 C5 sidebar: PASS");

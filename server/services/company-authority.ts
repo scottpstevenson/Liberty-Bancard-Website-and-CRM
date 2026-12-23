@@ -1,6 +1,8 @@
-import {and,asc,eq,sql,type SQL} from "drizzle-orm";
+import {revenuePredicateSql} from "./revenue-read-authority";
+import {taskReadPredicate} from "./task-read-authority";
+import {and,asc,desc,eq,sql,type SQL} from "drizzle-orm";
 import {db} from "../db";
-import {users,contacts,deals,companies,contactCompanies} from "@shared/schema";
+import {users,contacts,deals,tasks,tickets,companies,contactCompanies} from "@shared/schema";
 import type {InsertCompany} from "@shared/schema";
 import {canAccessOwner} from "./crm-object-access";
 import {workPrincipalFields,WorkCommandError,type WorkActor} from "./work-item-command";
@@ -16,23 +18,23 @@ async function pinActor(tx:Tx,actor:WorkActor) {
 type Principal=Awaited<ReturnType<typeof pinActor>>;
 /** Actual companies-table policy, NOT businesses-table identity.
  * Privileged managers retain global scope. Agents see session-created companies
- * or companies related to a contact/deal allowed by the existing owner/unassigned
+ * or companies related to a contact/deal allowed by the exact assignment
  * policy. Legacy unlinked companies remain management review, not guessed owners.
  * A visible shared company never grants access to its other memberships.
  */
 function companyPredicate(actor:Principal):SQL {
   if(actor.role!=="agent") return sql`TRUE`;
   if(!actor.email) return sql`FALSE`;
-  return sql`(${companies.createdByUserId}=${actor.id} OR
-    EXISTS(SELECT 1 FROM contact_companies cc JOIN contacts c ON c.id=cc.contact_id
-      WHERE cc.company_id=${companies.id} AND c.archived_at IS NULL AND (c.assigned_to IS NULL OR c.assigned_to=${actor.email})) OR
-    EXISTS(SELECT 1 FROM deals d WHERE d.company_id=${companies.id} AND d.archived_at IS NULL
-      AND (d.owner IS NULL OR d.owner=${actor.email})))`;
+  return sql`((${companies.recordClass}='unknown' AND ${companies.createdByUserId}=${actor.id}) OR
+    (${companies.recordClass}='production' AND (${companies.createdByUserId}=${actor.id} OR
+    EXISTS(SELECT 1 FROM contact_companies cc JOIN contacts ON contacts.id=cc.contact_id
+      WHERE cc.company_id=${companies.id} AND ${revenuePredicateSql(actor,"contact",{recordClass:"production"})}) OR
+    EXISTS(SELECT 1 FROM deals WHERE deals.company_id=${companies.id} AND ${revenuePredicateSql(actor,"deal")}))))`;
 }
 async function pinContact(tx:Tx,actor:Principal,id:number) {
   const [contact]=await tx.select({id:contacts.id,owner:contacts.assignedTo,archivedAt:contacts.archivedAt})
     .from(contacts).where(eq(contacts.id,id)).for("share");
-  if(!contact || contact.archivedAt || !canAccessOwner(actor,contact.owner,false)) throw unavailable();
+  if(!contact || contact.archivedAt || !canAccessOwner(actor,contact.owner,true)) throw unavailable();
   return contact;
 }
 async function pinCompany(tx:Tx,actor:Principal,id:number) {
@@ -47,6 +49,27 @@ export async function readCompanies(actor:WorkActor,id?:number) {
       .orderBy(asc(companies.id));
     if(id!==undefined && !rows.length) throw unavailable();
     return id===undefined?rows:rows[0];
+  });
+}
+/** Explicit relationships only. A company membership cannot expand object access. */
+export async function readCompanyWork(actor:WorkActor,id:number){
+  return db.transaction(async tx=>{
+    const principal=await pinActor(tx,actor);
+    await pinCompany(tx,principal,id);
+    const linkedPeople=sql`SELECT contacts.id FROM contacts JOIN contact_companies cc ON cc.contact_id=contacts.id
+      WHERE cc.company_id=${id} AND ${revenuePredicateSql(principal,"contact",{recordClass:"production"})}`;
+    const linkedDeals=and(revenuePredicateSql(principal,"deal"),
+      sql`(deals.company_id=${id} OR (deals.company_id IS NULL AND deals.contact_id IN (${linkedPeople})))`);
+    const opportunities=await tx.select({id:deals.id,stage:deals.stage,pipeline:deals.pipeline})
+      .from(deals).where(linkedDeals).orderBy(desc(deals.updatedAt),desc(deals.id)).limit(5);
+    const work=await tx.select({id:tasks.id,title:tasks.title,status:tasks.status}).from(tasks)
+      .where(and(taskReadPredicate({actor:principal,asOf:new Date(),timezone:"UTC",states:["open","in_progress"]}),
+        sql`(${tasks.dealId} IN (SELECT deals.id FROM deals WHERE ${linkedDeals}) OR
+          (${tasks.dealId} IS NULL AND ${tasks.contactId} IN (${linkedPeople})))`))
+      .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(5);
+    const service=principal.role==="agent"?null:await tx.select({id:tickets.id,title:tickets.subject,status:tickets.status})
+      .from(tickets).where(sql`${tickets.contactId} IN (${linkedPeople})`).orderBy(desc(tickets.id)).limit(5);
+    return {opportunities,work,service};
   });
 }
 export const COMPANY_SEARCH_DEFAULT_LIMIT=25;
@@ -119,7 +142,7 @@ export async function readCompanyMembers(actor:WorkActor,companyId:number) {
       decisionMakerConfidence:contacts.decisionMakerConfidence,title:contacts.title,companyName:contacts.companyName,bouncedAt:contacts.bouncedAt})
       .from(contactCompanies).innerJoin(contacts,eq(contactCompanies.contactId,contacts.id))
       .where(sql`${contactCompanies.companyId}=${companyId} AND ${contacts.archivedAt} IS NULL
-        ${principal.role==="agent"?sql`AND (${contacts.assignedTo} IS NULL OR ${contacts.assignedTo}=${principal.email})`:sql``}`);
+        ${principal.role==="agent"?sql`AND ${revenuePredicateSql(principal,"contact",{recordClass:"production"})}`:sql``}`);
   });
 }
 export async function linkCompany(actor:WorkActor,input:{contactId:number;companyId:number;role:string;isPrimary:boolean}) {

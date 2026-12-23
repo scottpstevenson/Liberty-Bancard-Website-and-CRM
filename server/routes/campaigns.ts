@@ -784,7 +784,7 @@ export function registerCampaignsRoutes(app: Express) {
         avgMap.set(Number(row.sequence_id), Number(row.avg_delay_days));
       }
       const sent = await pool.query(
-        "SELECT sequence_id, count(*)::int AS sent FROM outbound_send_log WHERE sequence_id = ANY($1::int[]) AND sent_at IS NOT NULL GROUP BY sequence_id", [seqIds]);
+        "SELECT sequence_id, count(*)::int AS sent FROM outbound_send_log WHERE sequence_id = ANY($1::int[]) AND channel = 'email' AND sent_at IS NOT NULL GROUP BY sequence_id", [seqIds]);
       const sentById = new Map(sent.rows.map(row=>[Number(row.sequence_id),Number(row.sent)]));
       const enriched = sequences.map((s: any) => ({
         totalSent: sentById.get(s.id) ?? 0,

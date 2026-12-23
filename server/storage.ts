@@ -182,7 +182,7 @@ export interface IStorage {
   updateCompany(id: number, updates: Partial<InsertCompany>): Promise<typeof companies.$inferSelect | undefined>;
 
   getDeals(params?: PaginationParams): Promise<PaginatedResult<typeof deals.$inferSelect>>;
-  getDeal(id: number): Promise<typeof deals.$inferSelect | undefined>;
+  getDeal(id: number,viewer?:{role?:string;email?:string|null;includeArchived:boolean}): Promise<typeof deals.$inferSelect | undefined>;
   getDealsPendingGhlSync(limit: number): Promise<typeof deals.$inferSelect[]>;
   getDealByGhlOpportunityId(ghlOpportunityId: string): Promise<typeof deals.$inferSelect | undefined>;
   getDealsByIds(ids: number[]): Promise<typeof deals.$inferSelect[]>;

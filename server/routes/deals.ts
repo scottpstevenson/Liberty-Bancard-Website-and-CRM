@@ -27,7 +27,7 @@ import { serverError } from "../utils/server-error";
 import { GO_LIVE_GATE_STAGES, checkGoLiveReadiness, GoLiveGateError } from "../services/go-live-gate";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { agentOwnershipEmail, authorizeContactAccess, authorizeDealAccess, denyCrmObject, parseStrictPagination } from "../services/crm-object-access";
-import { readRevenueDeals } from "../services/revenue-read-authority";
+import { readRevenueDeals, dealReadPredicate } from "../services/revenue-read-authority";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 
 export function registerDealsRoutes(app: Express) {
@@ -49,6 +49,17 @@ export function registerDealsRoutes(app: Express) {
     } catch (err: any) {
       serverError(res, err);
     }
+  });
+
+  app.get("/api/pipeline-owner-options", requireRole("admin","manager"), async (req,res)=>{
+    try {
+      const values:unknown[]=[];
+      const predicate=dealReadPredicate(req.user as any,{pipeline:"sales",includeArchived:req.query.archived==="true"},values);
+      const {pool}=await import("../db");
+      const result=await pool.query(`SELECT DISTINCT lower(d.owner) AS owner FROM deals d
+        LEFT JOIN contacts c ON c.id=d.contact_id WHERE ${predicate} AND nullif(trim(d.owner),'') IS NOT NULL ORDER BY owner`,values);
+      res.set("Cache-Control","no-store").json(result.rows.map(row=>row.owner));
+    }catch(error){serverError(res,error)}
   });
 
   app.get("/api/deals", isDashboardUser, async (req, res) => {

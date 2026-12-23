@@ -353,14 +353,15 @@ export default function UserManagement() {
           <CardTitle data-testid="text-user-management-title">User Management</CardTitle>
         </CardHeader>
         <CardContent>
-          <details className="mb-4 space-y-3">
-            <summary className="cursor-pointer font-medium">Provision a rep using the existing invitation service</summary>
+          <details className="mb-4 space-y-3 rounded-lg border p-4">
+            <summary className="cursor-pointer text-base font-semibold text-accent">Invite a sales rep</summary>
+            <p className="text-sm">This creates a staff login. Manage the rep’s commercial profile and commission split under Agents.</p>
             <p className="text-sm text-muted-foreground">Provisioning or resending may send an account invitation when SMTP is configured. This does not activate outreach.</p>
             <form className="grid gap-3 sm:grid-cols-3" onSubmit={event => { event.preventDefault(); inviteMutation.mutate(undefined); }}>
               <Input aria-label="Rep first name" required maxLength={100} value={rep.firstName} onChange={e => setRep({ ...rep, firstName: e.target.value })} placeholder="First name" />
               <Input aria-label="Rep last name" required maxLength={100} value={rep.lastName} onChange={e => setRep({ ...rep, lastName: e.target.value })} placeholder="Last name" />
               <Input aria-label="Rep email" required type="email" maxLength={190} value={rep.email} onChange={e => setRep({ ...rep, email: e.target.value })} placeholder="Email" />
-              <Button type="submit" disabled={inviteMutation.isPending}>Provision rep</Button>
+              <Button type="submit" disabled={inviteMutation.isPending}>Send invitation</Button>
             </form>
           </details>
           {usersError ? <div role="alert"><p>Account list unavailable. No account state can be inferred.</p><Button onClick={() => void retryUsers()}>Retry accounts</Button></div> : isLoading ? (

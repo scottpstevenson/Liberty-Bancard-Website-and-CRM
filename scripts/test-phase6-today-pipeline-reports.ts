@@ -162,9 +162,10 @@ ok(tickets_.includes("ticketInCohort(t, cohort, new Date())") && tickets_.includ
 ok(tickets_.includes("loaded tickets match") && tickets_.includes("tickets are loaded"), "Support states how many tickets were loaded when it is fewer than the total");
 const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
 ok(hub.includes('title="Reports"') && hub.includes('aria-pressed={activeArea === "sales"}') && hub.includes("aria-label=\"Report areas\""), "Reports title and the selected area are apparent");
-const sidebar = read("client/src/lib/employee-sidebar.ts");
-ok(/id: "reports", label: "Reports"/.test(sidebar), "the sidebar name matches the Reports page title");
-ok((sidebar.match(/\{\s*id:\s*"/g) ?? []).length === 12, "the sidebar includes the approved Intake Center");
+const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
+const sidebar=libertyNavigation("admin");
+ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
+ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");
 
 // ── Dense worklists keep every fact ─────────────────────────────────────────────────────────────────────────────────
 const css = read("client/src/styles/crm-theme.css");

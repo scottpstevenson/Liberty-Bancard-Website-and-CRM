@@ -20,7 +20,7 @@ export type RevenueFilters = {
   stale?: boolean; recentlyUpdated?: boolean; neverContacted?: boolean; notContactedIn30?: boolean;
   noDeal?: boolean; createdThisWeek?: boolean; pipeline?: string;
   includeArchived?: boolean; groupContactId?: number; offerPath?: string;
-  noFollowUp?:boolean; unassigned?:boolean; pastGoLive?:boolean; createdLast7Days?:boolean;
+  noFollowUp?:boolean; unassigned?:boolean; pastGoLive?:boolean; createdLast7Days?:boolean; wonLast30Days?:boolean;
   /** Follow-up window [from, to): ISO instants; the upper bound is exclusive. */
   followUpFrom?:string; followUpTo?:string;
   isParentAccount?:boolean;
@@ -89,7 +89,7 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       observationSummary:projection.summary,observationSeries:projection.series,observationPayees:projection.payees,
       observationPartners:projection.partners,
       completeness:"complete_exact_relationship" as const,source:"contacts/merchant_mids/merchant_residuals",
-      asOf:timestamp.rows[0].as_of,scope:privileged(user) ? "all" : "owned_or_unassigned"};
+      asOf:timestamp.rows[0].as_of,scope:privileged(user) ? "all" : "owned"};
   } catch(error) {await client.query("ROLLBACK");throw error;}
   finally {client.release();}
 }
@@ -116,7 +116,7 @@ const observeRevenueSubjects = async (
 ) => {
   await authorizeCommercialUseBatch({
     subjects, effect: "commercial_reporting",
-    observationScope: privileged(user) ? "all" : "owned_or_unassigned",
+    observationScope: privileged(user) ? "all" : "owned",
     maxSubjects: Math.max(1, subjects.length),
   }).catch((error) => {
     console.error("[CRO02_REVENUE_OBSERVATION_FAILED]", {
@@ -129,14 +129,9 @@ const observeRevenueSubjects = async (
 /** SQL ownership is deliberately expressed at every canonical read boundary. */
 export function contactScope(user: RevenueUser, alias = "c", values: unknown[] = []): string {
   if (privileged(user)) return "TRUE";
-  // Unassigned records remain in an agent's work queue; assigned records and
-  // records with a deal owned by the agent are visible only to that agent.
-  values.push(user.email ?? "");
-  const p = `$${values.length}`;
-  return `(${alias}.assigned_to IS NULL OR ${alias}.assigned_to = ${p} OR EXISTS (
-    SELECT 1 FROM deals ownership_deal WHERE ownership_deal.contact_id = ${alias}.id
-      AND ownership_deal.archived_at IS NULL AND ownership_deal.owner = ${p}
-  ))`;
+  if (user.role !== "agent" || !user.email?.trim()) return "FALSE";
+  values.push(user.email);
+  return `${alias}.assigned_to = $${values.length}`;
 }
 
 function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "c"): string[] {
@@ -193,7 +188,7 @@ export function contactReadPredicate(user: RevenueUser, filters: RevenueFilters,
 }
 
 /** Same production/nonarchived/owned-or-unassigned population as the deal list. */
-export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilters, "pipeline"|"includeArchived"|"assignedTo"|"vertical"|"groupContactId"|"offerPath"|"noFollowUp"|"unassigned"|"pastGoLive"|"createdLast7Days"|"followUpFrom"|"followUpTo">, values: unknown[], alias = "d"): string {
+export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilters, "pipeline"|"includeArchived"|"assignedTo"|"vertical"|"groupContactId"|"offerPath"|"noFollowUp"|"unassigned"|"pastGoLive"|"createdLast7Days"|"wonLast30Days"|"followUpFrom"|"followUpTo">, values: unknown[], alias = "d"): string {
   const where = [`${alias}.record_class='production'`];
   // The same narrow legacy QA signature the People list applies, so a deal and its contact are never counted
   // under different class rules. It is not a name heuristic: three independent fixture markers are required.
@@ -205,7 +200,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   }
   if (!privileged(user)) {
     values.push(user.email ?? "");
-    where.push(`(LOWER(${alias}.owner)=LOWER($${values.length}) OR ${alias}.owner IS NULL)`);
+    where.push(user.role==="agent" && user.email?.trim() ? `${alias}.owner=$${values.length}` : `FALSE AND $${values.length}::text IS NULL`);
   }
   if(filters.assignedTo) {
     values.push(filters.assignedTo);
@@ -220,6 +215,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   if(filters.followUpTo) { values.push(filters.followUpTo); where.push(`${alias}.next_follow_up < $${values.length}::timestamptz`); }
   if(filters.unassigned)where.push(`${alias}.owner IS NULL`);
   // Same population as the Today "New leads in the last 7 days" figure (/api/kpi/summary newLeads7d).
+  if(filters.wonLast30Days)where.push(`${alias}.stage='Closed Won' AND ${alias}.closed_at >= NOW() - INTERVAL '30 days'`);
   if(filters.createdLast7Days)where.push(`${alias}.created_at >= NOW() - INTERVAL '7 days'`);
   if(filters.pastGoLive)where.push(`${alias}.expected_go_live_date < CURRENT_TIMESTAMP AND LOWER(COALESCE(${alias}.boarding_status,'')) NOT IN ('live','approved')`);
   if(filters.vertical) {
@@ -451,7 +447,7 @@ export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
     limit:   filters.limit,
     offset:  filters.offset,
     filters: { ...filters, recordClass: filters.recordClass ?? "all" },
-    scope:   privileged(user) ? "all" : "owned_or_unassigned",
+    scope:   privileged(user) ? "all" : "owned",
   };
 }
 
@@ -592,7 +588,7 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
     limit: filters.limit,
     offset: filters.offset,
     filters: { ...filters, archived: false, recordClass: "production", pipeline: "sales" },
-    scope: privileged(user) ? "all" : "owned_or_unassigned",
+    scope: privileged(user) ? "all" : "owned",
     asOf: new Date(countRow.as_of).toISOString(),
   };
 }
@@ -622,6 +618,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
        c.company_name, c.email AS contact_email, c.phone AS contact_phone,
         c.employee_count AS contact_employee_count, c.lead_source AS contact_lead_source,c.vertical AS contact_vertical
      FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id
+       AND c.archived_at IS NULL ${privileged(user)?"":"AND c.assigned_to="+value(user.email)}
      WHERE ${predicate}
      ORDER BY d.updated_at DESC NULLS LAST, d.id DESC
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
@@ -635,7 +632,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
   const dealsCacheScope = privileged(user) ? "all" : (user.email ?? "anon");
   const normalizedFilters={pipeline:filters.pipeline??null,includeArchived:filters.includeArchived??false,
     assignedTo:filters.assignedTo??null,vertical:filters.vertical??null,groupContactId:filters.groupContactId??null,offerPath:filters.offerPath??null,
-    noFollowUp:filters.noFollowUp??false,unassigned:filters.unassigned??false,pastGoLive:filters.pastGoLive??false,createdLast7Days:filters.createdLast7Days??false,
+    noFollowUp:filters.noFollowUp??false,unassigned:filters.unassigned??false,pastGoLive:filters.pastGoLive??false,createdLast7Days:filters.createdLast7Days??false,wonLast30Days:filters.wonLast30Days??false,
     followUpFrom:filters.followUpFrom??null,followUpTo:filters.followUpTo??null};
   const dealsCacheKey = `deals-count:v4:${JSON.stringify({ factRevision:await crmFactRevision(),scope: dealsCacheScope,...normalizedFilters })}`;
   const _cachedDeals = _getCachedFacet(dealsCacheKey);
@@ -670,7 +667,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
     limit: filters.limit ?? 100,
     offset: filters.offset ?? 0,
     filters: { ...normalizedFilters,archived:filters.includeArchived?"included":false,recordClass: "production" },
-    scope: privileged(user) ? "all" : "owned_or_unassigned",
+    scope: privileged(user) ? "all" : "owned",
     asOf: new Date(countRow.as_of).toISOString(),
     dataReadWindow:{startedAt:dataReadStartedAt,completedAt:dataReadCompletedAt},
   };
@@ -750,14 +747,14 @@ export type PipelineAnalytics = {
  */
 export async function readPipelineAnalytics(user: RevenueUser): Promise<{
   data: PipelineAnalytics;
-  metadata: { scope: "all" | "owned_or_unassigned"; asOf: string };
+  metadata: { scope: "all" | "owned"; asOf: string };
 }> {
   const values: unknown[] = [];
   const ownership = privileged(user)
     ? "TRUE"
     : (() => {
       values.push(user.email ?? "");
-      return `(d.owner IS NULL OR LOWER(d.owner) = LOWER($${values.length}))`;
+      return user.role==="agent" && user.email?.trim() ? `d.owner=$${values.length}` : `FALSE AND $${values.length}::text IS NULL`;
     })();
   values.push(OPEN_SALES_LEAD_STAGES as unknown as string[]);
   const openParam = `$${values.length}`;
@@ -818,6 +815,6 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
         completed: num(authoritative.onboarding_completed),
       },
     },
-    metadata: { scope: privileged(user) ? "all" : "owned_or_unassigned", asOf: new Date(authoritative.as_of).toISOString() },
+    metadata: { scope: privileged(user) ? "all" : "owned", asOf: new Date(authoritative.as_of).toISOString() },
   };
 }

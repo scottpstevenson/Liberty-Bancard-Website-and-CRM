@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
+import { Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
 
 interface SearchResult {
   type: string;
@@ -24,6 +24,7 @@ interface AdvancedResults {
 }
 
 const typeIcons: Record<string, typeof Users> = {
+  company: Building2,
   contact: Users,
   deal: TrendingUp,
   ticket: Ticket,
@@ -262,7 +263,7 @@ export default function UniversalSearch() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="pl-8 pr-14 min-w-0"
-            aria-label="Search contacts, deals, tickets"
+            aria-label="Search companies, contacts and work"
             aria-autocomplete="list"
             aria-controls={isOpen && !showAdvanced ? listboxId : undefined}
             aria-activedescendant={selectedIndex >= 0 ? `search-result-item-${selectedIndex}` : undefined}

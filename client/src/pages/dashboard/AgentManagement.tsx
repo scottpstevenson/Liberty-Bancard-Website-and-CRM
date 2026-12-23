@@ -250,7 +250,7 @@ export default function AgentManagement() {
 
   const updateAgent = useMutation({
     mutationFn: async ({ id, data }: { id: number; data: Partial<AgentFormData> }) =>
-      (await apiRequest("PATCH", `/api/agents/${id}`, data)).json(),
+      (await apiRequest("PATCH", `/api/agents/${id}`, {...data,expectedUpdatedAt:editingAgent?.updatedAt??null})).json(),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent updated" }); closeDialog(); },
     onError: (err: Error) => toast({ title: "Failed to update agent", description: err.message, variant: "destructive" }),
   });
