@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/admin/crm-directory";
 const views = {
-  priority:"Named leaders by website", websites:"All website picks", matched:"Exact location matches",
+  priority:"Named leaders by website", websites:"All website picks", matched:"Corroborated matches",
   linked:"Linked contacts", holds:"Business matches to review", duplicates:"Grouped duplicates",
   shared:"Shared email groups", people:"Active contacts", businesses:"Businesses", excluded:"Archived and other classes",
 };
@@ -41,7 +41,7 @@ function DirectoryPanel(){
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {Object.entries({"Contact records":d.contacts,"Archived contacts":d.archived,"Canonical businesses":d.canonical,"Shared email groups":d.shared_emails,"Business records":d.businesses,"Active contacts":d.active,
           "Active people after grouping":d.people,"Production and canonical businesses":d.in_scope,
-          "Locations after grouping":d.locations,"Linked contacts":d.linked,"New exact matches":d.matched,
+          "Locations after grouping":d.locations,"Linked contacts":d.linked,"Derived matches":d.matched,
           "Possible matches":d.suggested,"Conflicts or ambiguities":d.uncertain,
           "Contacts for review":d.reviewable,"Linked locations with a pick":d.with_primary,
           "Distinct website picks":d.websites,"Named leaders by website":d.priority}).map(([label,value])=>

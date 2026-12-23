@@ -12,7 +12,7 @@ try {
   assert(await saveDirectory(pool));
   const read=async()=> (await pool.query(directorySummary)).rows[0];
   const first=await read();
-  const scores=async()=> (await pool.query("select * from merchant_opportunities_v1 order by kind,source_id")).rows;
+  const scores=async()=> (await pool.query("select * from merchant_opportunities_v2 order by kind,source_id")).rows;
   const all=await scores();
   assert.equal(all.length,10);
   assert.equal(all.filter(r=>r.pick).length,1);
@@ -31,7 +31,7 @@ try {
     assert.equal((await pool.query(page,[25])).rows[0].items.length,0);
     if(view==="duplicates" || view==="shared") assert.equal(result.items.length,2);
   }
-  const rows=(await pool.query("select * from crm_directory_v1 where kind='contact' order by source_id")).rows;
+  const rows=(await pool.query("select * from crm_directory_v2 where kind='contact' order by source_id")).rows;
   assert.equal(rows[0].company_id,1);
   assert.equal(rows[0].score,100);
   assert.equal(rows[1].company_id,2);
@@ -75,5 +75,29 @@ try {
   const totals=(await pool.query(merchantSummary)).rows;
   assert.equal(totals.reduce((s,r)=>s+Number(r.picks),0),1);
   assert.equal(totals.reduce((s,r)=>s+Number(r.businesses),0),4);
+  await pool.query(`
+    insert into businesses(id,canonical_name,state,city,website_domain) values
+      (20,'Orbit LLC','FL','Miami',null),(21,'Focus Auto Repair','FL','Miami','focus.test'),
+      (22,'Meridian LLC','FL','Miami','meridian.test'),(23,'Unknown LLC','FL','Miami',null);
+    insert into sunbiz_entities values (10,'Orbit LLC','Miami','FL','12 First St','Real Estate'),(11,'Wrong LLC','Miami','FL','99 Other','Retail');
+    insert into sunbiz_bootstrap_claims values (20,10,'created'),(23,11,'created');
+    insert into contacts(id,company_name,state,city,address,website,email) values
+      (21,'Orbit LLC','FL','Miami','12 First St.',null,null),
+      (22,'Focus Auto Repair','FL','Miami',null,'focus.test','me@focus.test'),
+      (23,'Meridian LLC','FL','Miami',null,'wrong.test','me@wrong.test'),
+      (24,'Orbit LLC','FL','Miami',null,null,null),
+      (25,'Focus Auto Repair','FL','Miami',null,'focus.test','joe@focus.test');
+    insert into contact_business_link_dispositions values(25,'awaiting_review')`);
+  await saveDirectory(pool);
+  const updated=await scores();
+  const row=(k:string,id:number)=>updated.find(x=>x.kind===k&&x.source_id===id);
+  assert.equal(row('business',20).industry,'Real estate');
+  assert.equal(row('business',21).industry,'Auto repair');
+  assert.equal(row('business',23).industry,'Unknown');
+  assert.equal(row('contact',21).company_id,20);
+  assert.equal(row('contact',22).company_id,21);
+  for(const id of [23,24,25])assert.equal(row('contact',id).company_id,null);
+  assert.equal(row('contact',24).decision,'review');
+  assert.equal(row('contact',25).pick,false);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

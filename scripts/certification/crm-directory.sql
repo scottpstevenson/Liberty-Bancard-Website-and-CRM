@@ -22,3 +22,8 @@ alter table businesses add vertical text, add industry_primary text, add free_en
 update contacts set vertical='Auto Repair',monthly_volume='$100,000',phone_type='direct',phone='3051234567',management_type='independent',email_status='valid',email_validation_updated_at=now() where id=1;
 update businesses set free_enrichment_completed_at=now(), free_enrichment_evidence='{"contactPageEmailCount":1}' where id=1;
 alter table contacts add last_contact_channel text, add call_attempts integer;
+alter table businesses add effective_vertical_status text,add effective_vertical_id text,add industry_secondary text,add sub_vertical text;
+alter table contacts add effective_vertical_status text,add effective_vertical_id text;
+create table sunbiz_entities(id integer primary key,entity_name text,principal_city text,principal_state text,principal_address text,vertical text);
+create table sunbiz_bootstrap_claims(business_id int,sunbiz_entity_id int,status text);
+create table contact_business_link_dispositions(contact_id int,outcome text);

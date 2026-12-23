@@ -12,7 +12,7 @@ type Group=Record<Metric,string>&{industry:string;region:string;saved:string};
 const factors={volume_points:"Monthly volume",role_points:"Decision role",industry_points:"Industry",ownership_points:"Independent",site_points:"Recent site evidence",email_points:"Recent email validation",address_points:"Location",phone_points:"Direct phone"};
 type Merchant=Record<keyof typeof factors,number>&{
   source_id:number;kind:string;company_id:number|null;best_contact:number|null;company:string;host:string;
-  region:string;industry:string;person:string;title:string;phone:string;main_phone:string;decision:string;reason:string;
+  region:string;industry:string;industry_source:string;person:string;title:string;phone:string;main_phone:string;decision:string;reason:string;
   score:number;identity_score:number;queue:string;volume:string;basis:string;email_status:string;
   evidence_at:string;email_validation_updated_at:string;last_contacted_at:string;last_contact_channel:string;call_attempts:number;suggested_id:number|null;
 };
@@ -56,6 +56,7 @@ function Entry({x}:{x:Merchant}){
         <strong>{x.kind} #{x.source_id} · {x.decision} {x.company_id&&"#"+x.company_id}</strong>
         {x.suggested_id&&<p>Possible business #{x.suggested_id}</p>}
         <p>{x.host||"No website"} · {x.phone||x.main_phone||"No phone"}</p>
+        <p>Industry evidence · {x.industry_source}</p>
         <p>Monthly volume · {x.volume||"Unknown"} {x.volume&&"("+x.basis+")"}</p>
         <p>Payment needs to check · {payments(x.industry)}</p>
         <p>Email status · {x.email_status||"Unknown"} · Checked {date(x.email_validation_updated_at)}</p>
