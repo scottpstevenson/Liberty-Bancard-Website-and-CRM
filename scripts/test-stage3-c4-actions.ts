@@ -579,7 +579,7 @@ try {
     const present=new Set(read.submissions.map((row:any)=>row.dealId));
     assert.equal(boarded.filter(row=>present.has(row.id)).length,role==="other"?0:2050);
     assert.equal(present.has(exceptional[0].id),role!=="agent");
-    assert.equal(present.has(exceptional[1].id),true,"Existing A unassigned visibility retained");
+    assert.equal(present.has(exceptional[1].id),role==="admin"||role==="manager","Unassigned submissions are staff-only");
     for(const excluded of exceptional.slice(2))assert.equal(present.has(excluded.id),false);
     assert.equal(read.counts.submitted,read.submissions.length);
     assert.equal(read.total,read.submissions.length);
@@ -900,12 +900,12 @@ try {
   await check("merchant","GET","/api/churn-scores",undefined,403,"Merchant cannot mount employee score observations");
   await check("partner","GET","/api/churn-scores/summary",undefined,403,"Partner cannot read employee summary");
   const agentHealth=await check(ticketRole,"GET","/api/churn-scores",undefined,200,"A contact authority scopes production/nonarchived score rows");
-  assert.deepEqual(agentHealth.map((r:any)=>r.id),[healthObservations[0].id,healthObservations[2].id]);
+  assert.deepEqual(agentHealth.map((r:any)=>r.id),[healthObservations[0].id]);
   assert.ok(agentHealth.every((r:any)=>r.contact?.id===r.contactId));
   const adminHealth=await check("admin","GET","/api/churn-scores",undefined,200,"Privileged health read still excludes archived/test observations");
   assert.deepEqual(adminHealth.map((r:any)=>r.id),healthObservations.slice(0,3).map(r=>r.id));
-  assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores/summary",undefined,200,"Agent summary shares the existing A population boundary"),
-    [{tier:"High",count:2}]);
+  assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores/summary",undefined,200,"Agent summary only includes assigned contacts"),
+    [{tier:"High",count:1}]);
   assert.deepEqual(await check("admin","GET","/api/churn-scores/summary",undefined,200,"Admin summary counts the actual authorized stored score records"),
     [{tier:"High",count:3}]);
   assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores?riskTier=Low",undefined,200,"Server-owned stored-tier selection has truthful empty results"),[]);

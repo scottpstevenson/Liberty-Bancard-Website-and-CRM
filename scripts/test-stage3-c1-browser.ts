@@ -97,17 +97,17 @@ try {
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=select-people-page-size]').value"),"50");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-testid^=contacts-table-row-]').length"),50);
     receipt(role,"people-default",{pageSize:50,syntheticVolume:61,realRows:true,oneH1:true,usefulListMs});
-     assert.equal(await browser.evaluate("document.querySelector('[data-testid=preset-people-mine]').disabled"),role!=="agent");
-     if(role!=="agent"){
-       const before=browser.requests.length;
-       await browser.navigate("/dashboard/contacts?assignedToMe=true");
-       await browser.waitFor(/Assigned-to-me filtering is unavailable for this role/);
-       await browser.waitFor(/C1 Synthetic/);
-       assert.ok(!browser.requests.slice(before).some(r=>/\/api\/contacts(?:\/facets)?\?.*assignedToMe=true/.test(r.url)),
-         "unsupported assignment filter never reaches either reader");
-       receipt(role,"unsupported-mine-preset",{disabled:true,directLinkSafe:true,noUnsupportedReaderFilter:true});
-       await browser.navigate("/dashboard/contacts");await browser.waitFor(/C1 Synthetic/);
-     }
+    assert.equal(await browser.evaluate("document.querySelector('[data-testid=preset-people-mine]').disabled"),false);
+    if(role!=="agent"){
+      const before=browser.requests.length;
+      await browser.click('[data-testid=preset-people-mine]');
+      await browser.waitFor(/No matching contacts|No contacts yet/i);
+      assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('assignedToMe')"),"true");
+      assert.ok(browser.requests.slice(before).some(r=>/\/api\/contacts\?.*assignedToMe=true/.test(r.url)));
+      await waitForRows(0);
+      receipt(role,"scoped-mine-preset",{enabled:true,otherOwnersVisible:false});
+      await browser.navigate("/dashboard/contacts");await browser.waitFor(/C1 Synthetic/);
+    }
     await browser.click('[data-testid="checkbox-select-all"]');
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=checkbox-select-all]').getAttribute('aria-checked')"),"true");
     await browser.click('[data-testid="button-contacts-next"]');
