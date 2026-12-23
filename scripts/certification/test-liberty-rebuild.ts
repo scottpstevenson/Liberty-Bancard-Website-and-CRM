@@ -178,12 +178,15 @@ try{
   assert.deepEqual((await changeTrash("manager")).body,deletedRequest.body);
   assert.equal((await read("manager",removeUrl)).body.rows[0].id,request.id);
   assert.equal((await read("manager","/api/intake-center/records/forms/"+request.id)).status,409);
+  const listByReceipt="/api/lead-ops/inbound-requests?ref="+request.id.slice(0,8);
+  assert.equal((await read("manager",listByReceipt)).body.length,0);
   const tests="/api/intake-center/triage/forms?view=tests";
   assert.ok(!(await read("manager",tests)).body.some((r:any)=>r.id===request.id));
   assert.equal((await changeTrash("manager",{...removal,operation:"restore",commandId:randomUUID()})).status,409);
   assert.equal((await changeTrash("manager",{...removal,operation:"restore",version:2,commandId:randomUUID()})).status,200);
   assert.ok((await read("manager",tests)).body.some((r:any)=>r.id===request.id));
   assert.equal((await read("manager",taskUrl+"/evidence")).body.request.requestReceipt,request.id);
+  assert.equal((await read("manager",listByReceipt)).body[0].id,request.id);
   console.log("PASS closed request Trash, owner denial, replay, stale restore, preserved submission and task");
   const queueUrl="/api/intake-center/department?kind=forms&team=";
   assert.equal((await read("manager",queueUrl+"sales")).body.rows.some((row:any)=>row.id===request.id),false);

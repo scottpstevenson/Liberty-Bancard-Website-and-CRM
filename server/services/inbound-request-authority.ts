@@ -28,7 +28,7 @@ import {
   contactSourceEvents,
   type InboundRequest,
 } from "@shared/schema";
-import { inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
+import { outsideRequestTrash, inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
 import { resolveWorkAssignee, workPrincipalFields, WorkCommandError } from "./work-item-command";
 import { auditChange } from "./audit-change";
 import { getRecordedDefaultOwnerId } from "./inbound-default-owner";
@@ -1399,7 +1399,7 @@ export async function listInboundRequests(input: {
 }) {
   const limit = Math.min(Math.max(input.limit || 50, 1), 200);
   const offset = Math.max(input.offset || 0, 0);
-  const filters = [sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
+  const filters = [outsideRequestTrash(sql`${inboundRequests.id}`), sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
   const staffTest = inboundStaffTestEvidence(sql`${inboundRequests.id}`, sql`${inboundRequests.contactId}`, sql`${inboundRequests.attributionRefs}`);
   if (input.sourceClass) filters.push(eq(inboundRequests.sourceClass, input.sourceClass));
   if (input.lifecycleState) filters.push(eq(inboundRequests.lifecycleState, input.lifecycleState));

@@ -17,7 +17,7 @@ export function RequestTrashAction({id,label,version,restore=false,onDone}:Omit<
    setCommand("");
    toast({title:restore?"Restored to closed requests":"Request moved to Trash"});
    onDone?.();
-   await queryClient.invalidateQueries({predicate:q=>/^\/api\/(intake-center|records\/(request-trash|intake))/.test(String(q.queryKey[0]))});
+   await queryClient.invalidateQueries({predicate:q=>/^\/api\/(home|lead-ops\/inbound-requests|intake-center|records\/(request-trash|intake))/.test(String(q.queryKey[0]))});
   }catch(e){setError(e instanceof Error?e.message:"Refresh and try again.")}
   finally{setBusy(false)}
  }
