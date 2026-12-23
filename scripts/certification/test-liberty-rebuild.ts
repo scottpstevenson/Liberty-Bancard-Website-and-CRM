@@ -469,11 +469,14 @@ try{
         assert.ok(await b.evaluate('new URLSearchParams(location.search).get("taskState")==="open"'));
         console.log("PASS phone dock, contact tools and assigned open work");
         const problems:string[]=[];
-        for(const [width,height,mode] of [[375,812,"light"],[812,375,"light"],[768,1024,"dark"],[430,932,"dark"]] as const){
+        const fullScreens=process.argv.includes("--all-screens");
+        const sizes=[[375,812,"light"],[812,375,"light"],[768,1024,"dark"],[430,932,"dark"]] as const;
+        const wide=[[390,844,"light"],[1366,768,"light"],[1440,900,"dark"],[1920,1080,"light"]] as const;
+        for(const [width,height,mode] of (fullScreens ? [...sizes,...wide] : sizes)){
           await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
           await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode},{name:"prefers-reduced-motion",value:"reduce"}]});
           for(const area of nav){
-            if(width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;
+            if(!fullScreens && width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;
             await b.navigate(area.items[0].href);
             for(let i=0;i<50;i++){
               const ready=await b.evaluate(content+".length>40");

@@ -1,3 +1,4 @@
+import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { Ellipsis } from "lucide-react";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
@@ -461,19 +462,19 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     smsPages?.at(-1)?.complete && smsPages.every(page=>page.sourceStatus.every(source=>source.status==="ok"))
     ? smsPages.reduce((count,page)=>count+page.items.length,0) : null;
 
-  const { data: pendingAppsData } = useQuery<{ count: number }>({
+  const { data: pendingAppsData, isError: pendingAppsDataFailed } = useQuery<{ count: number }>({
     queryKey: ["/api/merchant-applications/pending-count"],
     refetchInterval: 60000,
     enabled: ["admin", "manager"].includes(role),
   });
-  const pendingApplicationsCount = pendingAppsData?.count || 0;
+  const pendingApplicationsCount = confirmedCount(pendingAppsData?.count, pendingAppsDataFailed);
 
-  const { data: notifCountData } = useQuery<{ unread: number }>({
+  const { data: notifCountData, isError: notifCountDataFailed } = useQuery<{ unread: number }>({
     queryKey: ["/api/notifications/count"],
     refetchInterval: 30000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const notificationsUnreadCount = notifCountData?.unread || 0;
+  const notificationsUnreadCount = confirmedCount(notifCountData?.unread, notifCountDataFailed);
 
   const { data: liveChatSessions = [] } = useQuery<Array<{ id: number; lastMessageAt: string; status: string }>>({
     queryKey: ["/api/live-chat/sessions", "active"],
@@ -497,15 +498,15 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     refetchInterval: 60000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const overdueTaskCount = overdueTasksData?.count || 0;
+  const overdueTaskCount = confirmedCount(overdueTasksData?.count, overdueError);
 
   // #1493 — Ready-for-Outreach queue badge
-  const { data: outreachQueueData } = useQuery<{ count: number }>({
+  const { data: outreachQueueData, isError: outreachQueueDataFailed } = useQuery<{ count: number }>({
     queryKey: ["/api/outreach-queue/count"],
     refetchInterval: 120000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const outreachQueueCount = outreachQueueData?.count || 0;
+  const outreachQueueCount = confirmedCount(outreachQueueData?.count, outreachQueueDataFailed);
 
   // Remember which area opened a record (contact, company) so its Back control returns there. This runs while rendering, not in
   // an effect, because the record page reads the origin in its own first render and children render after this component.
@@ -516,12 +517,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
   // #487 — Update page title with unread count (after counts are declared)
   useEffect(() => {
-    const total = (notificationsUnreadCount || 0) + (smsUnreadCount || 0);
-    document.title = total > 0 ? `(${total}) Liberty Bancard` : "Liberty Bancard";
+    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount);
   }, [notificationsUnreadCount, smsUnreadCount]);
 
-  const badges: Record<string, number> = {
-    smsUnread: smsUnreadCount ?? 0,
+  const badges: Record<string, number | null> = {
+    smsUnread: smsUnreadCount,
     notificationsUnread: notificationsUnreadCount,
     liveChatUnread: liveChatUnreadCount,
     pendingApplications: pendingApplicationsCount,
@@ -594,7 +594,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               const Icon = item.icon;
               const isActive = location === item.href ||
                 (item.href !== "/dashboard" && location.startsWith(item.href + "?"));
-              const badgeCount = item.badgeKey ? (badges[item.badgeKey] || 0) : 0;
+              const badgeCount = item.badgeKey ? badges[item.badgeKey] : null;
               return (
                 <SidebarMenuItem key={item.href + item.label}>
                   <SidebarMenuButton
@@ -605,7 +605,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <Link href={item.href}>
                       <Icon className="w-4 h-4" />
                       <span className="flex-1">{item.label}</span>
-                      {badgeCount > 0 && (
+                      {badgeCount != null && badgeCount > 0 && (
                         <span
                           className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
                           data-testid={`badge-sidebar-${item.badgeKey}`}
@@ -768,7 +768,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </SidebarHeader>
 
           <SidebarContent>
-            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueError?null:overdueTasksData?.count??null}/> : (
+            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount}/> : (
               <>
                 {renderGroup("MERCHANT OPS", merchantOpsItems)}
                 {renderResourcesGroup()}
@@ -877,11 +877,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <Link
                   href="/dashboard/notifications"
                   className="relative inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring hover:bg-accent hover:text-accent-foreground h-9 w-9"
-                  aria-label={`Notifications (${notificationsUnreadCount} unread)`}
+                  aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, unread count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} unread)`}
                   data-testid="button-topbar-notifications"
                 >
                   <Bell className="w-4 h-4" />
-                  {notificationsUnreadCount > 0 && (
+                  {notificationsUnreadCount !== null && notificationsUnreadCount > 0 && (
                     <span
                       className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
                       data-testid="badge-topbar-notifications"
