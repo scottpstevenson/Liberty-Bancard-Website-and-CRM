@@ -2293,7 +2293,7 @@ export default function MerchantPortal() {
 
       {profileError&&<p role="alert">Merchant account unavailable. <Button onClick={()=>retryProfile()}>Retry account</Button></p>}
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
-      {user?.role==="merchant"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
+      {user?.role==="merchant"&&activeTab==="guide"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
       <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
         {TABS.map((tab) => {

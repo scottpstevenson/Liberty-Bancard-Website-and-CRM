@@ -8,6 +8,7 @@
     "npm": "10.9.4"
   },
   "packageManager": "npm@10.9.4",
+  "workspaces": ["server/mcp"],
   "scripts": {
     "dev": "NODE_ENV=development tsx server/index.ts",
     "build": "tsx script/build.ts",

@@ -9,11 +9,11 @@ The worker merged integration/QA at `9d7bed3` before implementing this follow-up
 From the repository root:
 
 ```sh
-npm ci --prefix server/mcp --ignore-scripts
+npm ci --ignore-scripts
 npm --prefix server/mcp test
 ```
 
-Install only into this package's real `node_modules` directory. The root `node_modules` is a shared symlink and must not be repurposed. The isolated test runner uses the existing root `tsx`, PostgreSQL and Redis test helpers; those application dependencies are not reinstalled here.
+The root workspace lock includes this package. Use an isolated checkout for installation if dependencies are shared with other worktrees. The isolated test runner uses the existing root `tsx`, PostgreSQL and Redis test helpers; those application dependencies are not reinstalled here.
 
 The route remains absent unless `LIBERTY_MCP_READ_ENABLED=true` and `APP_URL` are explicitly configured. Its SDK import is lazy; an opted-in request with missing package dependencies gets a redacted 503. Local writes additionally require the existing `LIBERTY_MCP_LOCAL_WRITE_ENABLED=true`. Neither flag is enabled by this implementation outside disposable tests.
 

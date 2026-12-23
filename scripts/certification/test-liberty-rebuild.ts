@@ -247,13 +247,21 @@ try{
   const company=await one("insert into companies(legal_name,record_class) values($1,'production') returning id",[h.prefix+" Workspace"]);
   await one("insert into contact_companies(contact_id,company_id) values($1,$2)",[contact.id,company.id]);
   const findCompany=async(role:string)=>(await read(role,"/api/search?q="+encodeURIComponent(h.prefix))).body.results.some((item:any)=>item.type==="company"&&item.id===company.id);
+  const sessions=new Map<string,string>();
+  let rpcId=0;
   const mcp=(role:string,method:string,params:unknown,origin=new URL(process.env.APP_URL!).origin)=>h.request(role,"POST","/api/liberty/mcp",
-    {jsonrpc:"2.0",id:1,method,params},true,{Origin:origin,"MCP-Protocol-Version":"2025-06-18",Accept:"application/json, text/event-stream"});
-  assert.equal((await mcp("admin","initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}})).body.result.protocolVersion,"2025-06-18");
-  assert.equal((await mcp("admin","tools/list",{})).body.result.tools.length,2);
+    {jsonrpc:"2.0",id:++rpcId,method,params},true,{Origin:origin,"MCP-Protocol-Version":"2025-06-18",Accept:"application/json, text/event-stream",...(sessions.has(role)?{"mcp-session-id":sessions.get(role)!}:{})});
+  assert.equal((await mcp("admin","tools/list",{})).status,400);
+  for(const role of ["admin","agent"]){
+    const opened=await mcp(role,"initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
+    assert.equal(opened.body.result?.protocolVersion,"2025-06-18",JSON.stringify(opened.body));
+    const sessionId=opened.headers.get("mcp-session-id");assert.ok(sessionId);sessions.set(role,sessionId);
+  }
+  assert.deepEqual((await mcp("admin","tools/list",{})).body.result.tools.map((t:any)=>t.name).sort(),["companies_search","company_context","company_members"]);
   assert.equal((await mcp("admin","tools/list",{},"https://foreign.invalid")).status,403);
   assert.equal((await mcp("merchant","tools/list",{})).status,403);
-  assert.equal((await mcp("admin","tools/call",{name:"delete",arguments:{}})).body.error.code,-32602);
+  const deniedDelete=await mcp("admin","tools/call",{name:"delete",arguments:{}});
+  assert.ok(deniedDelete.body.error?.code===-32602||deniedDelete.body.result?.isError===true,JSON.stringify(deniedDelete.body));
   const members=async()=> (await mcp("agent","tools/call",{name:"company_members",arguments:{companyId:company.id}})).body.result;
   assert.equal((await members()).isError,true);
   assert.ok(await findCompany("admin"));
@@ -426,6 +434,7 @@ try{
   assert.equal(includesLetter(await read("agent",inboxPath)),false);
   console.log("PASS inbox visibility for staff, rep owner, second rep and revocation");
   if(process.argv.includes("--browser")){
+    await one("update users set first_name='Jordan',last_name='Parker' where id=$1",[h.userId("merchant")]);
     await one("update companies set legal_name='Harbor View Studio',website='harbor.example.test' where id=$1",[company.id]);
     await one("update contacts set first_name='Lee',last_name='Morgan',email='lee@harbor.example.test' where id=$1",[contact.id]);
     const content = 'Array.from(document.querySelector("main")?.children??[]).filter(e=>!e.classList.contains("liberty-alerts")).map(e=>e.innerText).join(" ").trim()';
@@ -444,7 +453,6 @@ try{
         await b.screenshot("merchant-home");
         await b.click('[data-testid="tab-support"]');
         await b.waitFor(/Receipt printer/);
-        await b.waitFor(/Your next milestone/i);
       }else{
         await b.waitFor(/Find a tool|No matching companies|[0-9]+ (?:matching )?companies/);
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
@@ -597,9 +605,17 @@ try{
       if(role==="merchant"||role==="partner"){
         await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
         await new Promise(resolve=>setTimeout(resolve,500));
-        await b.waitFor(role==="merchant"?/Your next milestone/i:/Welcome back, Jordan Parker|Sample Partners/);
+        await b.waitFor(role==="merchant"?/Receipt printer/:/Welcome back, Jordan Parker|Sample Partners/);
         assert.ok(!await b.evaluate('document.body.innerText.includes("This view is not in the mobile app")'));
         await b.screenshot(role+"-phone");
+        if(role==="merchant"){
+          await b.call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+          const point=await b.evaluate(`(()=>{const el=document.querySelector('[data-testid^="support-conversation-"]');el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+          await b.call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+          await b.call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+          await b.waitFor(/Paper feed/);
+          await b.screenshot("merchant-support-thread");
+        }
         assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),role+" portal horizontal overflow");
       }
       if(role==="admin"){
