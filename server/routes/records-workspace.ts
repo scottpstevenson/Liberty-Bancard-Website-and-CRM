@@ -16,7 +16,7 @@ import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {serverError} from '../utils/server-error';
 import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
 import {readCompanyDirectory,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
-import {readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
+import {readWorkspaceTeamGrants,shareWorkspaceTeamView,readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
 import {deletedRequests,changeRequestTrash,requestTrashCommand} from '../services/intake-trash';
 import {readIntakeAccountability,saveIntakeAccountability} from '../services/records-intake-accountability';
 import {searchRecordsStaff,readOwnershipQueue,requestOwnershipReview,readOwnershipReviews,decideOwnershipReview} from '../services/records-ownership-review';
@@ -81,6 +81,8 @@ export function registerRecordsWorkspaceRoutes(app:Express){
   return readWorkspaceViews(actor(r),b.entityType,b.archived==='true');
  }));
  app.post('/api/records/views/:id/duplicate',isDashboardUser,wrap(r=>{const b=z.object({name:z.string().trim().min(1).max(90),commandId:z.string().uuid()}).strict().parse(r.body);return duplicateWorkspaceView(actor(r),id(r.params.id),b.name,b.commandId);}));
+ app.get('/api/records/views/:id/team-grants',isDashboardUser,wrap(r=>readWorkspaceTeamGrants(actor(r),id(r.params.id))));
+ app.post('/api/records/views/:id/share-team',isDashboardUser,wrap(r=>{const b=z.object({team:z.string().trim().min(1).max(180),revoke:z.boolean(),commandId:z.string().uuid()}).strict().parse(r.body);return shareWorkspaceTeamView(actor(r),id(r.params.id),b.team,b.revoke,b.commandId)}));
  app.get('/api/records/views/:id/grants',isDashboardUser,wrap(r=>readWorkspaceViewGrants(actor(r),id(r.params.id))));
  app.patch('/api/records/views/:id',isDashboardUser,wrap(r=>editWorkspaceView(actor(r),id(r.params.id),savedViewEdit.parse(r.body))));
  app.post('/api/records/views/:id/share',isDashboardUser,wrap(r=>{

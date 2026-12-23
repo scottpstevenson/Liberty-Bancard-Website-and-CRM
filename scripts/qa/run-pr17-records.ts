@@ -8,7 +8,7 @@ import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-reh
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 const serve=false;
 const testCase=process.argv.find(a=>a.startsWith('--case='))?.slice(7)??'contacts';
-const testScript=({contacts:'scripts/qa/test-pr17-contact-edits.ts',wizard:'scripts/qa/test-pr17-wizard-archive.ts',orgs:'scripts/qa/test-pr17-partner-archive.ts',agents:'scripts/qa/test-pr17-agent-deactivate.ts',steward:'scripts/qa/test-pr17-company-steward.ts',names:'scripts/qa/test-pr17-record-names.ts',classification:'scripts/qa/test-pr17-classification-review.ts',sources:'scripts/qa/test-pr17-task-sources.ts',response:'scripts/qa/test-pr17-response-queue.ts',people:'scripts/qa/test-pr17-people-facts.ts'} as Record<string,string>)[testCase];
+const testScript=({contacts:'scripts/qa/test-pr17-contact-edits.ts',wizard:'scripts/qa/test-pr17-wizard-archive.ts',orgs:'scripts/qa/test-pr17-partner-archive.ts',agents:'scripts/qa/test-pr17-agent-deactivate.ts',steward:'scripts/qa/test-pr17-company-steward.ts',names:'scripts/qa/test-pr17-record-names.ts',classification:'scripts/qa/test-pr17-classification-review.ts',sources:'scripts/qa/test-pr17-task-sources.ts',response:'scripts/qa/test-pr17-response-queue.ts',people:'scripts/qa/test-pr17-people-facts.ts',teams:'scripts/qa/test-pr17-team-views.ts'} as Record<string,string>)[testCase];
 if(!testScript)throw Error('Unknown records test case');
 const directory=await mkdtemp('/tmp/crm-records-browser-');
 const cluster=await launchLocalPostgres16();let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;
@@ -28,7 +28,7 @@ try{
  Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
  await run('scripts/migrate.ts',env);
  const local=new pg.Client({connectionString:url});await local.connect();
- try{for(const migration of ['migrations/0442_master_record_retention.sql','migrations/0443_master_record_trash.sql','migrations/0447_contact_edit_version.sql','migrations/0448_partner_org_archive.sql','migrations/0449_company_steward.sql'])await local.query(await readFile(migration,'utf8'))}finally{await local.end()}
+ try{for(const migration of ['migrations/0442_master_record_retention.sql','migrations/0443_master_record_trash.sql','migrations/0447_contact_edit_version.sql','migrations/0448_partner_org_archive.sql','migrations/0449_company_steward.sql','migrations/0451_saved_view_team_grants.sql'])await local.query(await readFile(migration,'utf8'))}finally{await local.end()}
  Object.assign(env,{RECORDS_BROWSER_FIXTURE_DIRECTORY:directory,RECORDS_BROWSER_FIXTURE_MODE:serve?'serve':'smoke'});
  console.log('Private records browser fixture output: '+directory);
  child=spawn(process.execPath,['--import','tsx',testScript],{env,stdio:['ignore','pipe','pipe']});

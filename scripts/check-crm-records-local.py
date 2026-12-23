@@ -33,12 +33,13 @@ try:
     patches = sorted(path for path in (root / "migrations").glob("04[12][0-9]_*.sql") if 412 <= int(path.name[:4]) <= 419)
     patches.append(root / "migrations/0442_master_record_retention.sql")
     patches.append(root / "migrations/0443_master_record_trash.sql")
+    patches += [root / "migrations/0447_contact_edit_version.sql",root / "migrations/0448_partner_org_archive.sql",root / "migrations/0449_company_steward.sql",root / "migrations/0451_saved_view_team_grants.sql"]
     if "--qa-followup" in sys.argv[1:]:
         patches += [root / "migrations/0420_communications_recovery.sql",root / "migrations/0422_communication_upkeep.sql"]
     # Only the dispatcher column from 0163 is needed; its chargeback/residual changes are outside this fixture.
     retry_column=base / "dispatcher-column.sql"
     retry_column.write_text((root / "migrations/0163_revenue_command_dispatch_recovery.sql").read_text().split("ALTER TABLE chargeback_submission_commands")[0])
-    extras=[]
+    extras=[root / "migrations/0433_operations_admin.sql"]
     if "--completion" in sys.argv[1:]:
         # Exact migration-owned read dependencies, without historical backfill.
         vertical_guard=base / "vertical-read-dependencies.sql"
