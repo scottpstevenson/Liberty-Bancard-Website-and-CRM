@@ -415,10 +415,10 @@ try{
   const health=await read("admin","/api/communications/health");
   assert.equal(health.status,200,JSON.stringify(health.body));assert.equal(health.body.providerEffects,0);
   assert.equal((await read("manager","/api/communications/health")).status,403);
-  const batch=randomUUID();
-  await one("insert into crm_finance_batches(id,source,period,currency,created_by) values($1,'Review fixture','2026-11','USD',$2)",[batch,h.userId("admin")]);
-  const previousLine=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents) values($1,'original',1,'TEST-UNMATCHED',100) returning id",[batch]);
-  const line=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents,replaces_id) values($1,'corrected',2,'TEST-UNMATCHED',205,$2) returning id",[batch,previousLine.id]);
+  const financeBatch=randomUUID();
+  await one("insert into crm_finance_batches(id,source,period,currency,created_by) values($1,'Review fixture','2026-11','USD',$2)",[financeBatch,h.userId("admin")]);
+  const previousLine=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents) values($1,'original',1,'TEST-UNMATCHED',100) returning id",[financeBatch]);
+  const line=await one("insert into crm_finance_lines(batch_id,source_key,revision,mid,amount_cents,replaces_id) values($1,'corrected',2,'TEST-UNMATCHED',205,$2) returning id",[financeBatch,previousLine.id]);
   const exceptions="/api/finance-review/exceptions";
   assert.equal((await read("agent",exceptions)).status,403);
   for(const role of ["admin","manager"]){
