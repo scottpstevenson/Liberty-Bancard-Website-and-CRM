@@ -87,9 +87,9 @@ export const PAYMENT_PROCESSING_PAGE: OverviewPage = {
     "Explore payment processing for in-person, online and mobile sales, plus equipment and integrations, and start with how your business takes payments.",
   keywords: "payment processing, merchant services, credit card processing, terminal equipment, payment integrations",
   breadcrumbLabel: "Payment processing",
-  h1: "Payment processing for the way you do business.",
+  h1: "Where could you save on card processing?",
   intro:
-    "Start with how your customers pay and the systems you use today. Liberty Bancard reviews your processing, equipment and integrations with you so you know what to confirm before changing anything.",
+    "See what goes to card networks, what your processor adds and which monthly fees you could reduce. Compare a Liberty quote with what you pay today.",
   sections: [
     {
       id: "ways-to-accept",
