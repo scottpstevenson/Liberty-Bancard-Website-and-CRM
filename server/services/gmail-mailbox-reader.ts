@@ -1,6 +1,6 @@
 import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 /**
- * Gmail mailbox reader for the website warm lane. Read-only, default CLOSED, single-leased, no historical backfill.
+ * Gmail mailbox reader for the website warm lane. Read-only, default CLOSED, single-leased. Historical recovery uses the separately authorized metadata resync.
  *
  * What it proves: that replies, bounces and automatic replies to the connected mailbox are being observed (the reply
  * path proof the lane requires before any send), and it applies stop/bounce evidence to active warm admissions.
@@ -111,7 +111,7 @@ export async function readMailboxReaderStatus(): Promise<{ account: string | nul
 
 type MessageMeta = { providerMessageId: string; threadId: string | null; labelIds: string[]; receivedAt: Date | null; headers: MailboxMessageHeaders };
 
-function headersFrom(raw: Array<{ name?: string | null; value?: string | null }> | undefined, labelIds: string[]): MailboxMessageHeaders {
+export function headersFrom(raw: Array<{ name?: string | null; value?: string | null }> | undefined, labelIds: string[]): MailboxMessageHeaders {
   const get = (name: string) => raw?.find((h) => (h.name ?? "").toLowerCase() === name.toLowerCase())?.value ?? null;
   return {
     from: get("From"), subject: get("Subject"), messageId: get("Message-ID"), inReplyTo: get("In-Reply-To"), references: get("References"),
@@ -233,6 +233,24 @@ export async function applyMailboxMessage(account: string, meta: MessageMeta, no
 
 // ── Poll ─────────────────────────────────────────────────────────────────────
 
+/** Shared native receipt application for incremental history and metadata recovery. */
+export async function applyReaderMetadata(account:string,msg:{data:any},id:string,now:Date){
+ const labelIds=msg.data.labelIds??[];
+ const meta:MessageMeta={providerMessageId:id,threadId:msg.data.threadId??null,labelIds,
+  receivedAt:msg.data.internalDate?new Date(Number(msg.data.internalDate)):null,
+  headers:headersFrom(msg.data.payload?.headers,labelIds)};
+const {ingestPhase7MailboxReceipt}=await import('./phase7-feedback');
+await ingestPhase7MailboxReceipt(account,meta);
+const { recordSfpSalesReply } = await import("./sfp-sales-reply");
+const salesResult = await recordSfpSalesReply(account, {
+  ...meta,
+  recipientHeaders: (msg.data.payload?.headers ?? [])
+    .filter((header) => /^(to|delivered-to)$/i.test(header.name ?? ""))
+    .map((header) => header.value ?? null),
+}, now);
+return salesResult === "ignored" ? await applyMailboxMessage(account, meta, now) : salesResult;
+}
+
 export async function pollMailboxOnce(overrides: Partial<ReaderDeps> = {}): Promise<ReaderTally> {
   const deps = { ...defaultDeps(), ...overrides };
   const { account } = await readGmailSenderEvidence();
@@ -295,23 +313,7 @@ export async function pollMailboxOnce(overrides: Partial<ReaderDeps> = {}): Prom
       out.messages += added.size;
       for (const [id] of added) {
         const msg = await gmail.users.messages.get({ userId: "me", id, format: "metadata", metadataHeaders: METADATA_HEADERS });
-        const labelIds = (msg.data.labelIds ?? added.get(id) ?? []) as string[];
-        const meta: MessageMeta = {
-          providerMessageId: id, threadId: msg.data.threadId ?? null, labelIds,
-          receivedAt: msg.data.internalDate ? new Date(Number(msg.data.internalDate)) : null,
-          headers: headersFrom(msg.data.payload?.headers, labelIds),
-        };
-        // The authenticated reader supplies account ownership and exact message headers. No address-only experiment attribution.
-        const {ingestPhase7MailboxReceipt}=await import('./phase7-feedback');
-        await ingestPhase7MailboxReceipt(account,meta);
-        const { recordSfpSalesReply } = await import("./sfp-sales-reply");
-        const salesResult = await recordSfpSalesReply(account, {
-          ...meta,
-          recipientHeaders: (msg.data.payload?.headers ?? [])
-            .filter((header) => /^(to|delivered-to)$/i.test(header.name ?? ""))
-            .map((header) => header.value ?? null),
-        }, deps.now());
-        const result = salesResult === "ignored" ? await applyMailboxMessage(account, meta, deps.now()) : salesResult;
+        const result = await applyReaderMetadata(account,msg,id,deps.now());
         if (result === "applied") out.applied++;
         else if (result === "unapplied") out.unapplied++;
         else if (result === "duplicate") out.duplicates++;

@@ -1,3 +1,4 @@
+import {recoverGmailMetadata} from '../services/communications/gmail-metadata-recovery';
 import type { Express,Response } from 'express';
 import { z } from 'zod';
 import { isDashboardUser,requireRole } from '../replit_integrations/auth';
@@ -16,13 +17,26 @@ function fail(res:Response,error:unknown){
   return res.status(503).json({code:'COMMUNICATION_WORKSPACE_UNAVAILABLE',message:'Communications workspace unavailable. Retry without changing scope.'});
 }
 /** Coordinator registers once after the existing dashboard session/CSRF fences.
- * All mutations here are local. No route opens a reader or invokes dispatch. */
+ * Native metadata recovery reads only; other mutations are local. No route invokes dispatch. */
 export function registerCommunicationsWorkspace(app:Express){
   const store=new CommunicationRecoveryStore(pool);
   const admin=[isDashboardUser,requireRole('admin')];
   app.get('/api/communications/health',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{return res.json({accounts:await store.health(bindWorkActor(req.user)),asOf:new Date().toISOString(),scope:'local_recovery',providerEffects:0});}catch(error){return fail(res,error);}
+  });
+  app.get('/api/communications/gmail-recovery',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{const account=z.string().email().max(254).parse(req.query.accountId);
+      // Current mailbox authority is checked before reading even recovery metadata.
+      await store.reviews(bindWorkActor(req.user),'gmail',account);
+      const {rows}=await pool.query(`SELECT s.state AS "readerState",coalesce(r.state,'not_started') AS state,coalesce(r.version,0) AS version,coalesce(r.scanned,0) AS scanned,s.last_error AS "lastError" FROM gmail_mailbox_reader_state s LEFT JOIN crm_gmail_metadata_recovery r USING(account_email) WHERE s.account_email=$1`,[account]);
+      return res.json(rows[0]??{state:'not_started',version:0,scanned:0});
+    }catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/gmail-recovery',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await recoverGmailMetadata(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
   });
   app.get('/api/communications/reviews',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
