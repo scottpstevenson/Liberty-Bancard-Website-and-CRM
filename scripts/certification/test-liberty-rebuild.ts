@@ -419,11 +419,14 @@ try{
   assert.equal((await read("agent",financePath)).status,403);
   const fin=await read("admin",financePath);
   assert.equal(fin.status,200,JSON.stringify(fin.body));
+  await one("update deals set company_id=$1 where id=$2",[company.id,won.id]);
   const capture=(await one("select started_at from crm_movement_coverage")).started_at;
   const movementPath="/api/department-reports/movement?"+new URLSearchParams({from:new Date(capture.getTime()+1).toISOString(),to:new Date().toISOString()});
   for(const role of ["admin","manager","agent"]){
     const report=await read(role,movementPath);
     assert.equal(report.status,200,JSON.stringify(report.body));assert.equal(report.body.reconciles,true);
+    if(role==="agent")assert.deepEqual(report.body.companyLinks,{});
+    else assert.equal(report.body.companyLinks[won.id]?.id,company.id);
   }
   console.log("PASS scoped movement reconciliation, finance permissions and zero-effect health");
   const {publishLocalPeriods,completedPeriod}=await import("../../server/services/department-periods");
@@ -520,7 +523,21 @@ try{
           for (const [name,label] of Object.entries({Sales:"Pending tasks",Marketing:"Outreach blocked",Operations:"Overdue tickets",Finance:"monthly gross profit",Executive:"Estimated volume"})){
             await b.navigate("/dashboard?department="+name);
             await b.waitFor(new RegExp(label,"i"));
+            if(name==="Executive")await b.waitFor(/Review transitions and companies/);
             await b.screenshot("home-"+name);
+            if(name==="Executive"){
+              await b.click("[data-testid=home-movement-link]");
+              await b.waitFor(/Home snapshot/);
+              await b.waitFor(/Harbor View Studio/);
+              assert.ok(await b.evaluate('new URLSearchParams(location.search).has("movementToInstant")'));
+              await b.screenshot("executive-movement");
+              await b.click("[data-testid=movement-company-"+won.id+"]");
+              await b.waitFor(/Related work/);
+              assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
+              await b.click("[data-testid=btn-back-company]");
+              await b.waitFor(/Home snapshot/);
+              console.log("PASS Executive Home to exact movement period, authorized company and back");
+            }
           }
           if (process.argv.includes("--tools")||process.argv.includes("--flows-only")) {
             const failures:string[]=[];

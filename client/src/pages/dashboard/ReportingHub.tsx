@@ -30,7 +30,7 @@ export default function ReportingHub() {
   const [, navigate] = useLocation();
   const goTab = (v: string) => {
     if (!(VALID_TABS as readonly string[]).includes(v) && v!=="conversion-funnel") return;
-    const params = safeParams(search, [...safeContextKeys, "movementFrom","movementFromInstant","movementTo","movementOwner","movementStage","movementPipeline", "financialTab", "revenueView","outreachView","outreachExperiment","growthView",...funnelFilterKeys,...revenueFilterKeys]);
+    const params = safeParams(search, [...safeContextKeys, "movementFrom","movementFromInstant","movementToInstant","movementTo","movementOwner","movementStage","movementPipeline", "financialTab", "revenueView","outreachView","outreachExperiment","growthView",...funnelFilterKeys,...revenueFilterKeys]);
     preserveRevenueFilters(search,params);
     params.set("tab", v);
     if(v==="conversion-funnel"){params.set("tab","growth");params.set("growthView","conversion-funnel");}

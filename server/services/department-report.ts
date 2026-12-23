@@ -21,7 +21,20 @@ async function read(tx:OperationsTx,actor:WorkActor,q:DepartmentReportQuery){
  const asOf=new Date().toISOString();
  return {...rebuildMovementReport(events,q),sourceRecordIds:[...new Set(events.map(e=>e.dealId))].sort((a,b)=>a-b),asOf,coverageStart:new Date(coverage.started_at as string).toISOString(),definition:{version:1,name:"Company opportunity movement",object:"deal",inclusions:"production, currently authorized records",exclusions:"test, archived at the measured instant, unavailable current records",ownerScope:u.role==="agent"?"currently owned":"staff",eventDate:"recorded transition time",source:"crm_deal_movements",...q},sampleSize:new Set(events.map(e=>e.dealId)).size};
 }
-export async function readDepartmentReport(actor:WorkActor,q:DepartmentReportQuery){return db.transaction(tx=>read(tx,actor,q),{isolationLevel:"repeatable read"});}
+export async function readDepartmentReport(actor:WorkActor,q:DepartmentReportQuery){return db.transaction(async tx=>{
+ const report=await read(tx,actor,q);
+ const companyLinks:Record<number,{id:number;name:string}>={};
+ // Only provide direct, current, staff-authorized relationships. Never infer
+ // a company from a contact's name or include these labels in saved snapshots.
+ if(report.definition.ownerScope==="staff"&&report.movements.length){
+  const deals=[...new Set(report.movements.map(m=>m.dealId))];
+  const rows=await tx.execute(sql`SELECT d.id AS deal,c.id,c.legal_name AS name FROM deals d
+    JOIN companies c ON c.id=d.company_id AND c.record_class='production'
+    WHERE d.id IN (SELECT value::integer FROM jsonb_array_elements_text(${JSON.stringify(deals)}::jsonb)) AND d.record_class='production' AND d.archived_at IS NULL`);
+  for(const row of rows.rows)companyLinks[Number(row.deal)]={id:Number(row.id),name:String(row.name)};
+ }
+ return {...report,companyLinks};
+},{isolationLevel:"repeatable read"});}
 export async function readRequestedReport(actor:WorkActor,id:string,existingTx?:OperationsTx){
  const execute=async(tx:OperationsTx)=>{
   const u=await operationsPrincipal(tx,actor);

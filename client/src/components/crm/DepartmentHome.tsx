@@ -1,3 +1,4 @@
+import {ExecutiveMovement} from "./ExecutiveMovement";
 import {HomeAttention} from "./HomeAttention";
 import {useEffect,useState} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
@@ -78,6 +79,7 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
   const work=useCrmQuery<{items:Priority[];totalOpen:number;overdueCount:number;asOf:string;scope:string}>({queryKey:["/api/home/priorities/summary"],refetchInterval:60000});
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
+      {current==="Executive"&&<ExecutiveMovement/>}
       <HomeAttention key={current} department={current}/>
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
