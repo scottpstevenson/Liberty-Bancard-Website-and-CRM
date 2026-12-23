@@ -21,7 +21,7 @@ if(!process.argv.includes("--child")){
  const {SQL}=await import("drizzle-orm");
  const schema=await import("../shared/schema");
  const {db,pool}=await import("../server/db");
- const tables=["inboundRequests","workflows","workflowRuns","followupEffectReceipts","sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
+ const tables=["inboundRequests","workflows","workflowRuns","followupEffectReceipts","sessions","systemSettings","notifications","users","userSessions","authActions","contacts","midDailyStats","deals","tasks","tickets","rfis","rfiCommandReceipts","reviewQueue","referrals","companies","inboxItems","agents","taskAuthorityEvents","ticketAuthorityEvents","ticketComments","auditLogs","contactLifecycleReceipts","documents","sequenceEnrollments","merchantProfiles","merchantApplications","merchantMids","agentMerchants","agentPayouts","merchantResiduals","residualImportRows","partnerOrganizations","partners","partnerApplications","partnerOrgUsers","contactCompanies"] as const;
  const dialect=new PgDialect();
  try{
   // Real production column types/defaults, without unrelated baseline indexes/FKs.
@@ -40,7 +40,8 @@ if(!process.argv.includes("--child")){
    CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
    CREATE TABLE staff_test_records(source_kind text,source_id text);`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
-  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql","0439_report_summary_runs.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql","0439_report_summary_runs.sql","0442_master_record_retention.sql","0444_work_local_trash.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
+  await pool.query("ALTER TABLE deals ADD COLUMN IF NOT EXISTS opportunity_type text");
   if(process.argv.includes("--invitations")||process.argv.includes("--finance-journey")){
    const acceptanceScript=process.argv.includes("--finance-journey")?"scripts/test-crm-finance-journey.ts":"scripts/test-crm-invitation-acceptance.ts";
    const code=await new Promise<number>((resolve,reject)=>{const child=spawn(process.execPath,["node_modules/tsx/dist/cli.mjs",acceptanceScript],{env:process.env,stdio:"inherit"});child.on("error",reject);child.on("exit",code=>resolve(code??1))});
@@ -263,12 +264,12 @@ if(!process.argv.includes("--child")){
      FROM generate_series((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30,(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-1,interval '1 day')day WHERE $2<>'sparse' OR day::date>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30`,[dealId,name]);
    }
    const downPages=await Promise.all([request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=0"),request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=2")]);
-   for(const page of downPages){assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,3);assert.equal(page.body.stageDistribution['New Lead'],3);assert.equal(page.body.snapshotConsistency,'single_statement');}
+   for(const page of downPages){assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,3);assert.equal(page.body.stageDistribution['New Lead'],3);assert.equal(page.body.snapshotConsistency,'count_snapshot_and_current_page');assert.equal(page.body.countSnapshot.maxAgeMs,10000);assert.equal(page.body.countSnapshot.asOf,page.body.asOf);}
    assert.deepEqual(downPages.flatMap(p=>p.body.data.map((d:any)=>d.id)),[signalIds.down3,signalIds.down2,signalIds.down1]);
    const idle=await request("b","GET","/api/deals?pipeline=sales&processingSignal=no_activity&limit=1&offset=1");assert.equal(idle.status,200,JSON.stringify(idle.body));assert.equal(idle.body.total,2);assert.equal(idle.body.data.length,1);assert.equal(idle.body.data[0].processingSummary.totalVolume,0);
    const allDown=await request("admin","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2");assert.equal(allDown.body.total,4);
    assert.equal((await request("b","GET","/api/deals?processingSignal=unrecognized")).status,400);
-   console.log("PASS LB34 actual Pipeline HTTP 507-row boundary, complete declining/idle populations, same-statement totals/stages, two pages, private owners and missing-day exclusion");
+   console.log("PASS LB34 actual Pipeline HTTP 507-row boundary, complete declining/idle populations, revision-bound count-snapshot totals/stages, two pages, private owners and missing-day exclusion");
    const {workflowDefinitionPin}=await import('../server/services/workflow-run-lease');
    const actions=[{type:'create_audit_log',logAction:'fixture_workflow_replay'}];
    const wid=(await pool.query(`INSERT INTO workflows(name,trigger_type,actions,enabled) VALUES('Replay fixture','manual',$1,true) RETURNING id`,[JSON.stringify(actions)])).rows[0].id;
