@@ -8,7 +8,7 @@ import {buildLocalRehearsalEnvironment,launchLocalPostgres16} from '../local-reh
 import {launchSfp2060DisposableRedis} from '../sfp2060-disposable-redis';
 const serve=false;
 const testCase=process.argv.find(a=>a.startsWith('--case='))?.slice(7)??'contacts';
-const testScript=({contacts:'scripts/qa/test-pr17-contact-edits.ts',wizard:'scripts/qa/test-pr17-wizard-archive.ts',orgs:'scripts/qa/test-pr17-partner-archive.ts',agents:'scripts/qa/test-pr17-agent-deactivate.ts',steward:'scripts/qa/test-pr17-company-steward.ts',names:'scripts/qa/test-pr17-record-names.ts'} as Record<string,string>)[testCase];
+const testScript=({contacts:'scripts/qa/test-pr17-contact-edits.ts',wizard:'scripts/qa/test-pr17-wizard-archive.ts',orgs:'scripts/qa/test-pr17-partner-archive.ts',agents:'scripts/qa/test-pr17-agent-deactivate.ts',steward:'scripts/qa/test-pr17-company-steward.ts',names:'scripts/qa/test-pr17-record-names.ts',classification:'scripts/qa/test-pr17-classification-review.ts'} as Record<string,string>)[testCase];
 if(!testScript)throw Error('Unknown records test case');
 const directory=await mkdtemp('/tmp/crm-records-browser-');
 const cluster=await launchLocalPostgres16();let redis:Awaited<ReturnType<typeof launchSfp2060DisposableRedis>>|undefined;

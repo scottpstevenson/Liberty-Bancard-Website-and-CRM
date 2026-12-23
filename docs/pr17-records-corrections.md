@@ -73,3 +73,11 @@ Confirmed two field-edit entry points. The company page retains one Edit details
 Before: rendering the actual Company component found two Edit entries instead of one. After: eight component presentation assertions passed for the one editor and named header facts/actions; twenty-four master Trash UI/role assertions passed unchanged. These are presentation fixtures, not visual built-app screenshots or permission evidence.
 
 Status: implemented; focused checks passed. Final styled browser review remains centralized.
+
+## Records — LB-UX-01 / DOC-04 likely-test review
+
+Confirmed the narrow known-QA signature did not flag names such as Liberty QA Geo. Added a separate bounded read-only suggestion cohort and named review links on the existing classification review panel. Whole-word QA/test/demo/synthetic markers suggest human review only; they neither prove test identity nor change class, archive, suppress or exclude a record.
+
+Before: the real admin review API had no likely-test cohort. After: seven HTTP/PostgreSQL checks passed for a flagged Liberty QA Geo fixture, a nonmatching Attest Commerce fixture, exact unchanged source rows, and private-rep denial.
+
+Status: implemented; focused checks passed. Human classification decisions remain with the existing reviewed authority.
