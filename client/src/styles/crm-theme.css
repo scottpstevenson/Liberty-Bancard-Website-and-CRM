@@ -804,7 +804,7 @@
   .liberty-top [data-testid=shell-breadcrumb] li:not(:last-child):focus-within{position:static;width:auto;height:auto;clip-path:none}
 }
 @media(max-width:639px){
-  [data-testid=tasks-page][data-filter-panel=closed] :is([data-testid^=select-filter-],.work-saved-views,[data-testid=button-ai-generate-tasks]){display:none}
+  [data-testid=tasks-page][data-filter-panel=closed] :is([data-testid^=select-filter-],.work-saved-views,[data-testid=button-ai-generate-tasks],[data-testid=work-ai-capability-reason]){display:none}
   [data-testid=tasks-page]>:not([hidden])~:not([hidden]){margin-top:12px}
   [data-testid=text-tasks-title]>div:first-child{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
   [data-testid=text-tasks-title]>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -944,3 +944,15 @@
 .portal-tab-strip > [role="tab"] { flex-shrink: 0; min-height: 44px; padding-inline: 14px; white-space: nowrap; }
 .crm-user-management > [data-testid="card-user-management"] > div:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .crm-user-management [aria-invalid="true"] { border-color: hsl(var(--destructive)); }
+
+/* Phone and tablet toolbars keep record content above the fold; controls remain keyboard-scrollable. */
+@media(max-width:1023px) {
+ .crm-theme [role="tablist"]:not([aria-orientation="vertical"]) { display: flex; flex-wrap: nowrap; justify-content: flex-start; max-width: 100%; height: auto; gap: 4px; padding: 4px; overflow-x: auto; scroll-padding-inline: 8px; scrollbar-width: thin; }
+ .crm-theme [role="tablist"]:not([aria-orientation="vertical"]) > [role="tab"] { flex: 0 0 auto; white-space: nowrap; padding-inline: 12px; }
+ .crm-theme nav[aria-label="CRM areas"] { position: relative; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+ .crm-theme nav[aria-label="CRM areas"] > * { flex: 0 0 auto; }
+ .crm-theme nav[aria-label="Ticket pages"] { display: grid; grid-template-columns: max-content minmax(0,1fr) max-content; gap: 6px 8px; }
+ .crm-theme nav[aria-label="Ticket pages"] > button:first-child { grid-column: 1; grid-row: 1; }
+ .crm-theme nav[aria-label="Ticket pages"] > button:last-child { grid-column: 3; grid-row: 1; }
+ .crm-theme nav[aria-label="Ticket pages"] > span { grid-column: 1 / -1; grid-row: 2; font-size: 12px; }
+}
