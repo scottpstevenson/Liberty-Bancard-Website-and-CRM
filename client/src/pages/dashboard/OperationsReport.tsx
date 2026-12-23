@@ -1,3 +1,4 @@
+import {CrmDataState} from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { operationsReportCsv } from "@/lib/operations-report-export";
@@ -408,11 +409,11 @@ export default function OperationsReport() {
   const [adSpendApplied, setAdSpendApplied] = useState(0);
   const [spendError, setSpendError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error, refetch } = useQuery<OperationsReportData>({
+  const { data, isLoading, isError, error, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
     queryKey: ["/api/reporting/operations", days, adSpendApplied],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({ days, adSpend: String(adSpendApplied) });
-      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal });
+      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal:AbortSignal.any([signal,AbortSignal.timeout(20_000)]) });
       if (!res.ok) throw new Error("Failed to load operations report");
       const parsed = operationsReportSchema.safeParse(await res.json());
       if (!parsed.success || parsed.data.days !== Number(days) || parsed.data.adSpend !== adSpendApplied) {
@@ -439,7 +440,7 @@ export default function OperationsReport() {
     );
   }
 
-  if (isError || !data || !data.meta?.exact) {
+  if (!data || !data.meta?.exact) {
     return <div role="alert" className="py-8 text-center text-destructive">Operations report unavailable: {error instanceof Error ? error.message : "failed to load data."}
       <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="ml-3">Retry</Button>
     </div>;
@@ -447,6 +448,7 @@ export default function OperationsReport() {
 
   return (
     <div className="space-y-6">
+      {isError&&<CrmDataState state="stale" message={`Refresh failed. Showing the last successful Operations snapshot from ${new Date(dataUpdatedAt).toLocaleString()}. Scope: ${data.meta.scope}. Sources: ${Object.keys(data.meta.sourceCapture).join(', ')}.`} onRetry={()=>void refetch()}/>}
       {/* Filters */}
       <Card>
         <CardContent className="pt-4 pb-4">

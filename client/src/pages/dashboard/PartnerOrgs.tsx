@@ -1,3 +1,4 @@
+import {PartnerWorkspace} from "@/components/crm/PartnerWorkspace";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -478,7 +479,7 @@ export default function PartnerOrgs() {
                           <p className="text-xs text-muted-foreground">{org.contactName || org.email || ""}</p>
                         </div>
                       </div>
-                    </TableCell>
+                    <PartnerWorkspace id={org.id}/></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
                         <code className="text-xs bg-muted px-2 py-0.5 rounded">/partner/{org.slug}</code>

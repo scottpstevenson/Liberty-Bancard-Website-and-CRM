@@ -15,10 +15,10 @@ export const contactLifecycleFields=z.object({
 }).strict().superRefine((input,ctx)=>{
   if(new Set(input.items.map(item=>item.id)).size!==input.items.length) ctx.addIssue({code:"custom",message:"Duplicate selected contact"});
 });
-export async function commandContactLifecycle(actor:WorkActor,operation:"archive"|"restore"|"normalize_blank_email",fields:z.infer<typeof contactLifecycleFields>) {
+export async function commandContactLifecycle(actor:WorkActor,operation:"archive"|"restore"|"normalize_blank_email",fields:z.infer<typeof contactLifecycleFields>,existingTx?:Parameters<Parameters<typeof db.transaction>[0]>[0]) {
   const items=[...fields.items].sort((a,b)=>a.id-b.id);
   const payloadHash=createHash("sha256").update(JSON.stringify([actor,operation,items])).digest("hex");
-  return db.transaction(async tx=>{
+  const execute=async (tx:Parameters<Parameters<typeof db.transaction>[0]>[0])=>{
     const [principal]=await tx.select(workPrincipalFields).from(users).where(eq(users.id,actor.id)).for("share");
     if(!principal || principal.accountState!=="active" || principal.authEpoch!==actor.authEpoch ||
       principal.accountVersion!==actor.accountVersion || !["admin","manager"].includes(principal.role ?? "") ||
@@ -70,5 +70,6 @@ export async function commandContactLifecycle(actor:WorkActor,operation:"archive
     const result={contacts:output,changed,replayed:false};
     await tx.insert(contactLifecycleReceipts).values({actorId:actor.id,commandId:fields.commandId,payloadHash,result});
     return result;
-  });
+  };
+  return existingTx?execute(existingTx):db.transaction(execute);
 }

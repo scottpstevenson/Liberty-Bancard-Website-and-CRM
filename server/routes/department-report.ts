@@ -1,0 +1,40 @@
+import type {Express,Response} from "express";
+import {randomUUID} from "node:crypto";
+import {sql} from "drizzle-orm";
+import {z} from "zod";
+import {departmentReportQuery,reportPopulationCsv} from "@shared/department-report";
+import {db} from "../db";
+import {isDashboardUser} from "../replit_integrations/auth";
+import {operationsPrincipal} from "../services/operations-authority";
+import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
+import {readDepartmentReport,readRequestedReport} from "../services/department-report";
+import {auditChange} from "../services/audit-change";
+import {serverError} from "../utils/server-error";
+export function operationsFailure(res:Response,e:unknown){
+ if(e instanceof z.ZodError)return res.status(400).json({message:e.issues[0]?.message??"Invalid input"});
+ if(e instanceof WorkCommandError)return res.status(e.status).json({message:e.message});
+ serverError(res,e);
+}
+export function registerDepartmentReports(app:Express){
+ app.get("/api/department-reports/movement",isDashboardUser,async(req,res)=>{try{
+  res.set("Cache-Control","private, no-store").json(await readDepartmentReport(bindWorkActor(req.user),departmentReportQuery.parse(req.query)));
+ }catch(e){operationsFailure(res,e)}});
+ app.post("/api/department-reports/requests",isDashboardUser,async(req,res)=>{try{
+  const b=z.object({definition:departmentReportQuery,cadence:z.enum(["once","daily","weekly"])}).strict().parse(req.body);
+  const actor=bindWorkActor(req.user);
+  // Validate the exact query before persisting an in-app request. No email schedule is released.
+  await readDepartmentReport(actor,b.definition);
+  const id=await db.transaction(async tx=>{
+   const u=await operationsPrincipal(tx,actor),id=randomUUID();
+   await tx.execute(sql`INSERT INTO crm_report_requests(id,user_id,account_version,definition,cadence) VALUES(${id}::uuid,${u.id},${u.accountVersion},${JSON.stringify(b.definition)}::jsonb,${b.cadence})`);
+   await auditChange({userId:u.id,action:"report_request_saved",entityType:"report",entityKey:id,details:{cadence:b.cadence,delivery:"in_app",providerEffects:false}},tx);return id;
+  });
+  res.status(201).json({id,delivery:"in_app",schedulerEnabled:false,downloadUrl:`/api/department-reports/requests/${id}/export`});
+ }catch(e){operationsFailure(res,e)}});
+ for(const suffix of ["","/export"])app.get(`/api/department-reports/requests/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
+  const report=await readRequestedReport(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));
+  res.set("Cache-Control","private, no-store");
+  if(suffix)return res.type("text/csv").attachment("department-population.csv").send(reportPopulationCsv(report));
+  res.json(report);
+ }catch(e){operationsFailure(res,e)}});
+}

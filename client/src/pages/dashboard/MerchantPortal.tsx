@@ -1,3 +1,4 @@
+import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -2165,6 +2166,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 
   return (
     <div className="space-y-4">
+      <MerchantServiceHome/>
       <div className="flex justify-end">
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogTrigger asChild>
@@ -2240,7 +2242,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
               ) : (
                 tickets.map((ticket) => (
                   <TableRow key={ticket.id} data-testid={`row-ticket-${ticket.id}`}>
-                    <TableCell className="font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}</TableCell>
+                    <TableCell className="font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}<div className="mt-2"><PortalConversation ticketId={ticket.id} merchant/></div></TableCell>
                     <TableCell>
                       <Badge variant="secondary" data-testid={`badge-ticket-status-${ticket.id}`}>
                         {ticket.status}

@@ -788,7 +788,7 @@ function ProcessorAdaptersTab() {
                     <div className="flex items-center gap-2">
                       <Cpu className="w-4 h-4 text-muted-foreground" />
                       <span className="font-medium text-sm">{adapter.name}</span>
-                    </div>
+                    </div><p className="text-xs text-muted-foreground mt-1">Owner: Operations · Purpose: processor connectivity</p><details className="text-xs mt-1"><summary>Direction and recovery</summary><p>Read/write capabilities remain controlled by the adapter contract and existing authorization. Last success: {adapter.lastSuccessAt||"Unavailable"}. Last error: {adapter.lastErrorAt||"None recorded"}. For expired or drifted connections, have the connection owner review credentials and contract before retrying.</p></details>
                   </TableCell>
                   <TableCell>
                     {adapter.enabled

@@ -1,3 +1,4 @@
+import {ServiceTicketActions} from "@/components/crm/ServiceTicketActions";
 import { useState, useEffect } from "react";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import {useTicketCreateCommand} from "@/hooks/use-rfi-command";
@@ -364,6 +365,7 @@ export default function Tickets() {
   const [assignedToMe, setAssignedToMe] = useState(false);
   // Unassigned-management queue: tickets with no recorded owner. A view only; nothing is assigned by showing it.
   const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [serviceView,setServiceView]=useState("all");
   // Registered cohort selector from Reports (`ticketState`, `ticketSla`), derived from the URL on every render so reload and
   // Back/Forward restore it. Same predicate as the Reports figure; it filters loaded tickets and never changes one.
   const cohortSearch = useSearch();
@@ -393,7 +395,7 @@ export default function Tickets() {
   const [draftToInsert, setDraftToInsert] = useState<{ text: string; nonce: number } | null>(null);
 
   const filters=new URLSearchParams({scope:cohortActive?"production":"queue",state:cohort.state,sla:cohort.sla,
-    owner:assignedToMe?"mine":unassignedOnly?"unassigned":"any",q:searchTerm,status:statusFilter,limit:"100"});
+    view:serviceView,owner:assignedToMe?"mine":unassignedOnly?"unassigned":"any",q:searchTerm,status:statusFilter,limit:"100"});
   const filterKey=JSON.stringify([user?.id,filters.toString()]);
   const [paging,setPaging]=useState<{key:string;stack:number[]}>({key:"",stack:[]});
   const stack=paging.key===filterKey?paging.stack:[];
@@ -816,6 +818,7 @@ export default function Tickets() {
         <CardContent className="p-0">
           <div className="crm-dense-worklist overflow-x-auto" data-testid="table-tickets-scroll">
           <Table data-testid="table-tickets">
+            <caption className="text-left p-2"><label>Service queue <select className="min-h-11 rounded border bg-background px-2" value={serviceView} onChange={e=>setServiceView(e.target.value)}><option value="all">All tickets</option><option value="urgent">Urgent</option><option value="breached">SLA breached</option><option value="unassigned">Unassigned</option><option value="waiting">Waiting on merchant</option></select></label></caption>
             <TableHeader>
               <TableRow>
                 {/* #425 — Bulk select checkbox col */}
@@ -903,7 +906,7 @@ export default function Tickets() {
                         );
                       })()}
                     </TableCell>
-                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}</TableCell>
+                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}<div className="mt-2 text-xs text-muted-foreground">{(ticket as any).companyId?<a className="underline" href={`/dashboard/companies/${(ticket as any).companyId}`}>{(ticket as any).companyName||"Company"}</a>:ticket.contactId?<a className="underline" href={`/dashboard/contacts/${ticket.contactId}`}>{(ticket as any).companyName||"Customer contact"}</a>:"No linked company"} · Last merchant reply {(ticket as any).lastReplyAt?new Date((ticket as any).lastReplyAt).toLocaleString():"Not recorded"}<p>Next action: {(ticket as any).nextAction||"Needs triage"}</p></div><div onClick={e=>e.stopPropagation()}><ServiceTicketActions ticket={ticket}/></div></TableCell>
                     <TableCell className="hidden md:table-cell" data-testid={`text-ticket-category-${ticket.id}`}>{ticket.category}</TableCell>
                     <TableCell>
                       <Badge variant={getPriorityVariant(ticket.priority)} data-testid={`badge-priority-${ticket.id}`}>
@@ -942,7 +945,7 @@ export default function Tickets() {
                     </TableCell>
                     {/* #384 — Assignee cell */}
                     <TableCell className="hidden sm:table-cell" data-testid={`text-ticket-assignee-${ticket.id}`}>
-                      {workOwner(ticket) || (
+                      {(ticket as any).ownerName || workOwner(ticket) || (
                         <div className="flex flex-col items-start gap-1">
                           <span className="text-muted-foreground text-xs">Unassigned</span>
                           {canClaim && !["Resolved", "Closed"].includes(ticket.status ?? "") && (

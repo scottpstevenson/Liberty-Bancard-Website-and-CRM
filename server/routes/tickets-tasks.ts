@@ -110,34 +110,44 @@ export function registerTicketsTasksRoutes(app: Express) {
       const user = req.user as any;
       if(req.query.scope==="production" || req.query.scope==="queue"){
         const page=z.object({
+          view:z.enum(["all","urgent","waiting","breached","unassigned"]).default("all"),
           state:z.enum(["all","open","resolved"]).default("all"),sla:z.enum(["all","breached"]).default("all"),
           owner:z.enum(["any","mine","unassigned"]).default("any"),q:z.string().max(250).default(""),status:z.string().max(100).default(""),
           before:z.coerce.number().int().positive().max(2147483647).optional(),
           limit:z.coerce.number().int().min(1).max(500).default(100),offset:z.coerce.number().int().min(0).max(2147483647).default(0)
         }).safeParse(req.query);
         if(!page.success)return res.status(400).json({message:"Invalid ticket filters"});
-        const {state,sla,owner,q,status,before,limit,offset}=page.data;
+        const {view,state,sla,owner,q,status,before,limit,offset}=page.data;
         const values:unknown[]=[limit+1,offset,before??null];
         const param=(value:string)=>"$"+values.push(value);
         const staff=["admin","manager"].includes(user.role);
-        const visible=req.query.scope==="production"?contactReadPredicate(user,{limit:1,offset:0,recordClass:"production"},values)
-          :staff?"TRUE":user.role==="agent" && user.email?.trim()?`c.archived_at IS NULL AND c.assigned_to=${param(user.email)}`:"FALSE";
+        const visible=contactReadPredicate(user,{limit:1,offset:0,recordClass:"production"},values);
         const open="COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed')";
         const where=[`((${visible}) OR (t.contact_id IS NULL AND ${staff?"TRUE":"FALSE"}))`];
-        if(state==="open" || sla==="breached")where.push(open);
+        if(state==="open" || sla==="breached" || view!=="all")where.push(open);
+        if(view==="urgent")where.push("t.priority='Urgent'");
+        if(view==="waiting")where.push("EXISTS(SELECT 1 FROM crm_service_actions sa WHERE sa.ticket_id=t.id AND sa.waiting_on_merchant)");
+        if(view==="breached")where.push("t.sla_deadline < NOW()");
         if(state==="resolved")where.push("NOT ("+open+")");
         if(sla==="breached")where.push("t.sla_deadline < NOW()");
         if(status)where.push("t.status="+param(status));
         if(q)where.push(`strpos(lower(concat_ws(' ',t.subject,t.description)),lower(${param(q)}::text))>0`);
         const assignee="NULLIF(btrim(COALESCE(t.canonical_assignee,t.assigned_to)), '')";
         if(owner==="mine")where.push(user.email?.trim()?assignee+"="+param(user.email):"FALSE");
-        if(owner==="unassigned")where.push(assignee+" IS NULL");
+        if(owner==="unassigned"||view==="unassigned")where.push(assignee+" IS NULL");
         const result=await pool.query(`WITH visible AS MATERIALIZED (
           SELECT t.id FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE ${where.join(" AND ")}
         ), page AS (
           SELECT id FROM visible WHERE $3::int IS NULL OR id<$3 ORDER BY id DESC LIMIT $1 OFFSET $2
-        ) SELECT t.*,(SELECT count(*) FROM visible) AS matching_total
-          FROM (SELECT 1) anchor LEFT JOIN page ON TRUE LEFT JOIN tickets t ON t.id=page.id ORDER BY t.id DESC`,values);
+        ) SELECT t.*,(SELECT count(*) FROM visible) AS matching_total,
+          coalesce(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.email) AS owner_name,
+          c.company_name, (SELECT cc.company_id FROM contact_companies cc WHERE cc.contact_id=t.contact_id AND cc.is_primary ORDER BY cc.id LIMIT 1) AS company_id,
+          (SELECT count(*)::int FROM ticket_comments tc WHERE tc.ticket_id=t.id) AS comment_count,
+          (SELECT max(r.created_at) FROM crm_portal_replies r WHERE r.ticket_id=t.id) AS last_reply_at,
+          sa.next_action,sa.version AS action_version,coalesce(sa.waiting_on_merchant,false) AS waiting_on_merchant
+          FROM (SELECT 1) anchor LEFT JOIN page ON TRUE LEFT JOIN tickets t ON t.id=page.id
+          LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN crm_service_actions sa ON sa.ticket_id=t.id
+          LEFT JOIN LATERAL (SELECT first_name,last_name,email FROM users WHERE email=coalesce(t.canonical_assignee,t.assigned_to) OR id=coalesce(t.canonical_assignee,t.assigned_to) ORDER BY id LIMIT 1) u ON TRUE ORDER BY t.id DESC`,values);
         const rows=result.rows.filter(row=>row.id!=null);
         const data=rows.slice(0,limit).map(({matching_total,...row})=>Object.fromEntries(Object.entries(row).map(([key,v])=>[key.replace(/_([a-z])/g,(_,letter)=>letter.toUpperCase()),v])));
         return res.set("Cache-Control","no-store").json({data,total:Number(result.rows[0].matching_total),limit,offset,next:rows.length>limit?rows[limit-1].id:null});
