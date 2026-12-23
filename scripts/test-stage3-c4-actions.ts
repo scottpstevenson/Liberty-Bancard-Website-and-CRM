@@ -381,10 +381,13 @@ try {
     const result=await h.pool.query(`INSERT INTO live_chats(session_id,contact_id,created_at,last_message_at)
       VALUES($1,$2,$3,$3) RETURNING id`,[`${h.prefix}-session-${n}`,contact.id,`2026-10-07T12:00:0${n}.123Z`]);
     sessionIds.push(result.rows[0].id);
+    // Only visitor messages enter the stored Inbox. An empty session is not a message.
+    await h.pool.query("INSERT INTO live_chat_messages(chat_id,sender_type,content,created_at) VALUES($1,'visitor',$2,$3)",[result.rows[0].id,'Visitor fixture '+n,`2026-10-07T12:00:0${n}.123Z`]);
   }
   const siteFirst=await check("admin","GET","/api/inbox/items?channel=site&limit=2",undefined,200,"stable local session cursor first window");
   assert.equal(siteFirst.items.length,2);assert.ok(siteFirst.nextCursor);
-  await h.pool.query(`INSERT INTO live_chats(session_id,contact_id) VALUES($1,$2)`,[`${h.prefix}-after-pin`,contact.id]);
+  await h.pool.query(`WITH new_chat AS (INSERT INTO live_chats(session_id,contact_id) VALUES($1,$2) RETURNING id)
+   INSERT INTO live_chat_messages(chat_id,sender_type,content) SELECT id,'visitor','New arrival' FROM new_chat`,[`${h.prefix}-after-pin`,contact.id]);
   await h.pool.query(`UPDATE live_chats SET last_message_at=NOW() WHERE id=$1`,[sessionIds[0]]);
   await h.pool.query(`INSERT INTO live_chat_messages(chat_id,sender_type,content) VALUES($1,'visitor','Captured after pin')`,[sessionIds[0]]);
   const siteSecond=await check("admin","GET",`/api/inbox/items?channel=site&limit=2&cursor=${encodeURIComponent(siteFirst.nextCursor)}`,undefined,200,"stable local session window under insertion and activity");
