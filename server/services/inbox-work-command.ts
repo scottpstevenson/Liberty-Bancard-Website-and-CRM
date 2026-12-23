@@ -56,6 +56,7 @@ export async function commandInboxWork(input:{
     if(!actor || actor.accountState!=="active" || actor.authEpoch!==input.actor.authEpoch ||
       (input.actor.accountVersion!==undefined && actor.accountVersion!==input.actor.accountVersion) ||
       !["admin","manager","agent"].includes(actor.role ?? "")) throw unavailable();
+    if(identity.sourceNamespace==="timeline" && (actor.role==="agent" || input.operation!=="escalate" || input.fields.expectedVersion!==1)) throw unavailable();
     let recipient:typeof principals[number]|null=null;
     if(target) {
       try {

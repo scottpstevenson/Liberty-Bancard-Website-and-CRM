@@ -1963,12 +1963,17 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Contact not found" });
 
-      const limit = Math.min(parseInt((req.query.limit as string) || "50", 10), 200);
+      if(!await authorizeContactAccess(req,res,contactId)) return;
+      const limit = Math.max(1,Math.min(Number.parseInt(String(req.query.limit),10)||50,200));
 
       const { getContactCommunicationEvents } = await import("../services/communication-events");
       const events = await getContactCommunicationEvents(contactId, limit);
 
-      res.json({ events, total: events.length, contactId });
+      const {timelineWork}=await import("../services/communications/timeline-work");
+      const work=["admin","manager"].includes((req.user as any)?.role)
+        ? await timelineWork(contactId,events.map(e=>e.id)) : new Map();
+      res.setHeader("Cache-Control","private, no-store");
+      res.json({ events:events.map(e=>({...e,review:work.get(e.id)})), total: events.length, contactId });
     } catch (err: any) {
       serverError(res, err);
     }
