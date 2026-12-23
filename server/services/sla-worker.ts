@@ -768,6 +768,7 @@ async function checkUnderwritingConditionSlas(): Promise<void> {
 
 async function checkWaitingWorkflows() {
   try {
+    await (await import("./communications/workflow-observation")).recordWorkflowHeartbeat();
     const { executeWorkflowActions } = await import("./workflow-executor");
     const { claimDueWorkflowRuns, releaseWorkflowRunLease, parkInterruptedWorkflowRuns } = await import("./workflow-run-lease");
     // A run that was mid-flight when its process died (lease lapsed, never finished) is parked visibly, not resumed.
