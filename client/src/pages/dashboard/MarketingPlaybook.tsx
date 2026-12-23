@@ -641,7 +641,7 @@ export default function MarketingPlaybook() {
         <h2 className="text-2xl font-bold" data-testid="heading-marketing-playbook">Marketing Playbook</h2>
       </div>
       <p className="text-sm text-muted-foreground">
-        Daily actions, sequence map, content library, and call scripts in one place. Replit owns sequence timing and sending; the GHL workflow designs here are a reference.
+        Daily actions, sequence map, content library, and call scripts in one place. Liberty schedules sequences and checks sending permissions. The GoHighLevel workflow designs here are reference guides.
       </p>
 
       {/* ─── Rep Daily Actions ─── */}
@@ -695,7 +695,7 @@ export default function MarketingPlaybook() {
         <TabsContent value="ghl-workflows" className="mt-4 space-y-4">
           <GhlOwnershipNotice testId="notice-ghl-ownership-playbook" />
           <p className="text-sm text-muted-foreground">
-            Six sequences cover every stage of the pipeline. Replit owns timing and sends (subject to the global outbound pause and each sequence's own pause state); sequence workflow IDs are reference-only (supported handoff workflows use their saved ID at enrollment). Reps focus on the actions below.
+            Six sequences cover every stage of the pipeline. Liberty schedules and sends approved sequences while honoring the global sending pause and each sequence’s pause. Workflow setup details are available to administrators. Reps focus on the actions below.
           </p>
 
           {/* Desktop table */}

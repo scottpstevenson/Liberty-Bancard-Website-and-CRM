@@ -20,7 +20,7 @@ export function FutureAudienceAdoption({revision,onSaved}:{revision:FutureAdopti
  }});
  const held=revision.adoptionState==='adopted_held';
  return <section aria-label="Exact future audience adoption" className="space-y-2 border-t pt-3">
-  <p className="text-sm">Future audience: {revision.adoptionState??'Not adopted'}{revision.adoptionExpiresAt?' · Review expires '+new Date(revision.adoptionExpiresAt).toLocaleString():''}</p>
+  <p className="text-sm">Future audience: {revision.adoptionState==='adopted_held'?'Selected; waiting for release':revision.adoptionState?.replaceAll('_',' ')??'Not selected'}{revision.adoptionExpiresAt?' · Review expires '+new Date(revision.adoptionExpiresAt).toLocaleString():''}</p>
   <p className="text-xs text-muted-foreground">Adoption selects the reviewed identities for this immutable revision and keeps them held. Existing journeys retain their package. Preparation rechecks policy. Exact release uses the existing authority and does not lift sending gates.</p>
   <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirm the selected exact audience and the action below</label>
   {!revision.adoptionState&&<Button className="min-h-11" disabled={!confirmed||!revision.reviewCurrent||command.isPending} onClick={()=>command.mutate('adopt')}>Adopt exact audience, held</Button>}
