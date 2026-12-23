@@ -1091,6 +1091,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
   });
 
+  app.get('/api/contacts/:id/field-history',isDashboardUser,async(req,res)=>{
+    try{const {readContactFieldHistory}=await import('../services/contact-field-history');res.set('Cache-Control','no-store').json(await readContactFieldHistory(bindWorkActor(req.user),z.coerce.number().int().positive().parse(req.params.id),z.coerce.number().int().nonnegative().default(0).parse(req.query.before)))}catch(error:any){if(error instanceof z.ZodError)return res.status(400).json({message:'Choose a valid contact history page.'});if(error?.status===404)return res.status(404).json({message:'Contact history unavailable.'});serverError(res,error)}
+  });
+
   app.put("/api/contacts/:id", isDashboardUser, async (req, res) => {
     try {
       const contactId = z.coerce.number().int().positive().parse(req.params.id);
@@ -1128,6 +1132,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       delete (strippedBody as any).assignedTo;
       delete (strippedBody as any).expectedVersion;
       delete (strippedBody as any).editVersion;
+      delete (strippedBody as any).expectedActorId;
+      delete (strippedBody as any).expectedAccountVersion;
       // lifecycleState and lifecycleStateUpdatedAt are managed exclusively by
       // LifecycleService. Strip them here so no client can bypass the transition
       // guard, validation, or history insertion via this generic update path.
@@ -1155,7 +1161,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       let principal:Awaited<ReturnType<typeof pinActor>>;
       const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null },{
         field:'editVersion',expectedValue:expectedVersion,
-        beforeLockCheck:async tx=>{principal=await pinActor(tx,bindWorkActor(req.user));},
+        beforeLockCheck:async tx=>{principal=await pinActor(tx,bindWorkActor(req.user,z.string().min(1).optional().parse(req.body.expectedActorId),z.number().int().positive().optional().parse(req.body.expectedAccountVersion)));},
         authorityCheck:async(_tx,before)=>{
           if(before.archivedAt || principal.role==='agent'&&(!before.assignedTo||before.assignedTo.trim().toLowerCase()!==principal.email?.trim().toLowerCase()))throw new WorkCommandError('Contact unavailable',404);
           return true;
@@ -1258,7 +1264,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const statusCode = updated._ghlSyncFailed ? 202 : 200;
       res.status(statusCode).json(updated);
     } catch (err: any) {
-      if(err instanceof ContactWriteConflictError)return res.status(409).json({message:"This contact changed. Reload it and review your edits before saving again.",code:"CONTACT_EDIT_CONFLICT"});
+      if(err instanceof ContactWriteConflictError||err?.status===409)return res.status(409).json({message:"This contact changed. Reload it and review your edits before saving again.",code:"CONTACT_EDIT_CONFLICT"});
       if(err?.status===404)return res.status(404).json({message:"Contact unavailable"});
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       if (err instanceof DateValidationError) return res.status(400).json({ message: err.message, field: err.field });
