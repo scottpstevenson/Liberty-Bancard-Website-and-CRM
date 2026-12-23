@@ -1,4 +1,4 @@
--- Coordinator: allocate the next migration number and journal entry. No historical backfill.
+-- Record new source occurrences only. No historical dates are inferred.
 CREATE TABLE crm_attribution_coverage(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),started_at timestamptz NOT NULL DEFAULT clock_timestamp());
 INSERT INTO crm_attribution_coverage DEFAULT VALUES;
 CREATE TRIGGER crm_keep_attribution_coverage BEFORE UPDATE OR DELETE ON crm_attribution_coverage FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence();

@@ -289,7 +289,7 @@ if(!process.argv.includes("--child")){
    assert.equal((await request('admin','GET',`/api/operations/workflow-runs/${rid}/replay`)).body.eligible,false);
    console.log('PASS workflow evidence, staff ownership CAS, agent denial, stale preview, local replay receipt and provider-action exclusion');
    // Install the exact proposed migration in this disposable DB, without historical backfill.
-   await pool.query(await readFile(new URL('../server/sql/crm-attribution-occurrences.sql',import.meta.url),'utf8'));
+   await pool.query(await readFile(new URL('../migrations/0441_attribution_occurrences.sql',import.meta.url),'utf8'));
    const captureStart=(await pool.query(`SELECT started_at FROM crm_attribution_coverage`)).rows[0].started_at.toISOString();
    const inquiryId=randomUUID(),unmatchedId=randomUUID();
    for(const id of [inquiryId,unmatchedId])await pool.query(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash) VALUES($1::uuid,$1::text,$1::text,'fixture','website_form','estimate_form','sales_request','public','visitor','fixture','fixture')`,[id]);
