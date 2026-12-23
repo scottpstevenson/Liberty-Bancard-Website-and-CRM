@@ -725,9 +725,9 @@ export default function CommsHub() {
 
   return (
     <>
-      <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] flex-wrap gap-1 border-b px-4 pt-2 md:px-6">
+      <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
           {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
-            className={cn("inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            className={cn("inline-flex shrink-0 min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
           </Link>)}
       </nav>

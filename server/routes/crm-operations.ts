@@ -1,3 +1,4 @@
+import {registerCommunicationsWorkspace} from "./communications-workspace";
 import {registerDepartmentWork} from "./department-work";
 import {registerCollaboration} from "./collaboration";
 import { registerLocalArchive } from "./local-archive";
@@ -61,6 +62,7 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
   registerLocalArchive(app);
   registerCollaboration(app);
   registerDepartmentWork(app);
+  registerCommunicationsWorkspace(app);
   const preparationError=(res:any,error:unknown)=>{
     if(error instanceof z.ZodError)return res.status(400).json({message:error.issues[0].message});
     if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});

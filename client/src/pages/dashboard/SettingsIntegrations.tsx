@@ -1,3 +1,4 @@
+import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -962,6 +963,7 @@ function ZeroBounceSafetyTab() {
 }
 
 export default function SettingsIntegrations() {
+  const {user}=useAuth();
   const pathname = typeof window !== "undefined" ? window.location.pathname : "";
   // Mounted standalone (/dashboard/settings/integrations) or inside Administration (admin-hub?tab=integrations).
   const selectorPath = pathname.startsWith("/dashboard/settings/integrations") ? "/dashboard/settings/integrations" : "/dashboard/admin-hub";
@@ -978,6 +980,10 @@ export default function SettingsIntegrations() {
         </p>
       </div>
 
+      {user?.role==="admin"&&<details className="rounded-lg border bg-card p-4" id="communication-health">
+        <summary className="cursor-pointer font-semibold py-2">Communication sync health and recovery</summary>
+        <CommunicationSyncHealth/>
+      </details>}
       {view.issues.length > 0 && (
         <p role="status" className="mb-2 text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">{view.issues[0].reason}</p>
       )}
