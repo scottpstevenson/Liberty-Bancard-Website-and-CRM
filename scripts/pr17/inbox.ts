@@ -1,3 +1,4 @@
+import {decodeInboxSourcePage,decodeInboxSourceItem} from '../../client/src/lib/inbox-source';
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
@@ -16,6 +17,10 @@ try{
  console.log('Inbox first-page elapsed ms='+Math.round(performance.now()-before)+' providerReads='+reads);assert.equal(initial.status,200);assert.equal(reads,0,'Inbox list must not call a live provider');assert.equal(initial.body.items.length,20);
  const filtered=await h.request('agent','GET','/api/inbox/items?channel=sms&limit=5&filter=unread&q=needle&owner=me');
  assert.equal(filtered.status,200,JSON.stringify(filtered.body));assert.equal(filtered.body.items.length,5,'Server filters must fill the page from the full retained population');
+ const typed=decodeInboxSourcePage(filtered.body);const first=typed.items[0];
+ const detail=await h.request('agent','GET','/api/inbox/items/'+encodeURIComponent(first.id));assert.equal(detail.status,200);const exact=decodeInboxSourceItem(detail.body,first.id);assert.equal(exact.body,first.body);assert.equal(exact.contactId,first.contactId);assert.equal(exact.channel,first.channel);
+ assert.throws(()=>decodeInboxSourceItem(detail.body,'different::source'));
+ console.log('PASS Task 1721 typed page and exact source drill-through retain channel, contact and server-observed body');
  assert.ok(filtered.body.items.every((r:any)=>r.contactId===own.id&&r.body.includes('needle')));
  const ids=new Set(filtered.body.items.map((i:any)=>i.id));let cursor=filtered.body.nextCursor;while(cursor){const page=await h.request('agent','GET','/api/inbox/items?channel=sms&limit=5&filter=unread&q=needle&owner=me&cursor='+encodeURIComponent(cursor));assert.equal(page.status,200);for(const r of page.body.items){assert.ok(!ids.has(r.id));ids.add(r.id)}cursor=page.body.nextCursor;}
  assert.equal(ids.size,6);const copied=await h.request('other','GET','/api/inbox/items?channel=sms&limit=5&filter=unread&q=needle&owner=me&cursor='+encodeURIComponent(filtered.body.nextCursor));assert.equal(copied.status,400);

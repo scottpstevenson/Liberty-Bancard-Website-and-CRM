@@ -7,6 +7,7 @@ import { assertNoRawAutomaticTaskCreates } from "../server/services/task-authori
 
 const inboxResolution = readFileSync("server/services/inbox-item-resolution.ts", "utf8");
 const inboxRoutes = readFileSync("server/routes/inbox.ts", "utf8");
+const storedInbox = readFileSync("server/services/communications/stored-inbox.ts", "utf8");
 const commsHub = readFileSync("client/src/pages/dashboard/CommsHub.tsx", "utf8");
 const statementRoutes = readFileSync("server/routes/statement-review.ts", "utf8");
 const storage = readFileSync("server/storage/inbox.ts", "utf8");
@@ -44,13 +45,16 @@ assert(!/status:\s*"follow_up_sent"|followUpSentAt/.test(statementRoutes), "Stat
 assert(!/significant savings|industry benchmark|fee categories show room/i.test(statementRoutes), "Draft must not add unsupported generic claims");
 assert(/savingsEvidence/.test(statementRoutes) && /documentId.*currency.*period/s.test(statementRoutes), "Savings claim must be evidence-bound");
 assert(/createCommandKey/.test(statementRoutes) && /onConflictDoNothing/.test(storage), "Statement creates must carry an idempotency command fence");
-assert(/sources:\s*Record<string,\s*SourceCursor>/.test(inboxRoutes), "Cursor must carry per-source continuation state");
-assert(/queryFingerprint/.test(inboxRoutes) && /actorFingerprint/.test(inboxRoutes), "Cursor must bind normalized query and actor scope");
-assert(/createHmac/.test(inboxRoutes) && /timingSafeEqual/.test(inboxRoutes), "Cursor must be opaque and integrity protected");
-assert(/merge\?:\s*\{\s*timestamp:\s*string;\s*source:\s*string;\s*id:\s*string/.test(inboxRoutes), "Cursor must carry deterministic merge tie-break");
-assert(/remainder\?:\s*InboxItem\[\]/.test(inboxRoutes), "Cursor must carry merged losers instead of dropping them");
-assert(/MAX_INBOX_CURSOR_BYTES/.test(inboxRoutes) && /MAX_INBOX_CURSOR_REMAINDER/.test(inboxRoutes), "Cursor remainder must be bounded");
-assert(!/const page = filtered\.slice\(0, limit\)/.test(inboxRoutes), "Kill line: post-merge slicing without a remainder is forbidden");
+// PR17 moved provider fan-in to durable background projection. The active
+// reader has one stored population, so source continuations/merged losers are
+// no longer a cursor authority. Runtime HTTP regressions live in pr17/inbox.ts.
+assert(/readStoredInbox\(pool,bindWorkActor\(req.user\)/.test(inboxRoutes), "List/count must use the scoped stored reader");
+assert(/queryKey=digest/.test(storedInbox) && /actorKey=digest/.test(storedInbox), "Stored cursor must bind normalized query and current actor scope");
+assert(/createHmac/.test(storedInbox) && /timingSafeEqual/.test(storedInbox), "Stored cursor must retain integrity protection");
+assert(/q\.limit\+1/.test(storedInbox) && /rows\.slice\(0,q\.limit\)/.test(storedInbox), "Stored page must look ahead without skipping its boundary");
+assert(/i\.id\)<\(/.test(storedInbox) && /i\.id DESC/.test(storedInbox), "Stored cursor needs timestamp/id tie-breaking");
+assert(/inbox_items i/.test(storedInbox) && !/ghlFetch|getGhlConfig/.test(storedInbox), "Stored GET must not call a provider");
+assert(/decodeInboxSourceItem/.test(commsHub) && /encodeURIComponent\(workspace\.thread\)/.test(commsHub), "Deep links must validate the typed exact source identity");
 assert(!/knownFilteredTotal/.test(inboxRoutes + commsHub), "Fetched-window count must not be represented as an exact total");
 assert(!/await response\.text\(\)[\s\S]{0,160}throw new Error\(`GHL/.test(inboxRoutes), "Provider response bodies must not enter errors");
 assert(!/source_failed[^\\n]*\\.message/.test(inboxRoutes), "Source failure logs must use stable codes only");
