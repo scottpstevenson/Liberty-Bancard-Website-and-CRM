@@ -73,6 +73,7 @@ try{
  assert.equal((await read()).body.events.find((e:any)=>e.id===id).review.taskId,task);
  assert.equal(Number((await one("select count(*) n from tasks where contact_id=$1",[person.id])).n),1);
  if(process.argv.includes('--browser')){
+  await one("UPDATE users SET tour_completed_at=now() WHERE id=$1",[h.userId("manager")]);
   const b=await privateStage3Browser(h.base,h.sessions.get('manager')!.cookie,h.originalFetch,'.local/timeline-work',{realInput:true,startupTimeoutMs:30000});
   try {
    const href='/dashboard/contacts/'+person.id+'?area=conversations&section=comm-timeline';
@@ -85,6 +86,12 @@ try{
    await b.screenshot('timeline-receipts');
    await b.click(`[data-testid="comm-event-row-${id}"] a[href*="taskId="]`);
    await b.waitFor(/Inbox management review/);
+   const selected=`section[aria-label="Selected task ${task}"]`;
+   for(let i=0;i<80;i++){
+     if(await b.evaluate(`!!document.querySelector('${selected}')`))break;
+     await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   assert.equal(await b.evaluate(`(()=>{const el=document.querySelector('${selected}');if(!el)return false;el.scrollIntoView({block:"center"});return el.innerText.includes('Inbox management review')&&!document.querySelector('[data-testid="button-tour-skip-text"]')})()`),true);
    await b.screenshot('timeline-review-task');
    console.log("PASS same-subject messages and source evidence open the single review task in Chromium");
   } finally {await b.close()}
