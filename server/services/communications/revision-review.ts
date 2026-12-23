@@ -29,6 +29,12 @@ export async function reviewFutureRevision(actor:WorkActor,raw:unknown,existingT
  const input=reviewInput.parse(raw),payloadHash=digest(input);
  const execute=async(tx:RevisionTx)=>{
   await principal(tx,actor);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'future-adoption:'+input.revisionId},0))`);
+  const adoption=rows(await tx.execute(sql`SELECT 1 FROM crm_campaign_future_adoptions WHERE revision_id=${input.revisionId}::uuid FOR SHARE`));
+  if(adoption.length){
+   const review=rows(await tx.execute(sql`SELECT command_id FROM crm_campaign_revision_reviews WHERE revision_id=${input.revisionId}::uuid`))[0];
+   if(review?.command_id!==input.commandId)throw new CommunicationError(409,'ADOPTED_REVIEW_IMMUTABLE_CREATE_NEW_REVISION');
+  }
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`revision-review:${actor.id}:${input.commandId}`},0))`);
   const saved=rows(await tx.execute(sql`SELECT * FROM crm_campaign_future_revisions WHERE id=${input.revisionId}::uuid FOR SHARE`))[0];
   if(!saved)throw new CommunicationError(404,'REVISION_UNAVAILABLE');
@@ -66,10 +72,10 @@ export async function readFutureRevisions(actor:WorkActor,packageKey:string,exis
  const execute=async(tx:RevisionTx)=>{
   await principal(tx,actor);
   const revisions=rows(await tx.execute(sql`SELECT r.id,r.campaign_id AS "campaignId",r.sequence_id AS "sequenceId",r.package_version_id AS "packageVersionId",
-    r.setup,p.content_hash AS "contentHash",c.content_revision AS "campaignRevision",a.reviewed_at AS "reviewedAt",a.preview_id AS "previewId",
+    d.state AS "adoptionState",d.version AS "adoptionVersion",d.expires_at AS "adoptionExpiresAt",r.setup,p.content_hash AS "contentHash",c.content_revision AS "campaignRevision",a.reviewed_at AS "reviewedAt",a.preview_id AS "previewId",
     a.audience_hash AS "audienceHash",a.audience_size AS "audienceSize",a.content_hash AS "reviewedHash",a.setup_hash AS "reviewedSetupHash",c.status AS "campaignState",s.status AS "sequenceState",s.retired_at AS "retiredAt"
     FROM crm_campaign_future_revisions r JOIN sfp_campaign_package_versions p ON p.id=r.package_version_id
-    JOIN campaigns c ON c.id=r.campaign_id JOIN follow_up_sequences s ON s.id=r.sequence_id LEFT JOIN crm_campaign_revision_reviews a ON a.revision_id=r.id
+    JOIN campaigns c ON c.id=r.campaign_id JOIN follow_up_sequences s ON s.id=r.sequence_id LEFT JOIN crm_campaign_revision_reviews a ON a.revision_id=r.id LEFT JOIN crm_campaign_future_adoptions d ON d.revision_id=r.id
     WHERE p.package_key=${packageKey} ORDER BY r.created_at DESC,r.id DESC LIMIT 25`));
   for(const revision of revisions){
    const actual=await computeLivePackageContentHash(tx,revision.campaignId,revision.sequenceId);

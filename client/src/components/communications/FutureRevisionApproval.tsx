@@ -1,3 +1,4 @@
+import {FutureAudienceAdoption} from './FutureAudienceAdoption';
 import {useRef,useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
 import {useCrmQuery} from '@/hooks/use-crm-query';
@@ -5,7 +6,7 @@ import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
-interface Revision {id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
+interface Revision {adoptionState?:string;adoptionVersion?:number;adoptionExpiresAt?:string;id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
 function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promise<unknown>}){
  const [confirm,setConfirm]=useState(false),intent=useRef<{payload:string;id:string}|null>(null);
  const path=`/api/campaigns/${revision.campaignId}/audience-preview`;
@@ -27,6 +28,7 @@ function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promis
   <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Approve this content and setup only; retain the release hold</label>
   <Button className="min-h-11" disabled={!confirm||!revision.setup||!revision.contentCurrent||audience.isError||preview.isPending||audience.data?.status!=='done'||approve.isPending} onClick={()=>approve.mutate()}>Record content approval</Button>
   {(approve.isError||preview.isError||audience.isError)&&<p role="alert" className="text-destructive">{getApiErrorMessage(approve.error??preview.error??audience.error,'Review unavailable. Refresh and retain the release hold.')}</p>}
+  <FutureAudienceAdoption revision={revision} onSaved={onSaved}/>
  </article>;
 }
 export function FutureRevisionApproval({packageKey}:{packageKey:string}){

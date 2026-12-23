@@ -1,3 +1,4 @@
+import {captureSalesMetadata} from './communications/sales-metadata-capture';
 import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 import { createHash, randomUUID } from "node:crypto";
 import { warmupUids } from "./sales-mail-kind";
@@ -89,9 +90,10 @@ export async function readPart(client: ImapFlow, uid: number, part?: string): Pr
 }
 
 /** Read the original mailbox without marking messages read, moving them, or modifying any folders. */
-export async function pollSalesImapOnce(): Promise<PollResult> {
+export interface SalesMailboxReadDeps {config:typeof salesImapConfig;client:typeof createSalesImapClient;}
+export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesImapConfig,client:createSalesImapClient}): Promise<PollResult> {
   const tally: PollResult = { status: "disabled", scanned: 0, replies: 0, bounces: 0, duplicates: 0, unmatched: 0 };
-  const config = salesImapConfig();
+  const config = deps.config();
   if (!config) return process.env.SFP_COLD_IMAP_HOST?.trim() ? { ...tally, status: "error" } : tally;
   const token = randomUUID();
   const result = await db.execute<{ value: ReaderState }>(sql`
@@ -113,7 +115,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
   };
   const folders: Record<string, FolderCursor> = Object.assign(Object.create(null),
     previous.recoveryVersion === RECOVERY_VERSION ? previous.folders : undefined);
-  const client = createSalesImapClient(config);
+  const client = deps.client(config);
   const deadline = setTimeout(() => client.close(), 75_000);
   try {
     await client.connect();
@@ -147,6 +149,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
           }
           tally.scanned++;
           const headers = imapMessageMetadata(message.headers, message.envelope?.subject);
+          await captureSalesMetadata({account:config.account,messageId:salesInboxMessageId(path,uidValidity,message.uid),receivedAt:message.internalDate,headers});
           const kind = classifyMailboxMessage(headers).kind;
           if (kind === "bounce") {
             const parts = message.bodyStructure?.childNodes ?? [];

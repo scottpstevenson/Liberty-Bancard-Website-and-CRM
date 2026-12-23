@@ -8,7 +8,7 @@ import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapf
 import { z } from "zod";
 import { htmlToPlainText } from "./gmail-mime";
 import { imapMessageMetadata, rfcMessageIds } from "./sfp-imap-message";
-import { createSalesImapClient, listSalesJunkPaths, SALES_INBOX_MESSAGE_ID, SALES_MESSAGE_HEADERS, salesImapConfig, salesInboxMessageId } from "./sfp-sales-imap-reader";
+import { createSalesImapClient, listSalesJunkPaths, SALES_INBOX_MESSAGE_ID, SALES_MESSAGE_HEADERS, salesImapConfig, salesInboxMessageId,type SalesMailboxReadDeps } from "./sfp-sales-imap-reader";
 import { classifyMailboxMessage } from "./website-email-contracts";
 
 type nativeWorkFiltersInput={filter:NativeWorkFilters;actorId:string};
@@ -24,10 +24,10 @@ export class SalesInboxError extends Error {
 }
 
 async function readMailbox<T>(folder: "inbox" | "junk", path: string | null,
-  work: (client: ImapFlow, uidValidity: string, highWater: number, account: string, mailboxPath: string) => Promise<T>) {
-  const config = salesImapConfig();
+  work: (client: ImapFlow, uidValidity: string, highWater: number, account: string, mailboxPath: string) => Promise<T>,deps:SalesMailboxReadDeps={config:salesImapConfig,client:createSalesImapClient}) {
+  const config = deps.config();
   if (!config) throw new SalesInboxError(503, "The Sales mailbox is not connected.");
-  const client = createSalesImapClient(config);
+  const client = deps.client(config);
   const deadline = setTimeout(() => client.close(), 20_000);
   try {
     await client.connect();
@@ -96,7 +96,7 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
   };
 }
 
-export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all",work:nativeWorkFiltersInput = {filter:nativeWorkFilters.parse({}),actorId:''}) {
+export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all",work:nativeWorkFiltersInput = {filter:nativeWorkFilters.parse({}),actorId:''},deps?:SalesMailboxReadDeps) {
   const cursor = before ? splitMessageId(before) : null;
   if (cursor && Boolean(cursor.path) !== (folder === "junk")) throw new SalesInboxError(400, "Invalid Sales mailbox cursor.");
   return readMailbox(folder, cursor?.path ?? null, async (client, validity, highWater, account, path) => {
@@ -137,7 +137,7 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
       }
     }
     return { account, items, nextPage: uids.length > 300 ? salesInboxMessageId(path, validity, uids[299]) : null };
-  });
+  },deps);
 }
 
 function bodyParts(root?: MessageStructureObject): MessageStructureObject[] {

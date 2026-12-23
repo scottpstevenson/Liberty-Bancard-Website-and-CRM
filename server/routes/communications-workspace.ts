@@ -1,3 +1,5 @@
+import {commandFutureAdoption,prepareFutureAudience,futureAudienceRelease} from '../services/communications/future-adoption';
+import {CanonicalReleaseError} from '../services/sfp-canonical-release';
 import {recoverGmailMetadata} from '../services/communications/gmail-metadata-recovery';
 import type { Express,Response } from 'express';
 import { z } from 'zod';
@@ -12,6 +14,7 @@ const source=z.enum(['gmail','sales','ghl','site_chat','form','call']);
 const reviewsQuery=z.object({source,accountId:z.string().min(1).max(254)}).strict();
 function fail(res:Response,error:unknown){
   if(error instanceof z.ZodError)return res.status(400).json({code:'INVALID_COMMUNICATION_INPUT',message:'Check the submitted fields.'});
+  if(error instanceof CanonicalReleaseError)return res.status(error.status).json({code:error.code,message:error.message});
   if(error instanceof CommunicationError)return res.status(error.status).json({code:error.code,message:error.code});
   if(error instanceof WorkCommandError)return res.status(error.status).json({code:'COMMUNICATION_CONTEXT_UNAVAILABLE',message:'Context unavailable. Reload.'});
   return res.status(503).json({code:'COMMUNICATION_WORKSPACE_UNAVAILABLE',message:'Communications workspace unavailable. Retry without changing scope.'});
@@ -61,6 +64,22 @@ export function registerCommunicationsWorkspace(app:Express){
   app.get('/api/communications/future-revisions',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{const key=z.string().min(1).max(100).parse(req.query.packageKey);return res.json({items:await readFutureRevisions(bindWorkActor(req.user),key)});}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions/adoption',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await commandFutureAdoption(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions/prepare',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await prepareFutureAudience(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions/release-preview',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await futureAudienceRelease(bindWorkActor(req.user),req.body));}catch(error){return fail(res,error);}
+  });
+  app.post('/api/communications/future-revisions/release-exact',...admin,async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{return res.json(await futureAudienceRelease(bindWorkActor(req.user),req.body,true));}catch(error){return fail(res,error);}
   });
   app.post('/api/communications/future-revisions/review',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');

@@ -9,6 +9,7 @@ import {mirrorNativeReadCheckpoint} from './native-checkpoint';
 import {CommunicationError} from './recovery-store';
 const inputSchema=z.object({accountId:z.string().email().max(254),expectedVersion:z.number().int().nonnegative()}).strict();
 const rows=(r:any):any[]=>r.rows??[];
+const statusOf=(error:any)=>Number(error?.response?.status??error?.code);
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function authorize(tx:Tx,actor:WorkActor,account:string){
  const u=rows(await tx.execute(sql`SELECT * FROM users WHERE id=${actor.id} FOR SHARE`))[0];
@@ -58,8 +59,25 @@ export async function recoverGmailMetadata(actor:WorkActor,raw:unknown,deps={get
   for(const id of ids){
    const lease=rows(await db.execute(sql`SELECT 1 FROM gmail_mailbox_reader_state WHERE account_email=${account} AND state='needs_resync' AND lease_token=${token} AND lease_expires_at>${deps.now()}`));
    if(!lease.length)throw new CommunicationError(409,'READER_LEASE_LOST');
-   const message=await gmail.users.messages.get({userId:'me',id,format:'metadata',metadataHeaders:['From','To','Delivered-To','Subject','Message-ID','In-Reply-To','References','Auto-Submitted','Precedence','X-Autoreply','X-Failed-Recipients','Content-Type']});
-   await applyReaderMetadata(account,message,id,deps.now());
+   try{
+    const message=await gmail.users.messages.get({userId:'me',id,format:'metadata',metadataHeaders:['From','To','Delivered-To','Subject','Message-ID','In-Reply-To','References','Auto-Submitted','Precedence','X-Autoreply','X-Failed-Recipients','Content-Type']});
+    await applyReaderMetadata(account,message,id,deps.now());
+   }catch(error){
+    if(statusOf(error)!==404)throw error;
+    // Provider-confirmed disappearance is retained as a repair, not invented
+    // message/direction evidence and not silently skipped. Replay is one review.
+    await db.transaction(async tx=>{
+     await authorize(tx,actor,account);
+     const lease=rows(await tx.execute(sql`SELECT 1 FROM gmail_mailbox_reader_state WHERE account_email=${account} AND state='needs_resync' AND lease_token=${token} AND lease_expires_at>${deps.now()} FOR UPDATE`));
+     if(!lease.length)throw new CommunicationError(409,'READER_LEASE_LOST');
+     await mirrorNativeReadCheckpoint(tx,'gmail',account,{cursor:null,lastSuccessAt:null,lastError:'METADATA_RECOVERY_IN_PROGRESS'});
+     const inserted=rows(await tx.execute(sql`INSERT INTO crm_communication_reviews(source,account_id,kind,record_key,reason,expected_version,details)
+      SELECT 'gmail',${account},'repair',${'metadata-missing:'+id},'PROVIDER_METADATA_MESSAGE_NOT_FOUND',version,${JSON.stringify({nativeMessageId:id,anchorHistoryId:recovery.anchor_history_id,metadataUnavailable:true})}::jsonb
+      FROM crm_communication_accounts WHERE source='gmail' AND account_id=${account}
+      ON CONFLICT(source,account_id,kind,record_key) WHERE state='open' DO NOTHING RETURNING id`));
+     if(inserted.length)await tx.execute(sql`UPDATE crm_communication_accounts SET excluded=excluded+1 WHERE source='gmail' AND account_id=${account}`);
+    });
+   }
   }
   return await db.transaction(async tx=>{
    await authorize(tx,actor,account);
@@ -73,10 +91,11 @@ export async function recoverGmailMetadata(actor:WorkActor,raw:unknown,deps={get
   });
  }catch(error){
   if(claimed)await db.transaction(async tx=>{
-   const code=error instanceof CommunicationError?error.code:'METADATA_RECOVERY_READ_FAILED';
+   const expiredPage=statusOf(error)===400;
+   const code=error instanceof CommunicationError?error.code:expiredPage?'METADATA_PAGE_TOKEN_EXPIRED_SCAN_RESTARTED':'METADATA_RECOVERY_READ_FAILED';
    const released=rows(await tx.execute(sql`UPDATE gmail_mailbox_reader_state SET lease_token=NULL,lease_expires_at=NULL,last_error=${code},updated_at=now() WHERE account_email=${account} AND lease_token=${token} RETURNING 1`));
    if(!released.length)return;
-   await tx.execute(sql`UPDATE crm_gmail_metadata_recovery SET last_error=${code},updated_at=now() WHERE account_email=${account}`);
+   await tx.execute(sql`UPDATE crm_gmail_metadata_recovery SET last_error=${code},page_token=CASE WHEN ${expiredPage} THEN NULL ELSE page_token END,version=version+CASE WHEN ${expiredPage} THEN 1 ELSE 0 END,updated_at=now() WHERE account_email=${account}`);
    await mirrorNativeReadCheckpoint(tx,'gmail',account,{cursor:null,lastSuccessAt:null,lastError:code});
   });
   throw error;

@@ -7,11 +7,11 @@ export type ReadinessProbe=(member:ReadinessMember,sequence:ReadinessSequence,no
 export async function observeMembership(member:ReadinessMember,sequence:ReadinessSequence,now:Date,probe:ReadinessProbe):Promise<ReadinessDecision>{
  if(sequence.retiredAt)return {state:'held',reason:'sequence_retired'};
  if(member.status!=='active')return {state:'held',reason:`membership_${member.status}`};
- if(member.websiteAdmissionId!==null)return {state:'unknown',reason:'website_lane_readiness_not_observed'};
+ const website=member.websiteAdmissionId!==null;
  const released=!!member.metadata.canonicalRelease;
- if(sequence.status!=='active'&&!released)return {state:'held',reason:'sequence_paused'};
+ if(sequence.status!=='active'&&!released&&!website)return {state:'held',reason:'sequence_paused'};
  const lifecycle=decideCr06PromotionalLifecycle({boundary:'sequence_claim',purpose:classifyCr06SequencePurpose(sequence)});
- if(!released&&!lifecycle.allowed)return {state:'held',reason:lifecycle.reasonCode};
+ if(!released&&!website&&!lifecycle.allowed)return {state:'held',reason:lifecycle.reasonCode};
  if(!member.nextActionAt)return {state:'held',reason:'not_scheduled'};
  if(!Number.isFinite(Date.parse(member.nextActionAt)))return {state:'unknown',reason:'invalid_next_action'};
  if(Date.parse(member.nextActionAt)>now.getTime())return {state:'waiting',reason:'scheduled_later'};
@@ -21,10 +21,11 @@ export async function observeMembership(member:ReadinessMember,sequence:Readines
 /** Only established read owners are called. No workers, claims, enrollment,
  * audit-producing enforcement calls, provider probes or send functions. */
 export const readMembershipPolicy:ReadinessProbe=async(member,sequence,now)=>{
+ if(member.websiteAdmissionId!==null){const {readWarmMembershipReadiness}=await import('./warm-readiness');return readWarmMembershipReadiness(member,now);}
  let canonical=false;
  if(member.metadata.canonicalRelease){
   const {evaluateCanonicalAuthority}=await import('../sfp-canonical-release');
-  const result=await evaluateCanonicalAuthority(member,sequence,{now,verifyFacts:false});
+  const result=await evaluateCanonicalAuthority(member,sequence,{now,verifyFacts:true,readOnlyFacts:true});
   if(!result.admitted)return {state:result.reason==='AUTHORITY_UNREADABLE'?'unknown':'held',reason:result.reason??'release_not_admitted'};
   canonical=true;
  }
@@ -66,7 +67,6 @@ export const readMembershipPolicy:ReadinessProbe=async(member,sequence,now)=>{
  if(!canonical&&!featureFlags.LEGACY_OUTREACH_ENABLED)return {state:'held',reason:'outreach_disabled'};
  const emailPause=await storage.getSystemSetting('emailChannelPaused'),coldPause=await storage.getSystemSetting('coldEmailChannelPaused');
  if((emailPause!==false&&emailPause!=='false')||(coldPause!==false&&coldPause!=='false'))return {state:'held',reason:'email_channel_paused'};
- if(canonical)return {state:'unknown',reason:'exact_recipient_binding_revalidation_required'};
  if(sfp){
   const {readSenderCapacity}=await import('../sfp-sender-capacity');
   const capacity=await readSenderCapacity(now);
