@@ -16,7 +16,7 @@ export function useWorkCommands(kind: "task" | "ticket" | "rfi", selected?: Set<
     for (const id of versions.current.keys()) if (!selected.has(id)) versions.current.delete(id);
     for (const row of records ?? []) if (selected.has(row.id) && !versions.current.has(row.id)) versions.current.set(row.id, row.authorityFence);
   }, [selected, records, user?.id]);
-  function command(payload: Record<string, unknown>, identity: number | string = "bulk") {
+  function command<P extends Record<string, unknown>>(payload: P, identity: number | string = "bulk") {
     if (!user?.id) throw new Error("Sign-in unavailable. Reload before saving work.");
     const key = JSON.stringify([actorContext, kind, identity, payload]);
     if (!commands.current.has(key)) commands.current.set(key, crypto.randomUUID());
@@ -39,7 +39,7 @@ export function useWorkCommands(kind: "task" | "ticket" | "rfi", selected?: Set<
     bulk(ids: number[], fields: Record<string, unknown> = {}) {
       const items = [...new Set(ids)].sort((a,b) => a-b).map(id => {
         const expectedFence = versions.current.get(id);
-        if (!Number.isInteger(expectedFence)) throw new Error("Selected work version unavailable. Reload and select the current work.");
+        if (expectedFence === undefined || !Number.isInteger(expectedFence)) throw new Error("Selected work version unavailable. Reload and select the current work.");
         return { id, expectedFence };
       });
       return command({ ...fields, items });
