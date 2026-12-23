@@ -186,7 +186,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
               END                                                                            AS avg_hours
             FROM tickets t
             LEFT JOIN contacts c ON c.id = t.contact_id
-            WHERE (${ticketPredicate}) OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"})
+            WHERE crm_work_is_active('ticket',t.id) AND ((${ticketPredicate}) OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
           `, ticketValues),
 
           // Query 4 — task aggregates (was 2 separate queries)
@@ -343,7 +343,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
           FROM tickets t
-          WHERE ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4)) AND
+          WHERE crm_work_is_active('ticket',t.id) AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4)) AND
           (EXISTS (SELECT 1 FROM contacts c WHERE c.id=t.contact_id AND ${contactWhere})
            OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
           GROUP BY period
@@ -392,7 +392,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
     try {
       const values:unknown[]=[];
       const scope=contactReadPredicate(req.user as any,{limit:1,offset:0,recordClass:'production'},values);
-      const result=await pool.query(`WITH eligible AS MATERIALIZED(SELECT t.* FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE ((${scope}) OR t.contact_id IS NULL)),
+      const result=await pool.query(`WITH eligible AS MATERIALIZED(SELECT t.* FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE crm_work_is_active('ticket',t.id) AND ((${scope}) OR t.contact_id IS NULL)),
       summary AS(SELECT count(*)::int total,count(*) FILTER(WHERE coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int open,
        count(*) FILTER(WHERE status IN ('Resolved','Closed'))::int resolved,
        count(*) FILTER(WHERE sla_deadline<statement_timestamp() AND coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int breaches,

@@ -13,6 +13,7 @@ import {operationsFailure} from "./department-report";
 const id=z.coerce.number().int().positive().max(2147483647);
 async function portalCase(tx:OperationsTx,user:any,ticketId:number){
  const [t]=await tx.select().from(tickets).where(eq(tickets.id,ticketId)).for("update");
+ if(t&&!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${t.id}) active`)).rows[0].active)throw new WorkCommandError('Support conversation unavailable.',404);
  if(!t||t.producer!=="merchant_portal")throw new WorkCommandError("Support conversation unavailable.",404);
  if(user.role==="merchant"){
   const profiles=await tx.execute(sql`SELECT id,contact_id FROM merchant_profiles WHERE user_id=${user.id} FOR SHARE`);
@@ -113,7 +114,7 @@ export function registerOperationsService(app:Express){
   const ticketId=id.parse(req.params.id),b=z.object({expectedVersion:z.number().int().nonnegative(),nextAction:z.string().trim().min(1).max(500),waitingOnMerchant:z.boolean()}).strict().parse(req.body);
   const result=await db.transaction(async tx=>{
    const u=await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
-   if(!(await tx.execute(sql`SELECT id FROM tickets WHERE id=${ticketId} FOR UPDATE`)).rows.length)throw new WorkCommandError("Ticket unavailable.",404);
+   if(!(await tx.execute(sql`SELECT id FROM tickets WHERE id=${ticketId} AND crm_work_is_active('ticket',id) FOR UPDATE`)).rows.length)throw new WorkCommandError("Ticket unavailable.",404);
    const before=(await tx.execute(sql`SELECT version FROM crm_service_actions WHERE ticket_id=${ticketId} FOR UPDATE`)).rows[0];
    if(Number(before?.version??0)!==b.expectedVersion)throw new WorkCommandError("The next action changed. Refresh and review.",409);
    const after=(await tx.execute(sql`INSERT INTO crm_service_actions(ticket_id,next_action,waiting_on_merchant,updated_by) VALUES(${ticketId},${b.nextAction},${b.waitingOnMerchant},${u.id}) ON CONFLICT(ticket_id) DO UPDATE
@@ -126,7 +127,7 @@ export function registerOperationsService(app:Express){
   const result=await db.transaction(async tx=>{
    const u=await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
    const [t]=await tx.select().from(tickets).where(eq(tickets.id,ticketId)).for("update");
-   if(!t)throw new WorkCommandError("Ticket unavailable.",404);
+   if(!t||!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${ticketId}) active`)).rows[0].active)throw new WorkCommandError("Ticket unavailable.",404);
    if(t.authorityFence!==b.expectedFence||["completed","cancelled"].includes(t.authorityState))throw new WorkCommandError("Ticket changed or closed. Refresh before escalating.",409);
    const existing=(await tx.execute(sql`SELECT id FROM tasks WHERE command_key=${`service-escalation:${ticketId}`} FOR SHARE`)).rows[0];
    if(existing)return {taskId:existing.id,providerEffects:false,replayed:true};

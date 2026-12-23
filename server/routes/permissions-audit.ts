@@ -3,7 +3,7 @@ import { requireRole, isDashboardUser } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { users, tickets } from "@shared/schema";
-import { desc, count, notInArray } from "drizzle-orm";
+import { desc, count, notInArray,and,sql } from "drizzle-orm";
 import { readPipelineAnalytics, readContactPopulationCount } from "../services/revenue-read-authority";
 import { serverError } from "../utils/server-error";
 import { extractRouteInventory } from "../services/express-route-provenance";
@@ -111,7 +111,7 @@ export function registerPermissionsAuditRoutes(app: Express) {
       const [pipeline, contactsR, openTickets] = await Promise.all([
         readPipelineAnalytics(req.user as any),
         readContactPopulationCount(user ?? {}, { recordClass: "production" }),
-        db.select({ n: count() }).from(tickets).where(notInArray(tickets.status, ["Resolved", "Closed"])),
+        db.select({ n: count() }).from(tickets).where(and(sql`crm_work_is_active('ticket',${tickets.id})`,notInArray(tickets.status, ["Resolved", "Closed"]))),
       ]);
       const sales = pipeline.data.sales;
       res.json({

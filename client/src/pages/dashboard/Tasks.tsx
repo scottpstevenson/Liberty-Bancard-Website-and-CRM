@@ -1,3 +1,4 @@
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
@@ -358,7 +359,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
       setBulkDeleteConfirmOpen(false);
-      toastError(err, { title: "Failed to delete tasks" });
+      toastError(err, { title: "Tasks were not confirmed in Trash" });
     },
   });
 
@@ -694,7 +695,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 onClick={() => setBulkDeleteConfirmOpen(true)}
               >
                 <Trash2 className="w-4 h-4 mr-2" />
-                Delete Selected ({selectedTaskIds.size})
+                Delete Selected to Trash ({selectedTaskIds.size})
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -712,11 +713,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       <Dialog open={bulkDeleteConfirmOpen} onOpenChange={setBulkDeleteConfirmOpen}>
         <DialogContent data-testid="dialog-bulk-delete-confirm">
           <DialogHeader>
-            <DialogTitle>Delete {selectedTaskIds.size} Task{selectedTaskIds.size !== 1 ? "s" : ""}?</DialogTitle>
+            <DialogTitle>Delete {selectedTaskIds.size} Task{selectedTaskIds.size !== 1 ? "s" : ""} to Trash?</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <p className="text-sm text-muted-foreground">
-              This will remove {selectedTaskIds.size} task{selectedTaskIds.size !== 1 ? "s" : ""} from active task views. Confirm the reviewed selection before continuing.
+              This will remove {selectedTaskIds.size} task{selectedTaskIds.size !== 1 ? "s" : ""} from active task views into local Trash. Restore is available in Work Trash. Status, linked evidence and remote records are kept; nothing cascades. Confirm the reviewed selection before continuing.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button
@@ -1067,7 +1068,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                         aria-label={`Edit task #${task.id}`}
                       >
                         <Pencil className="w-3 h-3" />
-                      </Button>
+                      </Button><WorkTrashAction kind="task" items={()=>[task]}/>
                       <Button
                         size="sm"
                         variant="ghost"

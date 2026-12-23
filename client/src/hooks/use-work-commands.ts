@@ -58,7 +58,7 @@ export function invalidateWorkFacts() {
  * intact. The existing server freshness middleware invalidates factual caches
  * after successful owned commands; this mapping refreshes their observers. */
 export const workFactFamilies = [
-  "/api/tasks", "/api/tickets", "/api/analytics", "/api/overview/daily-briefing",
+  "/api/work-trash", "/api/operations/", "/api/home/", "/api/companies", "/api/records/", "/api/tasks", "/api/tickets", "/api/analytics", "/api/overview/daily-briefing",
   "/api/my-day", "/api/kpi/summary", "/api/contacts", "/api/leads", "/api/deals",
   "/api/notifications", "/api/calendar-events", "/api/rfis", "/api/review-queue",
 ] as const;

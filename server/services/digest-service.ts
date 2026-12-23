@@ -85,10 +85,10 @@ export async function buildDailyDigest(): Promise<{
     `, [twentyFourHoursAgo]),
     readTaskDigestFacts({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "UTC" }, twentyFourHoursAgo),
     pool.query<{ cnt: string }>(`
-      SELECT COUNT(*)::text AS cnt FROM tickets WHERE created_at >= $1
+      SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND created_at >= $1
     `, [twentyFourHoursAgo]),
     pool.query<{ cnt: string }>(`
-      SELECT COUNT(*)::text AS cnt FROM tickets WHERE resolved_at >= $1
+      SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND resolved_at >= $1
     `, [twentyFourHoursAgo]),
   ]);
 
@@ -222,10 +222,10 @@ export async function buildWeeklyDigest(): Promise<{
       WHERE archived_at IS NULL AND record_class = 'production' AND stage = 'Proposal Sent' AND updated_at >= $1
     `, [sevenDaysAgo]),
     pool.query<{ cnt: string }>(`
-      SELECT COUNT(*)::text AS cnt FROM tickets WHERE created_at >= $1
+      SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND created_at >= $1
     `, [sevenDaysAgo]),
     pool.query<{ cnt: string }>(`
-      SELECT COUNT(*)::text AS cnt FROM tickets WHERE resolved_at >= $1
+      SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND resolved_at >= $1
     `, [sevenDaysAgo]),
     readTaskMetrics({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "UTC" }),
     pool.query<{ total_value: string }>(`

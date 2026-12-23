@@ -33,7 +33,7 @@ export async function searchWorkspace(user:{role:string;email?:string|null;id:st
       revenuePredicateSql(user,"deal"),owner?eq(deals.owner,owner):undefined,dates(sql`${deals.createdAt}`),
       match(sql`concat_ws(' ',offer_path,stage,pipeline,'deal #'||id,owner,${quick?sql`NULL`:sql`notes`})`)
     )).orderBy(desc(deals.id)).limit(limit):[],
-    staff&&wants("ticket")?db.select({id:tickets.id,subject:tickets.subject,category:tickets.category,status:tickets.status}).from(tickets).where(and(
+    staff&&wants("ticket")?db.select({id:tickets.id,subject:tickets.subject,category:tickets.category,status:tickets.status}).from(tickets).where(and(sql`crm_work_is_active('ticket',${tickets.id})`,
       sql`(contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts WHERE contacts.id=tickets.contact_id AND ${revenuePredicateSql(user,"contact",{recordClass:"production"})}))`,
       owner?sql`coalesce(canonical_assignee,assigned_to)=${owner}`:undefined,dates(sql`${tickets.createdAt}`),
       match(sql`concat_ws(' ',subject,category,status,${quick?sql`NULL`:sql`description`})`)

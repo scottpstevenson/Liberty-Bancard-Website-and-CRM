@@ -22,7 +22,7 @@ async function preview(tx:OperationsTx,actor:WorkActor,b:Selection,lock=false){
  for(const item of b.items){
   const row=rows.find(r=>r.id===item.id);let reason:string|null=null,snapshot:unknown=null;
   try{
-   if(!row)throw new WorkCommandError('Ticket unavailable.',404);
+   if(!row||!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${row.id}) active`)).rows[0].active)throw new WorkCommandError('Ticket unavailable.',404);
    const links=await validateLinks(tx,row,principal,'production');
    if(principal.role==='agent'&&!row.contactId)throw new WorkCommandError('Ticket unavailable.',404);
    snapshot={row,contactOwner:links.contact?.assignedTo??null,assignee:assignee?.id??null};

@@ -137,7 +137,7 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
       const asOf=new Date();
       const [linkedDeals, contactTickets, contactTasks, contactNotes, sdrSourced] = await Promise.all([
         storage.getDealsByContact(contactId),
-        loadTickets?db.select().from(tickets).where(eq(tickets.contactId, contactId)):Promise.resolve([]),
+        loadTickets?db.select().from(tickets).where(and(eq(tickets.contactId, contactId),sql`crm_work_is_active('ticket',${tickets.id})`)):Promise.resolve([]),
         loadTasks?db.select({...getTableColumns(tasks),effectiveState:taskStateSql}).from(tasks).where(and(eq(tasks.contactId,contactId),
           taskReadPredicate({actor:req.user as any,asOf,timezone:"UTC"}))):Promise.resolve([]),
         loadNotes?storage.getNotes("contact", contactId):Promise.resolve([]),
@@ -247,7 +247,7 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
         headersExtra: { "X-Metric-Population": "all_tickets_not_role_scoped" },
         onStreamFailure: exportFailed("tickets"),
         fetchPage: async (afterId, limit) =>
-          (await pool.query(`SELECT id, subject, category, priority, status, assigned_to, sla_deadline, created_at FROM tickets WHERE id > $1 ORDER BY id ASC LIMIT $2`, [afterId, limit])).rows,
+          (await pool.query(`SELECT id, subject, category, priority, status, assigned_to, sla_deadline, created_at FROM tickets WHERE crm_work_is_active('ticket',id) AND id > $1 ORDER BY id ASC LIMIT $2`, [afterId, limit])).rows,
         toRows: page => page.map((t: any) => [t.id, t.subject, t.category || "", t.priority || "", t.status || "", t.assigned_to || "",
           t.sla_deadline ? new Date(t.sla_deadline).toISOString() : "", t.created_at ? new Date(t.created_at).toISOString() : ""]),
       });
@@ -430,8 +430,8 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
       const id = strictRecordId.parse(req.params.id);
       const body = workCommandEnvelope.strict().parse(req.body);
       const user = req.user as any;
-      res.json(await commandWorkItems({kind:"task",items:[{id,expectedFence:body.expectedFence}],commandId:body.commandId,
-        recordClass:body.recordClass,actor:bindWorkActor(user,body.expectedActorId,body.expectedAccountVersion),operation:"soft_delete",updates:{}}));
+      const {commandWorkTrash}=await import('../services/work-trash');
+      res.json(await commandWorkTrash(bindWorkActor(user,body.expectedActorId,body.expectedAccountVersion),{kind:'task',operation:'trash',items:[{id,expectedFence:body.expectedFence}],reason:'Delete task to local Trash',expectedActorId:body.expectedActorId??user.id,expectedAccountVersion:body.expectedAccountVersion??user.accountVersion},body.commandId));
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       if (err instanceof WorkCommandError) return res.status(err.status).json({ message: err.message, localDeleted: false });
@@ -444,8 +444,8 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
     try {
       const body = workCommandEnvelope.omit({ expectedFence: true }).extend({ items: workSelection }).strict().parse(req.body);
       const user = req.user as any;
-      const command = await commandWorkItems({ kind: "task", items: body.items, commandId: body.commandId,
-        recordClass: body.recordClass, actor: bindWorkActor(user, body.expectedActorId,body.expectedAccountVersion), operation: "soft_delete", updates: {} });
+      const {commandWorkTrash}=await import('../services/work-trash');
+      const command=await commandWorkTrash(bindWorkActor(user,body.expectedActorId,body.expectedAccountVersion),{kind:'task',operation:'trash',items:body.items,reason:'Delete selected tasks to local Trash',expectedActorId:body.expectedActorId??user.id,expectedAccountVersion:body.expectedAccountVersion??user.accountVersion},body.commandId);
       res.json({ deleted: command.changed, replayed: command.replayed });
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });

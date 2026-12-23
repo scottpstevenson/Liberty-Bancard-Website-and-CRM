@@ -31,7 +31,7 @@ export async function readHomeAttention(actor:WorkActor){
   const p=await operationsPrincipal(tx,actor),management=p.role==='admin'||p.role==='manager';
   const values:unknown[]=[],visible=contactReadPredicate({role:p.role??undefined,email:p.email},{limit:1,offset:0,recordClass:'production'},values);
   const replies=await pool.query(`SELECT count(*)::int total FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id
-   WHERE ((${visible}) OR (t.contact_id IS NULL AND ${management?'true':'false'}))
+   WHERE crm_work_is_active('ticket',t.id) AND ((${visible}) OR (t.contact_id IS NULL AND ${management?'true':'false'}))
     AND coalesce(t.status,'New Ticket') NOT IN ('Resolved','Closed') AND t.sla_deadline<now()`,values);
   const queues:Array<{key:string;label:string;count:number;href:string}>=
    [{key:'replies',label:'Service requests past their response SLA',count:replies.rows[0].total,href:'/dashboard/support-hub?tab=tickets&ticketState=open&ticketSla=breached'}];
