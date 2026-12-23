@@ -623,10 +623,10 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
     const result = await db.execute(sql`
       SELECT
         COALESCE(NULLIF(TRIM(c.lead_source), ''), NULLIF(TRIM(c.referral_source), ''), 'unknown') AS source,
-        COUNT(DISTINCT c.id)::int AS contact_count,
-        COUNT(DISTINCT d.id)::int AS deal_count
+        COUNT(*)::int AS contact_count,
+        coalesce(SUM(d.n),0)::int AS deal_count
       FROM contacts c
-      LEFT JOIN deals d ON d.contact_id = c.id AND d.archived_at IS NULL
+      LEFT JOIN (SELECT contact_id,count(*) n FROM deals WHERE archived_at IS NULL GROUP BY contact_id) d ON d.contact_id = c.id
       WHERE c.archived_at IS NULL
       GROUP BY 1
       ORDER BY contact_count DESC

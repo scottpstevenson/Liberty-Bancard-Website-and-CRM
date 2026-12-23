@@ -2138,8 +2138,8 @@ export async function syncActivityFromGhl(payload: {
   }
 }
 
-export async function getGhlSyncStatus() {
-  const contactStats = await storage.getContactAggregateStats();
+export async function getGhlSyncStatus(observedContacts?:Awaited<ReturnType<typeof storage.getContactAggregateStats>>) {
+  const contactStats = observedContacts ?? await storage.getContactAggregateStats();
   const lastSyncTo = await storage.getSystemSetting("ghl_last_sync_to");
   const lastSyncFrom = await storage.getSystemSetting("ghl_last_sync_from");
 

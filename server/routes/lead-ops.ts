@@ -1,3 +1,4 @@
+import {readSnapshot} from '../services/read-snapshot';
 import { serverError } from "../utils/server-error";
 import type { Express } from "express";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
@@ -374,6 +375,7 @@ export function registerLeadOpsRoutes(app: Express) {
   // ── GET /api/lead-ops/stats ────────────────────────────────────────────────
   // Aggregate stats for the entire sunbiz entity lead pool.
   app.get("/api/lead-ops/stats", requireRole("admin", "manager"), async (req, res) => {
+    const snapshot=await readSnapshot('lead-ops:stats:v2',10000,async()=>{
     const sampledAt = new Date().toISOString();
     let stats: Record<string, unknown> | null = null;
     let verticals: any[] | null = null;
@@ -442,7 +444,7 @@ export function registerLeadOpsRoutes(app: Express) {
       verticalsError = String(err?.code ?? "aggregate_unavailable");
       console.error("[LeadOps] vertical stats unavailable:", err?.message);
     }
-    res.json({
+    return {
       ...(stats ?? {
         total: null, processing_completed: null, pending_processing: null, processing: null,
         failed: null, hot: null, warm: null, cold: null, current_email_inventory: null,
@@ -455,7 +457,9 @@ export function registerLeadOpsRoutes(app: Express) {
       verticalsUnavailableReason: verticalsError,
       sampledAt,
       scope: "exact_full_corpus_if_available",
-    });
+    };
+    },value=>value.statsAvailable&&value.verticalsAvailable);
+    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
   });
 
   // ── GET /api/lead-ops/entities ─────────────────────────────────────────────
