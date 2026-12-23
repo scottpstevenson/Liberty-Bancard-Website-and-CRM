@@ -128,7 +128,7 @@ eq(reportDrilldowns.overdueTasks, "/dashboard/tasks-appointments?tab=tasks&due=o
 eq(reportDrilldowns.overdueTasks, todayDestinations.overdueTasks, "Reports and Today share one overdue destination");
 eq(reportDrilldowns.openTickets, "/dashboard/support-hub?tab=tickets&ticketState=open", "open tickets open the open-ticket cohort");
 eq(reportDrilldowns.slaBreaches, "/dashboard/support-hub?tab=tickets&ticketState=open&ticketSla=breached", "SLA breaches open the breached cohort");
-eq(reportDrilldowns.winLoss, "/dashboard/reporting?tab=win-loss", "win rate opens the Win/Loss report");
+eq(reportDrilldowns.winLoss, "/dashboard/reporting?tab=win-loss", "competitor entries retain their separate Win/Loss workspace");
 eq(buildPipelineStageHref("Closed Won"), "/dashboard/pipeline?stage=Closed+Won", "a stage count opens that stage");
 eq(buildTicketCohortHref({ state: "all" }), "/dashboard/support-hub?tab=tickets", "clearing the cohort returns the full list");
 eq(ticketCohortState("?ticketState=open&ticketSla=breached"), { state: "open", sla: "breached", issues: [] }, "both selectors parse");
@@ -155,7 +155,12 @@ eq(ticketCohortLabel({ state: "all", sla: "all" }), null, "no label without a co
 ok(ticketCohortLabel({ state: "open", sla: "breached" })?.includes("past their SLA"), "the breached cohort is labelled");
 
 const reporting = read("client/src/pages/dashboard/Reporting.tsx");
-for (const id of ["link-card-kpi-winrate", "link-card-kpi-active-pipeline", "link-card-kpi-open-tickets", "link-card-kpi-overdue-tasks", "link-sla-breaches", "link-stage-", "details-report-caveats", "text-reporting-scope"]) ok(reporting.includes(id), `Reports renders ${id}`);
+for (const id of ["link-card-kpi-active-pipeline", "link-card-kpi-open-tickets", "link-card-kpi-overdue-tasks", "link-sla-breaches", "link-stage-", "details-report-caveats", "text-reporting-scope"]) ok(reporting.includes(id), `Reports renders ${id}`);
+// The rate counts Closed Won / (Closed Won + Closed Lost), not competitor entries.
+// Exercise the actual composed Reporting render as well as its mount seam.
+ok(reporting.includes('<ClosedOutcomeReview/>'), 'Reports mounts its exact closed-outcome drill-through');
+await import('./test-reporting-numbers');
+checks++;
 ok(!/conversion funnel[^"]*:\s*\d/.test(reporting) && reporting.includes("does not estimate a conversion funnel"), "Reports states it does not fabricate a conversion funnel");
 ok(reporting.includes("reporting-unavailable") && reporting.includes("support.meta?.exact"), "Reports still refuses to show inexact aggregates");
 const tickets_ = read("client/src/pages/dashboard/Tickets.tsx");
