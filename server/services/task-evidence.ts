@@ -19,7 +19,22 @@ const REQUEST_ROLES = new Set(["admin", "manager"]);
 
 const base = (taskId: number, state: TaskEvidence["state"], reason: string | null): TaskEvidence => ({ taskId, state, request: null, file: null, reason });
 
-export async function readTaskEvidence(input: { taskId: number; taskContactId: number | null; role: string | null | undefined }): Promise<TaskEvidence> {
+/** The exact task must already be authorized by the caller. Origin comes from
+ * recorded producer/source fields; a missing legacy source is never guessed. */
+export async function readTaskEvidence(input: {taskId:number;taskContactId:number|null;role:string|null|undefined}):Promise<TaskEvidence>{
+ const result=await readTaskRequestEvidence(input);
+ const row=(await db.execute(sql`SELECT source,producer,ghl_task_id FROM tasks WHERE id=${input.taskId}`)).rows[0];
+ let typedSource:NonNullable<TaskEvidence['typedSource']>={kind:'unrecorded',label:'Source not recorded · needs review'};
+ if(row?.source==='staff_test')typedSource={kind:'staff_test',label:'Staff test submission'};
+ else if(row?.ghl_task_id||['ghl','ghl_sync'].includes(row?.source as string))typedSource={kind:'native',label:'GoHighLevel task'};
+ else if(row?.producer==='human'||['manual','dashboard'].includes(row?.source as string))typedSource={kind:'manual',label:'Created manually by staff'};
+ else if(row?.source==='inbound_request'||result.request)typedSource={kind:'request',label:'Recorded website request'};
+ else if(row?.source==='intake_center')typedSource={kind:'intake',label:'Recorded intake follow-up'};
+ else if(row?.source)typedSource={kind:'automation',label:'Automated follow-up'};
+ return {...result,typedSource};
+}
+
+async function readTaskRequestEvidence(input: { taskId: number; taskContactId: number | null; role: string | null | undefined }): Promise<TaskEvidence> {
   const { taskId } = input;
   if (!input.role || !REQUEST_ROLES.has(input.role)) return base(taskId, "restricted", "role");
 

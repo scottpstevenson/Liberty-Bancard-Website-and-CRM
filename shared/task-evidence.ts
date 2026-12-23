@@ -36,7 +36,9 @@ export interface TaskEvidenceFile {
   analysis: AnalysisState | null;
 }
 
+export const TASK_SOURCE_KINDS=["manual","staff_test","request","intake","native","automation","unrecorded"] as const;
 export interface TaskEvidence {
+  typedSource?:{kind:typeof TASK_SOURCE_KINDS[number];label:string};
   taskId: number;
   state: TaskEvidenceState;
   request: TaskEvidenceRequest | null;
@@ -56,6 +58,7 @@ export function parseTaskEvidence(raw: unknown, expectedTaskId: number): TaskEvi
   const value = raw as Partial<TaskEvidence>;
   if (value.taskId !== expectedTaskId) return null;
   if (!TASK_EVIDENCE_STATES.includes(value.state as TaskEvidenceState)) return null;
+  if(value.typedSource&&(!TASK_SOURCE_KINDS.includes(value.typedSource.kind)||typeof value.typedSource.label!=="string"))return null;
   const request = value.request ?? null;
   if (value.state === "linked") {
     if (!request || typeof request !== "object") return null;
@@ -78,6 +81,7 @@ export function parseTaskEvidence(raw: unknown, expectedTaskId: number): TaskEvi
   }
   return {
     taskId: expectedTaskId,
+    ...(value.typedSource?{typedSource:value.typedSource}:{}),
     state: value.state as TaskEvidenceState,
     request: request as TaskEvidenceRequest | null,
     file: file as TaskEvidenceFile | null,

@@ -69,6 +69,7 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
   const file = evidence.file;
   return (
     <div className="space-y-2 text-sm" data-testid="task-evidence" data-evidence-state={evidence.state}>
+      <p data-testid="task-typed-source">Source: {evidence.typedSource?.label??"Source not recorded · needs review"}</p>
       {evidence.request && (
         <p data-testid="task-evidence-request">
           <span className="text-muted-foreground">Website request: </span>
