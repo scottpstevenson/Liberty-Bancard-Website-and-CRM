@@ -1,3 +1,4 @@
+import {searchPreviewFacts} from '../services/search-preview';
 import {z} from "zod";
 import {searchWorkspaceEntities} from "../services/workspace-search-entities";
 import {WorkCommandError} from "../services/work-item-command";
@@ -50,36 +51,35 @@ export function registerSearchRoutes(app: Express) {
       const [{contacts,deals,tickets,tasks:allTasks,prospects},companies,entities]=await Promise.all([
         searchWorkspace(user,{q},true),searchCompanies(bindWorkActor(user),{q,limit:5}),searchWorkspaceEntities(bindWorkActor(user),rawQuery)
       ]);
-      const results: Array<{ type: string; id: number|string; title: string; subtitle: string; href: string }> = [];
+      const results: Array<{ type: string; id: number|string; title: string; subtitle: string; href: string;ownerName?:string|null;lastAction?:{label:string;at:string|null} }> = [];
 
       const {searchShares}=await import("./collaboration");
       for(const share of await searchShares(bindWorkActor(user),q)){
-        results.push({type:"shared record",id:Number(share.id),title:String(share.label),subtitle:"Shared with me",href:"/dashboard/shared?grantId="+share.id});
+        results.push({type:"shared record",id:Number(share.id),title:String(share.label),...searchPreviewFacts(typeof share.owner==='string'&&!share.owner.includes('@')?share.owner:null,true,'Sharing granted',share.grantedAt as string),subtitle:'Shared with me · '+searchPreviewFacts(typeof share.owner==='string'&&!share.owner.includes('@')?share.owner:null,true,'Sharing granted',share.grantedAt as string).summary,href:"/dashboard/shared?grantId="+share.id});
       }
       for (const company of companies.items) {
-        results.push({type:"company",id:company.id,title:company.legalName,
-          subtitle:[company.dba?`DBA ${company.dba}`:'Company',company.workspaceSteward?`Workspace steward ${company.workspaceSteward}`:null,
-            company.latestOpportunityStage?`Latest opportunity ${company.latestOpportunityStage}`:null,
-            company.lastActionAt?`Opportunity updated ${company.lastActionAt}`:null].filter(Boolean).join(' · '),href:"/dashboard/companies/"+company.id});
+        const preview=searchPreviewFacts(company.workspaceSteward,!!company.workspaceSteward,'Opportunity updated',company.lastActionAt);
+        results.push({type:'company',id:company.id,title:company.legalName,...preview,
+          subtitle:[company.dba?`DBA ${company.dba}`:'Company',company.latestOpportunityStage?`Latest opportunity ${company.latestOpportunityStage}`:null,preview.summary].filter(Boolean).join(' · '),href:'/dashboard/companies/'+company.id});
       }
       contacts.forEach(c => {
-        results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, subtitle: c.companyName || c.email || c.phone || "", href: `/dashboard/contacts/${c.id}` });
+        results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, ...searchPreviewFacts(c.ownerName,c.hasOwner,'Contact updated',c.lastActionAt),subtitle: [c.companyName||c.email||c.phone,searchPreviewFacts(c.ownerName,c.hasOwner,'Contact updated',c.lastActionAt).summary].filter(Boolean).join(' · '), href: `/dashboard/contacts/${c.id}` });
       });
 
       deals.forEach(d => {
-        results.push({ type: "deal", id: d.id, title: `Deal #${d.id}`, subtitle: `${d.stage} - ${d.offerPath || d.pipeline}`, href: `/dashboard/pipeline?id=${d.id}` });
+        results.push({ type: "deal", id: d.id, title: d.name||`Deal #${d.id}`, ...searchPreviewFacts(d.ownerName,d.hasOwner,'Opportunity updated',d.lastActionAt),subtitle: `${d.stage} · ${d.offerPath || d.pipeline} · ${searchPreviewFacts(d.ownerName,d.hasOwner,'Opportunity updated',d.lastActionAt).summary}`, href: `/dashboard/pipeline?id=${d.id}` });
       });
 
       tickets.forEach(t => {
-        results.push({ type: "ticket", id: t.id, title: t.subject, subtitle: `${t.status} - ${t.category || "General"}`, href: `/dashboard/tickets?id=${t.id}` });
+        results.push({ type: "ticket", id: t.id, title: t.subject, ...searchPreviewFacts(t.ownerName,t.hasOwner,'Ticket updated',t.lastActionAt),subtitle: `${t.status} · ${t.category || 'General'} · ${searchPreviewFacts(t.ownerName,t.hasOwner,'Ticket updated',t.lastActionAt).summary}`, href: `/dashboard/tickets?id=${t.id}` });
       });
 
       allTasks.forEach((t: any) => {
-        results.push({ type: "task", id: t.id, title: t.title, subtitle: t.status || "pending", href: taskSelectionHref(t.id) });
+        results.push({ type: "task", id: t.id, title: t.title, ...searchPreviewFacts(t.ownerName,t.hasOwner,'Task action recorded',t.lastActionAt),subtitle: `${t.status||'pending'} · ${searchPreviewFacts(t.ownerName,t.hasOwner,'Task action recorded',t.lastActionAt).summary}`, href: taskSelectionHref(t.id) });
       });
 
       prospects.forEach(p => {
-        results.push({ type: "prospect", id: p.id, title: p.companyName || "Unknown", subtitle: `${p.vertical || "Unknown"} - ${p.score || "unscored"}`, href: "/dashboard/prospects" });
+        results.push({ type: "prospect", id: p.id, title: p.companyName || "Unknown", ...searchPreviewFacts(null,false,'Prospect updated',p.lastActionAt),subtitle: `${p.vertical||'Unknown'} · ${p.score||'unscored'} · ${searchPreviewFacts(null,false,'Prospect updated',p.lastActionAt).summary}`, href: "/dashboard/prospects" });
       });
 
       results.push(...entities);
@@ -98,7 +98,7 @@ export function registerSearchRoutes(app: Express) {
     if(!parsed.success)return res.status(400).json({message:"Check the search filters and date range."});
     try{
       const {contacts,deals,tickets,tasks}=await searchWorkspace(user,parsed.data);
-      res.set("Cache-Control","no-store").json({contacts,deals,tickets,tasks});
+      res.set("Cache-Control","no-store").json({contacts:contacts.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Contact updated',r.lastActionAt)})),deals:deals.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Opportunity updated',r.lastActionAt)})),tickets:tickets.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Ticket updated',r.lastActionAt)})),tasks:tasks.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Task action recorded',r.lastActionAt)}))});
     }catch(err){serverError(res,err)}
   });
 

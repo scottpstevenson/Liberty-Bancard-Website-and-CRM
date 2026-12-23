@@ -423,7 +423,7 @@ export default function UniversalSearch() {
                         >
                           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
-                            <div className="text-sm font-medium truncate">{getAdvancedResultTitle(type, item)}</div>
+                            <div className="text-sm font-medium truncate">{getAdvancedResultTitle(type, item)}</div><div className="text-xs text-muted-foreground line-clamp-2" title={item.preview?.summary}>{item.preview?.summary}</div>
                           </div>
                           <Badge variant="secondary" className="text-xs shrink-0">
                             {type.slice(0, -1)}
@@ -513,7 +513,7 @@ export default function UniversalSearch() {
                           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
                             <div className="text-sm font-medium truncate">{item.title}</div>
-                            <div className="text-xs text-muted-foreground truncate">{item.subtitle}</div>
+                            <div className="text-xs text-muted-foreground line-clamp-2" title={item.subtitle}>{item.subtitle}</div>
                           </div>
                           <Badge variant="secondary" className="text-xs shrink-0">
                             {item.type}
