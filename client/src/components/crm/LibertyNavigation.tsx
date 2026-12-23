@@ -1,6 +1,8 @@
+import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem} from "@/components/ui/dropdown-menu";
+import {Button} from "@/components/ui/button";
 import {useState,useEffect,useRef,useId} from "react";
 import {Link,useLocation,useSearch} from "wouter";
-import {House,ListChecks,Inbox,ContactRound,ChartNoAxesCombined,Megaphone,Handshake,Store,Headphones,Wallet,ChartColumn,BookOpen,Settings,ChevronDown,Search} from "lucide-react";
+import {House,ListChecks,Inbox,ContactRound,ChartNoAxesCombined,Megaphone,Handshake,Store,Headphones,Wallet,ChartColumn,BookOpen,Settings,ChevronDown,Search,LayoutGrid} from "lucide-react";
 import {buildWorkWorkspaceHref} from "@/lib/crm-destination-state";
 import {useSidebar} from "@/components/ui/sidebar";
 import {activeDestination,libertyNavigation,showWorkspaceTabs} from "@/lib/liberty-navigation";
@@ -59,20 +61,24 @@ export function WorkspaceTabs({role}:{role:string}){
     if(rail&&link)rail.scrollLeft=Math.max(0,link.offsetLeft-rail.offsetWidth/2+link.offsetWidth/2);
   },[current.href]);
   if(!area||area.items.length<2||!showWorkspaceTabs(path))return null;
+  const primary=area.name==="Sales"?area.items.filter(i=>["Pipeline","Leads","My leads","Ready for outreach"].includes(i.label)):area.items;
+  const secondary=area.items.filter(i=>!primary.includes(i));
+  const groups=[{label:"Find leads",items:secondary.filter(i=>["Prospecting","Source prospects","Imports"].includes(i.label))},{label:"More sales tools",items:secondary.filter(i=>!["Prospecting","Source prospects","Imports"].includes(i.label))}].filter(g=>g.items.length);
   return <nav ref={ref} className="liberty-tabs" aria-label={area.name+" views"} onKeyDown={e=>{
     if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
-    const links=Array.from(e.currentTarget.querySelectorAll("a"));
-    const i=links.indexOf(e.target as HTMLAnchorElement);
+    const links=Array.from(e.currentTarget.querySelectorAll<HTMLElement>("a,button"));
+    const i=links.indexOf(e.target as HTMLElement);
     if(i<0)return;
     e.preventDefault();links[e.key==="Home"?0:e.key==="End"?links.length-1:(i+(e.key==="ArrowLeft"?-1:1)+links.length)%links.length].focus();
-  }}>{area.items.map(item=><Link key={item.href} href={path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Appointments"?"calendar":"tasks"):item.href} aria-current={current.href===item.href?"page":undefined}>{item.label==="Overview"?"Today":item.label}</Link>)}</nav>;
+  }}>{primary.map(item=><Link key={item.href} href={path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Appointments"?"calendar":"tasks"):item.href} aria-current={current.href===item.href?"page":undefined}>{item.label==="Overview"?"Today":item.label}</Link>)}{groups.map(group=><DropdownMenu key={group.label}><DropdownMenuTrigger asChild><Button variant="ghost" aria-current={group.items.some(i=>i.href===current.href)?"page":undefined}>{group.label}<ChevronDown size={14} aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="start">{group.items.map(item=><DropdownMenuItem key={item.href} asChild><Link href={item.href} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>)}</nav>;
 }
 
 export function MobileDock({role}:{role:string}){
   const [path]=useLocation(),search=useSearch();
   const selected=activeDestination(role,path,search).area;
   const areas=libertyNavigation(role);
-  const {setOpenMobile}=useSidebar();
+  const {setOpenMobile,openMobile}=useSidebar();
+  const moreSelected=!!selected&&!["Home","Work","Inbox","Records"].includes(selected);
   return <nav className="liberty-dock" aria-label="Quick navigation">
     {areas.filter(area=>["Home","Work","Inbox","Records"].includes(area.name)).map(area=>{
       const Icon=icons[area.name];
@@ -80,6 +86,6 @@ export function MobileDock({role}:{role:string}){
         <Icon size={20} aria-hidden="true"/>{area.name}
       </Link>;
     })}
-    <button type="button" onClick={()=>setOpenMobile(true)} aria-label="More workspaces"><ChartColumn size={20} aria-hidden="true"/>More</button>
+    <button type="button" onClick={()=>setOpenMobile(!openMobile)} aria-label="More workspaces" aria-current={moreSelected?"page":undefined} aria-expanded={openMobile}><LayoutGrid size={20} aria-hidden="true"/>More</button>
   </nav>;
 }

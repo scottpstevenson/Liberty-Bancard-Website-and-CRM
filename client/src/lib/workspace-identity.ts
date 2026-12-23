@@ -1,7 +1,7 @@
 /**
  * One name for "where am I" in the employee workspace (Phase 6 R09).
  *
- * The eleven sidebar entries own the area names. This module maps a route (path, plus the query keys that select a tab or a
+ * The thirteen workspaces own the area names. This module maps a route (path, plus the query keys that select a tab or a
  * record) to: the selected area, the page's own heading, the selected tab and, for record routes, the kind of record. The
  * shell header, the breadcrumb and the Contact Back control all read it, so they cannot disagree.
  *
@@ -61,9 +61,10 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
     page: "Campaigns", tabParam: "tab",
     tabs: { command: "Command", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
   },
+  "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue Dashboard",forecasting:"Forecasting","terminal-roi":"Terminal ROI"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
-    tabs: { overview: "Overview", growth: "Growth Metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
+    tabs: { movement:"Opportunity movement", overview: "Overview", growth: "Growth Metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
   },
   "/dashboard/my-earnings": { page: "My Earnings" },
   "/dashboard/admin-hub": {
