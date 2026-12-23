@@ -1,0 +1,1635 @@
+{
+  "evidence": [
+    {
+      "label": "directory",
+      "origin": "/dashboard/contacts-leads?tab=companies&companyQuery=Design",
+      "companyId": 1,
+      "cancelUnchanged": true,
+      "versionIncrement": 1,
+      "auditIncrement": 1,
+      "restored": true
+    },
+    {
+      "label": "work-search",
+      "origin": "/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine",
+      "companyId": 1,
+      "cancelUnchanged": true,
+      "versionIncrement": 1,
+      "auditIncrement": 1,
+      "restored": true
+    },
+    {
+      "label": "sales-search",
+      "origin": "/dashboard/pipeline?view=list&pipeline=sales&stage=New+Lead",
+      "companyId": 1,
+      "cancelUnchanged": true,
+      "versionIncrement": 1,
+      "auditIncrement": 1,
+      "restored": true
+    },
+    {
+      "label": "contact-relationship",
+      "origin": "/dashboard/contacts/1?area=overview&section=overview",
+      "companyId": 1,
+      "cancelUnchanged": true,
+      "versionIncrement": 1,
+      "auditIncrement": 1,
+      "restored": true
+    },
+    {
+      "label": "opportunity-handoff",
+      "origin": "/dashboard/pipeline?view=list&pipeline=sales",
+      "companyId": 1,
+      "cancelUnchanged": true,
+      "versionIncrement": 1,
+      "auditIncrement": 1,
+      "restored": true
+    },
+    {
+      "companyFacets": 8,
+      "relatedRecordDrawers": 7,
+      "metadataOnlyDocumentsAndAccounts": true
+    },
+    {
+      "ac12": "long field content, required field alert, status live region, twenty native Tab events contained at 430px; discard preserves saved data"
+    },
+    {
+      "boundedReadMilliseconds": 10694,
+      "staleFailureLabeled": true,
+      "statePanel": "business",
+      "actualComponent": true,
+      "fault503": true,
+      "sourceScopeLastSuccess": true,
+      "retry": true
+    },
+    {
+      "boundedReadMilliseconds": 11705,
+      "staleFailureLabeled": true,
+      "statePanel": "enrichment",
+      "actualComponent": true,
+      "fault503": true,
+      "sourceScopeLastSuccess": true,
+      "retry": true
+    },
+    {
+      "boundedReadMilliseconds": 10646,
+      "staleFailureLabeled": true,
+      "statePanel": "audience",
+      "actualComponent": true,
+      "fault503": true,
+      "sourceScopeLastSuccess": true,
+      "retry": true
+    },
+    {
+      "boundedReadMilliseconds": 10670,
+      "staleFailureLabeled": true,
+      "statePanel": "delivery",
+      "actualComponent": true,
+      "fault503": true,
+      "sourceScopeLastSuccess": true,
+      "retry": true
+    },
+    {
+      "boundedReadMilliseconds": 10535,
+      "staleFailureLabeled": true,
+      "statePanel": "operations",
+      "actualComponent": true,
+      "fault503": true,
+      "sourceScopeLastSuccess": true,
+      "retry": true
+    }
+  ],
+  "requests": [
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies?q=Design&after=0",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "A099E130B66E761AA34EAE917C5CAE8C",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies?q=Design&after=0",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "PUT",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies?q=Design&after=0",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91"
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "DA902DCB907414E93D6421988D6D5F91",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/records/views?entityType=task&archived=false",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/search?q=Design%20Journey%20Company",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "PUT",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 200
+    },
+    {
+      "url": "/api/tools/capabilities",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "FB6E769C9856A065FA1A64AC3BC38586",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/deals?limit=250&offset=0&pipeline=sales&includeArchived=false&noFollowUp=false&unassigned=false&pastGoLive=false",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/analytics/pipeline",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-stages?pipeline=sales",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-owner-options?archived=false",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/records/views?entityType=deal&archived=false",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/deals/1/checklist-summary",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/confirmation-status/batch",
+      "method": "POST",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/search?q=Design%20Journey%20Company",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "PUT",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-owner-options?archived=false",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED"
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "AC22749B9360ED9B2AD0D936F92B7CED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/send-state",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/detail?section=overview",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/nba",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/suppression-status",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/1/companies",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/rate-reviews/contact/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/confirmation-status",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/ghl/sync-status/contact/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/parent",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "PUT",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/1/nba",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/inbox/send-state",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/contacts/1/detail?section=overview",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 200
+    },
+    {
+      "url": "/api/rate-reviews/contact/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/ghl/sync-status/contact/1",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "772B27DC55826461AED16D3C0758C66D",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/deals?limit=250&offset=0&pipeline=sales&includeArchived=false&noFollowUp=false&unassigned=false&pastGoLive=false",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/analytics/pipeline",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-stages?pipeline=sales",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-owner-options?archived=false",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/agents",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/records/views?entityType=deal&archived=false",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/deals/1/checklist-summary",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/contacts/confirmation-status/batch",
+      "method": "POST",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/deals/1/co-branded-proposals",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/agent-merchants/deal/1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/records/opportunities/1/handoff",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/equipment-orders?dealId=1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/deal-competitors/deal/1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/comments?entityType=deal&entityId=1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/audit-logs/entity/deal/1?limit=50",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "PUT",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/pipeline-owner-options?archived=false",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "CF667BAB39994071B6E12CD427EE5699",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/facets",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/work",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/1/contacts",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=1",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 501
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/1/identity",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/records/companies/1/hierarchy",
+      "method": "GET",
+      "documentId": "909C037A46472D685725554DF5D8FBE9",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 501
+    },
+    {
+      "url": "/api/records/companies/2/facets",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/work",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/companies/2/contacts",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 200
+    },
+    {
+      "url": "/api/ma-events?entityType=company&entityId=2",
+      "method": "GET",
+      "documentId": "371AE246AD0AE368A16FF5FD99AA713A",
+      "status": 501
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/business-verticals",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/preview?limit=10",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/lead-ops/business-verticals",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/preview?limit=10",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 503
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/business-verticals",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/preview?limit=10",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "EC81829AD9BE24934E2D0051328DBFA1",
+      "status": 503
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/business-verticals",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/preview?limit=10",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/status",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/lead-ops/business-verticals",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/preview?limit=10",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/status",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/lead-ops/businesses?limit=50&offset=0",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/lead-ops/sunbiz-bootstrap/backfill-status",
+      "method": "GET",
+      "documentId": "BC75FD79F9224E5E81C27A276D226F6C",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 200
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 503
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 503
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 200
+    },
+    {
+      "url": "/api/canonical-enrichment/seed-test/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 200
+    },
+    {
+      "url": "/api/canonical-enrichment/seed-test/rendering",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 200
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "status": 503
+    },
+    {
+      "url": "/api/canonical-enrichment/seed-test/status",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/canonical-enrichment/seed-test/rendering",
+      "method": "GET",
+      "documentId": "3614ECC7D47918B8B8FD255EE21C325E",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "9DB0A7C6422CE2190F8C896DFE76386F",
+      "status": 200
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "9DB0A7C6422CE2190F8C896DFE76386F",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/canonical-enrichment/status",
+      "method": "GET",
+      "documentId": "9DB0A7C6422CE2190F8C896DFE76386F",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 200
+    },
+    {
+      "url": "/api/content-workspace/packages/design-fixture",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 200
+    },
+    {
+      "url": "/api/campaigns/999991/audience-preview",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 503
+    },
+    {
+      "url": "/api/campaigns/999991/audience-preview",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 200
+    },
+    {
+      "url": "/api/content-workspace/packages/design-fixture",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 200
+    },
+    {
+      "url": "/api/campaigns/999991/audience-preview",
+      "method": "GET",
+      "documentId": "2A7B1062C54E113154B74409B23ED495",
+      "status": 503
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "76AC73C871C678E1CC2C8387B852EB73",
+      "status": 200
+    },
+    {
+      "url": "/api/content-workspace/packages/design-fixture",
+      "method": "GET",
+      "documentId": "76AC73C871C678E1CC2C8387B852EB73",
+      "status": 200
+    },
+    {
+      "url": "/api/campaigns/999991/audience-preview",
+      "method": "GET",
+      "documentId": "76AC73C871C678E1CC2C8387B852EB73",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BA84B0BC0CC4919CB6D2B985403292FA",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/sent-email?from=2026-11-23T00%3A00%3A00Z&until=2026-12-24T00%3A00%3A00Z&status=all&totals=true&mode=list",
+      "method": "GET",
+      "documentId": "BA84B0BC0CC4919CB6D2B985403292FA",
+      "status": 503
+    },
+    {
+      "url": "/api/inbox/sent-email?from=2026-11-23T00%3A00%3A00Z&until=2026-12-24T00%3A00%3A00Z&status=all&totals=true&mode=list",
+      "method": "GET",
+      "documentId": "BA84B0BC0CC4919CB6D2B985403292FA",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BA84B0BC0CC4919CB6D2B985403292FA",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/sent-email?from=2026-11-23T00%3A00%3A00Z&until=2026-12-24T00%3A00%3A00Z&status=all&totals=true&mode=list",
+      "method": "GET",
+      "documentId": "BA84B0BC0CC4919CB6D2B985403292FA",
+      "status": 503
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "8C7ED6A24DE0257931F9D4A9DC30852A",
+      "status": 200
+    },
+    {
+      "url": "/api/inbox/sent-email?from=2026-11-23T00%3A00%3A00Z&until=2026-12-24T00%3A00%3A00Z&status=all&totals=true&mode=list",
+      "method": "GET",
+      "documentId": "8C7ED6A24DE0257931F9D4A9DC30852A",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BA4E3CBA5A380396464EDBAC26F2C6ED",
+      "status": 200
+    },
+    {
+      "url": "/api/reporting/operations?days=30&adSpend=0",
+      "method": "GET",
+      "documentId": "BA4E3CBA5A380396464EDBAC26F2C6ED",
+      "status": 503
+    },
+    {
+      "url": "/api/reporting/operations?days=30&adSpend=0",
+      "method": "GET",
+      "documentId": "BA4E3CBA5A380396464EDBAC26F2C6ED",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "BA4E3CBA5A380396464EDBAC26F2C6ED",
+      "status": 200
+    },
+    {
+      "url": "/api/reporting/operations?days=30&adSpend=0",
+      "method": "GET",
+      "documentId": "BA4E3CBA5A380396464EDBAC26F2C6ED",
+      "status": 503
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "EF7EFD9738BB3352B53A0F3ECDB958B6",
+      "status": 200
+    },
+    {
+      "url": "/api/reporting/operations?days=30&adSpend=0",
+      "method": "GET",
+      "documentId": "EF7EFD9738BB3352B53A0F3ECDB958B6",
+      "failed": "net::ERR_ABORTED"
+    },
+    {
+      "url": "/api/auth/user",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/ghl-health",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/users-directory?q=&sort=name&page=1&view=active",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/admin/mfa-settings",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/merchant-applications/pending-count",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 501
+    },
+    {
+      "url": "/api/notifications/count",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/live-chat/sessions?status=active",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 501
+    },
+    {
+      "url": "/api/tasks/overdue-count",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/outreach-queue/count",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 501
+    },
+    {
+      "url": "/api/operations/users-directory?q=&sort=name&page=1&view=test",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4",
+      "status": 200
+    },
+    {
+      "url": "/api/operations/users-directory?q=&sort=name&page=1&view=retired",
+      "method": "GET",
+      "documentId": "C595EFFC976C319BF051CD38D0D793F4"
+    }
+  ],
+  "exceptions": [],
+  "externalCalls": 0,
+  "sha": "5e2c27d3709eac9bcc83c7c40a099ed3456996dd",
+  "execution_verdict": "FAILED_STAFF_IMMEDIATE_ASSERTION",
+  "boundary": "Five entry paths, seven related drawers, long-label keyboard/status and five named read fault matrices passed before the staff filter assertion. Separate settled staff follow-up required."
+}

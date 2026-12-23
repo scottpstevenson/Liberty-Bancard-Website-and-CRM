@@ -25,12 +25,12 @@ export async function nativeWorkProbe(h:Awaited<ReturnType<typeof stage3BHttpFix
  assert.equal((await readNativeMessageWork('gmail',otherAccount,[message])).get(message)?.contactId,foreign.id);
  assert.equal((await readNativeMessageWork('sales',account,[message])).size,0);
  assert.equal((await readNativeMessageWork('gmail',account,['unlinked'])).size,0);
- await write(contact.id,account,'other-thread-'+randomUUID(),'unrelated-thread','outbound');
+ await write(contact.id,account,'other-thread-'+randomUUID(),'unrelated-thread','outbound','sent');
  assert.equal((await readNativeMessageWork('gmail',account,[message])).get(message)?.lastReplyDirection,'inbound','Other-thread send cannot resolve this thread');
  await write(contact.id,account,'failed-thread-'+randomUUID(),thread,'outbound','failed');
  context=(await readNativeMessageWork('gmail',account,[message])).get(message)!;
  assert.equal(context.lastReplyDirection,'inbound','A failed outbound attempt is not an observed reply and must not clear needs-reply');
- await write(contact.id,account,'same-thread-'+randomUUID(),thread,'outbound');
+ await write(contact.id,account,'same-thread-'+randomUUID(),thread,'outbound','sent');
  context=(await readNativeMessageWork('gmail',account,[message])).get(message)!;assert.equal(context.lastReplyDirection,'outbound');assert.ok(!matches({state:'needs_reply'}));
  return 'Actual canonical writers and native context SQL preserve exact source/account/message/thread, linked Company/Contact/Deal and retained owner/team work; me/team/company/unread/needs-reply rules hold, unknown is not unassigned, other thread/account/source cannot contaminate context, and same-thread outbound clears needs-reply.';
 }

@@ -1,0 +1,42 @@
+{
+  "application": "5e2c27d3709eac9bcc83c7c40a099ed3456996dd",
+  "boundary": "All executions owned local fixtures; records105 and mounted21 were executed at 2863afc, relevant source files unchanged through 5e2c27d. No live effects. Design worker run failed after its completed Company/fault checks; independent settled staff follow-up exits zero.",
+  "files": [
+    {
+      "path": "communications-current.log",
+      "sha256": "5fb9fb7663c8f2a36529f93ac309edf7fb0e47bba269d79596fff899e38ce27f"
+    },
+    {
+      "path": "records-completion.log",
+      "sha256": "b1ced4d66f79dce8b8d6737e6e9fed891a3ca5467cabbf435fd618b060c0ebd0"
+    },
+    {
+      "path": "record-components.log",
+      "sha256": "aaf80d681752efb5c16620a29c3c45e9b71d455ed34f4462cda317be17f6295e"
+    },
+    {
+      "path": "design-browser-current.log",
+      "sha256": "3ff9f06ea565b878c14890a53d6bc8f8d3caec3d5fdec0f14bdc2d6cd5dd04b1"
+    },
+    {
+      "path": "design-browser-result.json",
+      "sha256": "047df3a7ad15f2c3accbd4d78ecaab9ae6ad9df495129316ecf7d4250526dde8"
+    },
+    {
+      "path": "design-tail/result.json",
+      "sha256": "4e96847e2ad36777f9c70ddff883421cabe184b098cf22de95ca6ab023e32c11"
+    },
+    {
+      "path": "recovery/test-communications-followup.ts.log",
+      "sha256": "6759dec7bbaa26f371d2d9682f5d0201f38c279c6dc24a721e9a6a2aa8bb221a"
+    },
+    {
+      "path": "rollback-current.json",
+      "sha256": "bbd7f68dd32b42fdabf9c4bb4e77b31f19ef8a548a5cb594b5c67f12dc5717c9"
+    },
+    {
+      "path": "journeys.json",
+      "sha256": "17d93346159ee055b9caec24c4d3b73d55865bf9e829ba9602eda0e0cc55454b"
+    }
+  ]
+}

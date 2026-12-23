@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import argparse
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[2]
@@ -10,14 +11,18 @@ pre=(evidence/'pre').read_bytes()
 post=(evidence/'post').read_bytes()
 log=(evidence/'revert-log').read_text()
 sql=(evidence/'revert.sql').read_text()
-# This is historical precommit evidence, not proof for later added migrations.
-source_revision='f075f01'
+# Keep historical evidence reproducible and review later supplied artifacts separately.
+parser=argparse.ArgumentParser()
+parser.add_argument('--revision',default='f075f01')
+parser.add_argument('--output',default='docs/crm-completion/qa/critical/rollback-review.json')
+args=parser.parse_args()
+source_revision=args.revision
 read_source=lambda path:subprocess.check_output(['git','show',f'{source_revision}:{path}'],cwd=root,text=True)
 entries=json.loads(read_source('migrations/meta/_journal.json'))['entries']
 coverage=[]
 for entry in entries:
     tag=entry['tag']
-    if not 412 <= int(tag.split('_')[0]) <= 440:
+    if int(tag.split('_')[0]) < 412:
         continue
     source=read_source(f'migrations/{tag}.sql')
     # Supplied script concatenates migration sources, removing Drizzle breakpoints.
@@ -25,7 +30,7 @@ for entry in entries:
     coverage.append({'migration':tag,'source_body_present':normalize(source) in normalize(sql)})
 summary={
     'qa_sha':subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),
-    'application_candidate':'f075f01',
+    'application_candidate':source_revision,
     'migration_source_revision':source_revision,
     'read_only_sources':[str(evidence/n) for n in ['pre','post','revert-log','revert.sql']],
     'pre_bytes':len(pre),'post_bytes':len(post),'pre_post_byte_identical':pre==post,
@@ -40,9 +45,9 @@ summary={
 assert summary['pre_post_byte_identical']
 assert summary['log_begins_transaction'] and summary['log_finishes_rollback']
 assert not summary['log_error_lines']
-assert len(coverage)==25 and all(item['source_body_present'] for item in coverage)
-out=root/'docs/crm-completion/qa/critical'
-out.mkdir(exist_ok=True)
-(out/'rollback-review.json').write_text(json.dumps(summary,indent=2)+'\n')
+assert coverage and all(item['source_body_present'] for item in coverage)
+out=root/args.output
+out.parent.mkdir(parents=True,exist_ok=True)
+out.write_text(json.dumps(summary,indent=2)+'\n')
 print(json.dumps({k:v for k,v in summary.items() if k not in ['migration_coverage','read_only_sources']}))
 print('Migration source bodies present:',sum(item['source_body_present'] for item in coverage),'of',len(coverage))

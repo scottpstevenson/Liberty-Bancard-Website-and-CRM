@@ -1,8 +1,11 @@
 {
-  "sha": "f2330c73a5c59e2e1ae0158dfef5abb3340323ca",
-  "fixture": "stage3b-0504ec2c-a296-4eba-b718-6b720acac6b2",
+  "sha": "5e2c27d3709eac9bcc83c7c40a099ed3456996dd",
+  "fixture": "stage3b-753ccc39-1385-4eef-a8b3-bc43a7d5ffd6",
   "transport": "actual HTTP sessions/CSRF; no mocked handlers",
-  "browserExecuted": false,
+  "browserExecuted": true,
+  "browserDepartmentsExecuted": [
+    "Sales browser"
+  ],
   "trace": [
     {
       "department": "Pipeline saved name ordering",
@@ -99,10 +102,36 @@
     },
     {
       "department": "Native mailbox work context",
-      "assertions": [],
+      "assertions": [
+        "Actual canonical writers and native context SQL preserve exact source/account/message/thread, linked Company/Contact/Deal and retained owner/team work; me/team/company/unread/needs-reply rules hold, unknown is not unassigned, other thread/account/source cannot contaminate context, and same-thread outbound clears needs-reply."
+      ],
       "gaps": [],
-      "verdict": "FAIL",
-      "failure": "AssertionError [ERR_ASSERTION]: A failed outbound attempt is not an observed reply and must not clear needs-reply\n+ actual - expected\n\n+ 'outbound'\n- 'inbound'\n\n    at nativeWorkProbe (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/native-work-probe.ts:32:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:186:74)\n    at async journey (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:48:6)\n    at async <anonymous> (/Users/matt/.codex/visualizations/2026/12/22/01a29e62-b1d9-7333-bf20-c582dcd5677b/crm-qa/scripts/qa/test-crm-department-journeys.ts:185:2)"
+      "verdict": "PASS"
+    },
+    {
+      "department": "Sales browser",
+      "assertions": [
+        "Rendered /dashboard?department=Sales",
+        "Rendered /dashboard/companies/1",
+        "Rendered /dashboard/comms-hub?channel=email&thread=audit%3Alocal%3A%3Aemail%3A5",
+        "Rendered /dashboard/pipeline?id=1",
+        "Rendered /dashboard/tasks-appointments?tab=tasks&taskId=1",
+        "Required legal-name native validation and disabled save prevent invalid commit",
+        "Actual conflict exposes role=alert, retains long draft and offers explicit diff",
+        "Editor cancel returns actual DOM focus"
+      ],
+      "gaps": [
+        "Page destinations are rendered, but not every prescribed handoff/action was completed by browser input; see HTTP trace and explicit implementation gaps."
+      ],
+      "verdict": "PARTIAL",
+      "toolingWarnings": [
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)",
+        "Uncaught (in promise) | Error: WebSocket closed without opened. | <anonymous> (/@vite/client:423:30)"
+      ]
     }
   ],
   "externalCalls": 0
