@@ -14,7 +14,7 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
   const p=await recordsActor(tx,actor),pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
   const people=sql`SELECT contacts.id FROM contacts JOIN contact_companies cc ON cc.contact_id=contacts.id
    WHERE cc.company_id=companies.id AND ${revenuePredicateSql(p,'contact',{recordClass:'production'})}`;
-  const opportunities=sql`${revenuePredicateSql(p,'deal')} AND deals.company_id=companies.id`;
+  const opportunities=sql`${revenuePredicateSql(p,'deal')} AND (deals.company_id=companies.id OR (deals.company_id IS NULL AND deals.contact_id IN (${people})))`;
   const filter=sql`${companyPredicate(p)} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
   const totals=recordRows(await tx.execute(sql`SELECT count(*)::int total FROM companies WHERE ${filter}`))[0];
   const items=recordRows(await tx.execute(sql`SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
@@ -22,6 +22,10 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
    (SELECT count(*)::int FROM contacts WHERE contacts.id IN (${people})) AS "contactCount",
    (SELECT count(*)::int FROM deals WHERE ${opportunities} AND stage NOT IN ('Closed Won','Closed Lost')) AS "openOpportunities",
    (SELECT max(updated_at) FROM deals WHERE ${opportunities}) AS "lastDealUpdate",
+   (SELECT stage FROM deals WHERE ${opportunities} ORDER BY updated_at DESC NULLS LAST,id DESC LIMIT 1) AS "lifecycleStage",
+   (SELECT max(e.created_at) AT TIME ZONE 'UTC' FROM communication_events e
+    WHERE (e.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities}) OR (e.deal_id IS NULL AND e.contact_id IN (${people})))
+    AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))) AS "lastCommunicationAt",
    (SELECT title FROM tasks WHERE ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York',states:['open','in_progress']})}
     AND (tasks.contact_id IN (${people}) OR tasks.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities})) ORDER BY due_date NULLS LAST,tasks.id LIMIT 1) AS "nextAction"
    FROM companies WHERE ${filter} AND companies.id>${after} ORDER BY companies.id LIMIT 26`));
