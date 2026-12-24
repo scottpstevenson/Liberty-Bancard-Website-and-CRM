@@ -621,6 +621,9 @@ try {
       storageKey:`${h.prefix}-document-proof/observation.txt`,
       category:"Processing Statement",accessScope:"merchant",status:"approved",
     }).returning())[0];
+    const emailOnly=await h.request("merchant","GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
+    assert.equal(emailOnly.status,403,"A matching email alone cannot authorize a document");
+    await h.pool.query("INSERT INTO merchant_profiles (user_id,contact_id) VALUES ($1,$2)",[h.userId("merchant"),previewContact.id]);
     for(const role of ["admin","manager","agent","merchant"]){
       const access=await h.request(role as any,"GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
       assert.equal(access.status,200,`${role} document capability respects current object and document scope`);

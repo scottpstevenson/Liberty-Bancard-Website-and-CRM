@@ -1,12 +1,13 @@
 /**
  * Proves the GHL sync task/deal lookups are exact-key queries, not first-N scans.
  * Seeds >500 newer rows after the target so a limit-500 window would miss it.
- * All fixtures are removed in finally. Run: npx tsx scripts/test-ghl-sync-exact-lookups.ts
+ * Append-only deal evidence stays in the disposable database until teardown. Run: npx tsx scripts/test-ghl-sync-exact-lookups.ts
  */
 import { db, pool } from "../server/db";
 import { storage } from "../server/storage";
 import { contacts, deals, tasks } from "../shared/schema";
-import { eq, inArray, like } from "drizzle-orm";
+import { assertDisposableTestInfrastructure } from "./test-infrastructure-guard";
+import { eq, inArray } from "drizzle-orm";
 
 const RUN = `ghl-exact-${Date.now()}`;
 let failed = 0;
@@ -15,7 +16,8 @@ function check(label: string, ok: boolean, detail = "") {
 }
 
 async function main() {
-  const ids = { contact: 0, deals: [] as number[], tasks: [] as number[] };
+  await assertDisposableTestInfrastructure({operation:"GHL exact lookups",requireRedis:false});
+  const ids = { contact: 0, tasks: [] as number[] };
   try {
     const [c] = await db.insert(contacts).values({
       firstName: "Exact", lastName: "Lookup", email: `${RUN}@test.internal`, phone: `+1555${String(Date.now()).slice(-7)}`,
@@ -30,13 +32,12 @@ async function main() {
     const [targetTask] = await db.insert(tasks).values({
       title: `${RUN}-target`, createdAt: old,
     } as any).returning();
-    ids.deals.push(targetDeal.id); ids.tasks.push(targetTask.id);
+    ids.tasks.push(targetTask.id);
 
     const fillerDeals = Array.from({ length: 520 }, (_, i) => ({
       contactId: c.id, name: `${RUN}-filler-${i}`, pipeline: "sales", stage: "new", ghlOpportunityId: `${RUN}-opp-${i}`,
     }));
-    const insertedDeals = await db.insert(deals).values(fillerDeals as any).returning({ id: deals.id });
-    ids.deals.push(...insertedDeals.map(d => d.id));
+    await db.insert(deals).values(fillerDeals as any);
     const insertedTasks = await db.insert(tasks).values(
       Array.from({ length: 520 }, (_, i) => ({ title: `${RUN}-filler-${i}` })) as any,
     ).returning({ id: tasks.id });
@@ -64,9 +65,13 @@ async function main() {
     check("pending query honours limit", (await storage.getDealsPendingGhlSync(5)).length <= 5);
   } finally {
     if (ids.tasks.length) await db.delete(tasks).where(inArray(tasks.id, ids.tasks));
-    if (ids.deals.length) await db.delete(deals).where(inArray(deals.id, ids.deals));
-    await db.delete(deals).where(like(deals.name, `${RUN}%`));
-    if (ids.contact) await db.delete(contacts).where(eq(contacts.id, ids.contact));
+    // The movement ledger is append-only. Retire this run's records without removing its evidence.
+    const archivedAt = new Date();
+    if (ids.contact) {
+      await db.update(deals).set({archivedAt}).where(eq(deals.contactId, ids.contact));
+      await db.update(contacts).set({archivedAt}).where(eq(contacts.id, ids.contact));
+      check("archived fixture excluded from pending sync", !(await storage.getDealsPendingGhlSync(100000)).some(d => d.contactId === ids.contact));
+    }
     await pool.end();
   }
   if (failed) { console.error(`\n${failed} failure(s)`); process.exit(1); }

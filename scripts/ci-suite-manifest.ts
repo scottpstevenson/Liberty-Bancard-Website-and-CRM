@@ -1194,7 +1194,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     name: "GHL sync exact lookups",
     script: "scripts/test-ghl-sync-exact-lookups.ts",
     capability: "deterministic-integration",
-    providerDenial: "GHL: GHL_TRANSPORT_FAILFAST=true; >500-row fixtures are written to the disposable DB only and removed in finally",
+    providerDenial: "GHL: GHL_TRANSPORT_FAILFAST=true; >500-row fixtures use a guarded disposable DB, with deal history archived until teardown",
   },
   {
     name: "BullMQ Resilience",

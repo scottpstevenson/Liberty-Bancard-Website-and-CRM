@@ -38,9 +38,8 @@ export async function requestColdReengagement(user: RevenueUser, ids: number[]) 
       await client.query("ROLLBACK");
       return { denied: true as const };
     }
-    // Collection authority can come from an owned deal, not just the locked
-    // contact. Freeze existing relationships too, then use a fresh statement
-    // to recheck the complete set after any relationship lock wait.
+    // Deal stage affects eligibility. Freeze the linked rows and recheck the
+    // complete assigned set after any relationship lock wait.
     await client.query(`SELECT d.id FROM deals d WHERE d.contact_id=ANY($1::int[])
       ORDER BY d.id FOR UPDATE`, [ids]);
     const authorized = await client.query(`SELECT c.id FROM contacts c

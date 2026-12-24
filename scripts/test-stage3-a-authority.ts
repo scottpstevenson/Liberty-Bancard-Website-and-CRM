@@ -133,17 +133,18 @@ try {
   const audience = await request("agent", "GET", "/api/contacts/cold-leads");
   assert.equal(audience.status, 200);
   assert.ok(audience.body.data.some((row: any) => row.id === owned));
-  assert.ok(audience.body.data.some((row: any) => row.id === unassigned));
+  assert.ok(!audience.body.data.some((row: any) => row.id === unassigned), "Unassigned contacts are outside agent scope");
   assert.ok(!audience.body.data.some((row: any) => row.id === nonowned));
   assert.equal(audience.body.estimatedValue, undefined);
   const auditsBefore = await pool.query(`SELECT COUNT(*)::int AS n FROM audit_logs WHERE entity_type='contact' AND entity_id=ANY($1::int[])`, [contactIds]);
   assert.equal((await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned, nonowned] })).status, 404);
+  assert.equal((await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned, unassigned] })).status, 404);
   const auditsAfter = await pool.query(`SELECT COUNT(*)::int AS n FROM audit_logs WHERE entity_type='contact' AND entity_id=ANY($1::int[])`, [contactIds]);
   assert.equal(auditsBefore.rows[0].n, auditsAfter.rows[0].n, "mixed denied set has zero audit writes");
   assert.equal((await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned, owned] })).status, 400);
   assert.equal((await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned] }, false)).status, 403);
   for (let replay = 0; replay < 2; replay++) {
-    const outcome = await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned, unassigned] });
+    const outcome = await request("agent", "POST", "/api/contacts/bulk-re-engage", { contactIds: [owned] });
     assert.equal(outcome.status, 200); assert.equal(outcome.body.enrolled, 0);
     assert.ok(outcome.body.outcomes.every((row: any) => row.enrolled === false && ["held", "blocked"].includes(row.state)));
   }
@@ -244,11 +245,11 @@ try {
     }
     await pool.query("UPDATE inbound_requests SET contact_id=NULL WHERE actor_id=$1", [`${prefix}-admin`]);
   }
-  await pool.query("DELETE FROM deals WHERE name=$1", [prefix]);
+  await pool.query("UPDATE deals SET archived_at=now() WHERE name=$1", [prefix]);
   await pool.query("DELETE FROM workflow_runs WHERE workflow_id IN (SELECT id FROM workflows WHERE name=$1)", [prefix]);
   await pool.query("DELETE FROM workflows WHERE name=$1", [prefix]);
   await pool.query("DELETE FROM inbox_items WHERE source_item_id LIKE $1", [`${prefix}-%`]);
-  await pool.query("DELETE FROM contacts WHERE email LIKE $1", [`${prefix}-%@example.test`]);
+  await pool.query("UPDATE contacts SET archived_at=now() WHERE email LIKE $1", [`${prefix}-%@example.test`]);
   await pool.query("DELETE FROM user_sessions WHERE user_id LIKE $1", [`${prefix}-%`]);
   await pool.query("DELETE FROM users WHERE id LIKE $1", [`${prefix}-%`]);
   await pool.end();
