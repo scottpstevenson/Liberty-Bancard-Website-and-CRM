@@ -50,6 +50,36 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
     await until("document.querySelectorAll('[role=dialog]').length===1 && !!document.activeElement?.closest('[role=dialog]')");
   };
   const closeCheck=async()=>until("!document.getElementById('company-edit-dba') && document.activeElement?.dataset.testid==='edit-company-details'");
+  const checkNativeZoom=async()=>{
+    const beforeZoom=await current();
+    // A fresh browser profile applies Chrome's native default zoom. Do not use a
+    // device metrics override in this browser, which would mask the real CSS viewport.
+    const zoomed=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,
+      ".local/liberty-walkthrough",{realInput:true,reviewCapture:true,zoom:2,startupTimeoutMs:30000});
+    try{
+      await zoomed.call("Page.addScriptToEvaluateOnNewDocument",{source:"localStorage.setItem('prefer_desktop','true')"});
+      await zoomed.navigate(target);
+      await zoomed.waitFor(/Related work/);
+      await zoomed.click(edit);
+      await zoomed.waitFor(/Edit company details/);
+      await zoomed.set("#company-edit-dba","Zoomed working draft");
+      const metrics=await zoomed.evaluate(`(()=>{
+        const d=document.querySelector('[role=dialog]');
+        return {dpr:devicePixelRatio,width:innerWidth,dialogWidth:d.getBoundingClientRect().width,
+          overflow:d.scrollWidth-d.clientWidth,draft:document.querySelector('#company-edit-dba').value};
+      })()`);
+      assert.ok(metrics.dpr>=1.9&&metrics.width<=800&&metrics.dialogWidth<=metrics.width&&metrics.overflow<=1,JSON.stringify(metrics));
+      assert.equal(metrics.draft,"Zoomed working draft");
+      await zoomed.screenshot("company-native-200");
+      zoomed.acceptDialogs(true);await zoomed.click(cancel);
+      for(let n=0;n<120&&!await zoomed.evaluate("document.activeElement?.dataset.testid==='edit-company-details'");n++)
+        await new Promise(resolve=>setTimeout(resolve,100));
+      assert.equal(await zoomed.evaluate("document.activeElement?.dataset.testid"),"edit-company-details");
+      assert.deepEqual(await current(),beforeZoom);
+      assert.deepEqual(zoomed.exceptions,[]);
+      console.log("PASS AC12 native 200% Chrome zoom and focus return",metrics);
+    }finally{await zoomed.close();}
+  };
   for(const route of ["sidebar","related","report","saved","legacy"]){
     console.log("COMPANY PATH",route);
     await viewport(1440,900);
@@ -75,6 +105,9 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
       if(route==="saved"){
         await b.navigate("/dashboard/contacts-leads?tab=people");
         const apply="[data-testid=button-apply-filter-"+saved.body.id+"]";
+        // The saved-view list has an independent authenticated request. Wait for
+        // its successful response before checking the specific mounted control.
+        await b.waitFor(/AC13 Harbor contacts/);
         await visible(apply);await b.click(apply);
         await until("new URLSearchParams(location.search).get('search')==='lee@harbor.example.test'");
         const person='main a[href="/dashboard/contacts/'+personId+'"]';
@@ -143,35 +176,9 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
       await b.click("[data-testid=button-back]");
       await until("new URLSearchParams(location.search).get('search')==='lee@harbor.example.test'");
     }
+    if(route==="sidebar")await checkNativeZoom();
     console.log("PASS AC13",route,"cancel, focus, one persisted edit and exact return");
   }
   assert.deepEqual(b.exceptions,[]);
-  // A fresh browser profile applies Chrome's native default zoom. Do not use a
-  // device metrics override in this browser, which would mask the real CSS viewport.
-  const zoomed=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,
-    ".local/liberty-walkthrough",{realInput:true,reviewCapture:true,zoom:2,startupTimeoutMs:30000});
-  try{
-    await zoomed.call("Page.addScriptToEvaluateOnNewDocument",{source:"localStorage.setItem('prefer_desktop','true')"});
-    await zoomed.navigate(target);
-    await zoomed.waitFor(/Related work/);
-    await zoomed.click(edit);
-    await zoomed.waitFor(/Edit company details/);
-    await zoomed.set("#company-edit-dba","Zoomed working draft");
-    const metrics=await zoomed.evaluate(`(()=>{
-      const d=document.querySelector('[role=dialog]');
-      return {dpr:devicePixelRatio,width:innerWidth,dialogWidth:d.getBoundingClientRect().width,
-        overflow:d.scrollWidth-d.clientWidth,draft:document.querySelector('#company-edit-dba').value};
-    })()`);
-    assert.ok(metrics.dpr>=1.9&&metrics.width<=800&&metrics.dialogWidth<=metrics.width&&metrics.overflow<=1,JSON.stringify(metrics));
-    assert.equal(metrics.draft,"Zoomed working draft");
-    await zoomed.screenshot("company-native-200");
-    zoomed.acceptDialogs(true);await zoomed.click(cancel);
-    for(let n=0;n<120&&!await zoomed.evaluate("document.activeElement?.dataset.testid==='edit-company-details'");n++)
-      await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(await zoomed.evaluate("document.activeElement?.dataset.testid"),"edit-company-details");
-    assert.equal((await current()).dba,"Harbor legacy");
-    assert.deepEqual(zoomed.exceptions,[]);
-    console.log("PASS AC12 native 200% Chrome zoom and focus return",metrics);
-  }finally{await zoomed.close();}
   console.log("PASS AC12 company editor accessibility and AC13 five entry paths");
 }
