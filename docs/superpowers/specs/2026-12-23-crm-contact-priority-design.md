@@ -23,3 +23,11 @@ Run focused disposable Postgres fixtures for blocked high scorers, stale evidenc
 ## Later stages
 
 Compare actual SMTP route evidence and provider responses before considering port changes. Prepare industry-specific message previews with existing links and branding. Simulate discovery through review with no provider or worker dispatch. Reconcile with the final redesign before any release.
+
+## Reading the report
+
+Run the single SELECT in `scripts/reports/crm-contact-priority.sql` using a read-only connection. The report reads the last saved scores. It neither refreshes the directory nor authorizes outreach. Run `bash scripts/certification/run-crm-contact-priority.sh` locally for the disposable Postgres check.
+
+Each entry uses pipes between fields. Totals give contacts, scored contacts, preferred contacts and distinct contact IDs. Businesses give distinct business groups, groups linked to a contact, groups with a preferred contact and groups without a linked contact. Parent-only affiliations do not establish a location.
+
+Other rows give the category, contact count, scored count, preferred count and preferred count with a valid email result dated within 90 days. Each dimension covers all contacts. Bucket is the first applicable hold or ranking outcome. Merchant and identity bands show their lower bounds, with 80 including scores through 100. Unscored is separate. Evidence older than seven days or changed since scoring needs review. A preferred contact can still lack email validation.
