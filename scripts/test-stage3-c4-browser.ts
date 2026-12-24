@@ -454,10 +454,22 @@ try {
   await b.waitFor(/Operations report unavailable/);
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll("main button")).some(button=>button.textContent.trim()==="CSV")'),false);
   assert.ok(b.readFaults.some(f=>f.path==="/api/reporting/operations"&&f.status===503));
+  await b.waitFor(/Last successful refresh/);
   await b.screenshot("operations-unavailable");
   b.failRead(null);
   await b.click('[data-testid="button-retry-operations"]');
   await b.waitFor(/Estimated Cost Per Lead/);
+  // A previously unseen spend amount has no prior authorized snapshot.
+  await b.set('[data-testid="input-operations-spend"]',"13.11");
+  b.failRead("/api/reporting/operations");
+  const beforeUncached=b.readFaults.length;
+  await b.click('[data-testid="button-apply-operations"]');
+  await b.waitFor(/Operations report unavailable/);
+  assert.ok(b.readFaults.slice(beforeUncached).some(f=>f.path==="/api/reporting/operations"&&f.status===503));
+  assert.equal(await b.evaluate('!!document.querySelector("[data-testid=button-export-operations-cpl]") || document.querySelector("main").innerText.includes("Last successful refresh")'),false);
+  b.failRead(null);
+  await b.click('[data-testid="button-retry-operations"]');
+  await b.waitFor(/13.11 user-entered spend/);
   rows.push({phase:"Operations compiled model input/CSV/read fault/retry",
     modelInput:"10.01 user-supplied USD, not observed spend",invalidInput:"physical -10 input denied before request",
     export:"actual mounted handler; UTC/period/model/source/precision metadata retained",

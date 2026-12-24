@@ -899,11 +899,16 @@ try{
             if(!fullScreens && width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;
             await b.navigate(area.items[0].href);
             const mounted=await b.evaluate(`(async()=>{
-              const until=performance.now()+20000;
+              const until=performance.now()+12000;
               while(performance.now()<until){
                 const main=document.querySelector("main");
                 const title=document.querySelector(".liberty-area[data-selected=true] a")?.textContent?.trim();
-                if(main?.clientHeight>=115 && title?.startsWith(${JSON.stringify(area.name)}) &&
+                const dock=document.querySelector('.liberty-dock [aria-current="page"]')?.textContent?.trim();
+                const expected=${JSON.stringify(area.name)};
+                const expectedDock=["Home","Work","Inbox","Records"].includes(expected)?expected:"More";
+                const active=title?.startsWith(expected) || (dock===expectedDock &&
+                  location.pathname===${JSON.stringify(area.items[0].href.split("?")[0])});
+                if(main?.clientHeight>=115 && active &&
                    (${content}).length>40 && !/^loading/i.test(${content}) && document.fonts.status==="loaded")return true;
                 await new Promise(resolve=>setTimeout(resolve,120));
               }

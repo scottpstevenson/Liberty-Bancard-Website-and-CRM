@@ -1,5 +1,6 @@
 /** AC10. Deterministic lock ordering on real PostgreSQL, no sleeps to manufacture a winner. */
 import assert from 'node:assert/strict';
+import {sanitizeEntityKey} from '../../server/services/audit-sanitizer';
 import {randomUUID} from 'node:crypto';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
@@ -105,7 +106,7 @@ try{
  assert.equal((await commit(admin,command(await freeze('restore')))).changed,2);
  assert.deepEqual(await people(),ids.map(()=>({assigned_to:h.email('other'),archived_at:null})));
  assert.deepEqual((await q('SELECT status FROM sequence_enrollments WHERE contact_id=ANY($1) ORDER BY id',[ids])).map(r=>r.status),['paused','paused']);
- assert.deepEqual((await q("SELECT action FROM audit_logs WHERE user_id=$1 AND action IN ('user_work_handoff','recovery_archive','recovery_restore') AND (action<>'user_work_handoff' OR entity_key=$2) ORDER BY id",[admin.id,handoff.userId])).map(r=>r.action),['user_work_handoff','recovery_archive','recovery_restore']);
+ assert.deepEqual((await q("SELECT action FROM audit_logs WHERE user_id=$1 AND action IN ('user_work_handoff','recovery_archive','recovery_restore') AND (action<>'user_work_handoff' OR entity_key=$2) ORDER BY id",[admin.id,sanitizeEntityKey(handoff.userId)])).map(r=>r.action),['user_work_handoff','recovery_archive','recovery_restore']);
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
  console.log('PASS AC10 concurrent owner deactivation and two-row archive, stale refusal, revoked session, replay-safe handoff, restore collision, retained pauses and single audit per change');
 }finally{await h.close()}
