@@ -35,10 +35,12 @@ export default function PartnerLogin() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [resetSuccess, setResetSuccess] = useState(false);
 
+  // A partner login returns a partner summary, not the authenticated actor.
+  // Start the portal with a fresh session read, including after an anonymous visit.
   useEffect(() => {
     fetch("/api/partners/me", { credentials: "include" })
       .then(res => { if (res.ok) return res.json(); throw new Error("no session"); })
-      .then(() => { setLocation("/partner-portal"); })
+      .then(() => { window.location.replace("/partner-portal"); })
       .catch(() => {});
   }, [setLocation]);
 
@@ -58,7 +60,7 @@ export default function PartnerLogin() {
         setError(data.message || "Login failed. Please check your credentials.");
         return;
       }
-      setLocation("/partner-portal");
+      window.location.replace("/partner-portal");
     } catch {
       setError("Network error — please try again.");
     } finally {

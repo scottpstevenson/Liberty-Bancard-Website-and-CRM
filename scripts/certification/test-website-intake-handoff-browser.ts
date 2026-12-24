@@ -210,7 +210,7 @@ try {
     for (const [width, theme] of [[1280, "light"], [768, "dark"], [390, "light"], [390, "dark"]] as const) {
       await view(width, theme);
       await b!.navigate("/dashboard");
-      await until(async () => await present('[data-testid="card-website-requests"]') && !(await text('[data-testid="card-website-requests"]')).includes("Loading"), `overview summary at ${width}/${theme}`);
+      await until(async () => await present('[data-testid="text-website-statement-attention"]'), `overview summary at ${width}/${theme}`);
       const label = `Overview ${width}px ${theme}`;
       const summary = await text('[data-testid="card-website-requests"]');
       check(/Statement processing needs attention/i.test(summary) && !/Unavailable/.test(summary), `${label}: the website-requests card answers every question`);
@@ -272,6 +272,9 @@ try {
       await view(width, theme);
       inboxMode = "partial_failure";
       await b!.navigate("/dashboard/comms-hub");
+      const sources = "details.liberty-inbox-sources";
+      await until(async () => await present(sources + " > summary"), "Inbox sources disclosure");
+      if (!(await present(sources + "[open]"))) await b!.click(sources + " > summary");
       await until(async () => await present('[data-testid="text-site-scope"]'), `site scope note at ${width}/${theme}`);
       const label = `Messaging Inbox ${width}px ${theme}`;
       check(/not chat messages/i.test(await text('[data-testid="text-site-scope"]')) && await present('[data-testid="link-site-scope-inbound-operations"]'), `${label}: Site chat is labeled as chat only and points to Inbound Operations`);
