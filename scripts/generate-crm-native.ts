@@ -7,14 +7,14 @@ assert.equal(process.env.NODE_ENV,"test");
 assert.equal(url.hostname,"127.0.0.1");
 assert.equal(url.search,"");
 assert.match(url.pathname,/^\/test_[a-z0-9_]+_test$/);
-const migrations = readdirSync("migrations").filter(f=>/^04\d\d_.*\.sql$/.test(f) && Number(f.slice(0,4))>=409 && Number(f.slice(0,4))<=464).sort();
+const migrations = readdirSync("migrations").filter(f=>/^04\d\d_.*\.sql$/.test(f) && Number(f.slice(0,4))>=409 && Number(f.slice(0,4))<=466).sort();
 const source = migrations.map(f=>readFileSync("migrations/"+f,"utf8")).join("\n");
 const names = (pattern:RegExp) => [...new Set(Array.from(source.matchAll(pattern),m=>m[1]))];
 const routines = names(/^\s*CREATE (?:OR REPLACE )?FUNCTION (\w+)\(/gmi);
 const guards = names(/^\s*CREATE TRIGGER (\w+)\s/gmi);
 const tables = names(/^\s*CREATE TABLE (?:IF NOT EXISTS )?(\w+)/gmi);
-assert.equal(routines.length,33);
-assert.equal(guards.length,58);
+assert.equal(routines.length,35);
+assert.equal(guards.length,59);
 const db = new pg.Client({connectionString:url.href});
 await db.connect();
 try {

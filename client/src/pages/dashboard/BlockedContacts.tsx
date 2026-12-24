@@ -213,7 +213,7 @@ export default function BlockedContacts() {
                   onChange={(e) => setReasonInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && applyReasonSearch()}
                 />
-                <Button size="sm" variant="ghost" className="h-8 px-2" onClick={applyReasonSearch}>
+                <Button size="sm" variant="ghost" className="h-8 px-2" aria-label="Search" onClick={applyReasonSearch}>
                   <Search className="h-3 w-3" />
                 </Button>
               </div>

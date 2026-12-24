@@ -43,7 +43,7 @@ export interface SourceHealth {
   source: Source; accountId: string; direction: 'read'|'write'|'bidirectional'; permissions: string[];
   state: string; cursorPresent: boolean; cursorExpiresAt: string|null;
   lastReadAt: string|null; lastWriteAt: string|null; lastError: string|null;
-  pending: number; failed: number; deadLetters: number; excluded: number; repairs: number; version: number;
+  pending: number; oldestPendingAt?: string|null; failed: number; deadLetters: number; excluded: number; repairs: number; version: number;
 }
 export function healthState(h: SourceHealth, now: number, maxLagMs: number): 'Healthy'|'Stale'|'Failed'|'Unknown' {
   if (h.lastError || h.failed || h.deadLetters || ['needs_resync','failed'].includes(h.state)) return 'Failed';
@@ -86,7 +86,7 @@ export function workflowRuntime(input: {enabled:boolean; retired:boolean; lastRu
   const configured=input.retired ? 'Retired' : input.enabled ? 'Published' : 'Paused';
   const observed=input.heartbeatAt ? Date.parse(input.heartbeatAt) : NaN;
   const runtime=input.retired ? 'Stopped' : input.credentials==='expired' || ['failed','blocked'].includes(input.lastOutcome ?? '') ? 'Failed' :
-    input.credentials==='unobserved' || !Number.isFinite(observed) ? 'Unknown' : now-observed>maxLagMs ? 'Stale' : 'Healthy';
+    !Number.isFinite(observed) ? 'Never recorded' : input.credentials==='unobserved' ? 'Unknown' : now-observed>maxLagMs ? 'Stale' : 'Healthy';
   return {configured,runtime,lastSuccessAt:input.lastSuccessAt,lastRunAt:input.lastRunAt};
 }
 export const upkeepFields=['lastTouchAt','reviewedAssociationId','sourceSummary','sourceTaskKey'] as const;

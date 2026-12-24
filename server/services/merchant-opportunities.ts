@@ -151,16 +151,27 @@ export const merchantQueues = {
   contacts:"m.kind='contact'",
 } as const;
 
+/** Every row in the view carries the same saved_at, so it identifies one refresh of the scores. */
+export const merchantSavedAt = "select saved_at::text as saved from public.merchant_opportunities_v2 order by saved_at desc limit 1";
+
+/** Picks the 51 rows first (one more than a page, to know whether there is a next one), then looks up their details.
+ *  The contact lookup inside is only used by a text search; without one Postgres drops it from the plan. */
 export function merchantPage(queue:keyof typeof merchantQueues) {
-  return `select m.*,concat_ws(' ',c.first_name,c.last_name) person,c.title,c.phone,c.email_status,
-  c.last_contacted_at,c.last_contact_channel,c.email_validation_updated_at,c.call_attempts,
-  d.suggested_id,b.main_phone
+  return `with page as materialized (
+  select m.*
   from public.merchant_opportunities_v2 m
   left join public.contacts c on c.id=case when m.kind='contact' then m.source_id else m.best_contact end
-  left join public.businesses b on b.id=m.company_id
-  join public.crm_directory_v2 d using(kind,source_id)
   where m.included and (${merchantQueues[queue]})
     and ($1::text='' or m.industry=$1) and ($2::text='' or m.region=$2)
     and ($3::text='' or strpos(lower(concat_ws(' ',m.company,m.host,c.first_name,c.last_name)),lower($3))>0)
-  order by m.score desc,(m.region='FL') desc,m.identity_score desc,m.kind,m.source_id limit 51 offset $4`;
+  order by m.score desc,(m.region='FL') desc,m.identity_score desc,m.kind,m.source_id limit 51 offset $4
+  )
+  select m.*,concat_ws(' ',c.first_name,c.last_name) person,c.title,c.phone,c.email_status,
+  c.last_contacted_at,c.last_contact_channel,c.email_validation_updated_at,c.call_attempts,
+  d.suggested_id,b.main_phone
+  from page m
+  left join public.contacts c on c.id=case when m.kind='contact' then m.source_id else m.best_contact end
+  left join public.businesses b on b.id=m.company_id
+  left join public.crm_directory_v2 d on d.kind=m.kind and d.source_id=m.source_id
+  order by m.score desc,(m.region='FL') desc,m.identity_score desc,m.kind,m.source_id`;
 }

@@ -101,11 +101,17 @@ function showTime(value: string | null | undefined): string {
   return Number.isNaN(timestamp.getTime()) ? value : timestamp.toLocaleString();
 }
 
+const readable = (value: string | number | boolean | null | undefined) =>
+  typeof value === "boolean" ? (value ? "Yes" : "No")
+    : typeof value === "string" && /^[a-z]+(_[a-z]+)*$/.test(value) ? value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ")
+      : valueOrUnknown(value);
+const sentence = (text: string) => { const plain = text.trim().toLowerCase(); return plain.charAt(0).toUpperCase() + plain.slice(1); };
+
 function TruthValue({ label, value }: { label: string; value: string | number | boolean | null | undefined }) {
   return (
     <div className="min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-sm font-medium break-words">{valueOrUnknown(value)}</div>
+      <div className="text-sm font-medium break-words">{readable(value)}</div>
     </div>
   );
 }
@@ -232,7 +238,7 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
               )}
             </CardTitle>
             <CardDescription className="mt-1">
-              Outgoing CRM export control and runtime evidence. This does not pause outbound messaging, and a connected badge elsewhere does not mean this worker is running; incoming sync is controlled separately.
+              Sends CRM changes to GHL. Turning it off does not pause messages, and incoming sync has its own control.
             </CardDescription>
           </div>
           {truthQuery.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Refreshing sync truth" />}
@@ -242,27 +248,27 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
         {control?.transitioning && (
           <Alert>
             <AlertDescription>
-              The control transition is held while in-flight CRM writes drain. New writes are blocked; this is not an active sync state.
+              The switch is changing. Updates already on their way are finishing, and new ones are blocked until then.
             </AlertDescription>
           </Alert>
         )}
         {!canControl && (
           <Alert>
             <Shield className="h-4 w-4" />
-            <AlertDescription>Server-authorized admin access is required to read GHL sync control and worker truth.</AlertDescription>
+            <AlertDescription>Only an administrator can see this.</AlertDescription>
           </Alert>
         )}
         {controlQuery.isError && (
           <Alert variant="destructive">
             <XCircle className="h-4 w-4" />
-            <AlertDescription>Sync control is unavailable. No enabled/disabled state is assumed.</AlertDescription>
+            <AlertDescription>We could not load the sync switch, so we do not know if sync is on or off.</AlertDescription>
           </Alert>
         )}
         {truthQuery.isError && (
           <Alert variant="destructive" data-testid="alert-ghl-truth-unavailable">
             <AlertTriangle className="h-4 w-4" />
             <AlertDescription>
-              Runtime truth is unavailable. Owner, heartbeat, worker state, and queue health are unknown—not healthy.
+              We could not check what is running. Treat the sync as not confirmed until this loads.
             </AlertDescription>
           </Alert>
         )}
@@ -318,7 +324,7 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
               </Button>
             </div>
             <div className="text-xs text-muted-foreground sm:col-span-2">
-              Compare-and-swap control epoch: {control.epoch}. Conflicting changes must be refreshed before retrying.
+              If someone else changes this first, refresh and try again. Version {control.epoch}.
             </div>
           </div>
         )}
@@ -326,38 +332,38 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
         <section aria-label="GHL sync runtime truth" data-testid="section-ghl-runtime-truth">
           <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
             <Database className="h-4 w-4 text-muted-foreground" />
-            Runtime truth
+            What is running now
           </h3>
           {isTruthUnavailable ? (
             <p className="text-sm text-muted-foreground">
-              Runtime evidence is unknown because the truth endpoint has not returned a runtime snapshot.
+              Unknown. The server has not reported what is running.
               {truth?.errors?.runtime ? ` ${truth.errors.runtime}` : ""}
             </p>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                <TruthValue label="Owner profile" value={owner?.profile} />
-                <TruthValue label="Process profile" value={owner?.processProfile} />
-                <TruthValue label="Release SHA" value={owner?.releaseSha} />
-                <TruthValue label="Deployment identity" value={owner?.deploymentIdentity} />
-                <TruthValue label="Process identity" value={owner?.processIdentity} />
-                <TruthValue label="Owner state" value={owner?.state} />
-                <TruthValue label="Selected runtime" value={control?.selectedRuntime} />
-                <TruthValue label="Worker profile" value={worker?.profile} />
-                <TruthValue label="Worker state" value={worker?.state} />
-                <TruthValue label="Worker selected" value={worker?.selected} />
-                <TruthValue label="Worker active" value={worker?.active} />
-                <TruthValue label="Owner heartbeat" value={showTime(owner?.heartbeatAt)} />
-                <TruthValue label="Heartbeat fresh" value={owner?.heartbeatFresh} />
-                <TruthValue label="Runtime lease expires (not the approval)" value={showTime(owner?.leaseExpiresAt)} />
+                <TruthValue label="Job group in charge" value={owner?.profile} />
+                <TruthValue label="Job group running" value={owner?.processProfile} />
+                <TruthValue label="Release" value={owner?.releaseSha} />
+                <TruthValue label="Deployment" value={owner?.deploymentIdentity} />
+                <TruthValue label="Server process" value={owner?.processIdentity} />
+                <TruthValue label="State" value={owner?.state} />
+                <TruthValue label="Chosen server" value={control?.selectedRuntime} />
+                <TruthValue label="Background job group" value={worker?.profile} />
+                <TruthValue label="Background job" value={worker?.state} />
+                <TruthValue label="Job switched on" value={worker?.selected} />
+                <TruthValue label="Job running" value={worker?.active} />
+                <TruthValue label="Last signal" value={showTime(owner?.heartbeatAt)} />
+                <TruthValue label="Signal is recent" value={owner?.heartbeatFresh} />
+                <TruthValue label="Current turn ends" value={showTime(owner?.leaseExpiresAt)} />
               </div>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-                <span><Clock3 className="mr-1 inline h-3 w-3" />Control owner: {valueOrUnknown(control?.ownerProfile)}</span>
-                <span>Sync enabled: {valueOrUnknown(control?.enabled)}</span>
-                <span>Permission writes: {valueOrUnknown(control?.permissionsEnabled)}</span>
+                <span><Clock3 className="mr-1 inline h-3 w-3" />In charge: {valueOrUnknown(control?.ownerProfile)}</span>
+                <span>Sync on: {readable(control?.enabled)}</span>
+                <span>Permission changes sent: {readable(control?.permissionsEnabled)}</span>
               </div>
               <div className="mt-3 rounded-md border p-3">
-                <div className="mb-2 text-sm font-medium">Queue backlog</div>
+                <div className="mb-2 text-sm font-medium">Waiting to send</div>
                 {backlog ? (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <TruthValue label="Waiting" value={backlog.waiting} />
@@ -366,54 +372,54 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
                     <TruthValue label="Failed" value={backlog.failed} />
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground">Backlog unavailable or not reported (unknown).</p>
+                  <p className="text-sm text-muted-foreground">Unknown. The queue has not reported.</p>
                 )}
               </div>
               {truth.runtime && (
                 <div className="mt-3">
-                  <div className="mb-2 text-sm font-medium">Reported sync metrics</div>
+                  <div className="mb-2 text-sm font-medium">Counts</div>
                   {truth.runtime.metrics ? <div className="space-y-3">
                     {truth.runtime.metrics.currentEntityCounts && (
                       <div>
-                        <div className="mb-1 text-xs font-medium text-muted-foreground">Current entity counts</div>
+                        <div className="mb-1 text-xs font-medium text-muted-foreground">In the CRM now</div>
                         {flattenMetrics(truth.runtime.metrics.currentEntityCounts).length ? (
                           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                           {flattenMetrics(truth.runtime.metrics.currentEntityCounts).map(({ label, value }, index) => (
-                            <TruthValue key={`${label}-${index}`} label={label} value={value} />
+                            <TruthValue key={`${label}-${index}`} label={sentence(label)} value={value} />
                           ))}
                           </div>
-                        ) : <p className="text-sm text-muted-foreground">No count fields reported (unknown).</p>}
+                        ) : <p className="text-sm text-muted-foreground">Unknown. No counts reported.</p>}
                       </div>
                     )}
                     {truth.runtime.metrics.historicEntityCounts && (
                       <div>
-                        <div className="mb-1 text-xs font-medium text-muted-foreground">Historical sync counters</div>
+                        <div className="mb-1 text-xs font-medium text-muted-foreground">Since sync began</div>
                         {flattenMetrics(truth.runtime.metrics.historicEntityCounts).length ? (
                           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                           {flattenMetrics(truth.runtime.metrics.historicEntityCounts).map(({ label, value }, index) => (
-                            <TruthValue key={`${label}-${index}`} label={label} value={value} />
+                            <TruthValue key={`${label}-${index}`} label={sentence(label)} value={value} />
                           ))}
                           </div>
-                        ) : <p className="text-sm text-muted-foreground">No historical counters reported (unknown).</p>}
+                        ) : <p className="text-sm text-muted-foreground">Unknown. No counts reported.</p>}
                       </div>
                     )}
                     {!truth.runtime.metrics.currentEntityCounts && !truth.runtime.metrics.historicEntityCounts && (
-                      <p className="text-sm text-muted-foreground">Metrics are unavailable (unknown).</p>
+                      <p className="text-sm text-muted-foreground">Unknown. No counts reported.</p>
                     )}
-                  </div> : <p className="text-sm text-muted-foreground">Metrics are unavailable (unknown).</p>}
+                  </div> : <p className="text-sm text-muted-foreground">Unknown. No counts reported.</p>}
                 </div>
               )}
               {truth.runtime && (
                 <div className="mt-3 rounded-md border p-3">
-                  <div className="mb-2 text-sm font-medium">Blocked / deferred sync work</div>
+                  <div className="mb-2 text-sm font-medium">Held back</div>
                   {truth.runtime.blockedDeferred ? (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       <TruthValue label="Count" value={truth.runtime.blockedDeferred.count} />
-                      <TruthValue label="Last observed" value={showTime(truth.runtime.blockedDeferred.lastAt)} />
-                      <TruthValue label="Last entity type" value={truth.runtime.blockedDeferred.lastEntityType} />
+                      <TruthValue label="Last time" value={showTime(truth.runtime.blockedDeferred.lastAt)} />
+                      <TruthValue label="Last record type" value={truth.runtime.blockedDeferred.lastEntityType} />
                       <TruthValue label="Last reason" value={truth.runtime.blockedDeferred.lastReason} />
                     </div>
-                  ) : <p className="text-sm text-muted-foreground">Deferred-work evidence is unavailable (unknown).</p>}
+                  ) : <p className="text-sm text-muted-foreground">Unknown. Held work has not been reported.</p>}
                 </div>
               )}
               {truth.runtime && (

@@ -48,9 +48,33 @@ export async function readCompanies(actor:WorkActor,id?:number) {
     const principal=await pinActor(tx,actor);
     const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`,stewardName:sql<string|null>`(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=${companies.stewardUserId})`,localState:masterStateSql('company',sql`${companies.id}`)}).from(companies).where(and(companyPredicate(principal),id===undefined?activeMasterSql('company',sql`${companies.id}`):eq(companies.id,id)))
       .orderBy(asc(companies.id));
-    if(id!==undefined && !rows.length) throw unavailable();
-    return id===undefined?rows:rows[0];
+    if(id===undefined) return rows;
+    if(!rows.length) throw unavailable();
+    return {...rows[0],...await companyHeaderFacts(tx,principal,rows[0])};
   });
+}
+/** The person to call: the primary linked contact, else the earliest linked one this account may see. */
+export const mainContactSql=(actor:Principal)=>sql`(SELECT jsonb_build_object('id',contacts.id,'name',nullif(trim(concat_ws(' ',contacts.first_name,contacts.last_name)),''),
+    'phone',nullif(trim(contacts.phone),''),'email',CASE WHEN contacts.email LIKE 'no-email-%@no-email.libertybancard.internal' THEN NULL ELSE nullif(trim(contacts.email),'') END,
+    'monthlyVolume',nullif(trim(contacts.monthly_volume),''),'doNotContact',contacts.do_not_contact,'optOutStatus',contacts.opt_out_status,'optOutChannel',contacts.opt_out_channel)
+  FROM contact_companies mc JOIN contacts ON contacts.id=mc.contact_id
+  WHERE mc.company_id=companies.id AND ${revenuePredicateSql(actor,"contact",{recordClass:"production"})}
+  ORDER BY coalesce(mc.is_primary,false) DESC,mc.id LIMIT 1)`;
+/** Volume is stated in three places. Report one recorded value and where it came from; never add them up. */
+async function companyHeaderFacts(tx:Tx,actor:Principal,company:{id:number;volumeRange:string|null}) {
+  const row=(await tx.execute(sql`SELECT ${mainContactSql(actor)} AS contact,
+    (SELECT nullif(trim(deals.total_volume),'') FROM deals WHERE deals.company_id=companies.id AND nullif(trim(deals.total_volume),'') IS NOT NULL
+      AND ${revenuePredicateSql(actor,"deal")} ORDER BY deals.updated_at DESC NULLS LAST,deals.id DESC LIMIT 1) AS "dealVolume"
+    FROM companies WHERE companies.id=${company.id}`)).rows[0] as {contact:{id:number;name:string|null;phone:string|null;email:string|null;monthlyVolume:string|null}|null;dealVolume:string|null};
+  const monthlyVolume=row.dealVolume?{value:row.dealVolume,source:"opportunity" as const}
+    :company.volumeRange?.trim()?{value:company.volumeRange.trim(),source:"company" as const}
+    :row.contact?.monthlyVolume?{value:row.contact.monthlyVolume,source:"contact" as const}:null;
+  // The stops shared/contact-reach.ts reads, for the one person this account was just allowed to see, so the page never offers a call or an email they refused.
+  const [stops]=row.contact?await tx.select({title:contacts.title,doNotContact:contacts.doNotContact,dncReason:contacts.dncReason,optOutStatus:contacts.optOutStatus,optOutChannel:contacts.optOutChannel,
+    optedOutEmail:contacts.optedOutEmail,unsubscribeStatus:contacts.unsubscribeStatus,emailStatus:contacts.emailStatus,complaintStatus:contacts.complaintStatus,bounceStatus:contacts.bounceStatus,
+    smsStatus:contacts.smsStatus,smsConsentStatus:contacts.smsConsentStatus,suppressionReason:contacts.suppressionReason})
+    .from(contacts).where(and(eq(contacts.id,row.contact.id),revenuePredicateSql(actor,"contact",{recordClass:"production"}))):[];
+  return {mainContact:row.contact&&stops?{id:row.contact.id,name:row.contact.name,phone:row.contact.phone,email:row.contact.email,...stops}:null,monthlyVolume};
 }
 /** Explicit relationships only. A company membership cannot expand object access. */
 export async function readCompanyWork(actor:WorkActor,id:number){
@@ -61,16 +85,23 @@ export async function readCompanyWork(actor:WorkActor,id:number){
       WHERE cc.company_id=${id} AND ${revenuePredicateSql(principal,"contact",{recordClass:"production"})}`;
     const linkedDeals=and(revenuePredicateSql(principal,"deal"),
       sql`(deals.company_id=${id} OR (deals.company_id IS NULL AND deals.contact_id IN (${linkedPeople})))`);
-    const opportunities=await tx.select({id:deals.id,stage:deals.stage,pipeline:deals.pipeline})
-      .from(deals).where(linkedDeals).orderBy(desc(deals.updatedAt),desc(deals.id)).limit(5);
-    const work=await tx.select({id:tasks.id,title:tasks.title,status:tasks.status}).from(tasks)
+    // Open deals first, so five recently closed ones never hide the one still being worked.
+    const opportunities=await tx.select({id:deals.id,stage:deals.stage,pipeline:deals.pipeline,name:deals.name,nextFollowUp:deals.nextFollowUp,totalVolume:deals.totalVolume})
+      .from(deals).where(linkedDeals).orderBy(sql`(coalesce(${deals.stage},'') IN ('Closed Won','Closed Lost'))`,sql`${deals.updatedAt} DESC NULLS LAST`,desc(deals.id)).limit(5);
+    const work=await tx.select({id:tasks.id,title:tasks.title,status:tasks.status,dueDate:tasks.dueDate}).from(tasks)
       .where(and(taskReadPredicate({actor:principal,asOf:new Date(),timezone:"UTC",states:["open","in_progress"]}),
         sql`(${tasks.dealId} IN (SELECT deals.id FROM deals WHERE ${linkedDeals}) OR
           (${tasks.dealId} IS NULL AND ${tasks.contactId} IN (${linkedPeople})))`))
-      .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(5);
+      .orderBy(asc(tasks.dueDate),desc(tasks.id)).limit(50);
     const service=principal.role==="agent"?null:await tx.select({id:tickets.id,title:tickets.subject,status:tickets.status})
       .from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id}) AND ${tickets.contactId} IN (${linkedPeople})`).orderBy(desc(tickets.id)).limit(5);
-    return {opportunities,work,service};
+    // Same people, deals and statuses as "last communication" in the directory. Who, when and how only: never the message itself.
+    const conversations=(await tx.execute(sql`SELECT e.id,e.channel,e.direction,e.created_at AT TIME ZONE 'UTC' AS "occurredAt",c.id AS "contactId",nullif(trim(concat_ws(' ',c.first_name,c.last_name)),'') AS "contactName"
+      FROM communication_events e LEFT JOIN contacts c ON c.id=e.contact_id AND c.id IN (${linkedPeople})
+      WHERE (e.deal_id IN (SELECT deals.id FROM deals WHERE ${linkedDeals}) OR (e.deal_id IS NULL AND e.contact_id IN (${linkedPeople})))
+        AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))
+      ORDER BY e.created_at DESC,e.id DESC LIMIT 5`)).rows.map((row:any)=>({...row,occurredAt:new Date(row.occurredAt).toISOString()}));
+    return {opportunities,work,service,conversations};
   });
 }
 export const COMPANY_SEARCH_DEFAULT_LIMIT=25;
@@ -149,7 +180,7 @@ export async function readContactCompanies(actor:WorkActor,contactId:number) {
 export async function readCompanyMembers(actor:WorkActor,companyId:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);await pinCompany(tx,principal,companyId);
-    return tx.select({id:contacts.id,firstName:contacts.firstName,lastName:contacts.lastName,email:contacts.email,
+    return tx.select({id:contacts.id,firstName:contacts.firstName,lastName:contacts.lastName,email:contacts.email,phone:contacts.phone,isPrimary:contactCompanies.isPrimary,
       emailStatus:contacts.emailStatus,isDecisionMaker:contacts.isDecisionMaker,role:contactCompanies.role,
       decisionMakerConfidence:contacts.decisionMakerConfidence,title:contacts.title,companyName:contacts.companyName,bouncedAt:contacts.bouncedAt})
       .from(contactCompanies).innerJoin(contacts,eq(contactCompanies.contactId,contacts.id))

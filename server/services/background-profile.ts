@@ -16,6 +16,9 @@
  * queue; it does not imply enrollment recovery or voicemail capability.
  *
  * Permitted capability group names (defined in WORKER_CAPABILITY_GROUPS):
+ *   crm-local-upkeep    — copies older stored messages into the Inbox and applies local last-contact dates
+ *   crm-deadline-checks — counts missed deadlines and waiting workflow steps; records status only
+ *   crm-directory-refresh — refreshes saved merchant scores inside this database
  *   critical-commands   — deal-stage-effects, chargeback-commands, statement-upload
  *   processor-boarding — local reviewed processor submission and Payarc lifecycle only
  *   deal-stage-effects  — deal-stage-effects only
@@ -70,6 +73,11 @@ export type BackgroundProfile = "off" | "core" | "full" | "selective" | "ghl-syn
 export const WORKER_CAPABILITY_GROUPS = {
   /** Deterministic local projections only; no source ingestion, providers, sends or matching. */
   "crm-local-upkeep": ["crm-local-upkeep"],
+  /** Counts missed deadlines and waiting workflow steps, then saves two status rows. Creates no task or notification and
+   * sends nothing. The sending worker (`sla-checks`) stays in `operations`; this group never selects it. */
+  "crm-deadline-checks": ["crm-deadline-checks"],
+  /** Refreshes the saved merchant directory, affiliations and scores inside this database at most every 6 hours. */
+  "crm-directory-refresh": ["crm-directory-refresh"],
   /** Durable command dispatch: deal stage effects, chargebacks, statement upload */
   "critical-commands": [
     "deal-stage-effects",

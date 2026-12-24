@@ -24,6 +24,8 @@ import type { OnboardingPreparationFields, OnboardingPreparationStatus } from "@
 import { onboardingPreparationFields } from "@shared/onboarding-preparation";
 import { useAuth } from "@/hooks/use-auth";
 import { actorIdentity } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate } from "@shared/crm-format";
 
 const UNDERWRITING_DOCS = [
   "Business License",
@@ -125,39 +127,39 @@ export default function OnboardingKickoff() {
       const contactId = Number(values.contactId);
       const source=contactDeals.find(deal=>deal.id===Number(values.dealId));
       if(!source || source.contactId!==contactId || source.archivedAt)
-        throw new Error("Selected source deal relationship unavailable. Reload exact context.");
+        throw new Error("This deal no longer matches the contact. Refresh the page and choose it again.");
       if(!preparation.data || preparation.isError || !user || !Number.isInteger(user.accountVersion))
-        throw new Error("Reload exact actor and source preparation authority.");
+        throw new Error("Refresh the page and try again.");
       const fields=onboardingPreparationFields.parse({contactId,terminalNeeded:values.terminalNeeded,
         goLiveDate:values.goLiveDate,fundingNotes:values.fundingNotes,underwritingDocs:values.underwritingDocs,
         expectedSourceVersion:preparation.data.expectedSourceVersion,expectedActorId:user.id,
         expectedAccountVersion:user.accountVersion});
       const stored=intent.current;
       if(stored && (stored.actor!==actor || stored.dealId!==source.id || JSON.stringify(stored.fields)!==JSON.stringify(fields)))
-        throw new Error("Captured intent differs. Read its accepted status rather than submitting changed input.");
+        throw new Error("Your first request may have been saved. Check whether it saved before sending different answers.");
       const current=stored ?? {id:crypto.randomUUID(),actor,dealId:source.id,fields};
       intent.current=current;setCaptured(true);
       const data=await (await apiRequest("POST",`/api/deals/${source.id}/onboarding-preparation`,current.fields,
         {"Idempotency-Key":current.id})).json();
       if(!data.accepted || !data.command || data.command.commandId!==current.id)
-        throw new Error("Acceptance response unavailable. Read back the captured intent.");
+        throw new Error("We could not confirm that this was saved. Use Check whether it saved.");
       return {command:data.command as OnboardingPreparationStatus,actor:current.actor};
     },
     onSuccess: async(data) => {
       if(data.actor!==actorRef.current)return;
       setResult(data.command);
-      toast({ title: "Local preparation recorded", description: "Linked deal and accepted local steps only. No sending, enrollment or activation requested." });
+      toast({ title: "Onboarding started" });
       await refresh();
     },
     onError: (err: Error) => {
-      toast({ title: "Preparation not confirmed", description: err.message, variant: "destructive" });
+      toast({ title: "Not confirmed", description: plainError(err), variant: "destructive" });
     },
   });
   const readbackMutation=useMutation({
     mutationFn:async(resume:boolean)=>{
       const command=intent.current ? {commandId:intent.current.id,selectedDealId:intent.current.dealId} :
         result ?? preparation.data?.latestCommand;
-      if(!command || !user)throw new Error("No captured or retained command is available");
+      if(!command || !user)throw new Error("There is nothing to check yet.");
       const capturedActor=actor;
       const path=`/api/deals/${command.selectedDealId}/onboarding-preparation`;
       const data=resume ? await (await apiRequest("POST",`${path}/${command.commandId}/resume`,
@@ -165,18 +167,17 @@ export default function OnboardingKickoff() {
         await (await apiRequest("GET",`${path}?commandId=${command.commandId}`)).json();
       if(!resume && data.accepted===false && data.commandId===command.commandId)
         return {command:null,actor:capturedActor};
-      if(!data.command || data.command.commandId!==command.commandId)throw new Error("Retained command unavailable");
+      if(!data.command || data.command.commandId!==command.commandId)throw new Error("The earlier request could not be found.");
       return {command:data.command as OnboardingPreparationStatus,actor:capturedActor};
     },
     onSuccess:async(data)=>{
       if(data.actor!==actorRef.current)return;
       setResult(data.command);
-      if(!data.command){intent.current=null;setCaptured(false);toast({title:"No accepted intent",description:"The current authorized source has no accepted command for this key. The unsent form is editable; no rollback or native outcome is implied."});}
-      else toast({title:data.command.state==="prepared" ? "Local preparation recorded" : "Accepted intent read back",
-        description:"Exact local identities refreshed. No native receipt, sending, enrollment or activation is implied."});
+      if(!data.command){intent.current=null;setCaptured(false);toast({title:"Nothing was saved",description:"You can change the form and try again."});}
+      else toast({title:data.command.state==="prepared" ? "Onboarding started" : "Some steps are still missing"});
       await refresh();
     },
-    onError:(error:Error)=>toast({title:"Preparation read/retry unavailable",description:error.message,variant:"destructive"}),
+    onError:(error:Error)=>toast({title:"Could not check",description:plainError(error),variant:"destructive"}),
   });
   const visibleCommand=result ?? preparation.data?.latestCommand;
 
@@ -191,8 +192,8 @@ export default function OnboardingKickoff() {
     return (
       <div className="crm-page max-w-2xl mx-auto space-y-4" data-testid="onboardingkickoff-loading">
         <header>
-          <PageTitle data-testid="text-onboardingkickoff-title">Onboarding Kickoff</PageTitle>
-          <p className="mt-1 text-sm text-muted-foreground">Prepare the selected Closed Won deal for local onboarding.</p>
+          <PageTitle data-testid="text-onboardingkickoff-title">New onboarding</PageTitle>
+          <p className="mt-1 text-sm text-muted-foreground">Start onboarding from a won deal.</p>
         </header>
         <div className="flex items-center justify-center h-64">
           <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
@@ -204,31 +205,29 @@ export default function OnboardingKickoff() {
   return (
     <div className="crm-page max-w-2xl mx-auto" data-testid="onboardingkickoff-page">
       <header className="mb-4">
-        <PageTitle data-testid="text-onboardingkickoff-title">Onboarding Kickoff</PageTitle>
-        <p className="mt-1 text-sm text-muted-foreground">Prepare the selected Closed Won deal for local onboarding.</p>
+        <PageTitle data-testid="text-onboardingkickoff-title">New onboarding</PageTitle>
+        <p className="mt-1 text-sm text-muted-foreground">Start onboarding from a won deal.</p>
       </header>
-      <p className="text-sm mb-4">Closed Won Sales → linked Onboarding preparation. Sales stays unchanged. Only missing local checklist/task preparation is retried; completed work is never reset. No native, sending, enrollment or activation effects are requested.</p>
-      {preparation.isLoading && selectedDealId>0 && <CrmDataState state="loading" message="Reading exact linked preparation authority"/>}
-      {preparation.isError && <CrmDataState state="unavailable" message="Selected deal is unavailable or not eligible for linked local preparation" onRetry={()=>void preparation.refetch()}/>}
-      {(captured || visibleCommand) && <section aria-label="Retained local preparation" className="border rounded-lg p-4 mb-4 space-y-3">
-        <h2 className="font-semibold">{visibleCommand ? `Local preparation: ${visibleCommand.state}` : "Acceptance outcome unknown—read back before retrying"}</h2>
-        {visibleCommand && <><p>Sales #{visibleCommand.sourceDealId} → Onboarding #{visibleCommand.onboardingDealId}</p>
-          <p>Retained target date: {visibleCommand.targetGoLiveDate} (date-only planning; not a live date)</p>
-          <ul>{visibleCommand.steps.map(step=><li key={step.key}>{step.key}: {step.unavailable ? "Recorded identity unavailable—review required":step.accepted ? "Local preparation recorded":"Not yet recorded"}{step.taskId ? ` · Task #${step.taskId}`:""}{step.checklistIds ? ` · Checklist IDs ${step.checklistIds.join(", ")}`:""}</li>)}</ul>
-          <DashboardLink className="underline" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open exact linked Onboarding context</DashboardLink></>}
-        <Button type="button" data-testid="button-read-preparation" variant="outline" disabled={readbackMutation.isPending || submitMutation.isPending} onClick={()=>readbackMutation.mutate(false)}>Read accepted intent</Button>
+      <p className="text-sm mb-4">This creates a linked onboarding deal with a document checklist and tasks. The won deal stays as it is, and nothing is sent to the merchant.</p>
+      {preparation.isLoading && selectedDealId>0 && <CrmDataState state="loading" message="Checking this deal…"/>}
+      {preparation.isError && <CrmDataState state="unavailable" message="This deal cannot start onboarding. Choose a deal that is Closed Won and assigned to you." onRetry={()=>void preparation.refetch()}/>}
+      {(captured || visibleCommand) && <section aria-label="Onboarding started" className="border rounded-lg p-4 mb-4 space-y-3">
+        <h2 className="font-semibold">{!visibleCommand ? "We could not confirm that this was saved" : visibleCommand.state==="prepared" ? "Onboarding started" : "Onboarding partly started"}</h2>
+        {visibleCommand && <><p className="text-sm">Target go-live date: {formatBusinessDate(`${visibleCommand.targetGoLiveDate}T17:00:00Z`)}</p>
+          <ul className="text-sm">{visibleCommand.steps.map(step=><li key={step.key}>{step.key==="checklist" ? "Document checklist" : step.key}: {step.unavailable ? "could not be found, check it by hand" : step.accepted ? "ready" : "not done yet"}</li>)}</ul>
+          <DashboardLink className="underline" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open onboarding checklist</DashboardLink></>}
+        <Button type="button" data-testid="button-read-preparation" variant="outline" disabled={readbackMutation.isPending || submitMutation.isPending} onClick={()=>readbackMutation.mutate(false)}>Check whether it saved</Button>
         <Button type="button" data-testid="button-retry-preparation" disabled={!visibleCommand || visibleCommand.state!=="partial" || visibleCommand.steps.some(s=>s.unavailable) || readbackMutation.isPending || submitMutation.isPending}
-          onClick={()=>readbackMutation.mutate(true)}>Retry unfinished local preparation</Button>
+          onClick={()=>readbackMutation.mutate(true)}>Finish the missing steps</Button>
       </section>}
-      {contactsError && <CrmDataState state="unavailable" message="Contact search unavailable" onRetry={()=>void retryContacts()}/>}
-      {exactContact.isError && <CrmDataState state="unavailable" message="Exact selected contact unavailable" onRetry={()=>void exactContact.refetch()}/>}
-      {dealsError && <CrmDataState state="unavailable" message="Exact selected-contact deals unavailable" onRetry={()=>void retryDeals()}/>}
-      <label className="text-sm">Search authorized contacts<Input value={contactSearch}
+      {contactsError && <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={()=>void retryContacts()}/>}
+      {exactContact.isError && <CrmDataState state="unavailable" message="The selected contact could not be loaded." onRetry={()=>void exactContact.refetch()}/>}
+      {dealsError && <CrmDataState state="unavailable" message="Deals for this contact could not be loaded." onRetry={()=>void retryDeals()}/>}
+      <label className="text-sm">Search contacts<Input value={contactSearch}
         onChange={event=>{setContactSearch(event.target.value);setContactOffset(0);}}/></label>
-      <nav aria-label="Contact search pages" className="flex gap-3 flex-wrap">
-        <Button variant="outline" disabled={contactOffset===0} onClick={()=>setContactOffset(Math.max(0,contactOffset-50))}>Previous contacts</Button>
-        <Button variant="outline" disabled={contactsLoading || contactsError || !contactsRes || contactsRes.data.length<50} onClick={()=>setContactOffset(contactOffset+50)}>Check next contacts</Button>
-        <p className="text-sm">{contactsRes && !contactsError ? `${contactsRes.data.length} loaded contacts in the authorized page; total unavailable from this row reader` : "Contact page and total unavailable"}</p>
+      <nav aria-label="Contact search pages" className="my-3 flex flex-wrap gap-3">
+        <Button variant="outline" disabled={contactOffset===0} onClick={()=>setContactOffset(Math.max(0,contactOffset-50))}>Previous</Button>
+        <Button variant="outline" disabled={contactsLoading || contactsError || !contactsRes || contactsRes.data.length<50} onClick={()=>setContactOffset(contactOffset+50)}>Next</Button>
       </nav>
       <Card>
         <CardContent>
@@ -282,7 +281,7 @@ export default function OnboardingKickoff() {
                       <SelectContent>
                         {contactDeals.map((d) => (
                           <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                            Deal #{d.id} - {d.stage} ({d.pipeline})
+                            {d.name || "Unnamed deal"} ({d.stage ?? "no stage"})
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -388,11 +387,11 @@ export default function OnboardingKickoff() {
                 data-testid="button-submit-onboarding"
               >
                 {submitMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Prepare linked Onboarding locally
+                Start onboarding
               </Button>
-              <p className="text-sm text-muted-foreground">Terminal, target date and document selections remain planning metadata, not hardware recommendations, live dates or verified uploads. Only a new linked deal receives funding notes; existing linked deals are not overwritten.</p>
+              <p className="text-sm text-muted-foreground">These answers are saved as notes for planning. If an onboarding deal already exists, it is kept as it is.</p>
               <Button type="button" data-testid="button-cancel-preparation" variant="outline" disabled={captured || submitMutation.isPending || readbackMutation.isPending}
-                onClick={()=>{form.reset();setSelectedContactId("");setResult(null);}}>Cancel unsent preparation (no write)</Button>
+                onClick={()=>{form.reset();setSelectedContactId("");setResult(null);}}>Clear form</Button>
             </form>
           </Form>
         </CardContent>

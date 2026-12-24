@@ -36,9 +36,9 @@ export function AuthorizedContactPicker({value,onSelect,label="Contact",parentOn
     </div>:<>
       <Input aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${label.toLowerCase()}…`}
         value={search} onChange={event=>{setSearch(event.target.value);setOffset(0);}} data-testid={`${testId}-search`}/>
-      {query.isError?<CrmDataState state="unavailable" message="Contact search unavailable. Retry the authorized search; this is not a no-match result." onRetry={()=>void query.refetch()}/>:
-        query.isPending?<p role="status">Searching authorized contacts…</p>:<div className="max-h-56 overflow-y-auto rounded-md border">
-          {query.data?.data.length===0?<p className="p-3" role="status">{offset?"No contacts on this page.":"No authorized contacts match."}</p>:
+      {query.isError?<CrmDataState state="unavailable" message="Contacts could not be searched. Try again." onRetry={()=>void query.refetch()}/>:
+        query.isPending?<p role="status">Searching contacts…</p>:<div className="max-h-56 overflow-y-auto rounded-md border">
+          {query.data?.data.length===0?<p className="p-3" role="status">{offset?"No contacts on this page.":"No contact you can open matches."}</p>:
             query.data?.data.map(contact=>{
               const name=[contact.firstName,contact.lastName].filter(Boolean).join(" ")||contact.companyName||contact.email||`Contact ${contact.id}`;
               return <Button key={contact.id} type="button" variant="ghost" className="h-auto min-h-11 w-full justify-start whitespace-normal text-left"
@@ -50,7 +50,7 @@ export function AuthorizedContactPicker({value,onSelect,label="Contact",parentOn
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={offset===0||query.isFetching} onClick={()=>setOffset(Math.max(0,offset-25))}>Previous contacts</Button>
         <Button type="button" variant="outline" disabled={query.isFetching||query.isError||query.data?.data.length!==25} onClick={()=>setOffset(offset+25)}>Next contacts</Button>
-        <span className="text-xs text-muted-foreground">Page {offset/25+1}; no population total inferred.</span>
+        <span className="text-xs text-muted-foreground">Page {offset/25+1}</span>
       </div>
     </>}
   </div>;

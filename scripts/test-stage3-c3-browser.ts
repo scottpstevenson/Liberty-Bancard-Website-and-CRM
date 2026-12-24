@@ -244,15 +244,14 @@ try{
   check(await overflow()<=1,"Intake priorities fit a phone viewport");
   await b.navigate("/dashboard/comms-hub?view=sales&salesFolder=junk");
   await b.waitFor(/Sales inbox/);
-  check(await b.evaluate(`[...document.querySelectorAll('[aria-label="Sales mailbox folders"] button[aria-pressed="true"]')]
-    .some(button => button.textContent.trim() === "Junk")`),"Sales Junk opens from a shared link");
+  check(await b.evaluate(`document.querySelector('[data-testid="filter-source"]')?.textContent.trim() === "Junk"`),"Sales Junk opens from a shared link");
   check(await overflow()<=1,"Sales inbox fits a phone viewport");
   const [salesContact] = (await h.pool.query(`INSERT INTO contacts(first_name,last_name,email,phone,record_class)
     VALUES ('Sales','Fixture',$1,'+12025550159','production') RETURNING id`, [`${tag}@example.test`])).rows;
   await h.pool.query(`INSERT INTO inbox_items (source_namespace,source_item_id,source_item_type,source_body,contact_id)
     VALUES ('audit:local','email:9999029','email','Fixture reply',$1)`, [salesContact.id]);
   await b.navigate("/dashboard/comms-hub?view=sales&salesMessage=1%3A9029");
-  await b.waitFor(/Reply follow-up/);
+  await until(async()=>/^Follow-up/.test(String(await b!.evaluate(`document.querySelector('article details summary')?.innerText.trim() ?? ""`))),"the open message offers its follow-up");
   await b.click("article details summary");
   await until(async()=>await b!.evaluate(`Boolean(document.querySelector('[aria-label="Reply owner"] option[value="${h.userId("admin")}"]'))`),
     "eligible reply owners load");
@@ -271,7 +270,7 @@ try{
   check(salesWork?.owner_id === h.userId("admin") && salesWork.status === "waiting","Sales reply follow-up persists through the mounted browser");
   check(await overflow()<=1,"Sales reply follow-up fits a phone viewport");
   await b.navigate("/free-smart-terminal#equipment-inquiry");
-  await b.waitFor(/Tell us about your checkout/);
+  await b.waitFor(/Check your eligibility/i);
   check(await count("#equipment-inquiry")===1 && await overflow()<=1,"Equipment inquiry fits a phone viewport");
   await b.navigate("/upload-statement");
   await b.waitFor(/statement review/i);

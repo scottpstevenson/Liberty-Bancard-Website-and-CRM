@@ -29,7 +29,7 @@ export default function ConsentAudit() {
     return (
       <div className="p-6 space-y-6" data-testid="consent-audit-loading">
         <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2><p className="text-sm text-muted-foreground">Totals cover all history. Filters apply to the event list.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}>
               <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
@@ -60,7 +60,7 @@ export default function ConsentAudit() {
     <div className="p-6 space-y-6" data-testid="consent-audit-page">
       <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card data-testid="card-total-opt-ins">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Opt-Ins</CardTitle>
@@ -99,8 +99,8 @@ export default function ConsentAudit() {
         </Card>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="w-48">
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:gap-4">
+        <div className="min-w-0 sm:w-48">
           <Select value={channelFilter} onValueChange={v=>{setPage(0);setChannelFilter(v)}} data-testid="select-channel-filter">
             <SelectTrigger data-testid="select-trigger-channel">
               <SelectValue placeholder="Channel" />
@@ -112,7 +112,7 @@ export default function ConsentAudit() {
             </SelectContent>
           </Select>
         </div>
-        <div className="w-48">
+        <div className="min-w-0 sm:w-48">
           <Select value={actionFilter} onValueChange={v=>{setPage(0);setActionFilter(v)}} data-testid="select-action-filter">
             <SelectTrigger data-testid="select-trigger-action">
               <SelectValue placeholder="Action" />
@@ -128,7 +128,7 @@ export default function ConsentAudit() {
           placeholder="Search by Contact ID"
           value={contactSearch}
           inputMode="numeric" onChange={(e) => {setPage(0);const value=e.target.value.replace(/\D/g,"").replace(/^0+/,"");if(Number(value)<=2147483647)setContactSearch(value)}}
-          className="w-48"
+          className="col-span-2 sm:w-48"
           data-testid="input-contact-search"
         />
       </div>

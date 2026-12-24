@@ -3,6 +3,7 @@
   import { db, pool } from "../db";
 import type { InternalTaskInsert } from "../types/task-types";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
+import { ownerEmailSql } from "../services/owner-email";
 export { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
 import { revenuePredicateSql } from "../services/revenue-read-authority";
 import { taskReadPredicate, taskStateSql, type TaskReadScope } from "../services/task-read-authority";
@@ -164,7 +165,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   async getTicketsForActor(email: string, params?: PaginationParams) {
     const { limit, offset } = normalizePagination(params);
     if (!email?.trim()) return {data:[],total:0,limit,offset};
-    const scope = and(sql`crm_work_is_active('ticket',${tickets.id})`,isNull(contacts.archivedAt),eq(contacts.assignedTo, email));
+    const scope = and(sql`crm_work_is_active('ticket',${tickets.id})`,isNull(contacts.archivedAt),ownerEmailSql(contacts.assignedTo, email));
     const [totalResult] = await db.select({ count: count() }).from(tickets)
       .innerJoin(contacts, eq(tickets.contactId, contacts.id)).where(scope);
     const data = await db.select({ ticket: tickets }).from(tickets)
@@ -293,7 +294,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       const generation = Number(generationRow?.generation ?? 0);
       const commandKey = authority.commandKey ?? `${identityKey}:g${generation}`;
       const values = {
-        ...insertTask, producer, issueKey, subjectType, subjectId, generation,
+        ...insertTask, source: insertTask.source ?? producer, producer, issueKey, subjectType, subjectId, generation,
         completedAt: legacyTaskStatusToAuthorityState(insertTask.status) === "completed" ? insertTask.completedAt ?? new Date() : null,
         canonicalAssignee: insertTask.assignedTo ?? null, commandKey,
         authorityState: legacyTaskStatusToAuthorityState(insertTask.status), terminalReason: null,

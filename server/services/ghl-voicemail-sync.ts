@@ -131,11 +131,6 @@ export async function runVoicemailSyncTick(): Promise<void> {
           // Resolve contact
           const ghlContactId: string = convo.contactId || msg.contactId;
           const localContactId = ghlContactId ? await resolveContactId(ghlContactId) : null;
-          if (!localContactId) {
-            skipped++;
-            continue;
-          }
-
           // Extract metadata
           const receivedAt = msg.dateAdded
             ? new Date(msg.dateAdded)
@@ -165,6 +160,17 @@ export async function runVoicemailSyncTick(): Promise<void> {
             convo.contactName ||
             `${convo.firstName || ""} ${convo.lastName || ""}`.trim() ||
             "Unknown";
+
+          if (!localContactId) {
+            // Kept as an unlinked message instead of being dropped; an administrator or manager can link it.
+            const { storeUnknownSenderMessage } = await import("./communications/unknown-sender");
+            await storeUnknownSenderMessage({ state: "not_found", channel: "voicemail", locationId: config.locationId, payload: {
+              messageId: ghlMsgId, contactId: ghlContactId, conversationId: convo.id, contactName: callerName === "Unknown" ? null : callerName,
+              phone: convo.phone ?? null, body: transcript?.slice(0, 4000) ?? null, dateAdded: receivedAt.toISOString(), duration, mediaUrl,
+            } });
+            skipped++;
+            continue;
+          }
 
           await recordInboundEvent({
             contactId: localContactId,

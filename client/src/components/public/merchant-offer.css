@@ -17,7 +17,7 @@
 .merchant-panel label{font-size:14px;color:#233a58}
 .merchant-panel .public-form-action,.merchant-jump{border-radius:10px;background:#092566;color:#fff;min-height:50px;font-weight:650;font-size:16px}
 .merchant-jump{display:none}
-.merchant-phone{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;min-height:40px;font-size:14px;font-weight:650}
+.merchant-phone{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;min-height:44px;font-size:14px;font-weight:650}
 .merchant-ledger{border-top:1px solid #c6d5e6;padding:42px 0}
 .merchant-ledger h2{font-weight:700;font-size:clamp(27px,3vw,40px);line-height:1.2}
 .merchant-ledger dl{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin:24px 0}

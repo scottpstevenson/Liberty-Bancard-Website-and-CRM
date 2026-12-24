@@ -7,6 +7,7 @@ import {users,rfis,rfiCommandReceipts,notifications,reviewQueue} from "@shared/s
 import {type RfiWorkCommand} from "@shared/rfi-work-command";
 import {type WorkActor,WorkCommandError,workPrincipalFields,resolveWorkAssignee,validateLinks} from "./work-item-command";
 import {auditChange} from "./audit-change";
+import { sameOwnerEmail } from "./owner-email";
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)??"undefined").digest("hex");
 const unavailable=()=>new WorkCommandError("RFI context unavailable",404);
 const auditFacts=(row:typeof rfis.$inferSelect)=>({
@@ -21,7 +22,7 @@ export async function commandRfi(actor:WorkActor,operation:"create"|"edit",input
     const assignee=fields.assignedTo;
     const principals=await tx.select(workPrincipalFields).from(users).where(sql`
       ${users.id}=${actor.id} OR ${users.id}=${assignee??""}
-      OR lower(${users.email})=lower(${assignee??""})`).orderBy(asc(users.id)).for("share");
+      OR lower(btrim(${users.email}))=lower(nullif(btrim(${assignee??""}::text),''))`).orderBy(asc(users.id)).for("share");
     const principal=principals.find(row=>row.id===actor.id);
     if(!principal||principal.accountState!=="active"||principal.authEpoch!==actor.authEpoch||
       principal.accountVersion!==actor.accountVersion||principal.id!==expectedActorId||
@@ -50,8 +51,8 @@ export async function commandRfi(actor:WorkActor,operation:"create"|"edit",input
     if(operation==="create"&&!fields.subject)throw new WorkCommandError("A nonblank RFI subject is required",409);
     if(assignee){
       fields.assignedTo=(await resolveWorkAssignee(assignee,tx,principals)).email;
-      if((links.contact&&links.contact.assignedTo!==fields.assignedTo)||
-        (links.dealOwner!==undefined&&links.dealOwner!==fields.assignedTo))
+      if((links.contact&&!sameOwnerEmail(links.contact.assignedTo,fields.assignedTo))||
+        (links.dealOwner!==undefined&&!sameOwnerEmail(links.dealOwner,fields.assignedTo)))
         throw new WorkCommandError("Assignee does not own the linked record. Use the approved ownership handoff first.",409);
     }
     const responseFields=fields.response===undefined?{}:{respondedAt:fields.response?new Date():null};

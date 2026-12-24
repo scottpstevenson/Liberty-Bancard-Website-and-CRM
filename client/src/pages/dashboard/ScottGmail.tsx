@@ -1,14 +1,19 @@
-import {NativeMailboxWorkFilters,NativeMessageRecordContext,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
+import { messageParts } from "@/lib/message-text";
+import {InboxPanes,inboxPage,inboxTools,RecordSheet} from '@/components/communications/InboxPanes';
+import {MailList,MessageHeading,messageText,MessageToolbar,NothingOpen,useReplyFocus} from '@/components/communications/MailParts';
+import {mailPreview,mailSender,mailSubject,splitQuoted} from '@/lib/mail-format';
+import {ConversationFilterBar,NativeMessageRecordContext,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
 import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Mail, RefreshCw, Reply, Search, Send } from "lucide-react";
+import { ArrowUpRight, Paperclip, RefreshCw, Reply, Send } from "lucide-react";
+import { Link } from "wouter";
 import {
   GMAIL_MESSAGE_ID, SCOTT_GMAIL_ADDRESS, SCOTT_GMAIL_PATH, SCOTT_GMAIL_URL,
   type ScottGmailMessage, type ScottGmailPage,
 } from "@shared/scott-gmail";
-import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { PageTitle } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -16,26 +21,18 @@ import { useUrlParam } from "@/hooks/use-url-param";
 import { apiRequest, parseApiRequestError } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York",
-});
-const rowDate = new Intl.DateTimeFormat("en-US", {
-  month: "short", day: "numeric", timeZone: "America/New_York",
-});
 const parseId = (raw: string) => GMAIL_MESSAGE_ID.test(raw) ? raw : undefined;
 
 function errorMessage(error: Error | null, fallback: string) {
   return error ? parseApiRequestError(error.message).reason ?? fallback : fallback;
 }
 
-// Keep plain text escaped. Only exact Liberty contact links become in-app links.
+// Plain text stays escaped. Links are built from parsed addresses and always show the site they open.
 function MessageText({body}: {body:string}) {
-  const parts = body.split(/(<https:\/\/libertybancard\.com\/dashboard\/contacts\/\d+>|\*[^*\n]+\*)/g);
-  return <>{parts.map((part,index) => {
-    if (index % 2 === 0) return part;
-    if (part.startsWith("*")) return <strong key={index}>{part.slice(1,-1)}</strong>;
-    const path = new URL(part.slice(1,-1)).pathname;
-    return <a className="font-medium underline underline-offset-4" href={path} key={index}>View contact #{path.split("/").pop()}</a>;
+  return <>{messageParts(body).map((part,index) => {
+    if (part.kind !== "link") return part.kind === "strong" ? <strong key={index}>{part.text}</strong> : part.text;
+    return <a className="font-medium underline underline-offset-4" key={index} href={part.href} title={part.full}
+      {...(part.internal ? {} : {target:"_blank",rel:"noopener noreferrer"})}>{part.text}</a>;
   })}</>;
 }
 
@@ -71,59 +68,62 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
     reply.mutate({ requestId: attemptId, body: draft });
   }
 
-  return <section aria-label="Gmail message" className="min-w-0 p-4 sm:p-6">
-    <Button type="button" variant="ghost" size="sm" className="-ml-2 mb-3 md:hidden" onClick={close}>
-      <ArrowLeft className="mr-2 size-4" aria-hidden="true" /> Back to messages
-    </Button>
-    {detail.isPending && <CrmDataState state="loading" message="Opening message…" />}
-    {detail.isError && <CrmDataState state="unavailable" message={errorMessage(detail.error, "Gmail could not load this message.")} onRetry={() => void detail.refetch()} />}
-    {detail.data && !detail.isError && <article><NativeMessageRecordContext context={detail.data.context}/>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="min-w-0 max-w-full flex-none w-full md:flex-1 md:w-auto break-words text-xl font-semibold text-foreground">{detail.data.subject || "(No subject)"}</h2>
-        <Button asChild size="sm" variant="outline">
-          <a href={detail.data.gmailUrl} target="_blank" rel="noopener noreferrer">Open in Gmail <ArrowUpRight className="ml-1.5 size-4" aria-hidden="true" /></a>
-        </Button>
-      </div>
-      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b pb-4">
-        <p className="min-w-0 break-all text-sm font-medium">{detail.data.from || "Unknown sender"}</p>
-        {detail.data.receivedAt && <time className="text-xs text-muted-foreground" dateTime={detail.data.receivedAt}>{dateFormat.format(new Date(detail.data.receivedAt))} ET</time>}
-      </div>
-      <div className="whitespace-pre-wrap break-words py-5 text-[15px] leading-relaxed">
-        {detail.data.body ? <MessageText body={detail.data.body}/> : (detail.data.clipped ? "Open in Gmail to read the message body." : "This message has no text body.")}
-      </div>
-      {detail.data.clipped && detail.data.body && <p className="mb-3 text-sm text-muted-foreground">Open in Gmail to read the complete message.</p>}
-      {detail.data.attachments.length > 0 && <div className="mb-4 rounded-lg border bg-muted/25 px-3 py-2 text-sm">
-        <p className="font-medium">Attachments</p>
-        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-          {detail.data.attachments.map((file, index) => <li key={index} className="break-all">{file}</li>)}
-        </ul>
-        <p className="mt-1 text-xs text-muted-foreground">Open in Gmail to view or download attachments.</p>
-      </div>}
-      {sent && <p className="mb-4 rounded-md bg-primary/10 px-3 py-2 text-sm font-medium text-primary" role="status">Gmail accepted your reply.</p>}
-      {!composing && detail.data.replyTo && <Button type="button" variant="outline" onClick={() => { setSent(false); reply.reset(); setComposing(true); }}>
-        <Reply className="mr-2 size-4" aria-hidden="true" /> Reply
+  const message = detail.data && !detail.isError ? detail.data : null;
+  const sender = mailSender(message?.from), parts = splitQuoted(message?.body ?? "");
+  useReplyFocus(composing, "gmail-reply");
+
+  return <section aria-label="Gmail message" className="!p-0 flex min-h-0 min-w-0 flex-1 flex-col">
+    <MessageToolbar onBack={close}>
+      {message?.replyTo && <Button type="button" className="min-h-11 md:min-h-9" disabled={composing} onClick={() => { setSent(false); reply.reset(); setComposing(true); }}>
+        <Reply className="size-4" aria-hidden="true" /> Reply
       </Button>}
-      {composing && <form className="space-y-3 rounded-lg border bg-muted/20 p-3 sm:p-4" onSubmit={submit}>
-        <p className="break-all text-sm"><span className="font-medium">From</span> {SCOTT_GMAIL_ADDRESS}</p>
-        <p className="break-all text-sm"><span className="font-medium">To</span> {detail.data.replyTo}</p>
-        <label htmlFor="gmail-reply" className="sr-only">Your reply</label>
-        <Textarea id="gmail-reply" value={draft} maxLength={18_000} rows={5} placeholder="Write your reply…"
-          disabled={reply.isPending || uncertain} onChange={event => setDraft(event.target.value)} />
-        {failure && <p role="alert" className="text-sm text-destructive">{failure.reason ?? "The reply could not be confirmed. Check the Gmail thread before trying again."}</p>}
-        <div className="flex gap-2">
-          <Button type="submit" disabled={!draft.trim() || reply.isPending || uncertain}>
-            <Send className="mr-2 size-4" aria-hidden="true" /> {reply.isPending ? "Sending…" : "Send reply"}
-          </Button>
-          <Button type="button" variant="ghost" disabled={reply.isPending || uncertain} onClick={() => setComposing(false)}>Close draft</Button>
+      {message?.context && <RecordSheet title={message.context.contactName ?? "Contact"}><NativeMessageRecordContext context={message.context}/></RecordSheet>}
+      {message && <Button asChild variant="outline" className="min-h-11 md:min-h-9">
+        <a href={message.gmailUrl} target="_blank" rel="noopener noreferrer"><span><span className="max-[429px]:sr-only">Open in </span>Gmail</span> <ArrowUpRight className="size-4" aria-hidden="true" /></a>
+      </Button>}
+    </MessageToolbar>
+    <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
+      {detail.isPending && <CrmDataState state="loading" message="Opening message…" />}
+      {detail.isError && <CrmDataState state="unavailable" message={errorMessage(detail.error, "Gmail could not load this message.")} onRetry={() => void detail.refetch()} />}
+      {message && <article>
+        <MessageHeading subject={mailSubject(message.subject)} sender={sender} at={message.receivedAt}>
+          {!message.context && !sender.automated && sender.address && <p className="mt-3 text-sm text-muted-foreground">This sender is not linked to a contact. <Link className="font-medium text-primary underline underline-offset-4" href={"/dashboard/contacts?search=" + encodeURIComponent(sender.address)}>Look in Contacts</Link></p>}
+        </MessageHeading>
+        <div className={cn(messageText, "border-t pt-5")}>
+          {parts.text ? <MessageText body={parts.text}/> : (message.clipped ? "Open in Gmail to read the message body." : "This message has no text.")}
         </div>
-      </form>}
-    </article>}
+        {parts.quoted && <details className="mt-4 max-w-[68ch]"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">Show the earlier message</summary>
+          <div className={cn(messageText, "border-l-2 pl-4 text-muted-foreground")}><MessageText body={parts.quoted}/></div></details>}
+        {message.clipped && message.body && <p className="mt-4 text-sm text-muted-foreground">Open in Gmail to read the complete message.</p>}
+        {message.attachments.length > 0 && <div className="mt-6 max-w-[68ch] border-t pt-4 text-sm">
+          <p className="font-medium">{message.attachments.length === 1 ? "1 attachment" : `${message.attachments.length} attachments`}</p>
+          <ul className="mt-2 space-y-1.5">
+            {message.attachments.map((file, index) => <li key={index} className="flex items-start gap-2 break-all"><Paperclip className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{file}</li>)}
+          </ul>
+          <p className="mt-2 text-muted-foreground">Open in Gmail to view or download.</p>
+        </div>}
+        {sent && <p className="mt-6 max-w-[68ch] rounded-md bg-primary/10 px-3 py-2 text-sm font-medium text-primary" role="status">Reply sent from Gmail.</p>}
+        {composing && <form className="mt-6 max-w-[68ch] space-y-3 border-t pt-4" aria-label="Reply" onSubmit={submit}>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm"><dt className="text-muted-foreground">To</dt><dd className="break-all">{message.replyTo}</dd>
+            <dt className="text-muted-foreground">From</dt><dd className="break-all">{SCOTT_GMAIL_ADDRESS}</dd></dl>
+          <label htmlFor="gmail-reply" className="sr-only">Your reply</label>
+          <Textarea id="gmail-reply" value={draft} maxLength={18_000} rows={7} placeholder="Write your reply…"
+            disabled={reply.isPending || uncertain} onChange={event => setDraft(event.target.value)} />
+          {failure && <p role="alert" className="text-sm text-destructive">{failure.reason ?? "The reply could not be confirmed. Check the Gmail thread before trying again."}</p>}
+          <div className="flex gap-2">
+            <Button type="submit" className="min-h-11 md:min-h-9" disabled={!draft.trim() || reply.isPending || uncertain}>
+              <Send className="size-4" aria-hidden="true" /> {reply.isPending ? "Sending…" : "Send reply"}
+            </Button>
+            <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" disabled={reply.isPending || uncertain} onClick={() => setComposing(false)}>Close draft</Button>
+          </div>
+        </form>}
+      </article>}
+    </div>
   </section>;
 }
 
 export default function ScottGmail() {
-  const work=useNativeMailboxWorkFilters('gmail');
-  const [searchInput, setSearchInput] = useState("");
+  const work=useNativeMailboxWorkFilters();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useUrlParam("gmailMessage", "", parseId);
   const page = useCrmInfiniteQuery<ScottGmailPage, Error, import("@tanstack/react-query").InfiniteData<ScottGmailPage>, readonly unknown[], string | null>({
@@ -138,64 +138,35 @@ export default function ScottGmail() {
     staleTime: 30_000,
   });
   const items = [...new Map(page.data?.pages.flatMap(result => result.items).map(item => [item.id, item])).values()];
-  return <div className="liberty-mail mx-auto max-w-[100rem] space-y-4 md:px-6 md:py-4">
-    <div className={selected ? "hidden md:block" : ""}><CrmPageHeader title="Scott’s Gmail" icon={<Mail className="size-5" aria-hidden="true" />} description={SCOTT_GMAIL_ADDRESS}
-      secondaryActions={<Button asChild size="sm" variant="outline"><a href={SCOTT_GMAIL_URL} target="_blank" rel="noopener noreferrer">
-        Open Gmail <ArrowUpRight className="ml-1.5 size-4" aria-hidden="true" />
-      </a></Button>} />
-    <NativeMailboxWorkFilters value={work.value} onChange={value=>{setSelected("");work.set(value);}}/></div>
-    <div className="grid overflow-hidden rounded-xl border bg-card md:min-h-[39rem] md:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
-      <section aria-label="Gmail messages" className={cn("min-w-0 md:border-r", selected && "hidden md:block")}>
-        <div className="space-y-3 border-b px-3 py-3">
-          <form className="flex gap-2" role="search" aria-label="Search Gmail" onSubmit={event => {
-            event.preventDefault();
-            setSelected("");
-            const next = searchInput.trim();
-            if (next === query) void page.refetch();
-            else setQuery(next);
-          }}>
-            <Input aria-label="Search Gmail messages" placeholder="Search Gmail" value={searchInput}
-              onChange={event => setSearchInput(event.target.value)} maxLength={500} />
-            <Button type="submit" variant="outline" size="icon" className="shrink-0" aria-label="Search">
-              <Search className="size-4" aria-hidden="true" />
-            </Button>
-          </form>
-          <div className="flex items-center justify-between gap-2">
-            <p className="truncate text-sm font-semibold" title={query || undefined}>{query ? "Search results" : "Inbox"}</p>
-            <div className="flex items-center gap-1">
-              {query && <Button type="button" size="sm" variant="ghost" onClick={() => { setQuery(""); setSearchInput(""); setSelected(""); }}>Clear search</Button>}
-              <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Refresh Gmail"
-                disabled={page.isFetching} onClick={() => void page.refetch()}><RefreshCw className={cn("size-4", page.isFetching && "animate-spin")} aria-hidden="true" /></Button>
-            </div>
-          </div>
-        </div>
+  // Same request as the open message, so this shares its result instead of reading Gmail twice.
+  const opened = useCrmQuery<ScottGmailMessage>({ queryKey: [SCOTT_GMAIL_PATH, selected], enabled: !!selected,
+    queryFn: async ({ signal }) => (await apiRequest("GET", SCOTT_GMAIL_PATH + "/" + encodeURIComponent(selected), undefined, undefined, signal)).json() });
+  const filtered = !!query || work.active;
+  const rows = items.map(item => {
+    const sender = mailSender(item.from);
+    return { id: item.id, sender: sender.name, automated: sender.automated, subject: mailSubject(item.subject), preview: mailPreview(item.subject, item.snippet, sender.automated), at: item.receivedAt, unread: item.unread };
+  });
+  return <div className={cn(inboxPage(!!selected), "liberty-mail")}>
+    <div className={inboxTools(!!selected)}>
+      <PageTitle className="sr-only">Scott’s Gmail</PageTitle>
+      <ConversationFilterBar value={work.value} onChange={value=>{setSelected("");work.set(value);}} search={query} onSearch={value=>{setSelected("");setQuery(value);}} searchLabel="Search Gmail">
+        <Button type="button" variant="ghost" className="size-11 shrink-0 p-0 md:size-10" aria-label="Refresh Gmail" title="Refresh Gmail" disabled={page.isFetching} onClick={() => void page.refetch()}>
+          <RefreshCw className={cn("size-4", page.isFetching && "motion-safe:animate-spin")} aria-hidden="true" /></Button>
+        <Button asChild variant="ghost" className="min-h-10 shrink-0 max-md:hidden"><a href={SCOTT_GMAIL_URL} target="_blank" rel="noopener noreferrer">Open Gmail <ArrowUpRight className="size-4" aria-hidden="true" /></a></Button>
+      </ConversationFilterBar>
+    </div>
+    <InboxPanes open={!!selected} record={selected && opened.data?.context && !opened.isError ? <NativeMessageRecordContext context={opened.data.context}/> : undefined} list={<section aria-label="Gmail messages" className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
         {page.isPending && <div className="p-3"><CrmDataState state="loading" message="Loading Gmail messages…" /></div>}
         {page.isError && !items.length && <div className="p-3"><CrmDataState state="unavailable" message={errorMessage(page.error, "Gmail could not load messages.")} onRetry={() => void page.refetch()} /></div>}
-        {!page.isPending && !page.isError && !items.length && !page.hasNextPage && <div className="p-3"><CrmDataState state={query ? "no-match" : "empty"}
-          message={query ? "No Gmail messages match this search." : "Your Gmail inbox is empty."} /></div>}
-        <ul className="divide-y overflow-y-auto md:max-h-[39rem]">
-          {items.map(item => <li key={item.id}>
-            <button type="button" aria-current={selected === item.id ? "true" : undefined} onClick={() => setSelected(item.id)}
-              className={cn("block w-full border-l-2 px-3 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                selected === item.id ? "border-primary bg-primary/5" : "border-transparent")}>
-              <div className="flex items-center gap-2">
-                {item.unread && <span className="size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.from || "Unknown sender"}</span>
-                {item.receivedAt && <time className="shrink-0 text-xs text-muted-foreground" dateTime={item.receivedAt}>{rowDate.format(new Date(item.receivedAt))}</time>}
-              </div>
-              <p className={cn("mt-1 truncate text-sm", item.unread && "font-semibold")}>{item.subject || "(No subject)"}</p>
-              {item.snippet && <p className="mt-1 truncate text-xs text-muted-foreground">{item.snippet}</p>}
-            </button>
-          </li>)}
-        </ul>
+        {!page.isPending && !page.isError && !items.length && <div className="p-3"><CrmDataState state={page.hasNextPage ? "pending" : filtered ? "no-match" : "empty"}
+          message={page.hasNextPage ? "No matches in recent mail. Load more to look further back." : filtered ? "No Gmail messages match these filters." : "Your Gmail inbox is empty."} /></div>}
+        <MailList rows={rows} selected={selected} onOpen={setSelected} label="Messages" />
         {page.isError && !!items.length && <p className="px-3 pt-2 text-sm text-destructive" role="alert">{errorMessage(page.error, "More messages could not be loaded.")}</p>}
-        {page.hasNextPage && <div className="border-t p-3"><Button type="button" size="sm" variant="outline" className="w-full"
+        {page.hasNextPage && <div className="border-t p-2"><Button type="button" variant="outline" className="min-h-11 w-full"
           disabled={page.isFetching} onClick={() => void page.fetchNextPage()}>{page.isFetchingNextPage ? "Loading…" : "Load more"}</Button></div>}
-      </section>
-      {selected ? <GmailMessage key={selected} id={selected} close={() => setSelected("")} /> :
-        <div className="hidden place-content-center justify-items-center gap-3 p-6 text-center text-sm text-muted-foreground md:grid">
-          <Mail className="size-9 rounded-lg bg-muted p-2" aria-hidden="true" /> Select a message to read or reply.
-        </div>}
-    </div>
+      </section>}
+      reader={selected ? <GmailMessage key={selected} id={selected} close={() => setSelected("")} /> : <NothingOpen>Select a message to read or reply.</NothingOpen>} />
   </div>;
 }
+/** The other inboxes show message text the same way. */
+export { MessageText };

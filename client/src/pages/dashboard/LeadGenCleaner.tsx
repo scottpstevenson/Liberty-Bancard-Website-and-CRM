@@ -1,103 +1,73 @@
-import { PageTitle } from "@/components/ui/page-header";
-import { useState, useCallback } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Search,
-  Upload,
-  Sparkles,
-  Loader2,
-  Download,
-  ArrowRightLeft,
-  Globe,
-  Mail,
-  Phone,
-  Building2,
-  User,
-  FileText,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  Filter,
-  RefreshCw,
-  Eye,
-} from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { useCallback, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { ArrowRightLeft, Building2, CheckCircle2, Globe, Loader2, Mail, Phone, Sparkles, Upload, User } from "lucide-react";
+import { formatBusinessDate, formatBusinessDateTime, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 import type { SunbizEntity } from "@shared/schema";
+import { CrmDataTable, type CrmDataColumn } from "@/components/crm/CrmPresentation";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { PageTitle } from "@/components/ui/page-header";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useToast } from "@/hooks/use-toast";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { apiRequest, getCsrfToken, queryClient } from "@/lib/queryClient";
 
-function getScoreVariant(score: string | null | undefined) {
-  switch (score) {
-    case "hot": return "destructive";
-    case "warm": return "default";
-    case "cold": return "secondary";
-    default: return "outline";
-  }
+const PAGE_SIZE = 50;
+const ENRICH_LIMIT = 25;
+const SCORES = [["all", "All scores"], ["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["raw", "Not scored"]] as const;
+const STATUSES = [["all", "All statuses"], ["pending", "Waiting"], ["processing", "In progress"], ["enriched", "Enriched"], ["failed", "Failed"]] as const;
+const labelOf = (options: ReadonlyArray<readonly [string, string]>, value: string | null | undefined, fallback: string) =>
+  options.find(([code]) => code === (value || fallback))?.[1] ?? plainLabel(value);
+
+type RegistryRow = Pick<SunbizEntity, "id" | "entityName" | "dba" | "filingNumber" | "entityType" | "entityStatus" | "filingDate" | "principalAddress" | "principalCity" | "principalState"
+  | "principalZip" | "registeredAgentName" | "registeredAgentAddress" | "officers" | "website" | "email" | "phone" | "ownerName" | "ownerEmail" | "ownerPhone" | "vertical" | "score"
+  | "enrichmentStatus" | "aiSummary" | "prospectId">;
+interface RegistryPage { data: RegistryRow[]; total: number | null; totalAsOf: string | null }
+interface RegistryStats {
+  total: number | null; enriched: number | null; pending: number | null; withEmail: number | null; withPhone: number | null; withWebsite: number | null;
+  asOf: string | null; status: string;
 }
 
-function getStatusIcon(status: string | null | undefined) {
-  switch (status) {
-    case "enriched": return <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />;
-    case "processing": return <Loader2 className="h-3.5 w-3.5 text-blue-500 animate-spin" />;
-    case "failed": return <XCircle className="h-3.5 w-3.5 text-red-500" />;
-    default: return <Clock className="h-3.5 w-3.5 text-muted-foreground" />;
-  }
-}
-
-export default function LeadGenCleaner() {
+export default function LeadGenCleaner({ embedded = false }: { embedded?: boolean }) {
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [filterScore, setFilterScore] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [detailEntity, setDetailEntity] = useState<SunbizEntity | null>(null);
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<RegistryRow[]>([]);
+  const [detailEntity, setDetailEntity] = useState<RegistryRow | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const search = useDebouncedValue(searchTerm.trim());
 
-  const { data: entitiesResult, isLoading } = useQuery<{ data: SunbizEntity[]; total: number }>({
-    queryKey: ["/api/sunbiz/entities"],
-    queryFn: async () => {
-      const res = await fetch("/api/sunbiz/entities?limit=500", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch entities");
-      return res.json();
-    },
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
+  if (search) params.set("search", search);
+  if (filterScore !== "all") params.set("score", filterScore);
+  if (filterStatus !== "all") params.set("status", filterStatus);
+  const list = useCrmQuery<RegistryPage>({
+    queryKey: ["/api/sunbiz/entities", params.toString()],
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/sunbiz/entities?${params}`, undefined, undefined, signal)).json(),
   });
-  const entities = entitiesResult?.data ?? [];
+  const entities = list.data?.data ?? [];
+  const total = list.data?.total ?? null;
+  const filtered = !!search || filterScore !== "all" || filterStatus !== "all";
+  const change = (apply: () => void) => { apply(); setPage(0); setSelected([]); };
 
-  const { data: stats } = useQuery<{
-    total: number;
-    enriched: number;
-    pending: number;
-    withEmail: number;
-    withPhone: number;
-    withWebsite: number;
-  }>({
+  const statsRead = useCrmQuery<RegistryStats>({
     queryKey: ["/api/sunbiz/stats"],
+    refetchInterval: (query) => query.state.data && ["preparing", "refreshing"].includes(query.state.data.status) ? 5_000 : false,
   });
+  const stats = statsRead.data;
+  const refreshLists = () => {
+    void queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/stats"] });
+  };
 
   const uploadMutation = useMutation({
     mutationFn: async (formData: FormData) => {
@@ -105,16 +75,15 @@ export default function LeadGenCleaner() {
       const csrf = getCsrfToken();
       if (csrf) headers["X-CSRF-Token"] = csrf;
       const response = await fetch("/api/sunbiz/upload", { method: "POST", body: formData, headers, credentials: "include" });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new ApiRequestError(response.status, await response.text());
       return response.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Upload Complete", description: `Imported ${data.imported} entities from Sunbiz file.` });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/stats"] });
+      toast({ title: "File imported", description: `${plural(Number(data.imported ?? 0), "business", "businesses")} added.` });
+      refreshLists();
     },
-    onError: (err: any) => {
-      toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+    onError: (err) => {
+      toast({ title: "File was not imported", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -124,9 +93,10 @@ export default function LeadGenCleaner() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/stats"] });
+      refreshLists();
+      toast({ title: "Enrichment requested", description: "The result appears here once it has been reviewed and applied." });
     },
+    onError: (err) => toast({ title: "Enrichment was not requested", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const enrichBatchMutation = useMutation({
@@ -135,16 +105,12 @@ export default function LeadGenCleaner() {
       return res.json();
     },
     onSuccess: (data) => {
-      const s = data?.summary;
-      const description = s
-        ? `${s.success} succeeded, ${s.partial_success} partial, ${s.skipped} skipped, ${s.failed} failed (of ${s.total}).`
-        : `Enriched ${data.processed ?? 0} entities.`;
-      toast({ title: "Batch Enrichment", description });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/stats"] });
+      // The server records the request for review; nothing is enriched by this call itself.
+      toast({ title: "Enrichment requested", description: `${plural(Number(data.total ?? 0), "business", "businesses")} added to the review batch.` });
+      refreshLists();
     },
-    onError: (err: any) => {
-      toast({ title: "Enrichment Error", description: err.message, variant: "destructive" });
+    onError: (err) => {
+      toast({ title: "Enrichment was not requested", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -154,12 +120,12 @@ export default function LeadGenCleaner() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Converted to Prospects", description: `${data.converted} entities pushed to prospect pipeline.` });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
-      setSelectedIds(new Set());
+      toast({ title: "Added to prospects", description: `${plural(Number(data.converted ?? 0), "business", "businesses")} added.` });
+      refreshLists();
+      setSelected([]);
     },
-    onError: (err: any) => {
-      toast({ title: "Conversion Error", description: err.message, variant: "destructive" });
+    onError: (err) => {
+      toast({ title: "Businesses were not added to prospects", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -169,16 +135,15 @@ export default function LeadGenCleaner() {
       const csrf = getCsrfToken();
       if (csrf) headers["X-CSRF-Token"] = csrf;
       const response = await fetch("/api/sunbiz/upload-corevt", { method: "POST", body: formData, headers, credentials: "include" });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new ApiRequestError(response.status, await response.text());
       return response.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Corevt Import Complete", description: `Imported ${data.imported} entities from Florida state filing data.` });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/entities"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sunbiz/stats"] });
+      toast({ title: "State file imported", description: `${plural(Number(data.imported ?? 0), "business", "businesses")} added.` });
+      refreshLists();
     },
-    onError: (err: any) => {
-      toast({ title: "Import Failed", description: err.message, variant: "destructive" });
+    onError: (err) => {
+      toast({ title: "File was not imported", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -192,364 +157,161 @@ export default function LeadGenCleaner() {
     const isCorevt = file.name.toLowerCase().includes("corevt");
 
     if (isZip || isCorevt) {
-      formData.append("listName", `Sunbiz Corevt Import ${new Date().toLocaleDateString()}`);
+      formData.append("listName", `State filing import ${formatBusinessDate(new Date())}`);
       formData.append("maxRecords", "10000");
       formData.append("onlyWithAddress", "true");
       corevtUploadMutation.mutate(formData);
     } else {
-      formData.append("listName", `Sunbiz Import ${new Date().toLocaleDateString()}`);
+      formData.append("listName", `File import ${formatBusinessDate(new Date())}`);
       uploadMutation.mutate(formData);
     }
   }, [uploadMutation, corevtUploadMutation]);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    handleFileUpload(e.dataTransfer.files);
-  }, [handleFileUpload]);
+  const uploading = uploadMutation.isPending || corevtUploadMutation.isPending;
+  const toEnrich = (selected.length ? selected : entities).filter((entity) => entity.enrichmentStatus !== "enriched").slice(0, ENRICH_LIMIT).map((entity) => entity.id);
+  const toConvert = selected.filter((entity) => entity.enrichmentStatus === "enriched" && !entity.prospectId).map((entity) => entity.id);
 
-  const toggleSelect = (id: number) => {
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedIds(next);
-  };
+  const place = (entity: RegistryRow) => [entity.principalCity, entity.principalState].filter(Boolean).join(", ") || NOT_RECORDED;
+  const contact = (entity: RegistryRow) => [entity.phone && formatPhone(entity.phone), entity.email || entity.ownerEmail].filter(Boolean).join(", ") || entity.website || NOT_RECORDED;
+  const badges = (entity: RegistryRow) => (
+    <span className="flex flex-wrap items-center gap-1">
+      <Badge variant="outline" data-testid={`badge-score-${entity.id}`}>{labelOf(SCORES, entity.score, "raw")}</Badge>
+      <span className="text-xs text-muted-foreground">{labelOf(STATUSES, entity.enrichmentStatus, "pending")}</span>
+    </span>
+  );
+  const actions = (entity: RegistryRow) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-label={`Actions for ${entity.entityName}`} data-testid={`button-actions-${entity.id}`}>Actions</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => setDetailEntity(entity)} data-testid={`button-view-${entity.id}`}>View details</DropdownMenuItem>
+        {entity.enrichmentStatus !== "enriched" && (
+          <DropdownMenuItem disabled={enrichMutation.isPending} onSelect={() => enrichMutation.mutate(entity.id)} data-testid={`button-enrich-${entity.id}`}>Request enrichment</DropdownMenuItem>
+        )}
+        {entity.enrichmentStatus === "enriched" && !entity.prospectId && (
+          <DropdownMenuItem disabled={convertMutation.isPending} onSelect={() => convertMutation.mutate([entity.id])}>Add to prospects</DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const columns: Array<CrmDataColumn<RegistryRow>> = [
+    { id: "name", label: "Business", render: (entity) => (
+      <div className="w-[200px] xl:w-[260px]" data-testid={`row-entity-${entity.id}`}>
+        <span className="block truncate font-medium" title={entity.entityName}>{entity.entityName}</span>
+        <span className="block truncate text-xs text-muted-foreground">{entity.dba ? `Trades as ${entity.dba}` : entity.filingNumber ? `Filing ${entity.filingNumber}` : NOT_RECORDED}</span>
+      </div>) },
+    { id: "owner", label: "Owner", render: (entity) => <span className="block w-[130px] truncate">{entity.ownerName || NOT_RECORDED}</span> },
+    { id: "contact", label: "Contact", render: (entity) => <span className="block w-[190px] truncate" title={contact(entity)}>{contact(entity)}</span> },
+    { id: "location", label: "Location", render: (entity) => (
+      <div className="w-[130px]"><span className="block truncate">{place(entity)}</span>{entity.vertical && <span className="block truncate text-xs text-muted-foreground">{plainLabel(entity.vertical)}</span>}</div>) },
+    { id: "status", label: "Score and status", render: badges },
+    { id: "actions", label: "Actions", render: actions },
+  ];
 
-  const toggleSelectAll = () => {
-    if (selectedIds.size === filtered.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filtered.map(e => e.id)));
-    }
-  };
-
-  const filtered = entities.filter(e => {
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      if (
-        !(e.entityName || "").toLowerCase().includes(term) &&
-        !(e.ownerName || "").toLowerCase().includes(term) &&
-        !(e.email || "").toLowerCase().includes(term) &&
-        !(e.principalCity || "").toLowerCase().includes(term) &&
-        !(e.filingNumber || "").toLowerCase().includes(term)
-      ) return false;
-    }
-    if (filterScore !== "all" && e.score !== filterScore) return false;
-    if (filterStatus !== "all" && e.enrichmentStatus !== filterStatus) return false;
-    return true;
-  });
-
-  const enrichedSelected = Array.from(selectedIds).filter(id => {
-    const e = entities.find(ent => ent.id === id);
-    return e && e.enrichmentStatus === "enriched";
-  });
+  const fileInput = (
+    <input id="file-upload" type="file" accept=".csv,.txt,.tsv,.zip" className="sr-only" disabled={uploading}
+      onChange={(e) => { handleFileUpload(e.target.files); e.target.value = ""; }} data-testid="input-file-upload" />
+  );
+  const pageIds = new Set(entities.map((entity) => entity.id));
+  const allSelected = entities.length > 0 && entities.every((entity) => selected.some((row) => row.id === entity.id));
 
   return (
-    <div className="space-y-4 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className={`space-y-3 ${embedded ? "" : "p-4 md:p-6"} ${dragOver ? "rounded-lg outline-dashed outline-2 outline-primary" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFileUpload(e.dataTransfer.files); }}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
-          <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Lead Gen Cleaner</PageTitle>
-          <p className="text-sm text-muted-foreground">Upload Sunbiz files, enrich with contact data, push to sequences</p>
+          <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Lead Gen Cleaner</PageTitle>
+          <ReadAge testId="registry-age" asOf={stats?.asOf} failed={statsRead.isError || stats?.status === "stale"}
+            refreshing={list.isFetching || statsRead.isFetching} onRefresh={refreshLists} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => enrichBatchMutation.mutate(entities.filter((entity) => entity.enrichmentStatus !== "enriched").slice(0, 25).map((entity) => entity.id))}
-            disabled={enrichBatchMutation.isPending || !stats?.pending}
-            data-testid="button-enrich-all"
-          >
-            {enrichBatchMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Sparkles className="h-4 w-4 mr-2" />}
-            Enrich All ({stats?.pending || 0})
-          </Button>
-          <Button
-            variant="outline"
-            disabled={enrichedSelected.length === 0 || convertMutation.isPending}
-            onClick={() => convertMutation.mutate(enrichedSelected)}
-            data-testid="button-convert-selected"
-          >
-            {convertMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-2" />}
-            Push to Prospects ({enrichedSelected.length})
-          </Button>
-          <a href="/api/sunbiz/export?enrichedOnly=true" target="_blank" rel="noopener noreferrer">
-            <Button variant="outline" data-testid="button-export-csv">
-              <Download className="h-4 w-4 mr-2" />
-              Export CSV
-            </Button>
-          </a>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" className="min-h-11">More</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-w-xs">
+              <DropdownMenuItem disabled={enrichBatchMutation.isPending || toEnrich.length === 0} onSelect={() => enrichBatchMutation.mutate(toEnrich)} data-testid="button-enrich-all">
+                Request enrichment for {toEnrich.length} {selected.length ? "selected" : "on this page"}
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href="/api/sunbiz/export?enrichedOnly=true" target="_blank" rel="noopener noreferrer" data-testid="button-export-csv">Export the newest 2,000 enriched (CSV)</a>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button asChild className="min-h-11"><label htmlFor="file-upload" className="cursor-pointer" data-testid="button-upload-file">
+            {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="mr-2 h-4 w-4" aria-hidden="true" />}
+            {uploading ? "Importing" : "Import file"}
+          </label></Button>
+          {fileInput}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold" data-testid="text-stat-total">{stats?.total || 0}</div>
-            <div className="text-xs text-muted-foreground">Total Entities</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-green-600" data-testid="text-stat-enriched">{stats?.enriched || 0}</div>
-            <div className="text-xs text-muted-foreground">Enriched</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-amber-600" data-testid="text-stat-pending">{stats?.pending || 0}</div>
-            <div className="text-xs text-muted-foreground">Pending</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-blue-600" data-testid="text-stat-email">{stats?.withEmail || 0}</div>
-            <div className="text-xs text-muted-foreground flex items-center justify-center gap-1"><Mail className="h-3 w-3" /> Emails</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-purple-600" data-testid="text-stat-phone">{stats?.withPhone || 0}</div>
-            <div className="text-xs text-muted-foreground flex items-center justify-center gap-1"><Phone className="h-3 w-3" /> Phones</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
-            <div className="text-2xl font-bold text-teal-600" data-testid="text-stat-website">{stats?.withWebsite || 0}</div>
-            <div className="text-xs text-muted-foreground flex items-center justify-center gap-1"><Globe className="h-3 w-3" /> Websites</div>
-          </CardContent>
-        </Card>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label="Registry totals">
+        {([["Businesses", stats?.total, "total"], ["Enriched", stats?.enriched, "enriched"], ["Waiting", stats?.pending, "pending"],
+          ["With email", stats?.withEmail, "email"], ["With phone", stats?.withPhone, "phone"], ["With website", stats?.withWebsite, "website"]] as const).map(([label, value, id]) => (
+          <div key={id} className="flex items-baseline gap-1.5"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={`text-stat-${id}`}>{countText(value)}</dd></div>
+        ))}
+      </dl>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Input type="search" aria-label="Search businesses" placeholder="Search name, owner, email, city or filing number" className="min-h-11 basis-full text-base sm:min-w-[240px] sm:flex-1 sm:basis-0 md:text-sm"
+          value={searchTerm} onChange={(e) => change(() => setSearchTerm(e.target.value))} data-testid="input-search" />
+        <Select value={filterScore} onValueChange={(value) => change(() => setFilterScore(value))}>
+          <SelectTrigger className="min-h-11 w-[140px]" aria-label="Score" data-testid="select-filter-score"><SelectValue /></SelectTrigger>
+          <SelectContent>{SCORES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={filterStatus} onValueChange={(value) => change(() => setFilterStatus(value))}>
+          <SelectTrigger className="min-h-11 w-[150px]" aria-label="Status" data-testid="select-filter-status"><SelectValue /></SelectTrigger>
+          <SelectContent>{STATUSES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+        </Select>
       </div>
 
-      <Card
-        className={`border-2 border-dashed transition-colors ${dragOver ? "border-primary bg-primary/5" : "border-muted-foreground/25"}`}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-      >
-        <CardContent className="p-6 text-center">
-          {(uploadMutation.isPending || corevtUploadMutation.isPending) ? (
-            <div className="space-y-2">
-              <Loader2 className="h-8 w-8 mx-auto animate-spin text-primary" />
-              <p className="text-sm font-medium">
-                {corevtUploadMutation.isPending
-                  ? "Processing state filing data... This may take a moment for large files."
-                  : "Uploading CSV file..."}
-              </p>
-            </div>
-          ) : (
-            <>
-              <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground mb-1">
-                Drag & drop files here, or click to browse
-              </p>
-              <p className="text-xs text-muted-foreground mb-3">
-                Supports CSV files and Florida Sunbiz corevt.zip state filing data
-              </p>
-              <label htmlFor="file-upload">
-                <Button variant="outline" asChild>
-                  <span data-testid="button-upload-file">
-                    <Upload className="h-4 w-4 mr-2" />
-                    Select File
-                  </span>
-                </Button>
-              </label>
-              <input
-                id="file-upload"
-                type="file"
-                accept=".csv,.txt,.tsv,.zip"
-                className="hidden"
-                onChange={(e) => handleFileUpload(e.target.files)}
-                data-testid="input-file-upload"
-              />
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search entities, owners, emails, cities..."
-            className="pl-9"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            data-testid="input-search"
-          />
-        </div>
-        <Select value={filterScore} onValueChange={setFilterScore}>
-          <SelectTrigger className="w-[130px]" data-testid="select-filter-score">
-            <SelectValue placeholder="Score" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Scores</SelectItem>
-            <SelectItem value="hot">Hot</SelectItem>
-            <SelectItem value="warm">Warm</SelectItem>
-            <SelectItem value="cold">Cold</SelectItem>
-            <SelectItem value="raw">Raw</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={filterStatus} onValueChange={setFilterStatus}>
-          <SelectTrigger className="w-[140px]" data-testid="select-filter-status">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="processing">Processing</SelectItem>
-            <SelectItem value="enriched">Enriched</SelectItem>
-            <SelectItem value="failed">Failed</SelectItem>
-          </SelectContent>
-        </Select>
-        <Badge variant="outline" className="text-xs">
-          {filtered.length} results
-        </Badge>
-      </div>
-
-      {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
+      {list.isError && list.data && <p role="status" className="text-sm text-muted-foreground">The list could not be refreshed. These rows are from {formatBusinessDateTime(new Date(list.dataUpdatedAt))}.</p>}
+      {!list.data ? (
+        list.isError ? <ReadProblem error={list.error} subject="The registry list" onRetry={() => void list.refetch()} retrying={list.isFetching} />
+          : <div className="space-y-2" role="status" aria-label="Loading businesses">{[1, 2, 3, 4, 5].map((n) => <div key={n} className="h-12 animate-pulse rounded-md bg-muted" />)}</div>
+      ) : entities.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="registry-empty">
+          {filtered ? "No business matches this search and these filters." : "No registry businesses yet. Import a CSV file or the Florida state filing file to start."}
+          {filtered && <Button variant="outline" className="mx-auto mt-3 flex min-h-11" onClick={() => change(() => { setSearchTerm(""); setFilterScore("all"); setFilterStatus("all"); })}>Clear filters</Button>}
         </div>
       ) : (
-        <Card>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.size === filtered.length && filtered.length > 0}
-                      onChange={toggleSelectAll}
-                      data-testid="checkbox-select-all"
-                    />
-                  </TableHead>
-                  <TableHead>Entity Name</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Score</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                      {entities.length === 0 ? "Upload Sunbiz CSV files to get started" : "No matching entities found"}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filtered.slice(0, 200).map((entity) => (
-                    <TableRow key={entity.id} data-testid={`row-entity-${entity.id}`}>
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(entity.id)}
-                          onChange={() => toggleSelect(entity.id)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-sm max-w-[200px] truncate" title={entity.entityName}>
-                          {entity.entityName}
-                        </div>
-                        {entity.dba && (
-                          <div className="text-xs text-muted-foreground">DBA: {entity.dba}</div>
-                        )}
-                        {entity.filingNumber && (
-                          <div className="text-xs text-muted-foreground">#{entity.filingNumber}</div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">{entity.ownerName || "--"}</div>
-                        {entity.ownerEmail && (
-                          <div className="text-xs text-blue-600 truncate max-w-[150px]">{entity.ownerEmail}</div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col gap-0.5">
-                          {entity.email && (
-                            <div className="flex items-center gap-1 text-xs">
-                              <Mail className="h-3 w-3 text-muted-foreground" />
-                              <span className="truncate max-w-[130px]">{entity.email}</span>
-                            </div>
-                          )}
-                          {entity.phone && (
-                            <div className="flex items-center gap-1 text-xs">
-                              <Phone className="h-3 w-3 text-muted-foreground" />
-                              {entity.phone}
-                            </div>
-                          )}
-                          {entity.website && (
-                            <div className="flex items-center gap-1 text-xs">
-                              <Globe className="h-3 w-3 text-muted-foreground" />
-                              <span className="truncate max-w-[130px]">{entity.website}</span>
-                            </div>
-                          )}
-                          {!entity.email && !entity.phone && !entity.website && (
-                            <span className="text-xs text-muted-foreground">--</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">{entity.principalCity || "--"}{entity.principalState ? `, ${entity.principalState}` : ""}</div>
-                        {entity.vertical && (
-                          <Badge variant="outline" className="text-xs mt-0.5">{entity.vertical}</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={getScoreVariant(entity.score)} data-testid={`badge-score-${entity.id}`}>
-                          {entity.score || "raw"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          {getStatusIcon(entity.enrichmentStatus)}
-                          <span className="text-xs capitalize">{entity.enrichmentStatus || "pending"}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="View details"
-                            onClick={() => setDetailEntity(entity)}
-                            data-testid={`button-view-${entity.id}`}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          {entity.enrichmentStatus !== "enriched" && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label="Enrich entity"
-                              onClick={() => enrichMutation.mutate(entity.id)}
-                              disabled={enrichMutation.isPending}
-                              data-testid={`button-enrich-${entity.id}`}
-                            >
-                              {enrichMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+        <>
+          <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked={allSelected} data-testid="checkbox-select-all"
+                onChange={() => setSelected(allSelected ? selected.filter((row) => !pageIds.has(row.id)) : [...selected.filter((row) => !pageIds.has(row.id)), ...entities])} />
+              Select this page
+            </label>
+            <span className="text-muted-foreground" data-testid="registry-result-count">{total === null ? "Counting results" : plural(total, filtered ? "match" : "business", filtered ? "matches" : "businesses")}</span>
+            {selected.length > 0 && <>
+              <span>{selected.length} selected</span>
+              <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" disabled={toConvert.length === 0 || convertMutation.isPending} onClick={() => convertMutation.mutate(toConvert)} data-testid="button-convert-selected">
+                Add {toConvert.length} to prospects
+              </Button>
+              {toConvert.length < selected.length && <span className="text-xs text-muted-foreground">Only enriched businesses that are not prospects yet can be added.</span>}
+            </>}
           </div>
-          {filtered.length > 200 && (
-            <div className="p-3 text-center text-xs text-muted-foreground border-t">
-              Showing 200 of {filtered.length} entities. Use filters to narrow results.
-            </div>
-          )}
-        </Card>
+          <CrmDataTable<RegistryRow> rows={entities} columns={columns} caption="Registry businesses" testId="registry" onRowClick={setDetailEntity}
+            selectedIds={selected.map((row) => row.id)}
+            onSelectionChange={(ids) => setSelected([...selected, ...entities.filter((entity) => !selected.some((row) => row.id === entity.id))].filter((row) => ids.includes(row.id)))}
+            mobileCard={(entity) => (
+              <div className="space-y-1 pb-3">
+                <p className="font-medium">{entity.entityName}</p>
+                <p className="text-sm text-muted-foreground">{contact(entity)}</p>
+                <p className="text-sm text-muted-foreground">{place(entity)}</p>
+                <div className="flex items-center justify-between gap-2">{badges(entity)}{actions(entity)}</div>
+              </div>)} />
+          <nav className="flex items-center justify-between gap-2 text-sm" aria-label="Pages">
+            <Button variant="outline" className="min-h-11" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+            <span className="text-muted-foreground">Page {page + 1}{total === null ? "" : ` of ${Math.max(1, Math.ceil(total / PAGE_SIZE)).toLocaleString()}`}</span>
+            <Button variant="outline" className="min-h-11" disabled={total === null ? entities.length < PAGE_SIZE : (page + 1) * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>Next</Button>
+          </nav>
+        </>
       )}
 
       <Dialog open={!!detailEntity} onOpenChange={() => setDetailEntity(null)}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="h-5 w-5" />
@@ -560,26 +322,26 @@ export default function LeadGenCleaner() {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
-                  <span className="text-muted-foreground">Filing #:</span>
-                  <span className="ml-2 font-medium">{detailEntity.filingNumber || "--"}</span>
+                  <span className="text-muted-foreground">Filing number:</span>
+                  <span className="ml-2 font-medium">{detailEntity.filingNumber || NOT_RECORDED}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Type:</span>
-                  <span className="ml-2">{detailEntity.entityType || "--"}</span>
+                  <span className="ml-2">{detailEntity.entityType || NOT_RECORDED}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Status:</span>
-                  <span className="ml-2">{detailEntity.entityStatus || "--"}</span>
+                  <span className="ml-2">{detailEntity.entityStatus || NOT_RECORDED}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Filed:</span>
-                  <span className="ml-2">{detailEntity.filingDate || "--"}</span>
+                  <span className="ml-2">{detailEntity.filingDate || NOT_RECORDED}</span>
                 </div>
               </div>
 
               {detailEntity.principalAddress && (
                 <div>
-                  <h4 className="text-sm font-medium mb-1">Principal Address</h4>
+                  <h4 className="text-sm font-medium mb-1">Main address</h4>
                   <p className="text-sm text-muted-foreground">
                     {detailEntity.principalAddress}
                     {detailEntity.principalCity && `, ${detailEntity.principalCity}`}
@@ -591,7 +353,7 @@ export default function LeadGenCleaner() {
 
               {detailEntity.registeredAgentName && (
                 <div>
-                  <h4 className="text-sm font-medium mb-1">Registered Agent</h4>
+                  <h4 className="text-sm font-medium mb-1">Registered agent</h4>
                   <p className="text-sm text-muted-foreground">{detailEntity.registeredAgentName}</p>
                   {detailEntity.registeredAgentAddress && (
                     <p className="text-xs text-muted-foreground">{detailEntity.registeredAgentAddress}</p>
@@ -606,7 +368,7 @@ export default function LeadGenCleaner() {
                 if (officerList.length === 0) return null;
                 return (
                   <div>
-                    <h4 className="text-sm font-medium mb-1">Officers / Directors</h4>
+                    <h4 className="text-sm font-medium mb-1">Officers and directors</h4>
                     <div className="space-y-1">
                       {officerList.map((officer, i) => (
                         <div key={i} className="flex items-start gap-2 text-sm">
@@ -624,34 +386,34 @@ export default function LeadGenCleaner() {
               })()}
 
               <div className="border-t pt-3">
-                <h4 className="text-sm font-medium mb-2">Enriched Contact Info</h4>
+                <h4 className="text-sm font-medium mb-2">Contact details</h4>
                 <div className="space-y-1.5 text-sm">
                   <div className="flex items-center gap-2">
                     <User className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">Owner:</span>
-                    <span>{detailEntity.ownerName || "--"}</span>
+                    <span>{detailEntity.ownerName || NOT_RECORDED}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Mail className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">Email:</span>
-                    <span className="text-blue-600">{detailEntity.email || detailEntity.ownerEmail || "--"}</span>
+                    <span className="break-all">{detailEntity.email || detailEntity.ownerEmail || NOT_RECORDED}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Phone className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">Phone:</span>
-                    <span>{detailEntity.phone || detailEntity.ownerPhone || "--"}</span>
+                    <span>{formatPhone(detailEntity.phone || detailEntity.ownerPhone)}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Globe className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">Website:</span>
-                    <span className="text-blue-600">{detailEntity.website || "--"}</span>
+                    <span className="break-all">{detailEntity.website || NOT_RECORDED}</span>
                   </div>
                 </div>
               </div>
 
               {detailEntity.aiSummary && (
                 <div className="border-t pt-3">
-                  <h4 className="text-sm font-medium mb-1">AI Analysis</h4>
+                  <h4 className="text-sm font-medium mb-1">AI summary</h4>
                   <p className="text-sm text-muted-foreground">{detailEntity.aiSummary}</p>
                 </div>
               )}
@@ -659,7 +421,7 @@ export default function LeadGenCleaner() {
               <div className="flex gap-2 pt-2">
                 {detailEntity.enrichmentStatus !== "enriched" && (
                   <Button
-                    size="sm"
+                    className="min-h-11"
                     onClick={() => {
                       enrichMutation.mutate(detailEntity.id);
                       setDetailEntity(null);
@@ -673,7 +435,7 @@ export default function LeadGenCleaner() {
                 )}
                 {detailEntity.enrichmentStatus === "enriched" && !detailEntity.prospectId && (
                   <Button
-                    size="sm"
+                    className="min-h-11"
                     onClick={() => {
                       convertMutation.mutate([detailEntity.id]);
                       setDetailEntity(null);
@@ -682,13 +444,13 @@ export default function LeadGenCleaner() {
                     data-testid="button-detail-convert"
                   >
                     <ArrowRightLeft className="h-4 w-4 mr-1" />
-                    Push to Prospects
+                    Add to prospects
                   </Button>
                 )}
                 {detailEntity.prospectId && (
                   <Badge variant="outline">
                     <CheckCircle2 className="h-3 w-3 mr-1" />
-                    Prospect #{detailEntity.prospectId}
+                    Already a prospect
                   </Badge>
                 )}
               </div>

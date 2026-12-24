@@ -70,7 +70,7 @@ try{
   await db.transaction(tx=>enqueueTeamIntakeAlert(tx,'inbound',id));await db.transaction(tx=>enqueueTeamIntakeAlert(tx,'inbound',id));
   const records=(await pool.query(`SELECT * FROM team_intake_alerts WHERE source_id=$1`,[id])).rows;eq(records.length,1,type+' queues once');const mail=renderTeamIntakeAlert(records[0]);
   eq(mail.to,TEAM_INTAKE_RECIPIENT,type+' keeps Scott-only recipient');ok(mail.text?.includes('Full Business')&&mail.text.includes('+13055550124')&&mail.text.includes('45000')&&mail.text.includes('42')&&mail.text.includes('Phone')&&mail.text.includes('Urgent'),type+' preserves full safe submitted field coverage');
-  ok(mail.text?.includes('Recorded response / SLA target: 2026-12-24T12:00:00.000Z'),type+' labels recorded deadline independently');ok(mail.text?.includes('reviewId='+id),type+' returns to exact source drawer');
+  ok(mail.text?.includes('Reply by: Dec 24, 2026, 7:00 AM EST\n'),type+' labels recorded deadline independently');ok(mail.text?.includes('reviewId='+id),type+' returns to exact source drawer');
  }
  const partner=(await pool.query(`INSERT INTO partners(company_name,contact_name,email,phone) VALUES('Referrer','Referrer Name','partner@example.test','+13055550126') RETURNING id`)).rows[0].id;
  for(const path of ['sales_agent','referral']){

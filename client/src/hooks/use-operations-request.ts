@@ -15,5 +15,7 @@ export function useOperationsRequest(){
 /** Remove private dialog snapshots and drafts when account/authority changes. */
 export function useOperationsScopeReset(reset:()=>void){
  const identity=useCrmActorIdentity(),latest=useRef(reset);latest.current=reset;
- useEffect(()=>{latest.current()},[identity]);
+ const seen=useRef(identity);
+ // Only a change of account clears the form. A dialog that mounts already open must stay open.
+ useEffect(()=>{if(seen.current===identity)return;seen.current=identity;latest.current()},[identity]);
 }

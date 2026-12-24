@@ -4,6 +4,7 @@ import {z} from "zod";
 import {pool} from "../db";
 import {requireRole,isDashboardUser} from "../replit_integrations/auth";
 import {serverError} from "../utils/server-error";
+import { ownerEmailText } from "../services/owner-email";
 
 const query=z.object({
   kind:z.enum(["all","contact","deal"]).default("all"),state:z.enum(["archive","trash"]).default("archive"),
@@ -53,8 +54,8 @@ export function registerLocalArchive(app:Express){
         FROM contacts c WHERE c.id=ANY($1::int[]) ORDER BY c.id`,[ids]):
         await pool.query(`SELECT d.id,concat_ws(' · ',c.company_name,'Deal #'||d.id,d.stage) AS label,d.owner,d.archived_at AS "archivedAt",
           CASE WHEN $2::text IS NULL THEN (SELECT count(*)::int FROM tasks WHERE deal_id=d.id AND deleted_at IS NULL) END AS tasks
-          FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id AND ($2::text IS NULL OR (c.assigned_to=$2 AND c.archived_at IS NULL AND c.record_class='production'))
-          WHERE d.id=ANY($1::int[]) AND ($2::text IS NULL OR (d.owner=$2 AND d.record_class='production' AND NOT EXISTS (SELECT 1 FROM contacts qa WHERE qa.id=d.contact_id AND ${syntheticQaIdentitySql('qa')}))) ORDER BY d.id`,[ids,staff?null:user.email]);
+          FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id AND ($2::text IS NULL OR (${ownerEmailText('c.assigned_to','$2')} AND c.archived_at IS NULL AND c.record_class='production'))
+          WHERE d.id=ANY($1::int[]) AND ($2::text IS NULL OR (${ownerEmailText('d.owner','$2')} AND d.record_class='production' AND NOT EXISTS (SELECT 1 FROM contacts qa WHERE qa.id=d.contact_id AND ${syntheticQaIdentitySql('qa')}))) ORDER BY d.id`,[ids,staff?null:user.email]);
       if(rows.rows.length!==ids.length)return res.status(404).json({message:"Selection changed or unavailable."});
       res.set("Cache-Control","no-store").json({rows:rows.rows});
     }catch(error){serverError(res,error)}

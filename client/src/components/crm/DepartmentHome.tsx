@@ -1,3 +1,5 @@
+import {formatPhone} from '@shared/crm-format';
+import {dealVolume} from '@shared/deal-summary';
 import {formatBusinessDateTime,BUSINESS_TIMEZONE} from '@shared/business-time';
 import type {MetricContract} from '@shared/metric-contract';
 import {MetricDefinition} from './MetricDefinition';
@@ -20,7 +22,7 @@ const journeys:Record<string,string[]> = {
   Sales:["Pipeline"],
   Marketing:["Campaigns","Sequences","Deliverability","Sequence report"],
   Operations:["Submissions","Applications","Onboarding","Support Hub"],
-  Finance:["Revenue","Forecasting","Terminal ROI","Accounts"],
+  Finance:["Revenue","Forecast","Terminal ROI","Accounts"],
   Executive:["Executive","Reporting","Revenue","Pipeline"],
 };
 function department(q:string){
@@ -53,9 +55,9 @@ export function DepartmentHome({role}:{role:string}){
   </div>;
 }
 
-type Priority={id:number;title:string;company:string|null;contactId:number|null;dueDate:string|null;priority:string|null;overdue:boolean};
+type Priority={id:number;title:string;company:string|null;contactId:number|null;phone:string|null;dealStage:string|null;monthlyVolume:string|null;dueDate:string|null;priority:string|null;overdue:boolean};
 type CalendarItem={id:string;startTime:string|number;status:string;title:string;contactName:string};
-function Upcoming(){
+function Upcoming({role}:{role:string}){
   const [now,setNow]=useState(()=>Date.now());
   useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),60000);return ()=>clearInterval(id)},[]);
   const hour=Math.floor(now/3600000)*3600000;
@@ -71,9 +73,9 @@ function Upcoming(){
   });
   const events=appointmentsInWindow(upcoming.data?.appointments,now,7).sort((a,b)=>+new Date(a.startTime)-+new Date(b.startTime)).slice(0,3);
   const href=buildAppointmentWindowHref(new Date(now).toISOString(),7);
-  if(upcoming.isError)return <button className="min-h-12 px-4 text-sm" onClick={()=>upcoming.refetch()}>Calendar unavailable · Retry</button>;
+  if(upcoming.isError)return <button className="min-h-12 px-4 text-sm" onClick={()=>upcoming.refetch()}>The calendar could not be loaded. Try again</button>;
   if(upcoming.isLoading)return <p>Checking the sales calendar…</p>;
-  if(!upcoming.data?.configured)return <p>Sales calendar disconnected</p>;
+  if(!upcoming.data?.configured)return <div className="liberty-unmeasured" data-testid="home-calendar-disconnected"><span>The sales calendar is not connected, so appointments cannot be shown.</span>{["admin","manager"].includes(role)?<Link className="underline" href="/dashboard/ghl-integration?tab=settings">Connect calendar</Link>:<span>Ask an administrator to connect it.</span>}</div>;
   return events.length?events.map(item=><Link key={item.id} className="liberty-step" href={href}><CalendarDays size={16}/><span className="min-w-0 break-words">{item.contactName||item.title}<small>{new Date(item.startTime).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short",timeZone:BUSINESS_TIMEZONE})}</small></span><ArrowUpRight size={16}/></Link>):<p>No sales appointments in the next seven days.</p>;
 }
 export function PriorityWorkspace({role}:{role:string;stages?:Record<string,number>}){
@@ -87,23 +89,26 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
       {current==="Finance"&&<FinanceExceptions/>}
       <HomeAttention key={current} department={current}/>
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
-        {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Priorities unavailable · Retry</button>:
+        {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Your tasks could not be loaded. Try again</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
-          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link> · Showing up to 5, overdue first, then priority and deadline.</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Due</th></tr></thead>
+          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. The first five are below.</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Deal</th><th>Due</th></tr></thead>
             <tbody>{work.data.items.map(row=><tr key={row.id}>
-              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority} priority</small>}</Link></td>
-              <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}</td>
-              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"No date"}</span></td>
+              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority.charAt(0).toUpperCase()+row.priority.slice(1).toLowerCase()} priority</small>}</Link></td>
+              <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}{row.phone&&<small className="block whitespace-nowrap text-muted-foreground">{formatPhone(row.phone)}</small>}</td>
+              <td>{row.dealStage?<span className="text-sm">{row.dealStage}<small className="block text-muted-foreground">{row.monthlyVolume?dealVolume({totalVolume:row.monthlyVolume,statedVolumeBand:null}).text+" a month":"No volume"}</small></span>:"—"}</td>
+              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"Not recorded"}</span></td>
             </tr>)}</tbody></table></div></div>}
-      {work.data?.metrics&&<div className="space-y-2 p-4"><MetricDefinition contract={work.data.metrics.open}/><MetricDefinition contract={work.data.metrics.overdue}/></div>}</section>
+      {work.data?.metrics&&<details className="px-4 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer py-3">How counts are calculated</summary><div className="space-y-2 pb-2"><p>The Work number in the menu is every overdue task you can see. The counts here are only yours.</p><MetricDefinition contract={work.data.metrics.open}/><MetricDefinition contract={work.data.metrics.overdue}/></div></details>}</section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
-      <section><header><h2>Up next</h2><Link href="/dashboard/tasks-appointments?tab=calendar">Calendar <CalendarDays size={15}/></Link></header>
+      {current==="Sales"&&<section><header><h2>Up next</h2><Link href="/dashboard/tasks-appointments?tab=calendar">Calendar <CalendarDays size={15}/></Link></header>
+        <Upcoming role={role}/>
+      </section>}
+      <section><header><h2>Shortcuts</h2></header>
         {journeys[current].map(label=>{
           const item=links.find(link=>link.label===label);
           return item?<Link className="liberty-step" key={label} href={current==="Sales"?reportDrilldowns.pipeline:item.href}><ChevronRight size={16}/><span>{current==="Sales"?"Review open opportunities":label}<small>{current==="Sales"?"Pipeline and next actions":item.area}</small></span><ArrowUpRight size={16}/></Link>:null;
         })}
-        {current==="Sales"&&<Upcoming/>}
       </section>
     </div>
   </div>;

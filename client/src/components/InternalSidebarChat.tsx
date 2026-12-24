@@ -3,9 +3,7 @@ import { Bot, Send, X, ThumbsUp, ThumbsDown, Loader2, ChevronRight, PhoneCall, E
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/hooks/use-auth";
 import type { AdvisorReference } from "@shared/sales-advisor-guidance";
 import { getCsrfToken } from "@/lib/queryClient";
 
@@ -48,7 +46,6 @@ const SUGGESTIONS = [
 ];
 
 export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { user } = useAuth();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -165,7 +162,8 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
     <aside
       className="flex flex-col border-l border-border bg-background shrink-0
                  fixed inset-0 z-50 w-full
-                 md:relative md:inset-auto md:h-full md:w-80 md:z-auto"
+                 md:absolute md:inset-y-0 md:left-auto md:right-0 md:z-30 md:w-96 md:shadow-xl
+                 lg:relative lg:inset-auto lg:z-auto lg:h-full lg:w-80 lg:shadow-none"
       data-testid="internal-sidebar-chat"
     >
       {/* Header */}
@@ -195,13 +193,6 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
             <X className="w-3.5 h-3.5" />
           </Button>
         </div>
-      </div>
-
-      {/* Role badge */}
-      <div className="px-3 py-1.5 border-b border-border/50 shrink-0">
-        <Badge variant="outline" className="text-[10px] h-4">
-          {user?.role ?? "staff"} · Grounded on Liberty Bancard KB
-        </Badge>
       </div>
 
       {/* Messages */}

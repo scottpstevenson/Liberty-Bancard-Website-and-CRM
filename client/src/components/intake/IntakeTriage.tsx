@@ -19,6 +19,7 @@ type TriageRow = {
   deadline_open: boolean;
   receipt_state: string | null;
   staff_alert_state: string | null;
+  staff_alert_waiting?: boolean | null;
   task_id: number | null;
 };
 const views = [
@@ -40,6 +41,8 @@ const deadlineFormat = new Intl.DateTimeFormat("en-US", {
 
 export function IntakeTriage({ kind }: { kind: IntakeKind }) {
   const [view, setView] = useUrlParam<typeof views[number]["key"]>("intakeQueue", "attention", raw => views.find(item => item.key === raw)?.key);
+  // Website requests keep their tests in the Staff tests tab beside this queue.
+  const shown = kind === "forms" ? views.filter(item => item.key !== "tests" || view === "tests") : views;
   const path = `/api/intake-center/triage/${kind}`;
   const triage = useCrmQuery<TriageRow[]>({
     queryKey: [path, view],
@@ -57,10 +60,10 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
         <select className="min-w-0 flex-1 rounded-lg border bg-card px-3" value={view} onChange={e=>{
           const next = views.find(item=>item.key===e.target.value);
           if (next) setView(next.key);
-        }}>{views.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select>
+        }}>{shown.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select>
       </label>
       <div className="hidden sm:flex flex-wrap gap-1 rounded-lg bg-muted/40 p-1" role="group" aria-label="Filter follow-up">
-        {views.map(item => <Button key={item.key} size="sm" variant={view === item.key ? "default" : "ghost"}
+        {shown.map(item => <Button key={item.key} size="sm" variant={view === item.key ? "default" : "ghost"}
           aria-pressed={view === item.key} className="min-h-11" onClick={() => setView(item.key)}>{item.label}</Button>)}
       </div>
       {triage.isLoading ? <Skeleton className="mt-3 h-24" /> : triage.isError ? (
@@ -83,15 +86,15 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                   <p className="text-muted-foreground">{Number.isFinite(due) ? `Due ${deadlineFormat.format(due)}` : "No deadline recorded"}</p>
                   {row.response_due_at&&<p className="text-muted-foreground">Response target {deadlineFormat.format(Date.parse(row.response_due_at))}</p>}
                   {row.response_overdue&&<Badge variant="destructive">Response overdue</Badge>}
-                  {missed && <Badge variant="destructive" className="mt-1">SLA missed</Badge>}
+                  {missed && <Badge variant="destructive" className="mt-1">Deadline missed</Badge>}
                 </div>
-                <details className="text-muted-foreground">
+                <details className="text-muted-foreground" open={row.staff_alert_waiting || ["failed", "uncertain"].includes(row.staff_alert_state ?? "") || undefined}>
                   <summary className="cursor-pointer py-2 font-medium">Email status</summary>
-                  <p>Receipt · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "No attempt recorded"}</p>
-                  <p>Staff alert · {row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "No attempt recorded"}</p>
+                  <p>Confirmation email · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "No attempt recorded"}</p>
+                  <p>Staff alert · {row.staff_alert_waiting ? "Not sent yet" : row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "No attempt recorded"}</p>
                 </details>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-col xl:items-end">
-                  <IntakeRecordActions kind={kind} id={row.id} />
+                  <IntakeRecordActions kind={kind} id={row.id} label="Review" />
                   {row.task_id && <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
                     href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open assigned task</DashboardLink>}
                 </div>

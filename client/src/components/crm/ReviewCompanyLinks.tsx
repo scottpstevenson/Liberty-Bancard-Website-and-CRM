@@ -22,16 +22,16 @@ export function ReviewCompanyLinks({dealId,contactId}:{dealId:number;contactId:n
       if(deal.id!==dealId || deal.contactId!==contactId || deal.archivedAt || !Number.isSafeInteger(deal.companyId) || deal.companyId<1)return null;
       const row=await read("/api/companies/"+deal.companyId);
       if(row.id!==deal.companyId || row.localState!=="active")return null;
-      return {id:row.id,name:row.legalName||row.dba||"Company #"+row.id};
+      return {id:row.id,name:row.legalName||row.dba||"Name not recorded"};
     },
   });
-  if(company.isError)return <div role="alert" className="text-sm">Company link unavailable. <Button variant="outline" onClick={()=>void company.refetch()}>Retry</Button></div>;
+  if(company.isError)return <div role="alert" className="text-sm">The company link could not be loaded. <Button variant="outline" onClick={()=>void company.refetch()}>Try again</Button></div>;
   if(company.isFetching)return <p role="status" className="text-sm">Checking company link…</p>;
-  if(!company.data)return <p className="text-sm">No verified active company on this opportunity.</p>;
+  if(!company.data)return <p className="text-sm">No active company is linked to this deal.</p>;
   const base="/dashboard/companies/"+company.data.id;
   return <nav aria-label="Statement company" className="flex flex-wrap items-center gap-x-4 text-sm text-primary underline underline-offset-4 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">
     <Link href={base} data-testid="statement-company">{company.data.name}</Link>
     <Link href={base+"?facet=accounts"+taskContext} data-testid="statement-company-accounts">Merchant accounts</Link>
-    <Link href={base+"?facet=service"+taskContext} data-testid="statement-company-service">Service cases</Link>
+    <Link href={base+"?facet=service"+taskContext} data-testid="statement-company-service">Tickets</Link>
   </nav>;
 }

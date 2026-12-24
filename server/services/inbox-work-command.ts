@@ -7,6 +7,7 @@ import {users,contacts,deals,inboxItems,inboxActionReceipts,notifications} from 
 import {parseInboxSourceIdentity} from "../storage/inbox";
 import {resolveWorkAssignee,workPrincipalFields,WorkCommandError,type WorkActor} from "./work-item-command";
 import {auditChange} from "./audit-change";
+import {ownerEmailSql,sameOwnerEmail} from "./owner-email";
 
 export const inboxWorkFields=z.object({
   commandId:z.string().uuid(),expectedVersion:z.number().int().positive(),
@@ -25,6 +26,8 @@ type Fields=z.infer<typeof inboxWorkFields>;
 const stable=(value:any):any=>Array.isArray(value)?value.map(stable):value && typeof value==="object"
   ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
 const hash=(value:any)=>createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
+/** The shared owner rule: capitals and surrounding spaces never matter, and a missing email owns nothing. */
+const ownedBy=ownerEmailSql,sameEmail=sameOwnerEmail;
 const unavailable=()=>new WorkCommandError("Inbox context unavailable. Reload authorized work.",404);
 /** Local work only: no booking, invitation, provider, AI, native or send call. */
 export async function commandInboxWork(input:{
@@ -43,7 +46,7 @@ export async function commandInboxWork(input:{
     if(!metadata?.contactId) throw unavailable();
     const [visible]=await tx.select({id:contacts.id}).from(contacts).where(and(
       eq(contacts.id,metadata.contactId),isNull(contacts.archivedAt),eq(contacts.recordClass,"production"),
-      observed.role==="agent"?eq(contacts.assignedTo,observed.email ?? ""):undefined));
+      observed.role==="agent"?ownedBy(contacts.assignedTo,observed.email):undefined));
     if(!visible) throw unavailable();
     const target=input.fields.ownerId===undefined
       ? input.operation==="escalate" ? null : input.operation==="book" ? observed.id : metadata.ownerId
@@ -72,7 +75,7 @@ export async function commandInboxWork(input:{
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`inbox-work:${actor.id}:${input.fields.commandId}`},0))`);
     const [contact]=await tx.select().from(contacts).where(and(eq(contacts.id,metadata.contactId),
       isNull(contacts.archivedAt),eq(contacts.recordClass,"production"),
-      actor.role==="agent"?eq(contacts.assignedTo,actor.email ?? ""):undefined)).for("share");
+      actor.role==="agent"?ownedBy(contacts.assignedTo,actor.email):undefined)).for("share");
     if(!contact) throw unavailable();
     const [before]=await tx.select().from(inboxItems).where(eq(inboxItems.id,metadata.id)).for("update");
     if(!before || before.contactId!==contact.id || (input.fields.contactId!==undefined && input.fields.contactId!==contact.id)) throw unavailable();
@@ -80,9 +83,9 @@ export async function commandInboxWork(input:{
     const dealId=input.fields.dealId===undefined?before.dealId:input.fields.dealId;
     const [deal]=dealId ? await tx.select().from(deals).where(and(eq(deals.id,dealId),
       eq(deals.contactId,contact.id),isNull(deals.archivedAt),eq(deals.recordClass,"production"),
-      actor.role==="agent"?eq(deals.owner,actor.email ?? ""):undefined)).for("share"):[];
+      actor.role==="agent"?ownedBy(deals.owner,actor.email):undefined)).for("share"):[];
     if(dealId && !deal) throw unavailable();
-    if(recipient?.role==="agent" && (contact.assignedTo!==recipient.email || (deal && deal.owner!==recipient.email))) {
+    if(recipient?.role==="agent" && (!sameEmail(contact.assignedTo,recipient.email) || (deal && !sameEmail(deal.owner,recipient.email)))) {
       if(input.fields.ownerId!==undefined) throw new WorkCommandError("Selected rep does not own the linked records. Use the approved ownership handoff; nothing was reassigned.",409);
       recipient=null;
     }

@@ -3,12 +3,12 @@ export interface ReadinessMember {id:number;sequenceId:number;status:string;curr
 export interface ReadinessSequence {id:number;status:string;retiredAt:unknown;triggerType:string;triggerConfig:unknown;sequenceFamily:string|null;eligibleConsentTiers?:string[]|null;lifecycleStagesAllowed?:string[]|null;}
 export interface ReadinessDecision {state:'eligible'|'held'|'waiting'|'unknown';reason:string;}
 export type ReadinessProbe=(member:ReadinessMember,sequence:ReadinessSequence,now:Date)=>Promise<ReadinessDecision>;
-/** Read-side eligibility is not a dispatch claim or a capacity reservation. */
-export async function observeMembership(member:ReadinessMember,sequence:ReadinessSequence,now:Date,probe:ReadinessProbe):Promise<ReadinessDecision>{
+/** Everything that can be decided from the member and sequence rows alone. null means the member is due and the current
+ * policy has to be read for that one contact. */
+export function decideFromRow(member:Pick<ReadinessMember,'status'|'nextActionAt'|'contactId'|'websiteAdmissionId'>&{released:boolean},sequence:ReadinessSequence,now:Date):ReadinessDecision|null{
  if(sequence.retiredAt)return {state:'held',reason:'sequence_retired'};
  if(member.status!=='active')return {state:'held',reason:`membership_${member.status}`};
- const website=member.websiteAdmissionId!==null;
- const released=!!member.metadata.canonicalRelease;
+ const website=member.websiteAdmissionId!==null,released=member.released;
  if(sequence.status!=='active'&&!released&&!website)return {state:'held',reason:'sequence_paused'};
  const lifecycle=decideCr06PromotionalLifecycle({boundary:'sequence_claim',purpose:classifyCr06SequencePurpose(sequence)});
  if(!released&&!website&&!lifecycle.allowed)return {state:'held',reason:lifecycle.reasonCode};
@@ -16,6 +16,12 @@ export async function observeMembership(member:ReadinessMember,sequence:Readines
  if(!Number.isFinite(Date.parse(member.nextActionAt)))return {state:'unknown',reason:'invalid_next_action'};
  if(Date.parse(member.nextActionAt)>now.getTime())return {state:'waiting',reason:'scheduled_later'};
  if(!member.contactId)return {state:'held',reason:'contact_unavailable'};
+ return null;
+}
+/** Read-side eligibility is not a dispatch claim or a capacity reservation. */
+export async function observeMembership(member:ReadinessMember,sequence:ReadinessSequence,now:Date,probe:ReadinessProbe):Promise<ReadinessDecision>{
+ const decided=decideFromRow({...member,released:!!member.metadata.canonicalRelease},sequence,now);
+ if(decided)return decided;
  try{return await probe(member,sequence,now);}catch{return {state:'unknown',reason:'readiness_read_unavailable'};}
 }
 /** Only established read owners are called. No workers, claims, enrollment,

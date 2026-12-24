@@ -104,6 +104,7 @@ import { registerReconciliationRoutes } from "./routes/reconciliation";
 import { registerIdentityCrosswalkRoutes } from "./routes/identity-crosswalk";
 import { registerOutreachQueueRoutes } from "./routes/outreach-queue";
 import { crmObjectAccessGuard } from "./services/crm-object-access";
+import { staffApiGuard } from "./services/api-boundary";
 import { registerCommercialShadowRoutes } from "./routes/commercial-shadow";
 import { registerCro03Routes } from "./routes/cro03";
 import { registerCr06Routes } from "./routes/cr06";
@@ -117,7 +118,6 @@ export async function registerRoutes(
   registerEmailEngagementRoutes(app);
   await setupAuth(app);
   registerAuthRoutes(app);
-  registerAudioRoutes(app);
 
   app.get("/api/csrf-token", csrfTokenEndpoint);
 
@@ -141,6 +141,11 @@ export async function registerRoutes(
     if (allowed) return next();
     return res.status(403).json({ message: "Partner accounts do not have CRM access." });
   });
+
+  // Merchant portal logins never reach the CRM areas, whatever each handler checks.
+  app.use(staffApiGuard);
+  // Registered after the account rules above so partner and merchant logins cannot reach saved AI chats.
+  registerAudioRoutes(app);
 
   // Contact Detail and deal deep-link object policy. This runs after the
   // session is restored and before any CRM handler, so a new subresource cannot

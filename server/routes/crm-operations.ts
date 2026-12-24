@@ -130,7 +130,7 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
       // for only the mounted section; omitted arrays are explicitly unloaded,
       // never authoritative empty collections or zero counts.
       const full=section===undefined || section==="overview";
-      const loadDeals=full || ["deals","onboarding-stages","documents"].includes(String(section));
+      const loadDeals=full || ["deals","onboarding-stages","documents","live-processing"].includes(String(section));
       const loadTickets=full || section==="tickets";
       const loadTasks=full || section==="tasks";
       const loadNotes=full || section==="notes";

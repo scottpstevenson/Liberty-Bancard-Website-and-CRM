@@ -7,7 +7,7 @@ export class NotificationsStorage {
   async getNotifications():Promise<typeof notifications.$inferSelect[]> {
     throw new Error("An actor-scoped notification read is required");
   }
-  getNotificationsPaginated(params:{limit:number;offset:number;category?:string;userId?:string}) {
+  getNotificationsPaginated(params:{limit:number;offset:number;category?:string;userId?:string;view?:"current"|"history"}) {
     return listActorNotifications(params);
   }
   getNotificationsUnreadCount(userId?:string) {return countActorNotifications(userId);}

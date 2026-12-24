@@ -272,17 +272,17 @@ export default function GovernedExperiments() {
         </p>
       )}
       {list.isLoading ? (
-        <CrmDataState state="loading" message="Loading governed experiments…" />
+        <CrmDataState state="loading" message="Loading experiments…" />
       ) : list.isError ? (
         <CrmDataState
           state="unavailable"
-          message="Experiment evidence unavailable; no empty or zero result is inferred."
+          message="Experiments could not be loaded."
           onRetry={() => void list.refetch()}
         />
       ) : list.data?.length === 0 ? (
         <CrmDataState
           state="empty"
-          message="No governed experiments. Prepare reviewed subject-only drafts before freezing a design."
+          message="No experiments yet. Prepare and review two subject lines to start one."
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -309,12 +309,12 @@ export default function GovernedExperiments() {
         (current.isLoading ? (
           <CrmDataState
             state="loading"
-            message="Loading frozen design and receipts…"
+            message="Loading this experiment…"
           />
         ) : current.isError ? (
           <CrmDataState
             state="unavailable"
-            message="Detail unavailable. No command can use a missing revision."
+            message="This experiment could not be loaded, so it cannot be changed."
             onRetry={() => void current.refetch()}
           />
         ) : (
@@ -432,7 +432,7 @@ export default function GovernedExperiments() {
                       until coverage is certified.
                     </p>
                     <div className="text-sm space-y-1">
-                      <h4 className="font-semibold">Frozen safety stops</h4>
+                      <h4 className="font-semibold">Safety stops</h4>
                       {d.guardrails.map((g) => (
                         <p key={g.metric}>
                           {g.metric}: stop above {(100 * g.maxRate).toFixed(2)}%

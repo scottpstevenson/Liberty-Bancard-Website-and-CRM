@@ -175,7 +175,8 @@ export async function runWinbackOutreachEngine(): Promise<{
       }
 
       const appUrl = process.env.APP_URL || "https://libertybancard.com";
-      const unsubUrl = `${appUrl}/unsubscribe`;
+      const { generateUnsubscribeToken } = await import("./unsubscribe-token");
+      const unsubUrl = `${appUrl}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(row.contact_id))}`;
       const unsubMailto = `unsubscribe@libertybancard.com?subject=unsubscribe&body=${encodeURIComponent(row.email)}`;
 
       const result = await sendSmtpEmail({

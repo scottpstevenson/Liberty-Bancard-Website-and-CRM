@@ -1,18 +1,21 @@
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
-import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {sortSavedRows} from "@shared/saved-view-presentation";
 import {HandoffInbox} from "@/components/crm/RecordHandoffs";
 import {OwnershipQueue} from "@/components/work/OwnershipQueue";
-import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
-import { useState, useEffect, useRef, Fragment, type ReactNode } from "react";
+import {OwnershipReviewDialog} from "@/components/work/OwnershipReviewRequest";
+import { useState, useEffect, useLayoutEffect, useRef, Fragment, type MouseEvent, type ReactNode } from "react";
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
 import { taskActionVerb, taskEmptyState, taskRelatedLinks } from "@/lib/task-presentation";
+import { plainTaskText } from "@shared/task-text";
+import { plural } from "@shared/crm-format";
+import { useOwnerNames } from "@/hooks/use-owner-names";
 import { workOwner, isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
 import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
+import { TaskSourceReviewQueue } from "@/components/work/TaskRecordedRelationships";
 import { TaskPicker } from "@/components/work/TaskPicker";
 import { SelectedTaskPanel } from "@/components/work/SelectedTaskPanel";
 import { useAuthorizedSelectedRecord } from "@/hooks/use-authorized-selected-record";
@@ -25,15 +28,15 @@ import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, ArrowRight, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, Pencil } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Plus, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, MoreHorizontal, Pencil, SlidersHorizontal } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 import Comments from "@/components/Comments";
@@ -47,15 +50,26 @@ import { isSlaGeneratedTask } from "@/lib/task-source";
 
 const STATUS_OPTIONS = ["pending", "in_progress", "completed", "cancelled"] as const;
 const PRIORITY_OPTIONS = ["normal", "high", "urgent"] as const;
+/** Rows drawn before "Show more". The whole authorized list is already loaded, so this only limits what is on screen. */
+const TASKS_PER_PAGE = 25;
 
-function TasksHeader({ embedded, title, subtitle, actions, testId }: {
-  embedded: boolean; title: string; subtitle?: string; actions?: ReactNode; testId?: string;
+function TasksHeader({ embedded, title, count, actions, testId }: {
+  embedded: boolean; title: string; count: ReactNode; actions?: ReactNode; testId?: string;
 }) {
-  if (!embedded) return <PageHeader title={title} subtitle={subtitle} actions={actions} testId={testId} />;
-  return <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between" data-testid={testId}>
-    <div><h2 className="text-lg font-semibold">{title}</h2>{subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}</div>
+  if (!embedded) return <div><PageHeader title={title} actions={actions} testId={testId} /><p className="text-sm text-muted-foreground">{count}</p></div>;
+  return <div className="flex flex-wrap items-center justify-between gap-2" data-testid={testId}>
+    <h2 className="text-lg font-semibold">{title} <span className="ml-1 text-sm font-normal text-muted-foreground" data-testid="text-tasks-count">{count}</span></h2>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>;
+}
+
+type TaskSort = { field: string; direction: "asc" | "desc" };
+const DEFAULT_TASK_SORT: TaskSort = { field: "dueDate", direction: "asc" };
+
+/** The element that scrolls the page: the dashboard scrolls inside its own frame, not the window. */
+function scrollFrame(from: Element | null): Element | null {
+  for (let el = from?.parentElement ?? null; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  return document.scrollingElement;
 }
 
 function isValidDate(value: unknown): value is Date {
@@ -63,7 +77,7 @@ function isValidDate(value: unknown): value is Date {
 }
 
 function formatDueDate(dueDate: Task["dueDate"]): string {
-  if (!dueDate) return "No due date";
+  if (!dueDate) return "Not recorded";
   const parsed = new Date(dueDate);
   return isValidDate(parsed) ? formatBusinessDateTime(parsed) : "Invalid due date";
 }
@@ -72,15 +86,16 @@ function humanizeUnknownLabel(value: string): string {
   return value
     .replace(/[_-]+/g, " ")
     .trim()
-    .replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()) || "Unknown";
+    .toLowerCase()
+    .replace(/^\w/, (w) => w.toUpperCase()) || "Not recorded";
 }
 
 function getStatusLabel(status: string | null): string {
   switch (status) {
     case "pending": return "Pending";
-    case "in_progress": return "In Progress";
+    case "in_progress": return "In progress";
     case "completed": return "Completed";
-    default: return status ? humanizeUnknownLabel(status) : "Unknown";
+    default: return status ? humanizeUnknownLabel(status) : "Not recorded";
   }
 }
 
@@ -129,7 +144,13 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const cohort = taskCohortState(cohortSearch);
   // Exact selected task (`taskId`): read through the actor-scoped single-task authority, independent of the list filters.
   const selectedTask = useAuthorizedSelectedRecord<Task>("/api/tasks", cohortSearch, "taskId");
-  const clearSelectedTask = () => navigateCohort(buildTaskSelectionHref(window.location.href, null), { replace: true });
+  // Opened from this list, "Back to tasks" is the browser's own Back, so pressing Back afterwards does not land here twice.
+  const openedFromList = useRef<number | null>(null);
+  useEffect(() => { if (selectedTask.id !== null && selectedTask.id !== openedFromList.current) openedFromList.current = null; }, [selectedTask.id]);
+  const clearSelectedTask = () => {
+    if (selectedTask.id !== null && selectedTask.id === openedFromList.current) window.history.back();
+    else navigateCohort(buildTaskSelectionHref(window.location.href, null), { replace: true });
+  };
   const filterStatus: string = cohort.status;
   const filterDue = cohort.due;
   const filterOwner = cohort.owner;
@@ -146,6 +167,10 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
   const [bulkAssignTo, setBulkAssignTo] = useState("");
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
+  const [visibleRows, setVisibleRows] = useState(TASKS_PER_PAGE);
+  const [reviewTask, setReviewTask] = useState<Task | null>(null);
+  const [showOwnership, setShowOwnership] = useState(() => new URLSearchParams(cohortSearch).has("ownershipQueue"));
+  const staffName = useOwnerNames();
   const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [editTaskId, setEditTaskId] = useState<number | null>(null);
   const [editTaskFence, setEditTaskFence] = useState(0);
@@ -190,7 +215,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const accepts=(submitted:string|undefined)=>submitted===currentContext.current;
   useEffect(()=>{
     setSelectedTaskIds(new Set());setSelectAll(false);setCreateOpen(false);setEditTaskId(null);
-    setBulkAssignOpen(false);setBulkDeleteConfirmOpen(false);setExpandedTaskId(null);setBulkAssignTo("");
+    setBulkAssignOpen(false);setBulkDeleteConfirmOpen(false);setExpandedTaskId(null);setBulkAssignTo("");setReviewTask(null);
     setNewTask({title:"",description:"",assignedTo:"",dueDate:"",priority:"normal",dealId:"",contactId:"",ticketId:""});
     setEditTaskFields({title:"",description:"",assignedTo:"",dueDate:"",priority:"normal"});
   },[actorContext]);
@@ -202,6 +227,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     navigateCohort("/dashboard/tasks-appointments"+(params.size?"?"+params:""),{replace:true});
     setCreateOpen(true);
   },[cohortSearch]);
+  const requestedOwnershipQueue = new URLSearchParams(cohortSearch).get("ownershipQueue");
+  useEffect(() => { if (requestedOwnershipQueue) setShowOwnership(true); }, [requestedOwnershipQueue]);
+  const listKey = JSON.stringify([filterStatus, filterDue, filterOwner, filterSource, cohort.requestTasks]);
+  // Another list, however it was reached (a filter, or the browser's Back button), starts with nothing ticked.
+  useEffect(() => { setVisibleRows(TASKS_PER_PAGE); setSelectedTaskIds(new Set()); setSelectAll(false); setBulkDeleteConfirmOpen(false); }, [listKey]);
   const { data: tasks, isLoading, isError, refetch } = useQuery<Task[]>({
     queryKey: ["/api/tasks", filterSource],
     queryFn: async ({signal}) => {
@@ -448,6 +478,16 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   };
 
   const savedTaskLayout=useSavedViewLayout("task");
+  // A clicked column heading wins, then a saved view's own order, then whatever is due first.
+  const [columnSort, setColumnSort] = useState<TaskSort | null>(null);
+  const taskSorts = columnSort ? [columnSort] : savedTaskLayout.sorts.length ? savedTaskLayout.sorts : [DEFAULT_TASK_SORT];
+  const sortHead = (field: string, label: string) => {
+    const on = taskSorts[0]?.field === field ? taskSorts[0].direction : null;
+    const Icon = on === "asc" ? ArrowUp : on === "desc" ? ArrowDown : ArrowUpDown;
+    return <button type="button" className="-mx-1 inline-flex min-h-9 items-center gap-1 rounded px-1 font-medium hover:text-foreground focus-visible:outline focus-visible:outline-2" data-testid={`sort-tasks-${field}`}
+      onClick={() => setColumnSort({ field, direction: on === "asc" ? "desc" : "asc" })}>{label}<Icon className={`h-3.5 w-3.5 ${on ? "" : "opacity-40"}`} aria-hidden="true" /></button>;
+  };
+  const ariaSort = (field: string) => taskSorts[0]?.field === field ? (taskSorts[0].direction === "asc" ? "ascending" as const : "descending" as const) : "none" as const;
   const unsortedTasks = tasks?.filter((t) => {
     if (filterStatus === "open" ? (t.status !== "pending" && t.status !== "in_progress") : (filterStatus !== "all" && t.status !== filterStatus)) return false;
     if (filterDue === "overdue" && !isOverdueTask(t, new Date())) return false;
@@ -456,9 +496,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (cohort.requestTasks !== "all" && !(requestCohortIds?.has(t.id))) return false;
     return true;
   }) || [];
-  const filteredTasks=sortSavedRows("task",unsortedTasks,savedTaskLayout);
+  const filteredTasks=sortSavedRows("task",unsortedTasks,{...savedTaskLayout,sorts:taskSorts as typeof savedTaskLayout.sorts},{owner:t=>workOwner(t)?staffName(workOwner(t)!):null});
   const requestCohortMissing = requestCohortIds ? [...requestCohortIds].filter((id) => !tasks?.some((t) => t.id === id)).length : 0;
-  const unassignedSummary = summarizeUnassigned(tasks ?? [], t => isOverdueTask(t, new Date()));
+  const shownTasks = filteredTasks.slice(0, visibleRows);
+  const openTasks = (tasks ?? []).filter(t => t.status === "pending" || t.status === "in_progress");
+  const overdueCount = (tasks ?? []).filter(t => isOverdueTask(t, new Date())).length;
+  const unassignedSummary = summarizeUnassigned(openTasks, t => isOverdueTask(t, new Date()));
   const canClaim = canClaimUnassignedWork(user?.role);
 
   const empty = taskEmptyState(tasks?.length ?? 0, filteredTasks.length);
@@ -467,12 +510,39 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     handleSourceFilterChange("all");
   };
 
+  // One task fills the page; the list keeps its filters, sort and place underneath and comes back exactly as it was.
+  const taskOpen = selectedTask.invalid || selectedTask.id !== null;
+  const listTop = useRef(0), pageRef = useRef<HTMLDivElement>(null), wasOpen = useRef(taskOpen), lastOpen = useRef<number | null>(null);
+  const keepPlace = () => { listTop.current = scrollFrame(pageRef.current)?.scrollTop ?? 0; };
+  useLayoutEffect(() => {
+    if (wasOpen.current && !taskOpen) {
+      if (listTop.current) scrollFrame(pageRef.current)?.scrollTo({ top: listTop.current });
+      const row = document.querySelector<HTMLElement>(`[data-testid="text-task-title-${lastOpen.current}"]`);
+      (row ?? pageRef.current)?.focus({ preventScroll: true });
+    }
+    if (selectedTask.id !== null) lastOpen.current = selectedTask.id;
+    wasOpen.current = taskOpen;
+  }, [taskOpen, selectedTask.id]);
+  const startFollowUp = (task: Task) => {
+    setNewTask({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: user?.email ?? "", dueDate: "", priority: "normal",
+      dealId: task.dealId ? String(task.dealId) : "", contactId: task.contactId ? String(task.contactId) : "", ticketId: "" });
+    setCreateOpen(true);
+  };
+
+  // The row opens the task; its own links, checkbox and menu keep their own actions.
+  const openRow = (event: MouseEvent<HTMLElement>, id: number) => {
+    if ((event.target as HTMLElement).closest("a, button, input, label, [role=menu], [role=dialog]") || window.getSelection()?.toString()) return;
+    openedFromList.current = id;
+    navigateCohort(buildTaskSelectionHref(window.location.href, id));
+  };
+  const extraFilters = (filterSource !== "all" ? 1 : 0);
+
   const toggleAllTasks = () => {
-    if (selectedTaskIds.size === filteredTasks.length && filteredTasks.length > 0) {
+    if (shownTasks.length > 0 && shownTasks.every((t) => selectedTaskIds.has(t.id))) {
       setSelectedTaskIds(new Set());
       setSelectAll(false);
     } else {
-      setSelectedTaskIds(new Set(filteredTasks.map((t) => t.id)));
+      setSelectedTaskIds(new Set(shownTasks.map((t) => t.id)));
       setSelectAll(true);
     }
   };
@@ -504,7 +574,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     </div>
   );
 
-  if (isLoading || isError) {
+  if ((isLoading || isError) && !taskOpen) {
     return (
       <DataState
         query={{ isLoading, isError, error: undefined, refetch }}
@@ -518,49 +588,34 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   }
 
   return (
-    <div className="space-y-6" data-testid="tasks-page" data-filter-panel={showFilters?"open":"closed"}>
-      <TasksHeader
+    <div ref={pageRef} tabIndex={-1} className="space-y-3 outline-none" data-testid="tasks-page" data-filter-panel={showFilters?"open":"closed"}>
+      {/* Hidden, not removed, while a task is open: New task and follow-ups share its dialog. */}
+      <div className={taskOpen ? "hidden" : undefined}><TasksHeader
         embedded={embedded}
         title="Tasks"
         testId="text-tasks-title"
+        count={<>
+          {filteredTasks.length === (tasks?.length ?? 0) ? filteredTasks.length : `${filteredTasks.length} of ${tasks?.length ?? 0}`}
+          {/* The number beside Work in the menu, explained where the two are seen together. */}
+          {overdueCount > 0 && filterDue !== "overdue" && <> · <Link className="underline" href={buildTaskCohortHref(window.location.href, { status: "open", due: "overdue", owner: "all" })} data-testid="link-tasks-overdue">{overdueCount} overdue</Link></>}
+        </>}
         actions={
           <>
-            <Button variant="outline" className="sm:hidden" data-testid="toggle-work-filters" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>
-              {showFilters?"Hide filters":filterOwner==="mine"&&filterStatus==="open"&&filterDue==="all"&&filterSource==="all"?"My open tasks · Filters":"Task filters"}
-            </Button>
-            <Select value={filterSource} onValueChange={handleSourceFilterChange}>
-              <SelectTrigger aria-label="Filter tasks by source" className="w-[180px]" data-testid="select-filter-source">
-                <SelectValue placeholder="Source" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Sources</SelectItem>
-                <SelectItem value="manual">Manual</SelectItem>
-                <SelectItem value="sla">SLA-generated</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="work-primary-filters flex flex-wrap items-center gap-2">
             <Select value={filterStatus} onValueChange={handleStatusFilterChange}>
-              <SelectTrigger aria-label="Filter tasks by effective status" className="w-[160px]" data-testid="select-filter-status">
+              <SelectTrigger aria-label="Filter tasks by effective status" className="w-[136px]" data-testid="select-filter-status">
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">Any status</SelectItem>
                 <SelectItem value="open">Open tasks</SelectItem>
                 {STATUS_OPTIONS.map((s) => (
                   <SelectItem key={s} value={s}>{getStatusLabel(s)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <Select value={filterDue} onValueChange={(v) => { setCohort(filterStatus, v === "overdue" ? "overdue" : "all"); setSelectedTaskIds(new Set()); setSelectAll(false); }}>
-              <SelectTrigger aria-label="Filter tasks by due date" className="w-[160px]" data-testid="select-filter-due">
-                <SelectValue placeholder="Due" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Any due date</SelectItem>
-                <SelectItem value="overdue">Overdue only</SelectItem>
-              </SelectContent>
-            </Select>
             <Select value={filterOwner} onValueChange={(v) => { setCohort(filterStatus, filterDue, v === "mine" || v === "unassigned" ? v : "all"); setSelectedTaskIds(new Set()); setSelectAll(false); }}>
-              <SelectTrigger aria-label="Filter tasks by owner" className="w-[160px]" data-testid="select-filter-owner">
+              <SelectTrigger aria-label="Filter tasks by owner" className="w-[150px]" data-testid="select-filter-owner">
                 <SelectValue placeholder="Owner" />
               </SelectTrigger>
               <SelectContent>
@@ -569,26 +624,32 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 <SelectItem value="unassigned">Unassigned only</SelectItem>
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              title={aiCapability.reason} data-testid="button-ai-generate-tasks"
-              className="gap-2"
-              onClick={() => generateTasksMutation.mutate()}
-              disabled={generateTasksMutation.isPending || aiCapability.blocked}
-            >
-              {generateTasksMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              Generate tasks
+            <Select value={filterDue} onValueChange={(v) => { setCohort(filterStatus, v === "overdue" ? "overdue" : "all"); setSelectedTaskIds(new Set()); setSelectAll(false); }}>
+              <SelectTrigger aria-label="Filter tasks by due date" className="w-[138px]" data-testid="select-filter-due">
+                <SelectValue placeholder="Due" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any due date</SelectItem>
+                <SelectItem value="overdue">Overdue only</SelectItem>
+              </SelectContent>
+            </Select>
+            </div>
+            <Button variant="outline" className="gap-2" data-testid="toggle-work-filters" aria-expanded={showFilters} aria-controls="work-more-filters" onClick={()=>setShowFilters(!showFilters)}>
+              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              <span className="sm:hidden">{showFilters?"Hide filters":filterOwner==="mine"&&filterStatus==="open"&&filterDue==="all"&&filterSource==="all"?"My open tasks · Filters":"Filters"}</span>
+              <span className="hidden sm:inline">Filters{extraFilters ? ` (${extraFilters})` : ""}</span>
             </Button>
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
                 <Button data-testid="button-new-task" className="gap-2">
                   <Plus className="w-4 h-4" />
-                  New Task
+                  New task
                 </Button>
               </DialogTrigger>
             <DialogContent data-testid="dialog-create-task">
               <DialogHeader>
-                <DialogTitle>Create New Task</DialogTitle>
+                <DialogTitle>New task</DialogTitle>
+                <DialogDescription>Only the title is required.</DialogDescription>
               </DialogHeader>
               <div className="space-y-4 pt-2">
                 <div className="space-y-2">
@@ -616,7 +677,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                     <TaskPicker kind="owner" label="Assigned to" value={newTask.assignedTo} choose={assignedTo=>setNewTask(current=>({...current,assignedTo}))}/>
                   </div>
                   <div className="space-y-2">
-                    <Label>Due Date ({businessZoneAbbreviation()} business time)</Label>
+                    <Label>Due ({businessZoneAbbreviation()} business time)</Label>
                     <Input
                       type="datetime-local"
                       value={newTask.dueDate}
@@ -647,31 +708,31 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                       value={newTask[key]} choose={id=>setNewTask(current=>({...current,[key]:id}))}/>;
                   })}
                 </div>
-                <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <DialogFooter>
                   <Button variant="outline" onClick={() => setCreateOpen(false)} data-testid="button-cancel-task">
                     Cancel
                   </Button>
                   <Button onClick={handleCreateTask} disabled={createTaskMutation.isPending} data-testid="button-submit-task">
-                    {createTaskMutation.isPending ? "Creating..." : "Create Task"}
+                    {createTaskMutation.isPending ? "Creating…" : "Create task"}
                   </Button>
-                </div>
-              </div>
+              </DialogFooter>
             </DialogContent>
           </Dialog>
           </>
         }
-      />
+      /></div>
 
-      {selectedTaskIds.size > 0 && (
+      {!taskOpen && selectedTaskIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="tasks-bulk-bar">
           <RecordChangeActions kind="task" ids={Array.from(selectedTaskIds)} onChanged={()=>setSelectedTaskIds(new Set())}/>
           <span className="text-sm text-muted-foreground" data-testid="text-tasks-selected-count">
-            {selectedTaskIds.size} of {filteredTasks.length} shown selected
+            {selectedTaskIds.size} of {filteredTasks.length} selected
           </span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="gap-2" data-testid="button-task-bulk-actions">
-                Bulk Actions
+                Actions for selected
                 <ChevronDown className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -681,14 +742,14 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 onClick={() => setBulkAssignOpen(true)}
               >
                 <UserPlus className="w-4 h-4 mr-2" />
-                Assign To
+                Assign to
               </DropdownMenuItem>
               <DropdownMenuItem
                 data-testid="button-bulk-complete"
                 onClick={() => bulkCompleteMutation.mutate(Array.from(selectedTaskIds))}
               >
                 <CheckCircle className="w-4 h-4 mr-2" />
-                Mark Complete
+                Mark complete
               </DropdownMenuItem>
               <DropdownMenuItem
                 data-testid="button-bulk-delete"
@@ -696,7 +757,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 onClick={() => setBulkDeleteConfirmOpen(true)}
               >
                 <Trash2 className="w-4 h-4 mr-2" />
-                Delete Selected to Trash ({selectedTaskIds.size})
+                Move to Trash ({selectedTaskIds.size})
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -706,7 +767,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             onClick={() => setSelectedTaskIds(new Set())}
             data-testid="button-clear-task-selection"
           >
-            Clear Selection
+            Clear selection
           </Button>
         </div>
       )}
@@ -714,13 +775,15 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       <Dialog open={bulkDeleteConfirmOpen} onOpenChange={setBulkDeleteConfirmOpen}>
         <DialogContent data-testid="dialog-bulk-delete-confirm">
           <DialogHeader>
-            <DialogTitle>Delete {selectedTaskIds.size} Task{selectedTaskIds.size !== 1 ? "s" : ""} to Trash?</DialogTitle>
+            <DialogTitle>Move {plural(selectedTaskIds.size, "task")} to Trash?</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <p className="text-sm text-muted-foreground">
-              This will remove {selectedTaskIds.size} task{selectedTaskIds.size !== 1 ? "s" : ""} from active task views into local Trash. Restore is available in Work Trash. Status, linked evidence and remote records are kept; nothing cascades. Confirm the reviewed selection before continuing.
+              {selectedTaskIds.size === 1 ? "It leaves" : "They leave"} the active lists and can be restored from Trash. Status, linked records and history are kept, and nothing linked is deleted.
             </p>
-            <div className="flex justify-end gap-2 pt-2">
+            <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm" data-testid="bulk-delete-names">{(tasks ?? []).filter(t => selectedTaskIds.has(t.id)).map(t => <li key={t.id} className="break-words">{t.title || "Untitled task"}</li>)}</ul>
+          </div>
+          <DialogFooter>
               <Button
                 variant="outline"
                 onClick={() => setBulkDeleteConfirmOpen(false)}
@@ -735,29 +798,23 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 disabled={bulkDeleteMutation.isPending}
                 data-testid="button-confirm-bulk-delete"
               >
-                {bulkDeleteMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Deleting...</> : `Delete ${selectedTaskIds.size} Task${selectedTaskIds.size !== 1 ? "s" : ""}`}
+                {bulkDeleteMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Moving…</> : "Move to Trash"}
               </Button>
-            </div>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={bulkAssignOpen} onOpenChange={setBulkAssignOpen}>
         <DialogContent data-testid="dialog-bulk-assign">
           <DialogHeader>
-            <DialogTitle>Assign {selectedTaskIds.size} Task{selectedTaskIds.size > 1 ? "s" : ""}</DialogTitle>
+            <DialogTitle>Assign {plural(selectedTaskIds.size, "task")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
-              <Label>Assign To</Label>
-              <Input
-                value={bulkAssignTo}
-                onChange={(e) => setBulkAssignTo(e.target.value)}
-                placeholder="Enter name"
-                data-testid="input-bulk-assign-to"
-              />
+              <TaskPicker kind="owner" label="Assign to" value={bulkAssignTo} choose={setBulkAssignTo}/>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+          </div>
+          <DialogFooter>
               <Button variant="outline" onClick={() => setBulkAssignOpen(false)} data-testid="button-cancel-bulk-assign">
                 Cancel
               </Button>
@@ -766,10 +823,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 disabled={!bulkAssignTo || bulkAssignMutation.isPending}
                 data-testid="button-submit-bulk-assign"
               >
-                {bulkAssignMutation.isPending ? "Assigning..." : "Assign"}
+                {bulkAssignMutation.isPending ? "Assigning…" : "Assign"}
               </Button>
-            </div>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -777,7 +833,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       <Dialog open={editTaskId !== null} onOpenChange={(open) => { if (!open) setEditTaskId(null); }}>
         <DialogContent data-testid="dialog-edit-task">
           <DialogHeader>
-            <DialogTitle>Edit Task</DialogTitle>
+            <DialogTitle>Edit task</DialogTitle>
+            <DialogDescription>Changes are saved to the task history.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
@@ -805,7 +862,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 <TaskPicker kind="owner" label="Choose assignee" value={editTaskFields.assignedTo} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
               </div>
               <div className="space-y-2">
-                <Label>Due Date ({businessZoneAbbreviation()} business time)</Label>
+                <Label>Due ({businessZoneAbbreviation()} business time)</Label>
                 <Input
                   type="datetime-local"
                   aria-label="Task due date and time in Eastern business time"
@@ -831,7 +888,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+          </div>
+          <DialogFooter>
               <Button variant="outline" onClick={() => setEditTaskId(null)} data-testid="button-cancel-edit-task">
                 Cancel
               </Button>
@@ -840,45 +898,70 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 disabled={updateTaskMutation.isPending}
                 data-testid="button-save-edit-task"
               >
-                {updateTaskMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : "Save Changes"}
+                {updateTaskMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : "Save changes"}
               </Button>
-            </div>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <SelectedTaskPanel
+      {taskOpen ? <SelectedTaskPanel
         selection={selectedTask}
         statusLabel={getStatusLabel}
         priorityLabel={getPriorityLabel}
         onClear={clearSelectedTask}
         onEdit={openEditTask}
         onAdvance={handleAdvanceStatus}
-        busy={updateTaskMutation.isPending}
-      />
+        onClaim={canClaim ? task => claimTaskMutation.mutate(task) : undefined}
+        onFollowUp={startFollowUp}
+        otherTasks={openTasks}
+        taskHref={id => buildTaskSelectionHref(window.location.href, id)}
+        busy={updateTaskMutation.isPending || claimTaskMutation.isPending}
+      /> : <>
+      <div id="work-more-filters" hidden={!showFilters} className="space-y-3 rounded-md border bg-card p-3" data-testid="work-more-filters">
+        <div className="flex flex-wrap items-center gap-2">
+            <Select value={filterSource} onValueChange={handleSourceFilterChange}>
+              <SelectTrigger aria-label="Filter tasks by source" className="w-[180px]" data-testid="select-filter-source">
+                <SelectValue placeholder="Source" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                <SelectItem value="manual">Manual</SelectItem>
+                <SelectItem value="sla">From overdue alerts</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              title={aiCapability.reason} data-testid="button-ai-generate-tasks"
+              className="gap-2"
+              onClick={() => generateTasksMutation.mutate()}
+              disabled={generateTasksMutation.isPending || aiCapability.blocked}
+            >
+              {generateTasksMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              Generate tasks
+            </Button>
+          <div role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason"><p>{aiCapability.blocked?"AI task suggestions are not available right now. Your task list is not affected.":"AI suggestions are available."}</p>{aiCapability.blocked&&<TechnicalDetails text={aiCapability.reason} testId="task-ai-details"/>}</div>
+        </div>
+        <div className="work-saved-views"><SavedFilterBar
+          entityType="task"
+          currentFilters={{ filterStatus, filterSource, filterDue, filterOwner }}
+          onApplyFilter={(filters) => {
+            setCohort(String(filters.filterStatus || "all"), filters.filterDue === "overdue" ? "overdue" : "all", filters.filterOwner === "mine" || filters.filterOwner === "unassigned" ? filters.filterOwner : "all");
+            setFilterSource(String(filters.filterSource || "all"));
+            setSelectedTaskIds(new Set());
+            setSelectAll(false);
+            setBulkAssignOpen(false);
+            setBulkDeleteConfirmOpen(false);
+          }}
+        /></div>
+      </div>
 
-      <div className="work-saved-views"><SavedFilterBar
-        entityType="task"
-        currentFilters={{ filterStatus, filterSource, filterDue, filterOwner }}
-        onApplyFilter={(filters) => {
-          setCohort(String(filters.filterStatus || "all"), filters.filterDue === "overdue" ? "overdue" : "all", filters.filterOwner === "mine" || filters.filterOwner === "unassigned" ? filters.filterOwner : "all");
-          setFilterSource(String(filters.filterSource || "all"));
-          setSelectedTaskIds(new Set());
-          setSelectAll(false);
-          setBulkAssignOpen(false);
-          setBulkDeleteConfirmOpen(false);
-        }}
-      /></div>
-
-      <HandoffInbox/>
-      <OwnershipQueue/>
       <UnassignedQueueBanner
         kind="task" summary={unassignedSummary} active={filterOwner === "unassigned"} canClaim={canClaim}
         overdueLabel="overdue"
-        onShowUnassigned={() => { setCohort("all", "all", "unassigned"); setSelectedTaskIds(new Set()); setSelectAll(false); }}
+        onShowUnassigned={() => { setCohort("open", "all", "unassigned"); setSelectedTaskIds(new Set()); setSelectAll(false); }}
         onShowAll={() => { setCohort(filterStatus, filterDue, "all"); setSelectedTaskIds(new Set()); setSelectAll(false); }}
+        review={{ open: showOwnership, onToggle: () => setShowOwnership(v => !v), content: <><OwnershipQueue embedded/><HandoffInbox/><TaskSourceReviewQueue/></> }}
       />
-      <div role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason"><p>{aiCapability.blocked?"AI task suggestions are unavailable. Your task list is still available.":"AI suggestions are available."}</p>{aiCapability.blocked&&<TechnicalDetails text={aiCapability.reason} testId="task-ai-details"/>}</div>
       {cohort.requestTasks !== "all" && (
         <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="work-request-cohort">
           <Badge variant="secondary" data-testid="work-request-cohort-label">{requestCohortLabel}</Badge>
@@ -900,28 +983,26 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
           <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={clearRequestCohort} data-testid="work-request-cohort-clear">Show all tasks</Button>
         </div>
       )}
-      <p className="text-xs" data-testid="work-reader-coverage">
-        Showing {filteredTasks.length} of {tasks?.length ?? 0} loaded tasks. {cohort.issues[0]?.reason} {businessZoneNote()}
-      </p>
-      <div className="crm-dense-worklist overflow-x-auto border rounded-md" data-testid="tasks-table">
+      {cohort.issues[0] && <p role="status" className="text-sm">{cohort.issues[0].reason}</p>}
+      <div className="crm-dense-worklist overflow-x-auto border rounded-md" data-testid="tasks-table" onClickCapture={keepPlace}>
         <SavedViewTable entity="task">
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
                 <Checkbox
-                    aria-label="Select all tasks in this filtered collection"
-                  checked={filteredTasks.length > 0 && selectedTaskIds.size === filteredTasks.length}
+                  aria-label="Select all tasks shown"
+                  checked={shownTasks.length > 0 && shownTasks.every((t) => selectedTaskIds.has(t.id))}
                   onCheckedChange={toggleAllTasks}
                   data-testid="checkbox-select-all-tasks"
                 />
               </TableHead>
-              <TableHead>Title</TableHead>
-              <TableHead className="hidden md:table-cell">Assigned To</TableHead>
-              <TableHead className="hidden sm:table-cell">Due Date</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead aria-sort={ariaSort("title")}>{sortHead("title", "Task")}</TableHead>
+              <TableHead aria-sort={ariaSort("owner")} className="hidden lg:table-cell">{sortHead("owner", "Owner")}</TableHead>
+              <TableHead aria-sort={ariaSort("dueDate")} className="hidden min-w-28 sm:table-cell">{sortHead("dueDate", "Due")}</TableHead>
+              <TableHead aria-sort={ariaSort("priority")}>{sortHead("priority", "Priority")}</TableHead>
+              <TableHead aria-sort={ariaSort("status")}>{sortHead("status", "Status")}</TableHead>
               <TableHead className="hidden lg:table-cell">Related</TableHead>
-              <TableHead>Actions</TableHead>
+              <TableHead className="w-12"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -940,22 +1021,24 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                       </Button>
                     ) : (
                       <Button size="sm" className="gap-1 mt-1" onClick={() => setCreateOpen(true)} data-testid="button-empty-create-task">
-                        <Plus className="w-3.5 h-3.5" /> Create Task
+                        <Plus className="w-3.5 h-3.5" /> New task
                       </Button>
                     )}
                   </div>
                 </TableCell>
               </TableRow>
             )}
-            {filteredTasks.map((task) => {
+            {shownTasks.map((task) => {
               const overdue = isOverdueTask(task, new Date());
-              const nextStatus = getNextStatus(task.status);
+              const action = taskActionVerb(task.status);
               const owner=workOwner(task);
-              const ownerLabel=owner&&(owner===user?.email||owner===user?.id)?"Me":owner||"Unassigned";
+              const ownerLabel=owner&&(owner===user?.email||owner===user?.id)?"Me":owner?staffName(owner):"Unassigned";
+              const unassigned=isUnassignedWork(task), description=plainTaskText(task.description), related=taskRelatedLinks(task);
               return (
                 <Fragment key={task.id}>
                 <TableRow data-testid={`row-task-${task.id}`} data-selected={selectedTask.id === task.id ? "true" : undefined}
-                  className={selectedTask.id === task.id ? "bg-blue-50/60 dark:bg-blue-950/20" : undefined}>
+                  onClick={(event) => openRow(event, task.id)}
+                  className={selectedTask.id === task.id ? "cursor-pointer bg-blue-50/60 dark:bg-blue-950/20" : "cursor-pointer"}>
                   <TableCell>
                     <Checkbox
                       aria-label={`Select task ${task.id}: ${task.title}`}
@@ -965,46 +1048,34 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                     />
                   </TableCell>
                   <TableCell>
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} className="font-medium hover:underline" data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
+                    <div className="work-task-cell">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} onClick={() => { openedFromList.current = task.id; }} className="work-task-title font-medium hover:underline" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
                         {isSlaGeneratedTask(task) && (
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-sla-${task.id}`}>
-                            SLA
+                          <Badge variant="secondary" className="shrink-0 px-1.5 py-0 no-default-hover-elevate no-default-active-elevate" title="Created by an overdue response alert" data-testid={`badge-sla-${task.id}`}>
+                            Alert
                           </Badge>
                         )}
                       </div>
-                      {task.description && (
-                        <div className="text-xs text-muted-foreground line-clamp-1" data-testid={`text-task-desc-${task.id}`}>{task.description}</div>
-                      )}
-                      {isUnassignedWork(task) && (
-                        <p className="text-xs text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${task.id}`}>
-                          Unassigned. {unassignedBlocker("task", task)}
-                          <span className="block mt-1"><OwnershipReviewRequest taskId={task.id} expectedFence={task.authorityFence}/></span>
-                        </p>
+                      {description && (
+                        <p className="text-xs text-muted-foreground line-clamp-1" title={description} data-testid={`text-task-desc-${task.id}`}>{description}</p>
                       )}
                       {/* The owner, due and related columns hide at narrow widths; this line keeps each one visible exactly where its column is hidden. */}
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground lg:hidden" data-testid={`task-compact-meta-${task.id}`}>
-                        <span className="md:hidden">Owner: {ownerLabel}</span>
-                        <span className="sm:hidden">Due: {task.dueDate ? formatDueDate(task.dueDate) : "No due time"}{overdue ? " (overdue)" : ""}</span>
-                        {taskRelatedLinks(task).map(link => (
-                          <Link key={link.kind} href={link.href} className="lg:hidden text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground lg:hidden empty:hidden" data-testid={`task-compact-meta-${task.id}`}>
+                        <span>Owner: {ownerLabel}</span>
+                        <span className={overdue ? "sm:hidden text-destructive" : "sm:hidden"}>Due: {formatDueDate(task.dueDate)}{overdue ? " (overdue)" : ""}</span>
+                        {related.map(link => (
+                          <Link key={link.kind} href={link.href} className="max-w-full truncate text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
                         ))}
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="hidden md:table-cell" data-testid={`text-task-assigned-${task.id}`}>
-                    {ownerLabel}
+                  <TableCell className="hidden lg:table-cell" data-testid={`text-task-assigned-${task.id}`}>
+                    <span className={unassigned ? "text-amber-800 dark:text-amber-300" : undefined} title={unassigned ? unassignedBlocker("task", task) : owner ?? undefined}>{ownerLabel}</span>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell" data-testid={`text-task-due-${task.id}`}>
-                    <div className="flex items-center gap-2">
-                      {formatDueDate(task.dueDate)}
-                      {overdue && (
-                        <Badge variant="destructive" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-overdue-${task.id}`}>
-                          Overdue
-                        </Badge>
-                      )}
-                    </div>
+                    <span className="block lg:whitespace-nowrap">{formatDueDate(task.dueDate)}</span>
+                    {overdue && <span className="block text-xs font-medium text-destructive" data-testid={`badge-overdue-${task.id}`}>Overdue</span>}
                   </TableCell>
                   <TableCell>
                     <Badge variant={getPriorityVariant(task.priority)} className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-priority-${task.id}`}>
@@ -1012,75 +1083,50 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <Badge variant={getStatusVariant(task.status)} className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-status-${task.id}`}>
+                    <Badge variant={getStatusVariant(task.status)} className="whitespace-nowrap no-default-hover-elevate no-default-active-elevate" data-testid={`badge-status-${task.id}`}>
                       {getStatusLabel(task.status)}
                     </Badge>
                   </TableCell>
                   <TableCell className="hidden lg:table-cell" data-testid={`text-task-related-${task.id}`}>
-                    <div className="text-xs text-muted-foreground space-y-0.5">
-                      {taskRelatedLinks(task).map(link => (
-                        <div key={link.kind}><Link href={link.href} className="text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-${link.kind}`}>{link.label}</Link></div>
+                    <div className="text-xs">
+                      {related.map(link => (
+                        <Link key={link.kind} href={link.href} title={link.label} className="block max-w-40 truncate text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-${link.kind}`}>{link.label}</Link>
                       ))}
-                      {taskRelatedLinks(task).length === 0 && <span>--</span>}
+                      {related.length === 0 && <span className="text-muted-foreground" aria-label="No linked records">—</span>}
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {canClaim && isUnassignedWork(task) && getNextStatus(task.status) !== null && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1"
-                          onClick={() => claimTaskMutation.mutate(task)}
-                          disabled={claimTaskMutation.isPending}
-                          data-testid={`button-claim-task-${task.id}`}
-                          aria-label={`Assign to me: ${task.title || `task ${task.id}`}`}
-                        >
-                          <UserPlus className="w-3 h-3" />
-                          Assign to me
-                        </Button>
-                      )}
-                      {nextStatus && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1"
-                          onClick={() => handleAdvanceStatus(task)}
-                          disabled={updateTaskMutation.isPending}
-                          data-testid={`button-advance-${task.id}`}
-                          aria-label={`${taskActionVerb(task.status)?.verb ?? "Update"}: ${task.title || `task ${task.id}`}`}
-                        >
-                          <ArrowRight className="w-3 h-3" />
-                          {taskActionVerb(task.status)?.verb ?? getStatusLabel(nextStatus)}
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="gap-1"
-                        title="Edit task"
-                        onClick={() => openEditTask(task)}
-                        data-testid={`button-edit-task-${task.id}`}
-                        aria-label={`Edit task #${task.id}`}
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </Button><WorkTrashAction kind="task" items={()=>[task]}/>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="gap-1"
-                        onClick={() => setExpandedTaskId(expandedTaskId === task.id ? null : task.id)}
-                        data-testid={`button-comments-${task.id}`}
-                        aria-label={`Comments for task #${task.id}`}
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                      </Button>
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="icon" variant="ghost" aria-label={`Actions for ${task.title || `task ${task.id}`}`} data-testid={`button-task-actions-${task.id}`}><MoreHorizontal className="w-4 h-4" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {action && <DropdownMenuItem disabled={updateTaskMutation.isPending} onClick={() => handleAdvanceStatus(task)} data-testid={`button-advance-${task.id}`}>
+                          <ArrowRight className="w-4 h-4 mr-2" />{action.verb}
+                        </DropdownMenuItem>}
+                        {canClaim && unassigned && action && <DropdownMenuItem disabled={claimTaskMutation.isPending} onClick={() => claimTaskMutation.mutate(task)} data-testid={`button-claim-task-${task.id}`}>
+                          <UserPlus className="w-4 h-4 mr-2" />Assign to me
+                        </DropdownMenuItem>}
+                        {unassigned && <DropdownMenuItem onClick={() => setReviewTask(task)} data-testid={`button-review-ownership-${task.id}`}>
+                          <UserPlus className="w-4 h-4 mr-2" />Ask a manager to assign it
+                        </DropdownMenuItem>}
+                        <DropdownMenuItem onClick={() => openEditTask(task)} data-testid={`button-edit-task-${task.id}`}>
+                          <Pencil className="w-4 h-4 mr-2" />Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setExpandedTaskId(expandedTaskId === task.id ? null : task.id)} data-testid={`button-comments-${task.id}`}>
+                          <MessageSquare className="w-4 h-4 mr-2" />{expandedTaskId === task.id ? "Hide comments" : "Comments"}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-destructive" onClick={() => { setSelectedTaskIds(new Set([task.id])); setBulkDeleteConfirmOpen(true); }} data-testid={`button-trash-task-${task.id}`}>
+                          <Trash2 className="w-4 h-4 mr-2" />Move to Trash
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>
                 {expandedTaskId === task.id && (
                   <TableRow data-testid={`row-task-comments-${task.id}`}>
-                    <TableCell colSpan={7} className="p-4">
+                    <TableCell colSpan={8} className="p-4">
                       <Comments entityType="task" entityId={task.id} />
                     </TableCell>
                   </TableRow>
@@ -1091,6 +1137,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
           </TableBody>
         </SavedViewTable>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <p data-testid="work-reader-coverage">Showing {shownTasks.length} of {plural(filteredTasks.length, "task")}. {businessZoneNote()}</p>
+        {shownTasks.length < filteredTasks.length && <Button variant="outline" onClick={() => setVisibleRows(n => n + TASKS_PER_PAGE)} data-testid="button-show-more-tasks">Show {Math.min(TASKS_PER_PAGE, filteredTasks.length - shownTasks.length)} more</Button>}
+      </div>
+      </>}
+      {reviewTask && <OwnershipReviewDialog key={reviewTask.id} taskId={reviewTask.id} expectedFence={reviewTask.authorityFence} open onOpenChange={(open) => { if (!open) setReviewTask(null); }}/>}
     </div>
   );
 }

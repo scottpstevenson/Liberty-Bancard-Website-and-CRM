@@ -334,20 +334,20 @@ try {
   await click(checkbox);
   const decision = document.getElementById(`decision-${candidateIds[1]}`);
   assert.ok(decision);
-  assert.ok(visibleText("Bounded raw-to-canonical source recovery"));
-  assert.ok(visibleText("applies the system link policy automatically"));
+  assert.ok(visibleText("Reconnect Sunbiz records"));
+  assert.ok(visibleText("Contact links are then checked automatically"));
   assert.ok(visibleText("Only the normal independent Human Review queue"));
   assert.ok(visibleText("Cypress Outdoor"), "retained source DBA appears in bounded recovery UI");
   assert.equal(document.querySelectorAll('[aria-label="Select raw Sunbiz filing FL-2025-005 for source recovery"]').length, 1,
     "one source entity renders exactly one source-recovery card");
   await click(document.querySelector('[aria-label="Select raw Sunbiz filing FL-2025-005 for source recovery"]')!);
-  await click(findButton("Preview 1 selected raw identities"));
-  await waitFor(() => visibleText("READY"), "actual rendered source-recovery preview state");
+  await click(findButton("Preview 1 selected records"));
+  await waitFor(() => visibleText("Ready"), "actual rendered source-recovery preview state");
   assert.ok(requests.some((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/preview")));
-  await click(findButton("Apply 1 exact-snapshot preview"));
+  await click(findButton("Apply 1 checked record"));
   await waitFor(() => Boolean(document.querySelector('[role="alertdialog"]')), "source recovery confirmation dialog");
   await click(findButton("Apply 1 audited source link"));
-  await waitFor(() => visibleText("Apply result: MATERIALIZED"), "source link materialization result");
+  await waitFor(() => visibleText("Result: Materialized"), "source link materialization result");
   const recoveryPreviewRequest = requests.find((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/preview"));
   const recoveryApplyRequest = requests.find((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/apply"));
   assert.ok(recoveryPreviewRequest);

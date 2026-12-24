@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
+import { canAccessOwner } from "../services/crm-object-access";
 import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
 import { insertProspectListSchema, insertProspectSchema } from "@shared/schema";
@@ -12,7 +13,7 @@ import { getEntityDetail, parseSunbizCsv, searchSunbiz, streamCorevtFromZip } fr
 import { isMassEnrichmentRunning, reEnrichAllSunbizEntities, runMassEnrichment } from "../services/daily-outreach";
 import { importExecutions } from "@shared/schema";
 import { db } from "../db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { convertToProspect, deepEnrichEntity, enrichSunbizEntitySafe, isPipelineRunning, processSunbizEnrichmentBatch, processSunbizEnrichmentQueue, runAutoDeduplication, runBulkAIClassification, runDailyEnrichmentPipeline } from "../services/sunbiz-enrichment";
 import { parse } from "csv-parse/sync";
 import path from "path";
@@ -24,9 +25,14 @@ import { computeProspectConversionReadiness } from "../services/contact-readines
 import {
   convertProspectDurably,
 } from "../services/prospect-conversion";
+import { readRegistryPage } from "../services/registry-page";
+import { sunbizCorpusSection } from "../services/sunbiz-corpus";
 import { serverError, safeMessage } from "../utils/server-error";
 import { createCro03SourceBatch } from "../services/cro03/source-staging";
 import { isProspectListReplayConflict } from "../storage/prospects";
+
+/** Rows in one export file; the page states this limit next to the button. */
+const SUNBIZ_EXPORT_LIMIT = 2_000;
 
 export function registerProspectsRoutes(app: Express) {
   /** Evidence-first staging intake. Enrichment never implies CRM promotion. */
@@ -889,15 +895,34 @@ export function registerProspectsRoutes(app: Express) {
 
   // === SUNBIZ LEAD GEN CLEANER ===
   app.get("/api/sunbiz/entities", isAuthenticated, async (req, res) => {
+    const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 200) : undefined);
+    const whole = (value: unknown, fallback: number, max: number) => {
+      const n = Number(value);
+      return Number.isSafeInteger(n) && n >= 0 ? Math.min(n, max) : fallback;
+    };
+    const limit = Math.max(1, whole(req.query.limit, 100, 500));
+    const offset = whole(req.query.offset, 0, 10_000_000);
     try {
-      const listId = req.query.listId ? Number(req.query.listId) : undefined;
-      const limit = req.query.limit ? Number(req.query.limit) : undefined;
-      const offset = req.query.offset ? Number(req.query.offset) : undefined;
-      const result = await storage.getSunbizEntities(listId, { limit, offset });
-      res.json(result);
+      const page = await readRegistryPage({
+        filters: {
+          search: text(req.query.search), searchIn: "location", score: text(req.query.score), status: text(req.query.status),
+          listId: whole(req.query.listId, 0, Number.MAX_SAFE_INTEGER) || undefined,
+        },
+        order: "newest",
+        // Only what the list and its detail panel show; enrichment payloads stay on the single-record read.
+        columns: sql`id, entity_name AS "entityName", dba, filing_number AS "filingNumber", entity_type AS "entityType",
+          entity_status AS "entityStatus", filing_date AS "filingDate", principal_address AS "principalAddress",
+          principal_city AS "principalCity", principal_state AS "principalState", principal_zip AS "principalZip",
+          registered_agent_name AS "registeredAgentName", registered_agent_address AS "registeredAgentAddress", officers,
+          website, email, phone, owner_name AS "ownerName", owner_email AS "ownerEmail", owner_phone AS "ownerPhone",
+          vertical, score, enrichment_status AS "enrichmentStatus", ai_summary AS "aiSummary", prospect_id AS "prospectId",
+          list_id AS "listId", created_at AT TIME ZONE 'UTC' AS "createdAt"`,
+        limit, offset,
+      });
+      res.json({ data: page.rows, total: page.total, totalAsOf: page.totalAsOf, limit, offset });
     } catch (err: any) {
-      console.error("Get sunbiz entities error:", err.message);
-      serverError(res, err);
+      console.error("[Lead Gen Cleaner] registry page unavailable:", err?.code ?? err?.message);
+      res.status(503).json({ code: "REGISTRY_READ_UNAVAILABLE", message: "The registry list could not be read in time. Narrow the search or try again." });
     }
   });
 
@@ -914,8 +939,16 @@ export function registerProspectsRoutes(app: Express) {
   app.get("/api/sunbiz/stats", isAuthenticated, async (req, res) => {
     try {
       const listId = req.query.listId ? Number(req.query.listId) : undefined;
-      const stats = await storage.getSunbizStats(listId);
-      res.json(stats);
+      if (listId) return res.json(await storage.getSunbizStats(listId));
+      const read = await sunbizCorpusSection.read(5_000);
+      const corpus = read.value;
+      // null = not counted yet or unavailable, never zero.
+      res.json({
+        total: corpus?.total ?? null, enriched: corpus?.enriched ?? null, pending: corpus?.pending ?? null,
+        withEmail: corpus?.reachable.withEmail ?? null, withPhone: corpus?.reachable.withPhone ?? null,
+        withWebsite: corpus?.reachable.withWebsite ?? null, withContactInfo: corpus?.reachable.withContactInfo ?? null,
+        asOf: read.asOf, status: read.status,
+      });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1285,11 +1318,17 @@ export function registerProspectsRoutes(app: Express) {
 
   app.get("/api/sunbiz/export", isAuthenticated, async (req, res) => {
     try {
-      const listId = req.query.listId ? Number(req.query.listId) : undefined;
-      const entities = await storage.getSunbizEntities(listId);
+      const listId = Number(req.query.listId) || undefined;
       const enrichedOnly = req.query.enrichedOnly === "true";
-      const entitiesArr = (entities as any).data ?? entities;
-      const filtered = enrichedOnly ? entitiesArr.filter((e: any) => e.enrichmentStatus === "enriched") : entitiesArr;
+      // Filter in the database: taking the newest rows first and filtering afterwards left most matches out of the file.
+      const filtered = (await readRegistryPage({
+        filters: { listId, status: enrichedOnly ? "enriched" : undefined }, order: "newest", limit: SUNBIZ_EXPORT_LIMIT, offset: 0,
+        columns: sql`id, entity_name AS "entityName", dba, filing_number AS "filingNumber", entity_type AS "entityType",
+          entity_status AS "entityStatus", filing_date AS "filingDate", principal_address AS "principalAddress",
+          principal_city AS "principalCity", principal_state AS "principalState", principal_zip AS "principalZip",
+          owner_name AS "ownerName", owner_email AS "ownerEmail", owner_phone AS "ownerPhone",
+          website, email, phone, vertical, score, ai_summary AS "aiSummary", officers`,
+      })).rows as any[];
 
       const headers = ["Entity Name", "DBA", "Filing Number", "Entity Type", "Status", "Filing Date", "Principal Address", "City", "State", "Zip", "Owner Name", "Owner Email", "Owner Phone", "Website", "Email", "Phone", "Vertical", "Score", "AI Summary", "Officers"];
       const csvRows = [headers.join(",")];
@@ -1560,8 +1599,11 @@ export function registerProspectsRoutes(app: Express) {
       const { contactIds } = req.body;
       if (!Array.isArray(contactIds)) return res.status(400).json({ message: "contactIds array required" });
       let scored = 0;
+      const user = req.user as { role?: string; email?: string | null } | undefined;
       for (const id of contactIds.slice(0, 50)) {
         try {
+          // An agent can only re-score contacts assigned to them; others are skipped, not reported.
+          if (user?.role === "agent" && !canAccessOwner(user, (await storage.getContact(Number(id)))?.assignedTo, true)) continue;
           await scoreContact(id);
           scored++;
         } catch (e: any) {

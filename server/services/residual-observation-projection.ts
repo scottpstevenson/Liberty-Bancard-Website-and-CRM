@@ -113,7 +113,7 @@ export function projectResidualObservations(raw:Record<string,any>[],filter:{sea
     volume:sum("volume"),cost:sum("cost"),netRevenue:sum("netRevenue"),
     agentCommission:sum("agentCommission"),
     period:filter.period&&filter.period!=="all"?filter.period:"all_recorded_period_values",
-    search:filter.search?.trim()??"",currency:"not_recorded_in_source",displayCurrencyAssumption:"USD",
+    search:filter.search?.trim()??"",currency:"not_recorded_in_source",
     nativeExecution:"unverified",source:"merchant_residuals_stored_observations",
   }};
 }

@@ -235,7 +235,7 @@ try {
     const linked = await text(admin, '[data-testid="introduction-linked"]');
     assert.ok(/Staff only/.test(evidence), `${hold.label}: the evidence is marked staff only`);
     if (hold.state === "competing_referrer") assert.ok(/Another introduction from Pia First/.test(evidence), `${hold.label}: the evidence names the competing partner's earlier introduction (${evidence.replace(/\s+/g, " ").slice(0, 300)})`);
-    else assert.ok(new RegExp(`Open contact #${registryContact.id}\\b`).test(evidence), `${hold.label}: the evidence lists the contact already at this business (${evidence.replace(/\s+/g, " ").slice(0, 300)})`);
+    else assert.ok(/Open contact/.test(evidence) && await exists(admin, `[data-testid="introduction-evidence"] a[href$="/contacts/${registryContact.id}"]`), `${hold.label}: the evidence lists the contact already at this business (${evidence.replace(/\s+/g, " ").slice(0, 300)})`);
     const offered = (await admin.evaluate(`Array.from(document.querySelectorAll('input[type="radio"][name="introduction-decision"]')).map(e=>e.value)`) as string[]).sort();
     assert.deepEqual(offered, [...hold.offered].sort(), `${hold.label}: only the server-allowed commands are offered (${offered.join(",")})`);
     const RAW_CODE = /\b[A-Z]{3,}(?:_[A-Z]{2,})+\b/;

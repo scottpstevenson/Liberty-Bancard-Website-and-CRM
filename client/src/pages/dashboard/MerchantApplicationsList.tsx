@@ -21,6 +21,10 @@ import {
   AlertTriangle, GitFork, Pencil, Save, X,
 } from "lucide-react";
 import { PageHeader, CrmPage } from "@/components/crm/CrmPresentation";
+import { formatBusinessDate, formatMoney, formatPhone } from "@shared/crm-format";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { ViewSelect } from "@/components/crm/ViewSelect";
+import { plainError } from "@/lib/report-error";
 import type { MerchantApplication, MerchantProfile, Document as DocType, UnderwritingNoteEntry } from "@shared/schema";
 import { canTransition, STATUS_TRANSITIONS, TERMINAL_APPLICATION_STATUSES } from "@shared/merchant-application-status";
 import { applicationStatuses } from "@/lib/crm-destination-state";
@@ -30,7 +34,7 @@ import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 const STATUS_TABS = [
   { value: "all", label: "All" },
   { value: "submitted", label: "Submitted" },
-  { value: "under_review", label: "Under Review" },
+  { value: "under_review", label: "Under review" },
   { value: "approved", label: "Approved" },
   { value: "declined", label: "Declined" },
   { value: "draft", label: "Draft + in progress" },
@@ -50,28 +54,29 @@ function getStatusVariant(status: string | null | undefined): "default" | "secon
 function getStatusLabel(status: string | null | undefined): string {
   switch (status) {
     case "draft": return "Draft";
-    case "in_progress": return "In Progress";
+    case "in_progress": return "In progress";
     case "submitted": return "Submitted";
-    case "under_review": return "Under Review";
+    case "under_review": return "Under review";
     case "approved": return "Approved";
     case "declined": return "Declined";
     case "withdrawn": return "Withdrawn";
-    default: return status || "Unknown";
+    default: return "Status not recognized";
   }
 }
 
 function formatDate(date: string | Date | null | undefined): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  return formatBusinessDate(date);
 }
 
 function formatDateTime(date: string | Date | null | undefined): string {
   if (!date) return "—";
-  return new Date(date).toLocaleString("en-US", {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "numeric", minute: "2-digit",
-  });
+  return formatBusinessDateTime(date);
 }
+
+/** Applicants type amounts freely: format a plain number, keep anything else as written. */
+const amount = (value: string | number | null | undefined) => value && /^[$\d,.\s]+$/.test(String(value)) ? formatMoney(String(value).replace(/[$,\s]/g, "")) : value;
+const plainCode = (code: string | null | undefined) => { const t = (code ?? "").replace(/_/g, " "); return t ? t[0].toUpperCase() + t.slice(1) : ""; };
 
 function DetailField({ label, value }: { label: string; value: React.ReactNode }) {
   if (!value) return null;
@@ -116,11 +121,11 @@ function UnderwritingNotesTimeline({
     <div className="space-y-3" data-testid="section-underwriting-notes-history">
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground border-b pb-1">
         <History className="w-4 h-4 text-primary" />
-        Underwriting Notes History
+        Underwriting notes
       </div>
       {sorted.length === 0 && !hasLegacyOnly ? (
         <p className="text-sm text-muted-foreground" data-testid="text-no-uw-notes">
-          No underwriting notes yet. Use "Request Info" to add a timestamped note.
+          No underwriting notes yet. Use "Note missing items" to add one.
         </p>
       ) : (
         <div className="space-y-2" data-testid="list-uw-notes">
@@ -147,8 +152,8 @@ function UnderwritingNotesTimeline({
               data-testid="uw-note-legacy"
             >
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">Legacy note</span>
-                <span>—</span>
+                <span className="font-medium text-foreground">Older note</span>
+                <span>Date not recorded</span>
               </div>
               <p className="text-sm text-foreground whitespace-pre-wrap">{legacyNote}</p>
             </div>
@@ -360,16 +365,16 @@ function ApplicationDetailView({
           const body = JSON.parse(msg.slice(4).trim());
           if (body.retryAfter) {
             setCooldownSeconds(body.retryAfter);
-            toast({ title: "Cooldown active", description: body.message || "Please wait before resending.", variant: "destructive" });
+            toast({ title: "Sent recently", description: "Wait for the timer to finish before sending it again.", variant: "destructive" });
             return;
           }
         } catch { /* fall through */ }
       }
       if (msg.includes("wait") || msg.includes("minute")) {
-        toast({ title: "Cooldown active", description: msg, variant: "destructive" });
+        toast({ title: "Sent recently", description: "Wait a few minutes before sending it again.", variant: "destructive" });
         refetchWelcomeStatus();
       } else {
-        toast({ title: "Failed to send email", description: msg || "Could not resend welcome email.", variant: "destructive" });
+        toast({ title: "The email was not sent", description: plainError(err), variant: "destructive" });
       }
     },
   });
@@ -398,7 +403,7 @@ function ApplicationDetailView({
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-applications"] });
     },
     onError: (err: any) => {
-      toast({ title: "E-sign was not queued", description: err.message || "Could not queue the e-signature request.", variant: "destructive" });
+      toast({ title: "E-sign was not queued", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -415,16 +420,16 @@ function ApplicationDetailView({
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-applications", application.id, "esign-status"] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-applications"] });
       if (!ok) {
-        toast({ title: "Provider status unavailable", description: "The e-sign provider could not be reached, so the signing state is unknown. The stored state is unchanged.", variant: "destructive" });
+        toast({ title: "Signing status could not be checked", description: "The signing service could not be reached. Nothing here was changed.", variant: "destructive" });
       } else if (body.reason === "no_provider_document") {
         toast({ title: "Nothing to refresh", description: "No e-sign document has been recorded for this application yet." });
       } else if (body.status === "signed") {
         toast({ title: "Signed", description: "The provider reports the document is signed." });
       } else {
-        toast({ title: "Not signed yet", description: `The provider reports: ${body.providerStatus ?? "pending"}.` });
+        toast({ title: "Not signed yet", description: "The signing service says the document is still waiting for a signature." });
       }
     },
-    onError: () => toast({ title: "Provider status unavailable", description: "The refresh request failed. The signing state is unknown.", variant: "destructive" }),
+    onError: () => toast({ title: "Signing status could not be checked", description: "Try again in a moment.", variant: "destructive" }),
   });
 
   const esignInFlight = !!esignStatus && ["queued", "sending", "sent"].includes(esignStatus.sendState);
@@ -444,17 +449,17 @@ function ApplicationDetailView({
       await updateMutation.mutateAsync({ status: "under_review" });
       toast({ title: "Review started", description: "The application is now under review." });
     } catch {
-      toast({ title: "Error", description: "Could not start review. It may have changed — reload and try again.", variant: "destructive" });
+      toast({ title: "The review was not started", description: "Someone may have changed this application. Reload and try again.", variant: "destructive" });
     }
   };
 
   const handleApprove = async () => {
     try {
       await updateMutation.mutateAsync({ status: "approved" });
-      toast({ title: "Application approved", description: "The merchant application has been approved." });
+      toast({ title: "Application approved", description: "The decision is saved and an approval email to the merchant is queued. It is not confirmed as sent." });
       onClose();
     } catch {
-      toast({ title: "Error", description: "Could not approve application.", variant: "destructive" });
+      toast({ title: "The application was not approved", description: "Someone may have changed it. Reload and try again.", variant: "destructive" });
     }
   };
 
@@ -464,12 +469,12 @@ function ApplicationDetailView({
         status: "declined",
         declineReason: declineReason.trim() || null,
       });
-      toast({ title: "Application declined", description: "The decision is recorded. No message is sent to the merchant from this action; contact them separately if needed." });
+      toast({ title: "Application declined", description: "The decision is saved and a decline email to the merchant is queued. It is not confirmed as sent." });
       setShowDecline(false);
       setDeclineReason("");
       onClose();
     } catch {
-      toast({ title: "Error", description: "Could not decline application.", variant: "destructive" });
+      toast({ title: "The application was not declined", description: "Someone may have changed it. Reload and try again.", variant: "destructive" });
     }
   };
 
@@ -489,7 +494,7 @@ function ApplicationDetailView({
       setRequestInfoNote("");
       setShowRequestInfo(false);
     } catch {
-      toast({ title: "Error", description: "Could not update application.", variant: "destructive" });
+      toast({ title: "The note was not saved", description: "Someone may have changed this application. Reload and try again.", variant: "destructive" });
     }
   };
 
@@ -510,11 +515,11 @@ function ApplicationDetailView({
       toast({ title: "Application updated", description: "Changes saved successfully." });
       setIsEditMode(false);
     } catch {
-      toast({ title: "Error", description: "Could not save changes.", variant: "destructive" });
+      toast({ title: "The changes were not saved", description: "Someone may have changed this application. Reload and try again.", variant: "destructive" });
     }
   };
 
-  const businessName = application.legalBusinessName || (application as any).dba || "Unnamed Business";
+  const businessName = application.legalBusinessName || (application as any).dba || "Business name not recorded";
   const contactName = [application.ownerFirstName, application.ownerLastName].filter(Boolean).join(" ") || "—";
   const contactEmail = application.ownerEmail || application.businessEmail || "—";
 
@@ -533,7 +538,7 @@ function ApplicationDetailView({
         <div>
           <Button variant="ghost" size="sm" onClick={onClose} className="mb-2 -ml-2" data-testid="button-back-to-list">
             <ChevronLeft className="w-4 h-4 mr-1" />
-            Back to Applications
+            Back to applications
           </Button>
           <h2 className="text-xl font-bold text-foreground" data-testid="text-app-business-name">{businessName}</h2>
           <div className="flex items-center gap-3 mt-1 flex-wrap">
@@ -545,11 +550,6 @@ function ApplicationDetailView({
                 ? `Submitted ${formatDate(application.submittedAt)}`
                 : `Draft started ${formatDate(application.createdAt)} · not submitted`}
             </span>
-            {application.id && (
-              <span className="text-xs text-muted-foreground font-mono" data-testid="text-app-id">
-                #{application.id}
-              </span>
-            )}
           </div>
         </div>
 
@@ -564,7 +564,7 @@ function ApplicationDetailView({
                   disabled={updateMutation.isPending}
                   data-testid="button-start-review"
                 >
-                  Start Review
+                  Start review
                 </Button>
               )}
               {canRequestInfo && (
@@ -575,7 +575,7 @@ function ApplicationDetailView({
                 data-testid="button-request-info"
               >
                 <MessageSquarePlus className="w-4 h-4 mr-2" />
-                Request Info
+                Note missing items
               </Button>
               )}
               <div className="flex flex-col items-start gap-1">
@@ -657,7 +657,7 @@ function ApplicationDetailView({
             }}
             data-testid="button-edit-application"
           >
-            {isEditMode ? <><X className="w-4 h-4 mr-2" />Cancel Edit</> : <><Pencil className="w-4 h-4 mr-2" />Edit Details</>}
+            {isEditMode ? <><X className="w-4 h-4 mr-2" />Cancel edit</> : <><Pencil className="w-4 h-4 mr-2" />Edit details</>}
           </Button>
           {application.status === "approved" && merchantProfile?.accountStatus === "active" && (
             <div className="flex flex-col items-start gap-1">
@@ -679,7 +679,7 @@ function ApplicationDetailView({
               </Button>
               {welcomeStatus?.lastSentAt && (
                 <span className="text-xs text-muted-foreground" data-testid="text-last-welcome-sent">
-                  Last sent: {new Date(welcomeStatus.lastSentAt).toLocaleString()}
+                  Last sent: {formatDateTime(welcomeStatus.lastSentAt)}
                 </span>
               )}
             </div>
@@ -691,10 +691,10 @@ function ApplicationDetailView({
       {isEditMode && (
         <Card data-testid="card-edit-application-fields">
           <CardContent className="p-4 space-y-4">
-            <p className="text-sm font-semibold text-foreground">Edit Application Details</p>
+            <p className="text-sm font-semibold text-foreground">Edit details</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="edit-legal-name">Legal Business Name</Label>
+                <Label htmlFor="edit-legal-name">Legal business name</Label>
                 <Input
                   id="edit-legal-name"
                   value={editFields.legalBusinessName}
@@ -704,7 +704,7 @@ function ApplicationDetailView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-dba">DBA (Trade Name)</Label>
+                <Label htmlFor="edit-dba">Trade name (DBA)</Label>
                 <Input
                   id="edit-dba"
                   value={editFields.dba}
@@ -714,7 +714,7 @@ function ApplicationDetailView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-owner-first">Owner First Name</Label>
+                <Label htmlFor="edit-owner-first">Owner first name</Label>
                 <Input
                   id="edit-owner-first"
                   value={editFields.ownerFirstName}
@@ -724,7 +724,7 @@ function ApplicationDetailView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-owner-last">Owner Last Name</Label>
+                <Label htmlFor="edit-owner-last">Owner last name</Label>
                 <Input
                   id="edit-owner-last"
                   value={editFields.ownerLastName}
@@ -734,7 +734,7 @@ function ApplicationDetailView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-owner-email">Owner Email</Label>
+                <Label htmlFor="edit-owner-email">Owner email</Label>
                 <Input
                   id="edit-owner-email"
                   type="email"
@@ -745,7 +745,7 @@ function ApplicationDetailView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-business-email">Business Email</Label>
+                <Label htmlFor="edit-business-email">Business email</Label>
                 <Input
                   id="edit-business-email"
                   type="email"
@@ -782,7 +782,7 @@ function ApplicationDetailView({
                 {updateMutation.isPending ? (
                   <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</>
                 ) : (
-                  <><Save className="w-4 h-4 mr-2" />Save Changes</>
+                  <><Save className="w-4 h-4 mr-2" />Save changes</>
                 )}
               </Button>
               <Button
@@ -801,7 +801,7 @@ function ApplicationDetailView({
       {showDecline && (
         <Card data-testid="card-decline-reason">
           <CardContent className="p-4 space-y-3">
-            <Label htmlFor="decline-reason">Reason for decline (optional, included in email)</Label>
+            <Label htmlFor="decline-reason">Reason (optional; the merchant sees it in the decline email)</Label>
             <Textarea
               id="decline-reason"
               placeholder="e.g. Unable to verify business documentation, prohibited industry, etc."
@@ -819,7 +819,7 @@ function ApplicationDetailView({
                 data-testid="button-confirm-decline"
               >
                 {updateMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                Confirm Decline & Notify Merchant
+                Decline and queue the email
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowDecline(false)} data-testid="button-cancel-decline">
                 Cancel
@@ -832,7 +832,7 @@ function ApplicationDetailView({
       {showRequestInfo && (
         <Card data-testid="card-request-info">
           <CardContent className="p-4 space-y-3">
-            <Label htmlFor="request-info-note">Note for merchant (optional)</Label>
+            <Label htmlFor="request-info-note">What is missing? (an internal note; the merchant is not contacted)</Label>
             <Textarea
               id="request-info-note"
               placeholder="Describe what additional information or documents are needed..."
@@ -844,7 +844,7 @@ function ApplicationDetailView({
             <div className="flex gap-2">
               <Button size="sm" onClick={handleRequestInfo} disabled={updateMutation.isPending} data-testid="button-submit-request-info">
                 {updateMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                Send Request
+                Save note
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowRequestInfo(false)} data-testid="button-cancel-request-info">
                 Cancel
@@ -855,43 +855,43 @@ function ApplicationDetailView({
       )}
 
       <div className="space-y-6">
-        <DetailSection title="Business Information" icon={Building2}>
-          <DetailField label="Legal Business Name" value={application.legalBusinessName} />
+        <DetailSection title="Business" icon={Building2}>
+          <DetailField label="Legal name" value={application.legalBusinessName} />
           <DetailField label="DBA" value={application.dba} />
           <DetailField label="EIN" value={application.ein} />
-          <DetailField label="Business Type" value={application.businessType} />
+          <DetailField label="Business type" value={application.businessType} />
           <DetailField label="Started" value={application.businessStartDate} />
-          <DetailField label="Vertical" value={application.vertical} />
+          <DetailField label="Industry" value={application.vertical} />
         </DetailSection>
 
         <DetailSection title="Contact" icon={User}>
-          <DetailField label="Owner Name" value={contactName} />
-          <DetailField label="Owner Email" value={contactEmail} />
-          <DetailField label="Owner Phone" value={application.ownerPhone} />
-          <DetailField label="Business Phone" value={application.businessPhone} />
-          <DetailField label="Business Email" value={application.businessEmail} />
+          <DetailField label="Owner" value={contactName} />
+          <DetailField label="Owner email" value={contactEmail} />
+          <DetailField label="Owner phone" value={application.ownerPhone && formatPhone(application.ownerPhone)} />
+          <DetailField label="Business phone" value={application.businessPhone && formatPhone(application.businessPhone)} />
+          <DetailField label="Business email" value={application.businessEmail} />
           <DetailField label="Website" value={application.website} />
         </DetailSection>
 
         <DetailSection title="Address" icon={MapPin}>
-          <DetailField label="Business Address" value={application.businessAddress} />
+          <DetailField label="Street" value={application.businessAddress} />
           <DetailField label="City" value={application.businessCity} />
           <DetailField label="State" value={application.businessState} />
           <DetailField label="ZIP" value={application.businessZip} />
         </DetailSection>
 
         <DetailSection title="Processing" icon={CreditCard}>
-          <DetailField label="Estimated Monthly Volume" value={application.estimatedMonthlyVolume} />
-          <DetailField label="Avg Ticket" value={application.estimatedAvgTicket} />
-          <DetailField label="Highest Ticket" value={application.highestTicket} />
-          <DetailField label="Current Processor" value={application.currentProcessor} />
-          <DetailField label="Current Rate" value={application.currentRate} />
-          <DetailField label="Preferred Program" value={application.preferredProgram} />
+          <DetailField label="Monthly card volume" value={amount(application.estimatedMonthlyVolume)} />
+          <DetailField label="Average sale" value={amount(application.estimatedAvgTicket)} />
+          <DetailField label="Highest sale" value={amount(application.highestTicket)} />
+          <DetailField label="Current processor" value={application.currentProcessor} />
+          <DetailField label="Current rate" value={application.currentRate} />
+          <DetailField label="Preferred program" value={application.preferredProgram} />
         </DetailSection>
 
         <DetailSection title="Banking" icon={Landmark}>
-          <DetailField label="Bank Name" value={application.bankName} />
-          <DetailField label="Account Type" value={application.bankAccountType} />
+          <DetailField label="Bank" value={application.bankName} />
+          <DetailField label="Account type" value={application.bankAccountType} />
         </DetailSection>
 
         {riskRelationships && riskRelationships.length > 0 && (
@@ -920,15 +920,15 @@ function ApplicationDetailView({
           </div>
         )}
 
-        <DetailSection title="E-Signature & Underwriting" icon={ClipboardCheck}>
-          <DetailField label="E-Sign Status" value={esignStateLabel} />
-          <DetailField label="E-Signed At" value={formatDate(application.esignedAt)} />
-          <DetailField label="Underwriting Status" value={application.underwritingStatus} />
-          <DetailField label="Latest UW Note" value={application.underwritingNotes} />
-          <DetailField label="Approved At" value={formatDate(application.approvedAt)} />
-          <DetailField label="Declined At" value={formatDate(application.declinedAt)} />
+        <DetailSection title="Signature and underwriting" icon={ClipboardCheck}>
+          <DetailField label="Signature" value={esignStateLabel} />
+          <DetailField label="Signed" value={application.esignedAt && formatDate(application.esignedAt)} />
+          <DetailField label="Underwriting" value={application.underwritingStatus && plainCode(application.underwritingStatus)} />
+          <DetailField label="Latest note" value={application.underwritingNotes} />
+          <DetailField label="Approved" value={application.approvedAt && formatDate(application.approvedAt)} />
+          <DetailField label="Declined" value={application.declinedAt && formatDate(application.declinedAt)} />
           {application.declineReason && (
-            <DetailField label="Decline Reason" value={application.declineReason} />
+            <DetailField label="Decline reason" value={application.declineReason} />
           )}
         </DetailSection>
 
@@ -941,7 +941,7 @@ function ApplicationDetailView({
           <div className="space-y-3" data-testid="section-welcome-email-history">
             <div className="flex items-center gap-2 text-sm font-semibold text-foreground border-b pb-1">
               <Mail className="w-4 h-4 text-primary" />
-              Welcome Email History
+              Welcome emails
             </div>
             {isLoadingWelcomeHistory ? (
               <div className="space-y-2">
@@ -962,10 +962,10 @@ function ApplicationDetailView({
                     triggeredByRole?: string | null;
                     recipientEmail?: string | null;
                   } | null;
-                  const methodLabel = details?.method === "ghl_workflow" ? "GHL Workflow"
-                    : details?.method === "ghl_direct_email" ? "GHL Email"
-                    : details?.method === "smtp" ? "SMTP"
-                    : details?.method || "Unknown";
+                  const methodLabel = details?.method === "ghl_workflow" ? "HighLevel workflow"
+                    : details?.method === "ghl_direct_email" ? "HighLevel email"
+                    : details?.method === "smtp" ? "email"
+                    : "a method that was not recorded";
                   return (
                     <div
                       key={log.id}
@@ -1011,7 +1011,7 @@ function ApplicationDetailView({
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground border-b pb-1">
             <Paperclip className="w-4 h-4 text-primary" />
-            Uploaded Documents
+            Documents
           </div>
           {!application.contactId ? (
             <p className="text-sm text-muted-foreground" data-testid="text-documents-no-contact">
@@ -1021,7 +1021,7 @@ function ApplicationDetailView({
             <p className="text-sm text-muted-foreground" data-testid="text-documents-loading">Loading documents…</p>
           ) : documentsUnavailable ? (
             <div className="flex items-center gap-2 text-sm text-destructive" data-testid="text-documents-unavailable">
-              Documents could not be loaded (not the same as having none).
+              Documents could not be loaded.
               <Button variant="outline" size="sm" onClick={() => refetchDocuments()} data-testid="button-retry-documents">Retry</Button>
             </div>
           ) : documents.length === 0 ? (
@@ -1041,7 +1041,7 @@ function ApplicationDetailView({
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate" data-testid={`text-doc-name-${doc.id}`}>{doc.fileName}</p>
                       <p className="text-xs text-muted-foreground">
-                        {doc.type} · {doc.category} · {formatDate(doc.createdAt)}
+                        {doc.category || plainCode(doc.type)}, {formatDate(doc.createdAt)}
                       </p>
                     </div>
                   </div>
@@ -1119,13 +1119,12 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
   return (
     <CrmPage className="space-y-6" data-testid="merchant-applications-list">
       <PageHeader
-        title="Merchant Applications"
-        subtitle="Review and manage submitted merchant applications"
+        title="Merchant applications"
         testId="text-merchant-applications-header"
         actions={
           <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="text-total-count">
             <FileText className="w-4 h-4" />
-            {isLoading ? "Loading" : isError ? "Total unavailable" : `${total} total`}
+            {isLoading ? "Loading…" : isError ? "" : `${total.toLocaleString("en-US")} total`}
           </div>
         }
       />
@@ -1144,8 +1143,9 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
         </div>
       </div>
 
-      <Tabs value={statusFilter} onValueChange={setStatusFilter} data-testid="tabs-status-filter">
-        <TabsList className="flex-wrap h-auto gap-1">
+      <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS} onChange={setStatusFilter} />
+      <Tabs value={statusFilter} onValueChange={setStatusFilter} data-testid="tabs-status-filter" className="hidden md:block">
+        <TabsList>
           {STATUS_TABS.map((tab) => (
             <TabsTrigger
               key={tab.value}
@@ -1160,24 +1160,24 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
       {statusState.issues.map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
       {statusFilter === "draft" && (
         <p className="text-xs text-muted-foreground" data-testid="text-draft-filter-scope">
-          Includes saved drafts and applications still being filled in (In Progress). The count and the list use the same filter.
+          Includes saved drafts and applications still being filled in.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="application-record-scope">
         <span>
           {recordScope === "production"
-            ? "Production records only: linked contacts must be reviewed production identities and active. Unknown, unlinked, test, demo, synthetic and archived identities are excluded."
-            : "Showing every application, including unreviewed, unlinked, test and archived identities. Linked classes are labelled."}
+            ? "Real merchants only. Test records, archived records and applications without a reviewed contact are left out."
+            : "Showing every application, including test, archived and unreviewed ones."}
           {recordScope === "production" && hiddenByClass > 0 && ` ${hiddenByClass} hidden by this filter.`}
         </span>
-        <Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-primary underline-offset-4 hover:underline" onClick={() => setRecordScope(v => v === "production" ? "all" : "production")}
+        <Button variant="ghost" size="sm" className="px-2 text-xs text-primary underline underline-offset-4" onClick={() => setRecordScope(v => v === "production" ? "all" : "production")}
           data-testid="button-toggle-application-record-scope">
-          {recordScope === "production" ? "Show unreviewed and history records" : "Back to production records"}
+          {recordScope === "production" ? "Show all applications" : "Show real merchants only"}
         </Button>
       </div>
 
       <Card data-testid="card-applications-table">
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
           {isLoading ? (
             <div className="p-6 space-y-3" data-testid="applications-loading">
               {[1, 2, 3, 4, 5].map((i) => (
@@ -1192,8 +1192,8 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
           ) : isError ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-center" role="alert" data-testid={denied ? "applications-denied" : "applications-unavailable"}>
               <FileText className="w-10 h-10 text-destructive" />
-              <p className="text-sm font-medium">{denied ? "You do not have access to merchant applications" : "Merchant applications are unavailable"}</p>
-              <p className="text-xs text-muted-foreground">{denied ? "Ask an administrator if you need access." : "The list could not be loaded, so no total is shown."}</p>
+              <p className="text-sm font-medium">{denied ? "You do not have access to merchant applications" : "Merchant applications could not be loaded"}</p>
+              <p className="text-xs text-muted-foreground">{denied ? "Ask an administrator if you need access." : "Check your connection and try again."}</p>
               {!denied && <Button variant="outline" className="min-h-11" onClick={() => refetch()} data-testid="button-retry-applications">Retry</Button>}
             </div>
           ) : applications.length === 0 ? (
@@ -1202,24 +1202,24 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
               <p className="text-sm font-medium">No applications found</p>
               <p className="text-xs">
                 {search || statusFilter !== "all"
-                  ? "Try adjusting your filters."
+                  ? "No application matches these filters."
                   : "Merchant applications will appear here once submitted."}
               </p>
             </div>
           ) : (
-            <Table>
-              <TableHeader>
+            <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_tr]:block max-md:[&_tr]:p-3 max-md:[&_td]:block max-md:[&_td]:p-1 md:[&_td]:py-1.5">
+              <TableHeader className="max-md:sr-only">
                 <TableRow>
                   <TableHead>Business</TableHead>
                   <TableHead>Contact</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Submitted / draft started</TableHead>
+                  <TableHead>Submitted</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {applications.map((app) => {
-                  const businessName = app.legalBusinessName || app.dba || "—";
+                  const businessName = app.legalBusinessName || app.dba || "Business name not recorded";
                   const contactName = [app.ownerFirstName, app.ownerLastName].filter(Boolean).join(" ") || "—";
                   const contactEmail = app.ownerEmail || app.businessEmail || "—";
                   return (
@@ -1258,7 +1258,7 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
                           <Calendar className="w-3 h-3" />
                           {app.submittedAt
                             ? formatDate(app.submittedAt)
-                            : `Draft · started ${formatDate(app.createdAt)}`}
+                            : `Draft started ${formatDate(app.createdAt)}`}
                         </span>
                       </TableCell>
                       <TableCell className="text-right">
@@ -1279,7 +1279,7 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
             </Table>
           )}
           {!isError && total > LIST_PAGE_SIZE && (
-            <div className="flex items-center justify-between gap-2 pt-3 pb-20 pr-16" data-testid="pager-applications">
+            <div className="flex items-center justify-between gap-2 p-3" data-testid="pager-applications">
               <span className="text-xs text-muted-foreground">Page {listPage + 1} of {Math.ceil(total / LIST_PAGE_SIZE)} · {total} total</span>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" disabled={listPage <= 0} onClick={() => setListPage((p) => Math.max(0, p - 1))} data-testid="pager-applications-prev">Previous</Button>

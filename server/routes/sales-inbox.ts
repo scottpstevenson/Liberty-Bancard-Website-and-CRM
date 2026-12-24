@@ -22,7 +22,8 @@ const messageId = z.string().regex(SALES_INBOX_MESSAGE_ID);
 const listQuery = z.object({
   ...nativeWorkFilters.shape,
   search: z.string().trim().max(160).regex(/^[^\r\n\0]*$/).default(""),
-  category: z.enum(["inbox","all","warmup","bounce","auto_reply","prospect","other"]).default("all"),
+  // "mail" is every message except warm-up. "all" still means every message and must be asked for by name.
+  category: z.enum(["inbox","mail","all","warmup","bounce","auto_reply","prospect","other"]).default("mail"),
   before: messageId.optional(),
   folder: z.enum(["inbox", "junk"]).default("inbox"),
 }).strict();

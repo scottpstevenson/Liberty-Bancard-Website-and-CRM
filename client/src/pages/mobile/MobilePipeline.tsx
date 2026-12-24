@@ -1,3 +1,4 @@
+import { mayDiscard } from "@/lib/discard-changes";
 import { useState, useEffect, useMemo } from "react";
 import { useMutation, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -5,15 +6,25 @@ import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useLocation } from "wouter";
 import { trackPhoneCallClick } from "@/lib/analytics";
-import {
-  ChevronDown, ChevronRight, Loader2, FileText, User,
-  DollarSign, Search, X, Phone, Mail, ExternalLink, Save, Plus,
-  WifiOff, RefreshCw,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Loader2, Mail, Phone, Plus, RefreshCw, Search, WifiOff, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { NextStepText, dealNames } from "@/components/pipeline/DealBoard";
+import { SelectField } from "@/components/pipeline/PipelineFilters";
+import { DealCompanyPicker, MonthlyVolumeField, keepDialogForPicker, volumeInputValue, type LinkedCompany } from "@/components/pipeline/deal-fields";
+import { DealChangedError, currentDealVersion, dealCreatedToast, dealSaveError, readDeal, saveDealFields, type DealRow } from "@/lib/save-deal";
+import { getApiErrorMessage } from "@/lib/ghlTruth";
+import { businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
+import { formatPhone, plural } from "@shared/crm-format";
+import { dealSummary, dealVolumeTotals, parseMonthlyVolume, wonDealGaps, wonGapMessage } from "@shared/deal-summary";
 import { SALES_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import {useRetainedLocalIntent} from "@/hooks/use-retained-local-intent";
 import { useToast } from "@/hooks/use-toast";
+import { stopped } from "@/components/crm/ReachLinks";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 
 const CACHE_KEY = "mobile_deals_cache";
@@ -26,360 +37,413 @@ function setCached(actorId: string, data: any) {
   try { localStorage.setItem(`${CACHE_KEY}_${actorId}`, JSON.stringify(data)); } catch {}
 }
 
-const STAGE_COLORS: Record<string, string> = {
-  "New Lead": "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-  "Statement Received": "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-  "Review In Progress": "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
-  "Call Booked": "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-  "Proposal Sent": "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
-  "Negotiation / Follow-Up": "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
-  "Verbal Commit": "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-  "Nurture / Not Now": "bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400",
-  "Closed Won": "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
-  "Closed Lost": "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
-};
+const EMPTY_DRAFT = { contactId: null as number | null, title: "", volume: "", nextAction: "", owner: "" };
+const contactLabel = (contact: any): string => `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || contact.companyName || "Name not recorded";
+const sheet = "flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0";
+const footer = "shrink-0 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]";
 
-function bestLabel(deal: any): string {
-  return deal.companyName || deal.contactName || `Deal #${deal.id}`;
+/** Active team members who can own a deal. The stored owner is an email address; people see the name. */
+function useOwnerChoices(enabled: boolean, current?: { owner?: string | null; ownerName?: string | null }) {
+  const team = useQuery<any[]>({
+    queryKey: ["/api/agents"], enabled,
+    queryFn: async ({ signal }) => {
+      const rows = await (await apiRequest("GET", "/api/agents", undefined, undefined, signal)).json();
+      if (!Array.isArray(rows)) throw new Error("The team list could not be read.");
+      return rows;
+    },
+  });
+  const options = (team.data ?? []).filter((agent) => agent.status === "active" && agent.email)
+    .map((agent) => ({ value: String(agent.email).toLowerCase(), label: `${agent.firstName || ""} ${agent.lastName || ""}`.trim() || agent.name || agent.email }));
+  const owner = current?.owner?.toLowerCase();
+  if (owner && !options.some((option) => option.value === owner)) options.push({ value: owner, label: dealSummary({ owner, ownerName: current?.ownerName }).owner.name });
+  return { options, failed: team.isError };
 }
 
-// ─── Create Deal Bottom Sheet ────────────────────────────────────────────────
+// ─── New Deal ────────────────────────────────────────────────────────────────
 
-function CreateDealSheet({
-  open,
-  onClose,
-  defaultOwner,
-}: {
-  open: boolean;
-  onClose: () => void;
-  defaultOwner: string;
-}) {
+function CreateDealSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { toast } = useToast();
-
-  // Contact search
-  const [contactSearch, setContactSearch] = useState("");
-  const [selectedContact, setSelectedContact] = useState<any>(null);
-  const [showContactList, setShowContactList] = useState(false);
-
-  // Deal fields
-  const [dealTitle, setDealTitle] = useState("");
+  const rep = useAuth().user?.role === "agent";
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [pipeline, setPipeline] = useState<"sales" | "onboarding">("sales");
-  const [totalVolume, setTotalVolume] = useState("");
-  const [owner, setOwner] = useState(defaultOwner);
-  const rep=useAuth().user?.role==="agent";
-
-  // Reset state when sheet opens
-  useEffect(() => {
-    if (open) {
-      setContactSearch("");
-      setSelectedContact(null);
-      setShowContactList(false);
-      setDealTitle("");
-      setPipeline("sales");
-      setTotalVolume("");
-      setOwner(defaultOwner);
-    }
-  }, [open, defaultOwner]);
-
-  // Debounced contact search
+  const [contactSearch, setContactSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [showContactList, setShowContactList] = useState(false);
+  const [error, setError] = useState("");
+  const owners = useOwnerChoices(open && !rep);
+  const edit = (change: Partial<typeof EMPTY_DRAFT>) => { setError(""); setDraft((current) => ({ ...current, ...change })); };
+
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(contactSearch), 300);
+    if (!open) return;
+    setDraft(EMPTY_DRAFT); setPipeline("sales"); setContactSearch(""); setDebouncedSearch(""); setShowContactList(false); setError("");
+  }, [open]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(contactSearch.trim()), 300);
     return () => clearTimeout(t);
   }, [contactSearch]);
 
-  const { data: contactResults, isFetching: searchingContacts, isError: contactsError } = useQuery<{ data: any[] }>({
-    queryKey: ["/api/contacts", { search: debouncedSearch }],
-    queryFn: async ({ signal }) => {
-      if (!debouncedSearch.trim()) return { data: [] };
-      const res = await fetch(`/api/contacts?search=${encodeURIComponent(debouncedSearch)}&limit=10`, { credentials: "include", signal });
-      if (!res.ok) throw new Error("Contact search unavailable.");
-      return res.json();
-    },
-    enabled: debouncedSearch.trim().length > 0,
+  const { data: contactResults, isFetching: searchingContacts, isError: contactsError, refetch: retryContacts } = useQuery<{ data: any[] }>({
+    queryKey: ["/api/contacts", { search: debouncedSearch, newDeal: true }],
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/contacts?search=${encodeURIComponent(debouncedSearch)}&limit=10`, undefined, undefined, signal)).json(),
+    enabled: open && showContactList && debouncedSearch.length > 0,
     staleTime: 30000,
   });
-
-  function selectContact(contact: any) {
-    setSelectedContact(contact);
-    setContactSearch(`${contact.firstName || ""} ${contact.lastName || ""}`.trim() || contact.companyName || "");
-    setShowContactList(false);
-    if (!dealTitle) {
-      const autoTitle = contact.companyName || `${contact.firstName || ""} ${contact.lastName || ""}`.trim();
-      if (autoTitle) setDealTitle(autoTitle);
-    }
-  }
+  const contacts = contactResults?.data ?? [];
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      if(rep&&!selectedContact?.id)throw new Error("Choose an assigned contact first.");
-      if (!dealTitle.trim()) throw new Error("Deal title is required");
-      const body: Record<string, any> = {
-        name: dealTitle.trim(),
-        pipeline,
-        stage: pipeline === "sales" ? "New Lead" : "Contract Sent",
-        owner: owner.trim() || undefined,
-      };
-      if (selectedContact?.id) body.contactId = selectedContact.id;
-      if (totalVolume.trim()) body.totalVolume = totalVolume.trim();
-
-      const res = await apiRequest("POST", "/api/deals", body);
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Failed to create deal");
-      }
-      return res.json();
+      const volume = parseMonthlyVolume(draft.volume);
+      if (!volume.ok) throw new Error(volume.message);
+      if (rep && !draft.contactId) throw new Error("Choose one of your contacts first. A deal you create has to belong to a contact assigned to you.");
+      return (await apiRequest("POST", "/api/deals", {
+        name: draft.title.trim(), pipeline, stage: pipeline === "sales" ? "New Lead" : "Contract Sent",
+        contactId: draft.contactId ?? undefined, totalVolume: volume.value ?? undefined, nextAction: draft.nextAction.trim() || undefined,
+        // The server records a rep as the owner of the deals they create.
+        ...(rep || !draft.owner ? {} : { owner: draft.owner }),
+      })).json();
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Deal created", description: dealTitle });
+      toast(dealCreatedToast(created));
       onClose();
     },
-    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => setError(getApiErrorMessage(err, "The deal was not created. Check your connection, then try again.")),
   });
 
-  if (!open) return null;
-
-  const contacts = contactResults?.data || [];
-
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-end" onClick={onClose}>
-      <div
-        className="bg-white dark:bg-gray-900 rounded-t-3xl w-full max-h-[92vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Sticky header */}
-        <div className="sticky top-0 bg-white dark:bg-gray-900 rounded-t-3xl border-b border-gray-100 dark:border-gray-800 px-6 pt-4 pb-3">
-          <div className="w-10 h-1 bg-gray-300 dark:bg-gray-600 rounded-full mx-auto mb-4" />
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">New Deal</h2>
-            <button onClick={onClose} className="text-gray-400 active:opacity-70">
-              <X className="w-5 h-5" />
-            </button>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !createMutation.isPending && mayDiscard(JSON.stringify(draft) !== JSON.stringify(EMPTY_DRAFT))) onClose(); }}>
+      <DialogContent className={sheet} data-testid="mobile-dialog-create-deal">
+        <DialogHeader className="shrink-0 border-b px-4 py-6 pr-14 text-left">
+          <DialogTitle>New deal</DialogTitle>
+          <DialogDescription className="sr-only">Choose a contact, then add what you know about the deal.</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-deal-contact">Contact</Label>
+            <div className="relative">
+              <Input id="mobile-deal-contact" data-testid="input-deal-contact-search" value={contactSearch} placeholder="Search contacts" autoComplete="off"
+                onChange={(e) => { setContactSearch(e.target.value); setShowContactList(true); edit({ contactId: null }); }} />
+              {searchingContacts && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden="true" />}
+            </div>
+            {contactsError && <p className="text-sm" role="alert">Contacts could not be searched. <button type="button" className="min-h-11 font-medium underline" onClick={() => void retryContacts()}>Try again</button></p>}
+            {showContactList && debouncedSearch && !searchingContacts && !contactsError && (contacts.length ? (
+              <ul className="max-h-56 overflow-y-auto rounded-md border" aria-label="Matching contacts">
+                {contacts.map((contact: any) => (
+                  <li key={contact.id}>
+                    <button type="button" className="flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-left text-sm hover:bg-muted" data-testid={`option-deal-contact-${contact.id}`}
+                      onClick={() => { edit({ contactId: contact.id, title: draft.title || contact.companyName || contactLabel(contact) }); setContactSearch(contactLabel(contact)); setShowContactList(false); }}>
+                      <span className="font-medium">{contactLabel(contact)}</span>
+                      {contact.companyName && contact.companyName !== contactLabel(contact) && <span className="text-xs text-muted-foreground">{contact.companyName}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted-foreground" role="status">No contact you can open matches "{debouncedSearch}".</p>)}
+            {draft.contactId && <p className="text-xs text-muted-foreground" role="status">This contact will be linked to the deal.</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-deal-title">Deal name</Label>
+            <Input id="mobile-deal-title" data-testid="input-deal-title" value={draft.title} onChange={(e) => edit({ title: e.target.value })} placeholder="e.g. Acme Bakery" />
+          </div>
+          <MonthlyVolumeField value={draft.volume} onChange={(volume) => edit({ volume })} testId="input-deal-volume-new" />
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-deal-next">Next step</Label>
+            <Input id="mobile-deal-next" data-testid="input-deal-next-new" value={draft.nextAction} onChange={(e) => edit({ nextAction: e.target.value })} placeholder="Call to ask for a statement" />
+          </div>
+          {!rep && <>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">Pipeline</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["sales", "onboarding"] as const).map((value) => (
+                  <Button key={value} type="button" variant={pipeline === value ? "default" : "outline"} aria-pressed={pipeline === value} data-testid={`button-pipeline-${value}`} onClick={() => setPipeline(value)}>
+                    {value === "sales" ? "Sales" : "Onboarding"}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <SelectField label="Owner" value={draft.owner} onChange={(owner) => edit({ owner })} empty="Not assigned" options={owners.options} testId="input-deal-owner-new" />
+            {owners.failed && <p className="text-xs text-muted-foreground">The team list did not load. You can set the owner later.</p>}
+          </>}
+        </div>
+        <div className={footer}>
+          {error && <p className="mb-2 text-sm text-destructive" role="alert">{error}</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" disabled={createMutation.isPending} onClick={onClose}>Cancel</Button>
+            <Button data-testid="button-submit-new-deal" disabled={!draft.title.trim() || createMutation.isPending} onClick={() => createMutation.mutate()}>{createMutation.isPending ? "Creating" : "Create deal"}</Button>
           </div>
         </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-        <div className="px-6 py-4 space-y-4">
-          {/* Contact search */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Contact</label>
-            <div className="relative">
-              <input
-                data-testid="input-deal-contact-search"
-                type="text"
-                value={contactSearch}
-                onChange={(e) => { setContactSearch(e.target.value); setShowContactList(true); setSelectedContact(null); }}
-                onFocus={() => { if (contactSearch) setShowContactList(true); }}
-                placeholder="Search contacts…"
-                className="w-full px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 border-0"
-              />
-              {searchingContacts && (
-                <Loader2 className="w-4 h-4 animate-spin text-gray-400 absolute right-3 top-1/2 -translate-y-1/2" />
-              )}
-              {contactsError && (
-                <p className="mt-2 text-xs text-destructive" role="alert">
-                  Contact lookup failed; existing contact choices are not assumed complete.
-                </p>
-              )}
-              {showContactList && contacts.length > 0 && (
-                <div className="absolute top-full mt-1 left-0 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-10 max-h-48 overflow-y-auto">
-                  {contacts.map((c: any) => (
-                    <button
-                      key={c.id}
-                      onClick={() => selectContact(c)}
-                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-700 first:rounded-t-xl last:rounded-b-xl"
-                    >
-                      <div className="font-medium text-gray-900 dark:text-white">
-                        {`${c.firstName || ""} ${c.lastName || ""}`.trim() || c.companyName}
-                      </div>
-                      {c.companyName && (
-                        <div className="text-xs text-gray-400">{c.companyName}</div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
+// ─── Cards ───────────────────────────────────────────────────────────────────
+
+function DealCard({ deal, onTap }: { deal: DealRow; onTap: () => void }) {
+  const { title, subtitle } = dealNames(deal);
+  const { owner, next, volume, warning } = dealSummary(deal);
+  return (
+    <button type="button" data-testid={`card-deal-${deal.id}`} onClick={onTap} className="block w-full rounded-lg border bg-card p-3 text-left text-card-foreground active:bg-muted">
+      <span className="block break-words text-sm font-semibold">{title}</span>
+      {subtitle && <span className="block break-words text-xs text-muted-foreground">{subtitle}</span>}
+      <span className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        <span className="text-muted-foreground">{volume.label}</span><span className={volume.kind === "none" ? "text-muted-foreground" : "font-medium tabular-nums"}>{volume.text}</span>
+        <span className="text-muted-foreground">Owner</span><span className={owner.state === "none" ? "text-muted-foreground" : ""}>{owner.name}</span>
+        {next.state !== "closed" && <><span className="text-muted-foreground">Next step</span><NextStepText next={next} dealId={deal.id} /></>}
+      </span>
+      {warning && <span className="mt-2 inline-block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{warning}</span>}
+    </button>
+  );
+}
+
+function StageSection({ stage, deals, onDealTap }: { stage: string; deals: DealRow[]; onDealTap: (deal: DealRow) => void }) {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <section className="mb-3 px-4">
+      <button type="button" data-testid={`button-stage-${stage.replace(/\s+/g, "-").toLowerCase()}`} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex min-h-11 w-full items-center gap-2 text-left">
+        <span className="text-sm font-semibold">{stage}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{dealVolumeTotals(deals).label}</span>
+        {expanded ? <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+      </button>
+      {expanded && <div className="space-y-2">{deals.map((deal) => <DealCard key={deal.id} deal={deal} onTap={() => onDealTap(deal)} />)}</div>}
+    </section>
+  );
+}
+
+// ─── Deal record ─────────────────────────────────────────────────────────────
+
+type RecordDraft = { nextAction: string; nextFollowUp: string; company: LinkedCompany | null; volume: string; owner: string; notes: string };
+const recordDraft = (deal: DealRow): RecordDraft => ({
+  nextAction: deal.nextAction ?? "", nextFollowUp: instantToBusinessInput(deal.nextFollowUp), volume: volumeInputValue(deal.totalVolume),
+  company: deal.companyId ? { id: deal.companyId, name: deal.linkedCompanyName || "Linked company" } : null,
+  owner: deal.owner?.toLowerCase() ?? "", notes: deal.notes ?? "",
+});
+const sameValue = (key: keyof RecordDraft, a: RecordDraft, b: RecordDraft) => key === "company" ? a.company?.id === b.company?.id : a[key] === b[key];
+
+function DealSheet({ deal, onClose, onSaved }: { deal: DealRow; onClose: () => void; onSaved: (deal: DealRow) => void }) {
+  const outbound = useOutboundPauseObservation(), may = stopped(deal.contactReach ?? {}, outbound);
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const noteIntents = useRetainedLocalIntent();
+  const manages = user?.role === "admin" || user?.role === "manager";
+  const [draft, setDraft] = useState(() => recordDraft(deal));
+  const [error, setError] = useState("");
+  const [noteText, setNoteText] = useState("");
+  /** Winning or losing a deal is confirmed first; every other stage moves on one tap. */
+  const [closing, setClosing] = useState<string | null>(null);
+  const owners = useOwnerChoices(manages, deal);
+  const edit = (change: Partial<RecordDraft>) => { setError(""); setDraft((current) => ({ ...current, ...change })); };
+  const { title } = dealNames(deal);
+  const { owner, next } = dealSummary(deal);
+  const before = recordDraft(deal);
+  const dirty = (Object.keys(before) as Array<keyof RecordDraft>).some((key) => !sameValue(key, draft, before));
+
+  /** Shows the latest saved values, keeping whatever this person has typed. */
+  const rebase = (latest: DealRow) => {
+    const fresh = recordDraft(latest), previous = recordDraft(deal);
+    setDraft((current) => ({ ...fresh, ...Object.fromEntries((Object.keys(fresh) as Array<keyof RecordDraft>).filter((key) => !sameValue(key, current, previous)).map((key) => [key, current[key]])) }) as RecordDraft);
+    onSaved({ ...deal, ...latest });
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const updates: Record<string, unknown> = {};
+      const changed = (key: keyof RecordDraft) => !sameValue(key, draft, before);
+      if (changed("volume")) {
+        const volume = parseMonthlyVolume(draft.volume);
+        if (!volume.ok) throw new Error(volume.message);
+        updates.totalVolume = volume.value;
+      }
+      if (changed("nextFollowUp")) {
+        const due = draft.nextFollowUp ? businessInputToInstant(draft.nextFollowUp) : null;
+        if (draft.nextFollowUp && !due) throw new Error("Enter the follow-up as a full date and time, or clear it.");
+        updates.nextFollowUp = due?.toISOString() ?? null;
+      }
+      if (changed("nextAction")) updates.nextAction = draft.nextAction.trim() || null;
+      if (changed("company")) updates.companyId = draft.company?.id ?? null;
+      if (changed("notes")) updates.notes = draft.notes;
+      const ownerChanged = manages && changed("owner") && !!draft.owner;
+      let opened = deal;
+      if (ownerChanged) {
+        const { latest } = await currentDealVersion(deal, [...Object.keys(updates), "owner"]);
+        await apiRequest("POST", "/api/records/deal-owners", {
+          commandId: crypto.randomUUID(), expectedActorId: user?.id, expectedAccountVersion: user?.accountVersion, owner: draft.owner,
+          items: [{ id: deal.id, owner: latest.owner ?? null, updatedAt: latest.updatedAt ? new Date(latest.updatedAt).toISOString() : null }],
+        });
+        opened = { ...deal, owner: draft.owner };
+      }
+      if (Object.keys(updates).length) await saveDealFields(opened, updates);
+      return readDeal(deal.id);
+    },
+    onSuccess: (saved) => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+      const latest = { ...deal, ...saved };
+      onSaved(latest); setDraft(recordDraft(latest));
+      toast({ title: "Deal saved" });
+    },
+    onError: (err: Error) => {
+      if (err instanceof DealChangedError) rebase(err.latest);
+      setError(err instanceof DealChangedError ? err.message : dealSaveError(err));
+    },
+  });
+
+  const transitions = useQuery<{ dealId: number; stage: string; stages: string[]; capability: string }>({
+    queryKey: ["/api/deals", deal.id, "transition-options", deal.stage],
+    queryFn: async ({ signal }) => {
+      const value = await (await apiRequest("GET", `/api/deals/${deal.id}/transition-options`, undefined, undefined, signal)).json();
+      if (value.dealId !== deal.id || value.stage !== deal.stage || !Array.isArray(value.stages) || value.stages.some((stage: unknown) => typeof stage !== "string") || value.capability !== "structural_policy_observation_only")
+        throw new Error("The stages this deal can move to could not be read.");
+      return value;
+    },
+  });
+  const stageChoices = SALES_STAGES.filter((stage) => stage !== deal.stage && transitions.data?.stages.includes(stage));
+
+  const stageMutation = useMutation({
+    mutationFn: async (stage: string) => (await apiRequest("PUT", `/api/deals/${deal.id}`, { stage, expectedStage: deal.stage })).json(),
+    onSuccess: (updated: DealRow) => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+      rebase({ ...deal, ...updated });
+      toast({ title: `Moved to ${updated.stage}` });
+    },
+    onError: async (err: Error) => {
+      const reason = getApiErrorMessage(err, "The deal was not moved.");
+      void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+      try {
+        const latest = await readDeal(deal.id);
+        rebase(latest);
+        setError(`${reason} The deal is in ${latest.stage}.`);
+      } catch {
+        setError(`${reason} Its current stage could not be confirmed. Check your connection, then reopen the deal.`);
+      }
+    },
+  });
+
+  const noteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/notes", noteIntents.payload(`create:${deal.id}`, { entityType: "deal", entityId: deal.id, content: noteText }));
+      noteIntents.accepted(`create:${deal.id}`);
+      return res.json();
+    },
+    onSuccess: () => { setNoteText(""); setError(""); void queryClient.invalidateQueries({ queryKey: ["/api/deals"] }); toast({ title: "Note added" }); },
+    onError: (err: Error) => setError(getApiErrorMessage(err, "The note was not saved. Check your connection, then try again.")),
+  });
+  const busy = saveMutation.isPending || stageMutation.isPending;
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !busy && mayDiscard(noteText.trim() !== "" || JSON.stringify(draft) !== JSON.stringify(recordDraft(deal)))) onClose(); }}>
+      <DialogContent className={sheet} onEscapeKeyDown={keepDialogForPicker} data-testid="mobile-dialog-deal">
+        <DialogHeader className="shrink-0 border-b px-4 py-3 pr-14 text-left">
+          <DialogTitle className="break-words text-lg leading-6" data-testid="text-deal-name">{title}</DialogTitle>
+          <DialogDescription>{deal.stage}</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          {wonDealGaps(deal).length > 0 && <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" data-testid="notice-won-gaps">{wonGapMessage(deal)}</p>}
+          <section className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="mobile-next-step">Next step</Label>
+              <Input id="mobile-next-step" data-testid="input-deal-next" value={draft.nextAction} onChange={(e) => edit({ nextAction: e.target.value })} placeholder="What happens next?" />
             </div>
-            {selectedContact && (
-              <p className="text-xs text-green-600 dark:text-green-400 mt-1 flex items-center gap-1">
-                <User className="w-3 h-3" />
-                Linked to {`${selectedContact.firstName || ""} ${selectedContact.lastName || ""}`.trim() || selectedContact.companyName}
-              </p>
-            )}
-          </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between"><Label htmlFor="mobile-follow-up">Due</Label>
+                {draft.nextFollowUp && <Button type="button" size="sm" variant="ghost" data-testid="button-clear-followup" onClick={() => edit({ nextFollowUp: "" })}>Clear</Button>}</div>
+              <Input id="mobile-follow-up" type="datetime-local" data-testid="input-deal-followup" value={draft.nextFollowUp} onChange={(e) => edit({ nextFollowUp: e.target.value })} />
+              {next.due && <p className={`text-xs ${next.state === "overdue" ? "text-destructive" : "text-muted-foreground"}`}>Saved as {next.due.toLowerCase()}. Times are Eastern.</p>}
+            </div>
+          </section>
 
-          {/* Deal title */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-              Deal Title <span className="text-red-500">*</span>
-            </label>
-            <input
-              data-testid="input-deal-title"
-              type="text"
-              value={dealTitle}
-              onChange={(e) => setDealTitle(e.target.value)}
-              placeholder="e.g. Acme Bakery — New Account"
-              className="w-full px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 border-0"
-            />
-          </div>
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">Contact</h3>
+            {deal.contactId ? <p className="text-sm">{deal.contactName || "Name not recorded"}
+              {(deal.contactPhone || deal.contactEmail) && <span className="block break-words text-muted-foreground">{[deal.contactPhone && formatPhone(deal.contactPhone), deal.contactEmail].filter(Boolean).join(", ")}</span>}
+            </p> : <p className="text-sm text-muted-foreground">No contact is linked</p>}
+            {may.reasons.length > 0 && <p className="text-sm font-medium text-destructive" data-testid="deal-contact-stops">{may.reasons.join(". ")}</p>}
+            <div className="flex flex-wrap gap-2">
+              {deal.contactPhone && (
+                <Button asChild variant="outline"><a href={may.call.blocked ? undefined : `tel:${deal.contactPhone}`} aria-disabled={may.call.blocked} title={may.call.reason} className={`min-h-11 ${may.call.blocked ? "opacity-60" : ""}`}
+                  onClick={(event) => { if (may.call.blocked) { event.preventDefault(); return; } trackPhoneCallClick({ contactId: deal.contactId ?? undefined, dealId: deal.id, sourcePage: "/mobile/pipeline" }); }}>
+                  <Phone className="h-4 w-4" aria-hidden="true" />Call</a></Button>
+              )}
+              {deal.contactEmail && (
+                <Button asChild variant="outline"><a href={may.email.blocked ? undefined : `mailto:${deal.contactEmail}`} aria-disabled={may.email.blocked} title={may.email.reason} className={`min-h-11 ${may.email.blocked ? "opacity-60" : ""}`}
+                  onClick={(event) => { if (may.email.blocked) event.preventDefault(); }}>
+                  <Mail className="h-4 w-4" aria-hidden="true" />Email</a></Button>
+              )}
+              {deal.contactId && <Button type="button" variant="outline" data-testid="button-open-contact" onClick={() => { onClose(); setLocation(`/mobile/contacts/${deal.contactId}`); }}><ArrowUpRight className="h-4 w-4" aria-hidden="true" />Open contact</Button>}
+            </div>
+          </section>
 
-          {/* Pipeline */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Pipeline</label>
-            <div className="flex gap-2">
-              {(["sales", "onboarding"] as const).filter(p=>!rep||p==="sales").map((p) => (
-                <button
-                  key={p}
-                  data-testid={`button-pipeline-${p}`}
-                  onClick={() => setPipeline(p)}
-                  className={`flex-1 py-2 rounded-xl text-sm font-medium transition-colors border ${
-                    pipeline === p
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700"
-                  }`}
-                >
-                  {p.charAt(0).toUpperCase() + p.slice(1)}
-                </button>
+          <section className="space-y-1.5">
+            <h3 className="text-sm font-semibold">Company</h3>
+            <p className={`text-sm ${draft.company || deal.companyName ? "" : "text-muted-foreground"}`} data-testid="text-detail-company">{draft.company?.name || deal.companyName || "Not recorded"}</p>
+            {!draft.company && <p className="text-xs text-muted-foreground">{deal.companyName ? "From the contact. No company record is linked to this deal yet." : "No company record is linked to this deal yet."}</p>}
+            {draft.company?.id !== (deal.companyId ?? undefined) && <p className="text-xs text-muted-foreground">Not saved yet.</p>}
+            <DealCompanyPicker showName={false} value={draft.company} onChange={(company) => edit({ company })} disabled={busy} />
+          </section>
+
+          <MonthlyVolumeField value={draft.volume} onChange={(volume) => edit({ volume })} disabled={busy} statedVolumeBand={deal.statedVolumeBand} testId="input-deal-volume" />
+
+          {manages
+            ? <SelectField label="Owner" value={draft.owner} onChange={(value) => edit({ owner: value })} options={owners.options} testId="input-deal-owner" />
+            : <div className="space-y-1.5"><h3 className="text-sm font-semibold">Owner</h3><p className="text-sm">{owner.name}</p></div>}
+          {manages && owners.failed && <p className="text-xs text-muted-foreground">The team list did not load, so the owner cannot be changed right now.</p>}
+
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">Move to another stage</h3>
+            <p className="text-xs text-muted-foreground" role="status">{transitions.isError ? "The stages this deal can move to could not be read, so it cannot be moved right now."
+              : transitions.isLoading ? "Checking where this deal can move" : dirty ? "Save your changes first, then move the deal."
+              : stageChoices.length ? `In ${deal.stage} now. Moving saves straight away.` : `This deal cannot move on from ${deal.stage}.`}</p>
+            {transitions.isError && <Button type="button" variant="outline" onClick={() => void transitions.refetch()}>Try again</Button>}
+            <div className="flex flex-wrap gap-2">
+              {stageChoices.map((stage) => (
+                <Button key={stage} type="button" variant="outline" disabled={busy || dirty} data-testid={`button-move-stage-${stage.replace(/\s+/g, "-").toLowerCase()}`} onClick={() => { setError(""); if (stage.startsWith("Closed")) setClosing(stage); else { setClosing(null); stageMutation.mutate(stage); } }}>{stage}</Button>
               ))}
             </div>
+            {closing && !dirty && (
+              <div className="space-y-2 rounded-md border p-3" role="group" aria-label={`Confirm ${closing}`} data-testid="confirm-close-stage">
+                <p className="text-sm">Mark this deal as {closing}?</p>
+                {closing === "Closed Won" && wonGapMessage(deal) && <p className="text-sm text-muted-foreground">{wonGapMessage(deal)}</p>}
+                <div className="grid grid-cols-2 gap-2">
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => setClosing(null)}>Not yet</Button>
+                  <Button type="button" disabled={busy} data-testid="button-confirm-close-stage" onClick={() => stageMutation.mutate(closing, { onSettled: () => setClosing(null) })}>{closing}</Button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-deal-notes">Notes on this deal</Label>
+            <Textarea id="mobile-deal-notes" data-testid="input-deal-notes" rows={3} value={draft.notes} onChange={(e) => edit({ notes: e.target.value })} />
           </div>
-
-          {/* Estimated value */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Monthly Volume ($)</label>
-            <div className="relative">
-              <DollarSign className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                data-testid="input-deal-volume-new"
-                type="number"
-                inputMode="numeric"
-                value={totalVolume}
-                onChange={(e) => setTotalVolume(e.target.value)}
-                placeholder="e.g. 50000"
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 border-0"
-              />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="mobile-deal-note">Add to the activity history</Label>
+            <Textarea id="mobile-deal-note" data-testid="input-deal-note" rows={2} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="What happened?" />
+            <Button type="button" variant="outline" data-testid="button-save-note" disabled={!noteText.trim() || noteMutation.isPending} onClick={() => noteMutation.mutate()}>{noteMutation.isPending ? "Adding" : "Add note"}</Button>
           </div>
-
-          {/* Owner */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Assigned Rep</label>
-            <input
-              data-testid="input-deal-owner-new"
-              type="text"
-              readOnly={rep}
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-              placeholder="Rep name or email"
-              className="w-full px-3 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 border-0"
-            />
+        </div>
+        <div className={footer}>
+          {error && <p className="mb-2 text-sm text-destructive" role="alert" data-testid="text-deal-save-error">{error}</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" disabled={busy} onClick={onClose} data-testid="button-close-deal">{dirty ? "Cancel" : "Close"}</Button>
+            <Button data-testid="button-save-deal-edits" disabled={!dirty || busy} onClick={() => { setError(""); saveMutation.mutate(); }}>{saveMutation.isPending ? "Saving" : "Save changes"}</Button>
           </div>
-
-          {createMutation.isError && (
-            <p className="text-xs text-red-500">{(createMutation.error as Error)?.message || "Failed to create deal."}</p>
-          )}
-
-          <button
-            data-testid="button-submit-new-deal"
-            onClick={() => createMutation.mutate()}
-            disabled={!dealTitle.trim() || createMutation.isPending}
-            className="w-full py-3 rounded-xl bg-blue-600 text-white font-semibold text-sm active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {createMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            {createMutation.isPending ? "Creating…" : "Create Deal"}
-          </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Deal Card & Stage Section ───────────────────────────────────────────────
-
-function DealCard({ deal, onTap }: { deal: any; onTap: () => void }) {
-  const label = bestLabel(deal);
-  const sub = deal.companyName && deal.contactName ? deal.contactName : null;
-  return (
-    <div
-      data-testid={`card-deal-${deal.id}`}
-      onClick={onTap}
-      className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 active:scale-[0.98] transition-transform cursor-pointer"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <div className="font-semibold text-sm text-gray-900 dark:text-white line-clamp-1">{label}</div>
-          {sub && (
-            <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-0.5">
-              <User className="w-3 h-3" />{sub}
-            </div>
-          )}
-          {deal.owner && (
-            <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{deal.owner}</div>
-          )}
-        </div>
-        <ChevronRight className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
-      </div>
-      {deal.totalVolume && (
-        <div className="flex items-center gap-1 mt-2 pt-2 border-t border-gray-100 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
-          <DollarSign className="w-3 h-3" />{deal.totalVolume}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StageSection({ stage, deals, onDealTap }: {
-  stage: string; deals: any[]; onDealTap: (deal: any) => void;
-}) {
-  const [expanded, setExpanded] = useState(deals.length > 0);
-  const colorClass = STAGE_COLORS[stage] || "bg-gray-100 text-gray-600";
-  return (
-    <div className="mb-3 px-4">
-      <button
-        data-testid={`button-stage-${stage.replace(/\s+/g, "-").toLowerCase()}`}
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2 mb-2"
-      >
-        <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${colorClass}`}>{stage}</span>
-        <span className="text-xs text-gray-400 font-medium">{deals.length}</span>
-        <span className="ml-auto">
-          {expanded ? <ChevronDown className="w-4 h-4 text-gray-400" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
-        </span>
-      </button>
-      {expanded && (
-        <div className="space-y-2">
-          {deals.length === 0 ? (
-            <div className="text-center py-4 text-gray-400 text-xs bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
-              No deals in this stage
-            </div>
-          ) : deals.map(deal => (
-            <DealCard key={deal.id} deal={deal} onTap={() => onDealTap(deal)} />
-          ))}
-        </div>
-      )}
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
 export default function MobilePipeline() {
-  const outbound=useOutboundPauseObservation();
   const { user } = useAuth();
   const cached = getCached(user?.id ?? "");
-  const { toast } = useToast();
-  const noteIntents=useRetainedLocalIntent();
-  const [, setLocation] = useLocation();
-  const [selectedDeal, setSelectedDeal] = useState<any>(null);
-  const [noteText, setNoteText] = useState("");
-  const [editOwner, setEditOwner] = useState("");
-  const [editVolume, setEditVolume] = useState("");
-  const [editNotes, setEditNotes] = useState("");
+  const [selectedDeal, setSelectedDeal] = useState<DealRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [myDealsOnly, setMyDealsOnly] = useState(false);
   const [showCreateDeal, setShowCreateDeal] = useState(false);
 
-  type MobileDealPage = { data: any[]; total: number };
+  type MobileDealPage = { data: DealRow[]; total: number };
   const {
     data: dealPages,
     isLoading,
@@ -392,11 +456,11 @@ export default function MobilePipeline() {
     refetch: refetchDeals,
     dataUpdatedAt,
   } = useCrmInfiniteQuery<MobileDealPage, Error, InfiniteData<MobileDealPage>, QueryKey, number>({
-    queryKey: ["/api/deals", { mobilePipeline: true }],
+    queryKey: ["/api/deals", { mobilePipeline: true, pipeline: "sales" }],
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) => {
-      const response = await fetch(`/api/deals?limit=250&offset=${pageParam}`, { credentials: "include", signal });
-      if (!response.ok) throw new Error("Deal board could not be loaded");
+      const response = await fetch(`/api/deals?pipeline=sales&limit=250&offset=${pageParam}`, { credentials: "include", signal });
+      if (!response.ok) throw new Error("Deals could not be loaded.");
       return response.json();
     },
     getNextPageParam: (lastPage, pages) => {
@@ -424,177 +488,49 @@ export default function MobilePipeline() {
   // Never render zero deals from a failed fetch.
   const completeSnapshot = Boolean(data && data.data.length === data.total);
   const isUsingCachedData = dealsError && !completeSnapshot && cached?.data;
-  const deals: any[] | null = completeSnapshot
+  const deals: DealRow[] | null = completeSnapshot
     ? data!.data
     : isUsingCachedData ? cached!.data : data?.data ?? null;
-  const salesDeals = (deals ?? []).filter((d: any) => d.pipeline === "sales" || !d.pipeline);
+  const salesDeals = useMemo(() => (deals ?? []).filter((d) => d.pipeline === "sales" || !d.pipeline), [deals]);
 
-  const myOwnerNames = useMemo(() => {
-    const names: string[] = [];
-    if (user) {
-      const fullName = `${user.firstName || ""} ${user.lastName || ""}`.trim();
-      if (fullName) names.push(fullName.toLowerCase());
-      if (user.email) names.push(user.email.toLowerCase());
-      if (user.firstName) names.push(user.firstName.toLowerCase());
-    }
-    return names;
-  }, [user]);
-
+  const myEmail = user?.email?.toLowerCase();
   const filteredDeals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return salesDeals.filter((d: any) => {
-      if (myDealsOnly) {
-        const owner = (d.owner || "").toLowerCase();
-        if (!owner || !myOwnerNames.some((n) => owner.includes(n) || n.includes(owner))) return false;
-      }
-      if (q) {
-        const haystack = [d.companyName, d.contactName, d.owner, d.contactEmail].filter(Boolean).join(" ").toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
+    return salesDeals.filter((d) => {
+      if (myDealsOnly && (!myEmail || d.owner?.trim().toLowerCase() !== myEmail)) return false;
+      if (!q) return true;
+      const { title, subtitle } = dealNames(d);
+      return [title, subtitle, d.name, d.linkedCompanyName, d.companyName, d.contactName, dealSummary(d).owner.name, d.contactEmail].filter(Boolean).join(" ").toLowerCase().includes(q);
     });
-  }, [salesDeals, searchQuery, myDealsOnly, myOwnerNames]);
+  }, [salesDeals, searchQuery, myDealsOnly, myEmail]);
 
-  const dealsByStage: Record<string, any[]> = {};
-  for (const stage of SALES_STAGES) {
-    dealsByStage[stage] = filteredDeals.filter((d: any) => d.stage === stage);
-  }
-
-  const updateStageMutation = useMutation({
-    mutationFn: async ({ dealId, stage, expectedStage }: { dealId: number; stage: string; expectedStage: string }) => {
-      const res = await apiRequest("PUT", `/api/deals/${dealId}`, { stage, expectedStage });
-      return res.json();
-    },
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      setSelectedDeal((prev: any) => prev ? { ...prev, ...updated } : prev);
-    },
-    onError: async (error: Error, variables) => {
-      let readback = "";
-      try {
-        const response = await apiRequest("GET", `/api/deals/${variables.dealId}`);
-        const authoritativeDeal = await response.json();
-        setSelectedDeal((current: any) => current?.id === authoritativeDeal.id ? authoritativeDeal : current);
-        queryClient.setQueriesData({ queryKey: ["/api/deals"] }, (old: any) => {
-          if (!old) return old;
-          if (Array.isArray(old.pages)) return {
-            ...old,
-            pages: old.pages.map((page: any) => ({ ...page, data: page.data?.map((deal: any) => deal.id === authoritativeDeal.id ? authoritativeDeal : deal) })),
-          };
-          if (Array.isArray(old.data)) return { ...old, data: old.data.map((deal: any) => deal.id === authoritativeDeal.id ? authoritativeDeal : deal) };
-          return old;
-        });
-        readback = ` Server read-back confirms stage “${authoritativeDeal.stage}”.`;
-      } catch {
-        readback = " Server read-back was unavailable; current stage remains unconfirmed.";
-      }
-      void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Stage move not confirmed", description: `${error.message}${readback}`, variant: "destructive" });
-    },
-  });
-  const transitions=useQuery<{dealId:number;stage:string;stages:string[];capability:string}>({
-    queryKey:["/api/deals",selectedDeal?.id,"transition-options"],
-    enabled:!!selectedDeal?.id,
-    queryFn:async({signal})=>{
-      const value=await (await apiRequest("GET",`/api/deals/${selectedDeal.id}/transition-options`,undefined,undefined,signal)).json();
-      if(value.dealId!==selectedDeal.id || value.stage!==selectedDeal.stage || !Array.isArray(value.stages) || value.stages.some((stage:unknown)=>typeof stage!=="string") || value.capability!=="structural_policy_observation_only")
-        throw new Error("Stage transition observation unavailable");
-      return value;
-    },
-  });
-
-  const updateDealMutation = useMutation({
-    mutationFn: async ({ dealId, data }: { dealId: number; data: Record<string, any> }) => {
-      const res = await apiRequest("PUT", `/api/deals/${dealId}`, data);
-      if (!res.ok) throw new Error("Update failed");
-      return res.json();
-    },
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      setSelectedDeal((prev: any) => prev ? { ...prev, ...updated } : prev);
-    },
-  });
-
-  const addNoteMutation = useMutation({
-    mutationFn: async ({ dealId, content }: { dealId: number; content: string }) => {
-      const res = await apiRequest("POST", "/api/notes",noteIntents.payload(`create:${dealId}`,{entityType:"deal",entityId:dealId,content}));
-      noteIntents.accepted(`create:${dealId}`);
-      return res.json();
-    },
-    onSuccess: () => {
-      setNoteText("");
-      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-    },
-  });
-
-  function openDeal(deal: any) {
-    setSelectedDeal(deal);
-    setEditOwner(deal.owner || "");
-    setEditVolume(deal.totalVolume || "");
-    setEditNotes(deal.notes || "");
-  }
-
-  function saveDealEdits() {
-    if (!selectedDeal) return;
-    const updates: Record<string, any> = {};
-    if (editOwner !== (selectedDeal.owner || "")) updates.owner = editOwner;
-    if (editVolume !== (selectedDeal.totalVolume || "")) updates.totalVolume = editVolume;
-    if (editNotes !== (selectedDeal.notes || "")) updates.notes = editNotes;
-    if (Object.keys(updates).length > 0) {
-      updateDealMutation.mutate({ dealId: selectedDeal.id, data: updates });
-    }
-  }
+  // Every deal is shown somewhere: a stage outside the usual list still gets its own section.
+  const stages = [...SALES_STAGES, ...new Set(filteredDeals.map((d) => d.stage).filter((stage) => !(SALES_STAGES as readonly string[]).includes(stage)))];
+  const sections = stages.map((stage) => ({ stage, deals: filteredDeals.filter((d) => d.stage === stage) })).filter((section) => section.deals.length);
+  const narrowed = myDealsOnly || !!searchQuery.trim();
 
   // Only admin/manager/agent can create deals
-  const canCreateDeal = user && ["admin", "manager", "agent"].includes((user as any).role);
-
-  const defaultOwner = user
-    ? `${user.firstName || ""} ${user.lastName || ""}`.trim() || (user as any).email || ""
-    : "";
+  const canCreateDeal = user && ["admin", "manager", "agent"].includes(user.role ?? "");
 
   return (
     <div>
-      {/* Header */}
-      <div className="bg-white dark:bg-gray-900 px-4 pb-3 border-b border-gray-100 dark:border-gray-800"
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
-        <div className="flex items-center justify-between pr-14">
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Pipeline</h1>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-500" data-testid="text-deal-count">
-              {filteredDeals.length}{filteredDeals.length !== salesDeals.length && <span className="text-gray-400"> / {salesDeals.length}</span>} deals
-            </span>
-            {canCreateDeal && (
-              <button
-                data-testid="button-new-deal"
-                onClick={() => setShowCreateDeal(true)}
-                className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center active:scale-90 transition-transform"
-                aria-label="New Deal"
-              >
-                <Plus className="w-4 h-4 text-white" />
-              </button>
+      <div className="border-b bg-background px-4 pb-3" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
+        <div className="flex min-h-11 items-center gap-2 pr-14">
+          <h1 className="text-xl font-bold">Pipeline</h1>
+          <span className="flex-1 text-sm text-muted-foreground" data-testid="text-deal-count">
+            {deals === null ? "" : narrowed ? `${filteredDeals.length} of ${plural(salesDeals.length, "deal")}` : dealVolumeTotals(salesDeals).label}
+          </span>
+        </div>
+        <div className="mt-2 flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input data-testid="input-search-deals" aria-label="Search deals" className="pl-9 pr-11" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search deals" />
+            {searchQuery && (
+              <button type="button" data-testid="button-clear-search" aria-label="Clear search" onClick={() => setSearchQuery("")} className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-muted-foreground"><X className="h-4 w-4" aria-hidden="true" /></button>
             )}
           </div>
-        </div>
-        <div className="mt-3 relative">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input data-testid="input-search-deals" type="text" value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by company, contact, or owner"
-            className="w-full pl-9 pr-9 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-          {searchQuery && (
-            <button data-testid="button-clear-search" onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600">
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <button data-testid="button-toggle-my-deals" onClick={() => setMyDealsOnly((v) => !v)} disabled={!user}
-            className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-              myDealsOnly ? "border-blue-500 bg-blue-500 text-white" : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800"
-            } ${!user ? "opacity-50" : ""}`}>
-            My Deals
-          </button>
+          <Button type="button" variant={myDealsOnly ? "default" : "outline"} aria-pressed={myDealsOnly} data-testid="button-toggle-my-deals" disabled={!user} onClick={() => setMyDealsOnly((v) => !v)}>My deals</Button>
+          {canCreateDeal && <Button type="button" size="icon" aria-label="New deal" data-testid="button-new-deal" onClick={() => setShowCreateDeal(true)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>}
         </div>
       </div>
 
@@ -603,14 +539,14 @@ export default function MobilePipeline() {
         <div className="mx-4 mt-2 flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-3 py-2">
           <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span className="text-xs text-amber-700 dark:text-amber-300 flex-1">
-            Showing cached data
+            Showing the last saved copy
             {dataUpdatedAt ? ` — last updated ${new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
           <button
             data-testid="button-retry-deals"
             onClick={() => refetchDeals()}
             disabled={dealsFetching}
-            className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1 active:opacity-70 disabled:opacity-50"
+            className="min-h-11 text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1 active:opacity-70 disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${dealsFetching ? "animate-spin" : ""}`} />
             Retry
@@ -619,8 +555,8 @@ export default function MobilePipeline() {
       )}
       {dealsError && !isUsingCachedData && deals !== null && (
         <div className="mx-4 mt-2 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
-          <span className="flex-1">Partial board read: {data?.data.length ?? 0} of {data?.total ?? "unknown"} deals loaded. The list is not complete.</span>
-          <button type="button" className="font-semibold underline" disabled={dealsFetching}
+          <span className="flex-1">Only {data?.data.length ?? 0} of {data?.total ?? "all"} deals loaded, so this list is not complete.</span>
+          <button type="button" className="min-h-11 font-semibold underline" disabled={dealsFetching}
             onClick={() => isFetchNextPageError ? void fetchNextPage() : void refetchDeals()}>
             {dealsFetching ? "Loading…" : "Retry"}
           </button>
@@ -634,182 +570,32 @@ export default function MobilePipeline() {
         ) : dealsError && deals === null ? (
           <div className="flex flex-col items-center justify-center py-16 px-8 text-center gap-4">
             <WifiOff className="w-10 h-10 text-gray-300 dark:text-gray-600" />
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Unable to load current data</p>
+            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Deals could not be loaded</p>
             <p className="text-xs text-gray-400 dark:text-gray-500">Check your connection and try again.</p>
             <button
               data-testid="button-retry-pipeline"
               onClick={() => refetchDeals()}
               disabled={dealsFetching}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
+              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${dealsFetching ? "animate-spin" : ""}`} />
               Try again
             </button>
           </div>
         ) : (
-          SALES_STAGES.map((stage) => (
-            <StageSection key={stage} stage={stage} deals={dealsByStage[stage] || []} onDealTap={openDeal} />
-          ))
+          sections.length ? sections.map(({ stage, deals: stageDeals }) => (
+            <StageSection key={stage} stage={stage} deals={stageDeals} onDealTap={setSelectedDeal} />
+          )) : (
+            <div className="px-8 py-12 text-center text-sm text-muted-foreground" role="status">
+              {!narrowed ? "You have no sales deals yet. Add one with the plus button."
+                : searchQuery.trim() ? `No deals match "${searchQuery.trim()}"${myDealsOnly ? " among your deals" : ""}.` : "None of these deals are assigned to you."}
+            </div>
+          )
         )}
       </div>
 
-      {/* Deal Detail Sheet */}
-      {selectedDeal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-end" onClick={() => setSelectedDeal(null)}>
-          <div className="bg-white dark:bg-gray-900 rounded-t-3xl w-full max-h-[92vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}>
-            <div className="p-6 pb-4">
-              <div className="w-10 h-1 bg-gray-300 dark:bg-gray-600 rounded-full mx-auto mb-5" />
-
-              {/* Deal header */}
-              <div className="flex items-start justify-between mb-4 gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-lg font-bold text-gray-900 dark:text-white truncate" data-testid="text-deal-name">
-                    {bestLabel(selectedDeal)}
-                  </h2>
-                  {selectedDeal.contactName && selectedDeal.companyName && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-0.5">
-                      <User className="w-3.5 h-3.5" />{selectedDeal.contactName}
-                    </p>
-                  )}
-                </div>
-                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${STAGE_COLORS[selectedDeal.stage] || "bg-gray-100 text-gray-600"}`}>
-                  {selectedDeal.stage}
-                </span>
-              </div>
-
-              {/* Quick contact actions */}
-              {(selectedDeal.contactPhone || selectedDeal.contactEmail || selectedDeal.contactId) && (
-                <div className="flex gap-2 mb-4">
-                  {selectedDeal.contactPhone && (
-                    <a href={outbound.blocked ? undefined : `tel:${selectedDeal.contactPhone}`}
-                      aria-disabled={outbound.blocked} title={outbound.reason}
-                      onClick={event => {if(outbound.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: selectedDeal.contactId ?? undefined, dealId: selectedDeal.id, sourcePage: "/mobile/pipeline" });}}
-                      className="flex-1 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 rounded-xl py-2 flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-transform">
-                      <Phone className="w-3.5 h-3.5" />Call
-                    </a>
-                  )}
-                  {selectedDeal.contactEmail && (
-                    <a href={outbound.blocked ? undefined : `mailto:${selectedDeal.contactEmail}`}
-                      aria-disabled={outbound.blocked} title={outbound.reason}
-                      onClick={event=>{if(outbound.blocked)event.preventDefault();}}
-                      className="flex-1 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 rounded-xl py-2 flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-transform">
-                      <Mail className="w-3.5 h-3.5" />Email
-                    </a>
-                  )}
-                  {selectedDeal.contactId && (
-                    <button
-                      data-testid="button-open-contact"
-                      onClick={() => { setSelectedDeal(null); setLocation(`/mobile/contacts/${selectedDeal.contactId}`); }}
-                      className="flex-1 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-xl py-2 flex items-center justify-center gap-1.5 text-xs font-semibold active:scale-95 transition-transform">
-                      <ExternalLink className="w-3.5 h-3.5" />Profile
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Editable fields */}
-              <div className="space-y-3 mb-4">
-                <div>
-                  <label className="text-xs text-gray-400 uppercase tracking-wide block mb-1">Owner / Rep</label>
-                  <input
-                    data-testid="input-deal-owner"
-                    value={editOwner}
-                    onChange={(e) => setEditOwner(e.target.value)}
-                    placeholder="Assign a rep..."
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-400 uppercase tracking-wide block mb-1">Monthly Volume ($)</label>
-                  <input
-                    data-testid="input-deal-volume"
-                    value={editVolume}
-                    onChange={(e) => setEditVolume(e.target.value)}
-                    placeholder="e.g. 50000"
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-400 uppercase tracking-wide block mb-1">Deal Notes</label>
-                  <textarea
-                    data-testid="input-deal-notes"
-                    value={editNotes}
-                    onChange={(e) => setEditNotes(e.target.value)}
-                    placeholder="Deal notes..."
-                    rows={2}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <button
-                  data-testid="button-save-deal-edits"
-                  disabled={updateDealMutation.isPending}
-                  onClick={saveDealEdits}
-                  className="w-full bg-blue-600 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm"
-                >
-                  {updateDealMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  Save Changes
-                </button>
-              </div>
-
-              {/* Move to Stage */}
-              <div className="mb-4">
-                <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Move to Stage</h3>
-                <p className="text-xs text-gray-500 mb-2" role="status">{transitions.isError
-                  ? "Transition policy unavailable; no move is admitted."
-                  : transitions.isLoading ? "Reading the existing command owner's transition policy…"
-                  : "Legal transitions are observed only. The existing owner still rechecks readiness, pause and the displayed stage."}</p>
-                <div className="flex flex-wrap gap-2">
-                  {SALES_STAGES.map((stage) => (
-                    <button key={stage}
-                      data-testid={`button-move-stage-${stage.replace(/\s+/g, "-").toLowerCase()}`}
-                      disabled={stage === selectedDeal.stage || updateStageMutation.isPending || transitions.isLoading ||
-                        transitions.isError || transitions.data?.stage!==selectedDeal.stage || !transitions.data?.stages.includes(stage)}
-                      onClick={() => updateStageMutation.mutate({ dealId: selectedDeal.id, stage, expectedStage: selectedDeal.stage })}
-                      className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-                        stage === selectedDeal.stage
-                          ? "border-blue-500 bg-blue-500 text-white"
-                          : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 active:bg-gray-50"
-                      }`}
-                    >
-                      {stage}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Quick Note */}
-              <div className="mb-4">
-                <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Add Note</h3>
-                <textarea data-testid="input-deal-note" value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Add a note to this deal..."
-                  rows={3}
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                <button data-testid="button-save-note"
-                  disabled={!noteText.trim() || addNoteMutation.isPending}
-                  onClick={() => addNoteMutation.mutate({ dealId: selectedDeal.id, content: noteText })}
-                  className="mt-2 w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 disabled:opacity-50 font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm">
-                  {addNoteMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-                  Save Note
-                </button>
-              </div>
-
-              <button onClick={() => setSelectedDeal(null)}
-                className="w-full border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 font-semibold py-2.5 rounded-xl text-sm mb-2">
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Create Deal Sheet */}
-      <CreateDealSheet
-        open={showCreateDeal}
-        onClose={() => setShowCreateDeal(false)}
-        defaultOwner={defaultOwner}
-      />
+      {selectedDeal && <DealSheet key={selectedDeal.id} deal={selectedDeal} onClose={() => setSelectedDeal(null)} onSaved={setSelectedDeal} />}
+      <CreateDealSheet open={showCreateDeal} onClose={() => setShowCreateDeal(false)} />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import {proposalReady} from '../../shared/statement-review-progress';
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { documents, inboundRequests, inboundRequestWorkLinks, statementReviews } from "@shared/schema";
+import { submittedIntakeAnswers } from "@shared/intake-safe-summary";
+import { submittedRequestIdentity } from "@shared/submitted-request";
 import type { TaskEvidence, TaskEvidenceFile } from "@shared/task-evidence";
 import { db } from "../db";
 import { inboundShortRef } from "./inbound-request-authority";
@@ -28,8 +30,8 @@ export async function readTaskEvidence(input: {taskId:number;taskContactId:numbe
  if(row?.source==='staff_test')typedSource={kind:'staff_test',label:'Staff test submission'};
  else if(row?.ghl_task_id||['ghl','ghl_sync'].includes(row?.source as string))typedSource={kind:'native',label:'GoHighLevel task'};
  else if(row?.producer==='human'||['manual','dashboard'].includes(row?.source as string))typedSource={kind:'manual',label:'Created manually by staff'};
- else if(row?.source==='inbound_request'||result.request)typedSource={kind:'request',label:'Recorded website request'};
- else if(row?.source==='intake_center')typedSource={kind:'intake',label:'Recorded intake follow-up'};
+ else if(row?.source==='inbound_request'||result.request)typedSource={kind:'request',label:'Website request'};
+ else if(row?.source==='intake_center')typedSource={kind:'intake',label:'Follow-up from a request'};
  else if(row?.source)typedSource={kind:'automation',label:'Automated follow-up'};
  return {...result,typedSource};
 }
@@ -67,6 +69,8 @@ async function readTaskRequestEvidence(input: { taskId: number; taskContactId: n
       lifecycleState: request.lifecycleState,
       createdAt: request.createdAt.toISOString(),
       contactId: request.contactId,
+      person: submittedRequestIdentity({ attributionRefs: request.attributionRefs, submittedEmail: request.submittedEmail }),
+      answers: submittedIntakeAnswers(request.attributionRefs),
       ...(source ? {sourceKind:String(source.source_kind),sourceId:String(source.source_id)} : {}),
     },
   };

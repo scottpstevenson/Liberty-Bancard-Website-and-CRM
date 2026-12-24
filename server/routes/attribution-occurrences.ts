@@ -34,7 +34,7 @@ export function registerAttributionOccurrences(app:Express){
    const events=(await tx.execute(sql`WITH known AS (
     SELECT DISTINCT ON(source_kind,source_id,stage) * FROM crm_attribution_occurrences WHERE recorded_at<=${q.asOf}::timestamptz ORDER BY source_kind,source_id,stage,revision DESC
    ), links AS (SELECT DISTINCT ON(inquiry_id) inquiry_id,deal_id FROM known WHERE inquiry_id IS NOT NULL AND deal_id IS NOT NULL AND valid ORDER BY inquiry_id,recorded_at DESC,id DESC)
-   SELECT k.id,k.source_kind AS "sourceKind",k.source_id AS "sourceId",k.stage,k.revision,k.inquiry_id AS "inquiryId",coalesce(k.deal_id,l.deal_id) AS "dealId",k.occurred_at AS "occurredAt",k.recorded_at AS "recordedAt",k.time_basis AS "timeBasis",k.details,d.updated_at AS "opportunityUpdatedAt",
+   SELECT k.id,k.source_kind AS "sourceKind",k.source_id AS "sourceId",k.stage,k.revision,k.inquiry_id AS "inquiryId",coalesce(k.deal_id,l.deal_id) AS "dealId",k.occurred_at AS "occurredAt",k.recorded_at AS "recordedAt",k.time_basis AS "timeBasis",k.details,nullif(d.name,'') AS "dealName",d.updated_at AS "opportunityUpdatedAt",
     (SELECT jsonb_agg(jsonb_build_object('id',t.id,'source',t.source,'campaign',t.campaign,'touchedAt',t.touched_at) ORDER BY t.touched_at,t.id)
      FROM crm_attribution_touches t WHERE t.deal_id=coalesce(k.deal_id,l.deal_id) AND t.created_at<=${q.asOf}::timestamptz AND t.touched_at<=k.occurred_at) AS touches
    FROM known k LEFT JOIN links l ON l.inquiry_id=k.inquiry_id LEFT JOIN deals d ON d.id=coalesce(k.deal_id,l.deal_id)
@@ -45,7 +45,7 @@ export function registerAttributionOccurrences(app:Express){
     const rows=events.filter(e=>e.stage===stage),ids=[...new Set(rows.filter(e=>e.dealId).map(e=>Number(e.dealId)))];
     return {stage,events:rows.length,opportunities:ids.length,opportunityIds:ids,unmatched:rows.filter(e=>!e.dealId).length,withTouches:new Set(rows.filter(e=>e.dealId&&e.touches?.length).map(e=>e.dealId)).size};
    });
-   return {from:q.from,until:q.until,asOf:q.asOf,timezone:'UTC',source:'crm_attribution_occurrences',eventDate:'occurred_at',scope:'active production opportunities; staff only',coverageStartedAt:coverage.started_at,coverage:'Capture begins at installation; no pre-capture reconstruction. Missing occurrence timestamps are unavailable. Each stage counts distinct opportunities independently; these are occurrence counts, not cohort conversion rates.',stages,events:events.map(e=>({...e,firstTouch:e.touches?.[0]??null,influencedTouches:e.touches?.slice(1)??[],touches:undefined})),providerEffects:false};
+   return {from:q.from,until:q.until,asOf:q.asOf,timezone:'America/New_York',source:'crm_attribution_occurrences',eventDate:'occurred_at',scope:'active production opportunities; staff only',coverageStartedAt:coverage.started_at,coverage:'Capture begins at installation; no pre-capture reconstruction. Missing occurrence timestamps are unavailable. Each stage counts distinct opportunities independently; these are occurrence counts, not cohort conversion rates.',stages,events:events.map(e=>({...e,firstTouch:e.touches?.[0]??null,influencedTouches:e.touches?.slice(1)??[],touches:undefined})),providerEffects:false};
   },{isolationLevel:'repeatable read'});res.set('Cache-Control','private, no-store').json(result);
  }catch(e){operationsFailure(res,e)}});
 }

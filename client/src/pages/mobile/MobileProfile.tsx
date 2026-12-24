@@ -110,7 +110,7 @@ export default function MobileProfile() {
   return (
     <div>
       <div className="bg-blue-600 px-4 pb-8" style={{ paddingTop: "calc(env(safe-area-inset-top) + 24px)" }}>
-        <h1 className="text-white text-xl font-bold mb-4">Profile</h1>
+        <h1 className="!text-white text-xl font-bold mb-4">Profile</h1>
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center">
             <span className="text-white text-xl font-bold" data-testid="text-user-initials">{initials}</span>

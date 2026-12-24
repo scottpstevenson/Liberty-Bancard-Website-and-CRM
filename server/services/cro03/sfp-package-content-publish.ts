@@ -23,7 +23,7 @@ import { auditChange } from "../audit-change";
 import { FIRST_PARTY_BOOK_URL, resolveSalesBooking } from "../message-cta-contract";
 import { lintLinks, lintRules } from "../message-copy-lint";
 import { claimProblems, PREMIUM_SFP_DRAFTS } from "./sfp-premium-drafts";
-import { SFP_PACKAGE_KEYS_V2, computeLivePackageContentHash, lockLivePackageContentRows, type SfpPackageKeyV2 } from "./sfp-campaign-packages";
+import { SFP_PACKAGE_KEYS, SFP_PACKAGE_KEYS_V2, computeLivePackageContentHash, lockLivePackageContentRows, type SfpPackageKeyV2 } from "./sfp-campaign-packages";
 import { SFP_LAUNCH_CONTENT_VERSION, SFP_SECURE_UPLOAD_URL, checkPackageContentReadiness } from "./sfp-launch-content";
 import { SFP_LAUNCH_PRESENTATION_VERSION, SFP_PREVIOUS_LAUNCH_PRESENTATION } from "./sfp-launch-presentation";
 
@@ -158,7 +158,9 @@ async function inspectPackagePin(
 
 /** Read-only: the current version a draft would be published against, plus every reason publication would be refused now. */
 export async function getPackageEditState(packageKey: string): Promise<PackageEditState | null> {
-  if (!isKey(packageKey)) return null;
+  // First-generation packages can be read and copied into a future revision; in-place publishing stays limited to v2.
+  const firstGeneration = (SFP_PACKAGE_KEYS as string[]).includes(packageKey);
+  if (!isKey(packageKey) && !firstGeneration) return null;
   const pkg = rows(await db.execute(sql`
     SELECT id::text AS id, vertical, campaign_id, sequence_id, content_hash, notes FROM sfp_campaign_package_versions
      WHERE package_key=${packageKey} AND lifecycle_state='current' LIMIT 1`))[0];
@@ -170,6 +172,7 @@ export async function getPackageEditState(packageKey: string): Promise<PackageEd
   const steps = rows(await db.execute(sql`SELECT step_order, subject, body, delay_days FROM sequence_steps WHERE sequence_id=${sequenceId} ORDER BY step_order`));
   const days = cumulativeDays(steps.map((s) => Number(s.delay_days ?? 0)));
   const refusals: string[] = [];
+  if (firstGeneration) refusals.push("this is a first-generation package, so save changes as a future revision");
   if (camp?.status !== "draft") refusals.push(`campaign is ${camp?.status ?? "missing"}, not draft`);
   if (seq?.status !== "paused") refusals.push(`sequence is ${seq?.status ?? "missing"}, not paused`);
   if (journeys.startedJourneys > 0) refusals.push(`${journeys.startedJourneys} journey(s) have started or have dispatch history`);

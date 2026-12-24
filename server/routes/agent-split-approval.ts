@@ -1,3 +1,4 @@
+import {zonedRow} from "../services/zoned-row";
 import {sanitizeAuditPayload} from "../services/audit-sanitizer";
 import type {Express} from 'express';
 import {randomUUID} from 'node:crypto';
@@ -10,7 +11,7 @@ class SplitError extends Error {constructor(message:string,readonly status:numbe
 export function registerAgentSplitApprovalRoutes(app:Express){
  app.get('/api/agents/:id/split-approvals',requireRole('admin','manager'),async(req,res)=>{
   const id=z.coerce.number().int().positive().safeParse(req.params.id);if(!id.success)return res.status(400).json({message:'Invalid agent'});
-  try{const rows=await db.execute(sql`SELECT id,old_percent AS "oldPercent",proposed_percent AS "proposedPercent",requested_by AS "requestedBy",requested_at AS "requestedAt",expires_at AS "expiresAt",approved_by AS "approvedBy",consumed_at AS "consumedAt",expected_updated_at AS "expectedUpdatedAt" FROM agent_split_approvals WHERE agent_id=${id.data} ORDER BY requested_at DESC,id DESC LIMIT 20`);res.set('Cache-Control','no-store').json({items:rows.rows});}catch(e){serverError(res,e)}
+  try{const rows=await db.execute(sql`SELECT id,old_percent AS "oldPercent",proposed_percent AS "proposedPercent",requested_by AS "requestedBy",requested_at AS "requestedAt",expires_at AS "expiresAt",approved_by AS "approvedBy",consumed_at AS "consumedAt",expected_updated_at AS "expectedUpdatedAt" FROM agent_split_approvals WHERE agent_id=${id.data} ORDER BY requested_at DESC,id DESC LIMIT 20`);res.set('Cache-Control','no-store').json({items:rows.rows.map(row=>zonedRow(row as Record<string,unknown>))});}catch(e){serverError(res,e)}
  });
  app.post('/api/agents/:id/split-approvals',requireRole('admin'),async(req,res)=>{
   const id=z.coerce.number().int().positive().safeParse(req.params.id),body=z.object({proposedPercent:z.number().int().min(0).max(100),expectedUpdatedAt:z.string().datetime().nullable()}).strict().safeParse(req.body);

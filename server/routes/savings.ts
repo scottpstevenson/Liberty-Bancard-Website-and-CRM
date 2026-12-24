@@ -1,3 +1,4 @@
+import { contactReach } from "@shared/contact-reach";
 import type { Express } from "express";
 import { isAuthenticated, requireRole } from "../replit_integrations/auth";
 import { parseId } from "./helpers";
@@ -176,6 +177,8 @@ export function registerSavingsRoutes(app: Express) {
         if (!contact?.email) {
           return res.status(400).json({ message: "No email address on file for this contact. Add an email and try again." });
         }
+        const stop = contactReach(contact).email;
+        if (stop) return res.status(409).json({ code: "CONTACT_EMAIL_STOPPED", message: `This contact cannot be emailed. ${stop.reason}.` });
 
         const { shareUrl, shareData } = await generateShareTokenForDeal(dealId, req);
         const proposal = deal.savingsProposal as any;

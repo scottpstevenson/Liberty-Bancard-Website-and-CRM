@@ -1,5 +1,6 @@
 import {intakeIdentityMatches} from '../services/intake-identity-matches';
 import {bindWorkActor} from '../services/work-item-command';
+import {registerNewRequestRoutes} from './new-requests';
 import { intakeProxyPath, requestEvidence } from "../services/intake-evidence";
 import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
@@ -13,6 +14,7 @@ import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,l
 const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
+ registerNewRequestRoutes(app);
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
  app.get('/api/intake-center/department',requireRole('admin','manager'),async(req,res)=>{
   const parsed=z.object({team:z.enum(departmentKeys as [keyof typeof departments,...(keyof typeof departments)[]]),

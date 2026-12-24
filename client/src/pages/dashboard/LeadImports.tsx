@@ -1,3 +1,6 @@
+import { PageReads } from "@/components/crm/ReadAge";
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useUrlParam } from "@/hooks/use-url-param";
@@ -38,7 +41,7 @@ function normalizeOptOut(data: Record<string, unknown>): { optOutPreserved: numb
 
 function formatDate(date: string | Date | null | undefined) {
   if (!date) return "--";
-  return new Date(date).toLocaleString();
+  return formatBusinessDateTime(date);
 }
 
 function getStatusBadge(status: string | null) {
@@ -348,9 +351,10 @@ function MasterLeadImportSection() {
   });
 
   // All batches list
-  const { data: batches = [], refetch: refetchBatches } = useCrmQuery<MasterLeadBatch[]>({
+  const batchesRead = useCrmQuery<MasterLeadBatch[]>({
     queryKey: ["/api/master-leads/batches"],
   });
+  const { data: batches = [], refetch: refetchBatches } = batchesRead;
 
   useEffect(() => {
     if (activeBatch && activeBatch.status !== "processing") {
@@ -380,7 +384,7 @@ function MasterLeadImportSection() {
       const data = await r.json();
       setApiTestResult(data);
     } catch (err: any) {
-      setApiTestResult({ success: false, apiError: err.message });
+      setApiTestResult({ success: false, apiError: humanErrorMessage(err) });
     } finally {
       setTestingApi(false);
     }
@@ -411,7 +415,7 @@ function MasterLeadImportSection() {
       toast({ title: "Import started", description: "Processing 23,464 rows in the background…" });
     },
     onError: (err: Error) => {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      toast({ title: "Import failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -438,7 +442,7 @@ function MasterLeadImportSection() {
       toast({ title: "CSV import started", description: `${data.totalRows.toLocaleString()} rows processing…` });
     },
     onError: (err: Error) => {
-      toast({ title: "CSV import failed", description: err.message, variant: "destructive" });
+      toast({ title: "CSV import failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -460,7 +464,7 @@ function MasterLeadImportSection() {
           <Badge className="bg-blue-600 text-white ml-2">23,464 rows</Badge>
         </CardTitle>
         <p className="text-sm text-blue-700 dark:text-blue-400 mt-1">
-          Staged import only — no enrollment or outbound. Rows land in <code className="bg-blue-100 dark:bg-blue-900 px-1 rounded">master_leads</code> with deduplication and suppression checks.
+          Imported rows are held for review. Nobody is enrolled or contacted. Duplicates and do-not-contact records are checked first.
         </p>
       </CardHeader>
       <CardContent className="pt-5 space-y-5">
@@ -649,6 +653,7 @@ function MasterLeadImportSection() {
         )}
 
         {/* Batch history */}
+        {batchesRead.isError && <PageReads reads={[["The import batch history", batchesRead]]} testId="lead-batches" />}
         {batches.length > 0 && (
           <div className="border-t pt-4 space-y-3" data-testid="card-master-lead-batches">
             <h3 className="font-semibold flex items-center gap-2">
@@ -686,7 +691,7 @@ function MasterLeadImportSection() {
                         <Badge className={statusColor(b.status ?? "processing")}>{b.status}</Badge>
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {b.importedAt ? new Date(b.importedAt).toLocaleString() : "--"}
+                        {b.importedAt ? formatBusinessDateTime(b.importedAt) : "--"}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -719,16 +724,13 @@ export default function LeadImports() {
   const [showArchivedLists, setShowArchivedLists] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const {
-    data: importsRaw,
-    isLoading: importsLoading,
-    isError: importsError,
-    error: importsErrorObj,
-    refetch: refetchImports,
-  } = useCrmQuery<CsvImport[]>({
+  const importsRead = useCrmQuery<CsvImport[]>({
     queryKey: ["/api/csv-imports"],
     refetchInterval: (query) => query.state.data?.some(imp => imp.status === "processing") ? 15_000 : false,
   });
+  const { data: importsRaw, isLoading: importsLoading, error: importsErrorObj, refetch: refetchImports } = importsRead;
+  // A failed refresh keeps the last history on screen, with its age.
+  const importsError = importsRead.isError && !importsRaw;
   const imports = Array.isArray(importsRaw) ? importsRaw : [];
 
   const { data: importStats, isError: statsError, refetch: refetchStats, isFetching: statsFetching } = useCrmQuery<{
@@ -749,7 +751,7 @@ export default function LeadImports() {
     queryKey: ["/api/csv-imports/stats"],
   });
 
-  const { data: prospectListsRaw, isLoading: prospectListsLoading } = useCrmQuery<ProspectList[]>({
+  const prospectListsRead = useCrmQuery<ProspectList[]>({
     queryKey: ["/api/prospect-lists", showArchivedLists ? "archived" : "active"],
     queryFn: async ({ signal }) => {
       const url = showArchivedLists ? "/api/prospect-lists?includeArchived=true" : "/api/prospect-lists";
@@ -758,6 +760,7 @@ export default function LeadImports() {
       return res.json();
     },
   });
+  const { data: prospectListsRaw, isLoading: prospectListsLoading } = prospectListsRead;
   const prospectLists = Array.isArray(prospectListsRaw) ? prospectListsRaw : [];
 
   const advanceReadinessMutation = useMutation({
@@ -783,7 +786,7 @@ export default function LeadImports() {
       toast({ title: "Stage advanced", description: `List moved to: ${stage?.label || state}` });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to advance stage", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to advance stage", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -809,7 +812,7 @@ export default function LeadImports() {
       toast({ title: "List archived", description: "The prospect list has been archived." });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to archive", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to archive", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -834,7 +837,7 @@ export default function LeadImports() {
       toast({ title: "Import marked as interrupted", description: "The stuck import has been marked interrupted." });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -919,7 +922,7 @@ export default function LeadImports() {
       toast({ title, description });
     },
     onError: (err: Error) => {
-      toast({ title: "Import Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Import Failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -978,7 +981,7 @@ export default function LeadImports() {
       <div>
         <h2 className="text-2xl font-bold">Lead Imports</h2>
         <p className="text-muted-foreground mt-1" data-testid="text-page-description">
-          Import CSV or XLSX files from Outscraper, Apollo, or other sources. Original rows are retained for recovery. Provider evidence is not email validation, enrollment, or outreach.
+          Import CSV or XLSX files from Outscraper, Apollo, or other sources. The original rows are kept. Importing does not check emails, enroll anyone or send anything.
         </p>
       </div>
 
@@ -1324,6 +1327,8 @@ export default function LeadImports() {
             <div className="p-6 space-y-4">
               {Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
             </div>
+          ) : prospectListsRead.isError && !prospectListsRaw ? (
+            <PageReads reads={[["The prospect lists", prospectListsRead]]} className="p-4" testId="prospect-lists" />
           ) : prospectLists.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground text-sm" data-testid="text-no-prospect-lists">
               {showArchivedLists ? "No prospect lists found." : "No active prospect lists. Upload a CSV above to start the pipeline."}
@@ -1418,6 +1423,7 @@ export default function LeadImports() {
             <FileText className="h-5 w-5" />
             Import History
           </CardTitle>
+          {importsRaw && <PageReads reads={[["The import history", importsRead]]} testId="lead-imports" />}
         </CardHeader>
         <CardContent className="p-0">
           <Table>

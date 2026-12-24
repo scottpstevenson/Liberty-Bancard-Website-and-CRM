@@ -30,7 +30,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   C4_PERFORMANCE_BASELINE_COMMIT,
@@ -40,6 +40,30 @@ import {
 
 const git = (args: string[], cwd = process.cwd()) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+
+/**
+ * Packages the reference commit loads at startup that the candidate's locked node_modules no longer has.
+ * The reference build shares that node_modules, so without a stand-in its server exits before it is healthy.
+ * Each stand-in loads but throws on any use: a removed (vulnerable) package is never reinstalled, and a
+ * scenario that really needs it fails instead of passing on fake behaviour. It sits beside the bundle, is
+ * resolved only by it, and leaves every hashed output unchanged.
+ */
+const REMOVED_REFERENCE_DEPENDENCIES = ["cheerio"];
+
+async function writeRemovedDependencyStubs(root: string): Promise<void> {
+  const [reference, candidate] = await Promise.all([root, process.cwd()].map(async directory =>
+    Object.keys(JSON.parse(await readFile(path.join(directory, "package.json"), "utf8")).dependencies ?? {})));
+  const removed = reference.filter(name => !candidate.includes(name)).sort();
+  assert.deepEqual(removed, [...REMOVED_REFERENCE_DEPENDENCIES].sort(),
+    "The candidate dropped another package the reference server loads; review it in REMOVED_REFERENCE_DEPENDENCIES");
+  for (const name of removed) {
+    const directory = path.join(root, "dist/node_modules", name);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, "index.js"),
+      `const refuse = () => { throw new Error(${JSON.stringify(`${name} was removed from the project and is not available to the reference build`)}); };\n` +
+      "module.exports = new Proxy(refuse, { get: (_target, key) => key === \"__esModule\" || typeof key === \"symbol\" ? undefined : refuse });\n");
+  }
+}
 
 async function main() {
   const root = c4PerformanceBaselineRoot();
@@ -95,6 +119,8 @@ async function main() {
     "--import", "tsx", "script/build.ts",
   ];
   execFileSync(process.execPath, nodeArgs, { cwd: root, stdio: "inherit", env });
+
+  await writeRemovedDependencyStubs(root);
 
   const identity = await verifyC4PerformanceBaseline(root);
   console.log(`C4 baseline built at ${root} from ${identity.sourceHead} (${identity.outputs.length} outputs verified)`);

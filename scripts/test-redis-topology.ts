@@ -46,7 +46,7 @@ async function testQueueConfigsBaseline() {
 
   const CERTIFIED_ROSTER = [
     "abandoned-statement", "activation-monitor", "canonical-import-recovery", "chargeback-commands",
-    "crm-local-upkeep", "cro02-observation", "cro03a-qualification", "cro03c-live",
+    "crm-deadline-checks", "crm-directory-refresh", "crm-local-upkeep", "cro02-observation", "cro03a-qualification", "cro03c-live",
     "cro08a-processor", "cro08a-scheduler",
     "db-backup", "deal-stage-effects",
     "digests", "discovery", "enrichment", "enrollment-recovery",
@@ -58,11 +58,11 @@ async function testQueueConfigsBaseline() {
     "statement-upload", "sunbiz-full-backfill", "system-audit", "voicemail-sync", "website-email", "winback-outreach",
     "zerobounce-batch-validate",
   ] as const;
-  // The CRM upkeep queue is local only. The roster also includes import recovery and the default-closed website email
+  // The CRM upkeep, deadline-check and directory-refresh queues are local only (each its own capability group). The roster also includes import recovery and the default-closed website email
   // lifecycle lane (its own capability group; no sequences/SFP/campaign/GHL implication).
   // The SFP lanes and Sunbiz full-backfill driver retain their ownership. The retired
   // attestation-refresh queue is intentionally not part of this topology.
-  const CERTIFIED_ROSTER_DIGEST = "080e12697995e0d20e1d3e143f06bc85d1cafd68d6d2a2c58f44d8fb8d8ea373";
+  const CERTIFIED_ROSTER_DIGEST = "4b5b5bc2f6439ed46416980fa1d1bc43cfeea9dfefdd73e78ece5b219b025773";
   const actualRoster = QUEUE_CONFIGS.map(({ name }) => name).sort();
   const actualDigest = createHash("sha256").update(actualRoster.join("\n")).digest("hex");
 

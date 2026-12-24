@@ -239,8 +239,8 @@ export interface IStorage {
   getAiHealthMetrics(startDate?: Date, endDate?: Date): Promise<{ totalCalls: number; successCalls: number; errorCalls: number; completionRate: number; avgLatencyMs: number; avgConfidenceScore: number; flaggedCount: number; flaggedRate: number; topErrors: Array<{ error: string; count: number }>; byTriggerType: Record<string, { calls: number; errors: number; avgConfidence: number; avgLatencyMs: number; flagged: number }>; confidenceDistribution: { high: number; medium: number; low: number }; totalCostCents: number; todayCostCents: number; monthCostCents: number; dailyRollup: Array<{ date: string; calls: number; costCents: number; promptTokens: number; completionTokens: number }>; confidenceThreshold: number }>;
 
   getNotifications(): Promise<typeof notifications.$inferSelect[]>;
-  getNotificationsPaginated(params: { limit: number; offset: number; category?: string; userId?: string }): Promise<{ data: typeof notifications.$inferSelect[]; total: number }>;
-  getNotificationsUnreadCount(userId?: string): Promise<number>;
+  getNotificationsPaginated(params: { limit: number; offset: number; category?: string; userId?: string; view?: "current" | "history" }): Promise<{ data: typeof notifications.$inferSelect[]; total: number }>;
+  getNotificationsUnreadCount(userId?: string): Promise<{ unread: number; unreadTotal: number }>;
   createNotification(notification: InsertNotification, executor?: Pick<typeof db, "insert">): Promise<typeof notifications.$inferSelect>;
   markNotificationRead(id: number,userId?:string): Promise<number>;
   deleteNotification(id: number, userId?: string): Promise<boolean>;
@@ -346,6 +346,7 @@ export interface IStorage {
   getQueuedMessages(limit: number): Promise<typeof outboundMessages.$inferSelect[]>;
   markStaleInFlightMessagesFailed(): Promise<number>;
   getOutboundStats(campaignId: number): Promise<{sent: number, opened: number, replied: number, bounced: number}>;
+  getOutboundStatsByCampaign(campaignIds: number[]): Promise<Map<number, {sent: number, opened: number, replied: number, bounced: number}>>;
 
   getNotes(entityType: string, entityId: number): Promise<typeof notes.$inferSelect[]>;
   getNote(id: number): Promise<typeof notes.$inferSelect | undefined>;

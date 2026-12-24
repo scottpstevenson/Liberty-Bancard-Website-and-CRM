@@ -14,6 +14,7 @@ import { saveCases, contacts, deals } from "@shared/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { serverError } from "../utils/server-error";
+import { ownerEmailSql } from "../services/owner-email";
 
 export function registerSaveCaseRoutes(app: Express) {
   /**
@@ -39,7 +40,7 @@ export function registerSaveCaseRoutes(app: Express) {
           })
           .from(saveCases)
           .leftJoin(contacts, eq(saveCases.contactId, contacts.id))
-          .where(and(eq(saveCases.status, "open"), eq(saveCases.assignedTo, userEmail)))
+          .where(and(eq(saveCases.status, "open"), ownerEmailSql(saveCases.assignedTo, userEmail)))
           .orderBy(desc(saveCases.createdAt))
           .limit(20);
 

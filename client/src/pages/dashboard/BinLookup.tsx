@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
@@ -71,8 +72,8 @@ export default function BinLookup() {
 
       <Card data-testid="card-bin-input">
         <CardContent className="pt-6">
-          <div className="flex gap-3">
-            <div className="flex-1">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1 basis-56">
               <Label htmlFor="bin-input" className="text-sm font-medium mb-1.5 block">
                 Card BIN (first 6–8 digits)
               </Label>
@@ -93,7 +94,7 @@ export default function BinLookup() {
                 Enter only the first 6–8 digits — never the full card number
               </p>
             </div>
-            <div className="flex items-end">
+            <div className="sm:pt-[26px]">
               <Button
                 onClick={handleLookup}
                 disabled={capability.blocked || bin.replace(/\D/g, "").length < 6 || isLoading}
@@ -115,7 +116,7 @@ export default function BinLookup() {
         <Card data-testid="card-bin-error">
           <CardContent className="p-4 flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-            <p className="text-sm text-destructive">{(error as Error)?.message || "Lookup failed"}</p>
+            <p className="text-sm text-destructive">{humanErrorMessage(error, "Lookup failed")}</p>
             <Button onClick={() => refetch()} disabled={capability.blocked}>Retry lookup</Button>
           </CardContent>
         </Card>

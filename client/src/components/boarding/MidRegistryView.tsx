@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -333,7 +334,7 @@ function MidHistoryRail({ dealId }: { dealId: number }) {
   return (
     <div id={`mid-history-${dealId}`} className="w-full text-xs rounded border p-2 text-left space-y-1" role="region" aria-label={`MID history for deal ${dealId}`} data-testid={`rail-mid-history-${dealId}`}>
       {q.isLoading ? <p>Loading history…</p>
-        : q.isError ? <p role="alert" className="text-[hsl(var(--crm-danger-text))]">{(q.error as Error).message}</p>
+        : q.isError ? <p role="alert" className="text-[hsl(var(--crm-danger-text))]">{humanErrorMessage(q.error)}</p>
         : q.data!.mids.length === 0 ? <p>No MID records on this deal.</p>
         : (
           <ul className="space-y-1">

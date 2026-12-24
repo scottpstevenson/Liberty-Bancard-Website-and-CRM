@@ -711,13 +711,14 @@ import { coerceDateFields } from "../utils/date-coerce";
     return rows;
   }
 
-  async getOnboardingKpis(): Promise<{ totalActive: number; pendingDocs: number; overdueItems: number; completedThisMonth: number }> {
+  async getOnboardingKpis(mayRead: (owner: string | null) => boolean = () => true): Promise<{ totalActive: number; pendingDocs: number; overdueItems: number; completedThisMonth: number }> {
     const { data: allDeals } = await (this as any).getDeals({ limit: 5000 });
-    const onboardingDeals = allDeals.filter((d: any) => d.pipeline === "onboarding" && !d.archivedAt);
+    const onboardingDeals = allDeals.filter((d: any) => d.pipeline === "onboarding" && !d.archivedAt && mayRead(d.owner));
     const totalActive = onboardingDeals.length;
 
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-    const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const { businessMonth, monthStart: businessMonthStart } = await import("@shared/business-periods");
+    const monthStart = businessMonthStart(businessMonth());
 
     let pendingDocs = 0;
     let overdueItems = 0;

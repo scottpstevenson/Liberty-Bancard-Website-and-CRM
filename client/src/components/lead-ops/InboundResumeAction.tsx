@@ -36,19 +36,19 @@ export function InboundResumeAction({ requestReceipt, reviewRevision, classifiab
         navigate(taskSelectionHref(result.taskId));
         return;
       }
-      const owner = result.assignedTo ? `owner ${result.assignedTo}` : "no owner elected yet";
+      const owner = result.assignedTo ? `owner ${result.assignedTo}` : "no owner chosen yet";
       setMessage({
         tone: "ok",
         text: result.outcome === "already_continued"
-          ? "Already continued. No change made."
-          : `Continued: ${result.lifecycleState}, assignment ${result.assignmentStatus ?? "pending"} (${owner}). External sends stay held.`,
+          ? "Already assigned. No change made."
+          : `Assignment finished: ${owner}. Nothing was sent.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/inbound-requests"] });
     },
     onError: (error: Error) => {
       const parsed = parseApiRequestError(error.message);
       setClassificationRequired(parsed.code === "DEAL_CLASSIFICATION_REVIEW_REQUIRED");
-      setMessage({ tone: "blocked", text: parsed.reason || "Not continued. Reload the request and review its current state." });
+      setMessage({ tone: "blocked", text: parsed.reason || "The request was not assigned. Reload it and review its current state." });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/inbound-requests"] });
     },
   });
@@ -58,7 +58,7 @@ export function InboundResumeAction({ requestReceipt, reviewRevision, classifiab
     onSuccess: () => {
       setClassificationRequired(false);
       setClassificationReason("");
-      setMessage({ tone: "ok", text: "Deal classified as production. Continue review to run the owner assignment." });
+      setMessage({ tone: "ok", text: "Deal classified as production. Run owner assignment next." });
       void queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/inbound-requests"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
     },
@@ -69,9 +69,9 @@ export function InboundResumeAction({ requestReceipt, reviewRevision, classifiab
   if (reviewRevision === null) return null;
   return (
     <div className="flex flex-col items-start gap-1" data-testid={`inbound-resume-${requestReceipt}`}>
-      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={mutation.isPending || classify.isPending} onClick={() => { setMessage(null); mutation.mutate(); }}
+      <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" disabled={mutation.isPending || classify.isPending} onClick={() => { setMessage(null); mutation.mutate(); }}
         data-testid="button-inbound-resume">
-        {mutation.isPending ? "Continuing…" : "Continue review"}
+        {mutation.isPending ? "Assigning…" : "Run owner assignment"}
       </Button>
       {classificationRequired && classifiableDealId !== null && (
         <form className="flex max-w-64 flex-col items-start gap-1.5" onSubmit={event => {
@@ -96,7 +96,7 @@ export function InboundResumeAction({ requestReceipt, reviewRevision, classifiab
       )}
       {message && (
         <p role="status" data-testid="text-inbound-resume-result"
-          className={`max-w-[200px] break-words text-[11px] ${message.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}>
+          className={`max-w-[18rem] break-words text-xs ${message.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}>
           {message.text}
         </p>
       )}

@@ -1,5 +1,7 @@
 import {readCampaignGuidance} from '../services/communications/campaign-guidance';
+import {readSequenceReadinessPage} from '../services/communications/sequence-facts';
 import {registerDraftTrashRoutes} from './draft-trash';
+import {registerCrmJobHealth} from './crm-job-health';
 import {requestSalesMetadataRecovery} from '../services/communications/sales-recovery-command';
 import {commandFutureAdoption,prepareFutureAudience,futureAudienceRelease} from '../services/communications/future-adoption';
 import {CanonicalReleaseError} from '../services/sfp-canonical-release';
@@ -26,11 +28,20 @@ function fail(res:Response,error:unknown){
  * Native metadata recovery reads only; other mutations are local. No route invokes dispatch. */
 export function registerCommunicationsWorkspace(app:Express){
   registerDraftTrashRoutes(app);
+  registerCrmJobHealth(app);
   const store=new CommunicationRecoveryStore(pool);
   const admin=[isDashboardUser,requireRole('admin')];
   app.get('/api/communications/campaigns/:campaignId/guidance',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{const id=z.coerce.number().int().positive().max(2147483647);return res.json(await readCampaignGuidance(pool,bindWorkActor(req.user),id.parse(req.params.campaignId),id.parse(req.query.sequenceId)));}catch(error){return fail(res,error);}
+  });
+  // Same readers as the sequence list: administrators and managers. One bounded page of read-only checks per request.
+  app.get('/api/communications/sequences/:sequenceId/readiness',isDashboardUser,requireRole('admin','manager'),async(req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    try{
+      const id=z.coerce.number().int().positive().max(2147483647),page=await readSequenceReadinessPage(pool,id.parse(req.params.sequenceId),req.query.after===undefined?null:id.parse(req.query.after));
+      return page?res.json(page):res.status(404).json({message:'Sequence unavailable'});
+    }catch(error){return fail(res,error);}
   });
   app.get('/api/communications/health',...admin,async(req,res)=>{
     res.set('Cache-Control','private, no-store');

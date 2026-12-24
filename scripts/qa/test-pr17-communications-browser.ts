@@ -113,7 +113,7 @@ try{
   console.log("AC03 PASS Gmail page restart, exact historical and concurrent IDs, rendered read warning retained through catchup and cleared on success");
   const second=await attempt("Second receipt");
   const report=page+"?campaign="+campaign.id;
-  const readCard=()=>b.evaluate("Object.fromEntries(Array.from(document.querySelectorAll('dl > div')).map(e=>[e.querySelector('dt').innerText.replaceAll(' ','_'),Number(e.querySelector('dd').innerText)]))") as Promise<Record<string,number>>;
+  const readCard=()=>b.evaluate("Object.fromEntries(Array.from(document.querySelectorAll('dl > div')).map(e=>[e.dataset.metric,Number(e.querySelector('dd').innerText)]))") as Promise<Record<string,number>>;
   await b.navigate(report);
   await wait("document.querySelector('dl > div dd')");
   assert.equal((await readCard()).attempts,2);assert.equal((await readCard()).bounced,0);
@@ -132,7 +132,7 @@ try{
     if(mode!=="summary")assert.deepEqual(r.body.items.map((item:any)=>item.source+":"+item.id).sort(),ids);
     if(mode==="work")assert.deepEqual(Object.fromEntries(r.body.work.map((w:any)=>[w.attemptKey,w.state])),{["campaign:"+first.id]:"bounce_review",["campaign:"+second.id]:"reply_observed"});
   }
-  await b.evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Receipt work').click()");
+  await b.evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Follow-up').click()");
   await wait("document.body.innerText.includes('bounce review')&&document.body.innerText.includes('reply observed')");
   await b.screenshot("receipt-work");
   const csv=await h.originalFetch(h.base+list.replace("mode=list","mode=export"),{headers:{cookie:h.sessions.get("admin")!.cookie}});

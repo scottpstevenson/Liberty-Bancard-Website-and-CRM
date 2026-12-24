@@ -13,6 +13,7 @@ import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { requireRole } from "../replit_integrations/auth";
 import { serverError } from "../utils/server-error";
+import { normalizeOwnerEmail } from "../services/owner-email";
 
 
 const POLICY_VERSION = "1.0";
@@ -101,7 +102,7 @@ export function registerPilotPreviewRoutes(app: Express) {
             const outOfScopeRows = await db.execute(sql`
               SELECT COUNT(*) AS cnt FROM contacts
               WHERE id = ANY(${safeContactIds}::integer[])
-                AND (assigned_to IS NULL OR assigned_to != ALL(${pilotEmails}::text[]))
+                AND (assigned_to IS NULL OR lower(btrim(assigned_to)) != ALL(${pilotEmails.map(normalizeOwnerEmail)}::text[]))
             `);
             const outOfScope = Number((outOfScopeRows.rows[0] as any)?.cnt ?? 0);
             if (outOfScope > 0) {

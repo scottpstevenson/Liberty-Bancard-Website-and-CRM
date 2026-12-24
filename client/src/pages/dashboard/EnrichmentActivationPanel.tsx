@@ -178,7 +178,7 @@ function ContactBacklogEnrichmentCard() {
         <p className="text-sm text-muted-foreground">
           Reconnected Serper-backed lookup for existing CRM contacts missing email, phone, or
           website. A recurring background tick claims a small batch every 10 minutes; you can
-          also trigger a batch manually below. This path is independent of the CRO-03
+          also trigger a batch manually below. This path is independent of the outside
           candidate-factory pipeline and its certification gate.
         </p>
 
@@ -354,7 +354,7 @@ export function EnrichmentActivationPanel() {
             Runs exactly 20 enriched Sunbiz entities through the full auto-convert pipeline and
             verifies that promoted contacts receive a canonical vertical and are classified as{" "}
             <code className="text-xs bg-muted px-1 rounded">production</code>. Complete this before
-            enabling CRO-03 provider transport (Phase 3).
+            turning on outside data providers (Phase 3).
           </p>
 
           {status?.canary.completed && (
@@ -476,12 +476,12 @@ export function EnrichmentActivationPanel() {
           <div className="flex items-start gap-3">
             <ShieldCheck className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm font-medium">Phase 3 — CRO-03 Provider Transport</p>
+              <p className="text-sm font-medium">Phase 3: outside data providers</p>
               <p className="text-xs text-muted-foreground mt-1">
                 Live transport for Serper, Apollo, and Outscraper is controlled by the{" "}
                 <code className="bg-muted px-1 rounded">CRO03_PROVIDER_TRANSPORT_ENABLED</code>{" "}
                 environment secret. Set it to{" "}
-                <code className="bg-muted px-1 rounded">true</code> after completing a signed CRO-03C
+                <code className="bg-muted px-1 rounded">true</code> after completing a signed
                 approval ceremony (run{" "}
                 <code className="bg-muted px-1 rounded">scripts/cro03d-run-ceremony.ts</code>). Enabling
                 it will immediately trigger real provider API spend.

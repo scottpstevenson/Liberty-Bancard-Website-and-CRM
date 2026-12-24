@@ -6,6 +6,7 @@ import { auditChange } from "./audit-change";
 import { taskReadPredicate, underwritingTaskPredicate } from "./task-read-authority";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus, legacyTicketStatusToAuthorityState } from "@shared/work-item-commands";
 import { ticketStatusMessage } from "./ticket-status-message";
+import { ownerEmailSql, sameOwnerEmail } from "./owner-email";
 
 export class WorkCommandError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409) { super(message); }
@@ -36,9 +37,9 @@ const unavailable = () => new WorkCommandError("Work item unavailable", 404);
 export async function resolveWorkAssignee(identity: string, tx: Tx, locked?: UserRow[], requireSalesRep=false) {
   const rows = locked ? locked.filter(u => u.accountState === "active" &&
     ["admin","manager","agent"].includes(u.role || "") &&
-    (u.id === identity || u.email?.toLowerCase() === identity.toLowerCase())) : await tx.select(workPrincipalFields).from(users).where(and(eq(users.accountState, "active"),
+    (u.id === identity || sameOwnerEmail(u.email, identity))) : await tx.select(workPrincipalFields).from(users).where(and(eq(users.accountState, "active"),
     inArray(users.role, ["admin","manager","agent"]),
-    sql`(${users.id}=${identity} OR lower(${users.email})=lower(${identity}))`)).orderBy(asc(users.id)).for("share");
+    sql`(${users.id}=${identity} OR lower(${users.email})=lower(btrim(${identity}::text)))`)).orderBy(asc(users.id)).for("share");
   if (rows.length !== 1 || !rows[0].email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rows[0].email) ||
     /@(?:[^@]+\.)?libertybancard\.internal$/i.test(rows[0].email)) {
     throw new WorkCommandError("Assignee is not a current eligible dashboard account. Reload the assignment choices.", 409);
@@ -52,7 +53,7 @@ export async function resolveWorkAssignee(identity: string, tx: Tx, locked?: Use
     .where(sql`${agents.userId}=${user.id} ${agentId ? sql`OR ${agents.id}=${agentId}`:sql``}`)
     .orderBy(asc(agents.id)).for("share");
   if (links.length>1 || links.some(a=>a.status!=="active" || (a.userId && a.userId!==user.id) ||
-    a.email.toLowerCase()!==user.email!.toLowerCase()) ||
+    !sameOwnerEmail(a.email, user.email)) ||
     (requireSalesRep && (user.role!=="agent" || links.length!==1))) {
     throw new WorkCommandError("Assignee's linked sales-rep identity is inactive, missing or ambiguous. Management review is required.",409);
   }
@@ -72,14 +73,14 @@ export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined
     [contact] = await tx.select({ id: contacts.id, assignedTo: contacts.assignedTo, ghlContactId: contacts.ghlContactId })
       .from(contacts).where(and(eq(contacts.id, row.contactId),
       isNull(contacts.archivedAt), classFilter(contacts.recordClass),
-      agent ? eq(contacts.assignedTo, actor!.email || "") : undefined)).for("share");
+      agent ? ownerEmailSql(contacts.assignedTo, actor!.email) : undefined)).for("share");
     if (!contact) throw unavailable();
   }
   let dealOwner: string | null | undefined;
   if (row.dealId) {
     const [deal] = await tx.select({ id: deals.id, contactId: deals.contactId, owner: deals.owner }).from(deals).where(and(eq(deals.id, row.dealId),
       isNull(deals.archivedAt), classFilter(deals.recordClass),
-      agent ? eq(deals.owner, actor!.email || "") : undefined)).for("share");
+      agent ? ownerEmailSql(deals.owner, actor!.email) : undefined)).for("share");
     if (!deal || (row.contactId && deal.contactId !== row.contactId)) throw unavailable();
     dealOwner = deal.owner;
     if (deal.contactId) contact ??= (await validateLinks(tx, { contactId: deal.contactId }, actor, recordClass)).contact;
@@ -94,7 +95,7 @@ export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined
     contact ??= ticketLinks.contact;
   }
   if (agent && !row.contactId && !row.dealId && !row.ticketId &&
-    (row.canonicalAssignee ?? row.assignedTo) !== actor!.email) throw unavailable();
+    !sameOwnerEmail(row.canonicalAssignee ?? row.assignedTo, actor!.email)) throw unavailable();
   return { contact, dealOwner };
 }
 
@@ -117,7 +118,7 @@ export async function commandWorkItems(input: {
     const assignee = input.updates.assignedTo;
     const principalRows = input.actor || assignee ? await tx.select(workPrincipalFields).from(users).where(sql`
       (${users.id}=${input.actor?.id ?? ""} OR ${users.id}=${assignee ?? ""}
-        OR lower(${users.email})=lower(${assignee ?? ""}))`).orderBy(asc(users.id)).for("share") : [];
+        OR lower(${users.email})=lower(btrim(${assignee ?? ""}::text)))`).orderBy(asc(users.id)).for("share") : [];
     let actor: UserRow | undefined;
     if (input.actor) {
       actor = principalRows.find(u => u.id === input.actor!.id);
@@ -134,7 +135,7 @@ export async function commandWorkItems(input: {
         }) : undefined)).orderBy(asc(tasks.id)).for("update")
       : await tx.select().from(tickets).where(and(inArray(tickets.id, ids),
           actor?.role === "agent" ? sql`EXISTS(SELECT 1 FROM contacts wt WHERE wt.id=${tickets.contactId}
-            AND wt.assigned_to=${actor.email} AND wt.archived_at IS NULL
+            AND ${ownerEmailSql(sql`wt.assigned_to`, actor.email)} AND wt.archived_at IS NULL
             ${scopeClass === "all" ? sql`` : sql`AND wt.record_class=${scopeClass}`})` : undefined))
         .orderBy(asc(tickets.id)).for("update");
     if (rows.length !== ids.length) throw unavailable();
@@ -157,8 +158,8 @@ export async function commandWorkItems(input: {
       if (input.kind === "ticket" && actor?.role === "agent" && !prospective.contactId) throw unavailable();
       const links = await validateLinks(tx, prospective, actor, scopeClass);
       linksById.set(before.id, links);
-      if (updates.assignedTo && ((links.contact && links.contact.assignedTo !== updates.assignedTo) ||
-        (links.dealOwner !== undefined && links.dealOwner !== updates.assignedTo))) {
+      if (updates.assignedTo && ((links.contact && !sameOwnerEmail(links.contact.assignedTo, updates.assignedTo)) ||
+        (links.dealOwner !== undefined && !sameOwnerEmail(links.dealOwner, updates.assignedTo)))) {
         throw new WorkCommandError("Assignee does not own the linked contact. Use the approved record ownership handoff first; no work was reassigned.", 409);
       }
     }
@@ -290,7 +291,7 @@ export async function createHumanTask(input: {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`human-task-create:${input.actor.id}:${input.commandId}`},0))`);
     const target = input.fields.assignedTo;
     const principals = await tx.select(workPrincipalFields).from(users).where(sql`${users.id}=${input.actor.id}
-      OR ${users.id}=${target ?? ""} OR lower(${users.email})=lower(${target ?? ""})`).orderBy(asc(users.id)).for("share");
+      OR ${users.id}=${target ?? ""} OR lower(${users.email})=lower(btrim(${target ?? ""}::text))`).orderBy(asc(users.id)).for("share");
     const actor = principals.find(u=>u.id===input.actor.id);
     if (!actor || actor.accountState!=="active" || actor.authEpoch!==input.actor.authEpoch ||
       (input.actor.accountVersion!==undefined && actor.accountVersion!==input.actor.accountVersion) ||
@@ -299,8 +300,8 @@ export async function createHumanTask(input: {
     const assignee = assigneeIdentity ? await resolveWorkAssignee(assigneeIdentity,tx,principals) : null;
     const fields = {...input.fields,assignedTo:assignee?.email ?? null};
     const links = await validateLinks(tx,{...fields,canonicalAssignee:fields.assignedTo},actor,input.recordClass);
-    if (assignee && ((links.contact && links.contact.assignedTo!==assignee.email) ||
-      (links.dealOwner!==undefined && links.dealOwner!==assignee.email))) {
+    if (assignee && ((links.contact && !sameOwnerEmail(links.contact.assignedTo,assignee.email)) ||
+      (links.dealOwner!==undefined && !sameOwnerEmail(links.dealOwner,assignee.email)))) {
       throw new WorkCommandError("Assignee does not own the linked record. Use the approved ownership handoff first.",409);
     }
     const commandKey = `human-create:${actor.id}:${input.commandId}`;
@@ -332,7 +333,7 @@ export async function createHumanTicket(input:{actor:WorkActor;commandId:string;
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${commandKey},0))`);
     const target=input.fields.assignedTo;
     const principals=await tx.select(workPrincipalFields).from(users).where(sql`${users.id}=${input.actor.id}
-      OR ${users.id}=${target??""} OR lower(${users.email})=lower(${target??""})`).orderBy(asc(users.id)).for("share");
+      OR ${users.id}=${target??""} OR lower(${users.email})=lower(btrim(${target??""}::text))`).orderBy(asc(users.id)).for("share");
     const actor=principals.find(row=>row.id===input.actor.id);
     if(!actor||actor.accountState!=="active"||actor.authEpoch!==input.actor.authEpoch||
       actor.accountVersion!==input.actor.accountVersion||!["admin","manager","agent"].includes(actor.role??""))throw unavailable();
@@ -341,7 +342,7 @@ export async function createHumanTicket(input:{actor:WorkActor;commandId:string;
     const identity=target===undefined&&actor.role==="agent"?actor.id:target;
     const assignee=identity?await resolveWorkAssignee(identity,tx,principals):null;
     const fields={...input.fields,assignedTo:assignee?.email??null};
-    if(assignee&&links.contact&&links.contact.assignedTo!==assignee.email)
+    if(assignee&&links.contact&&!sameOwnerEmail(links.contact.assignedTo,assignee.email))
       throw new WorkCommandError("Assignee does not own the linked record. Use the approved ownership handoff first.",409);
     const commandHash=hash(input);
     const eventKey=`create-intent:${commandKey}`;

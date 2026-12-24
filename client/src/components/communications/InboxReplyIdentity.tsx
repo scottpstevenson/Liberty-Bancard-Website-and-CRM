@@ -3,11 +3,11 @@ import {useCrmQuery} from '@/hooks/use-crm-query';
 import {Button} from '@/components/ui/button';
 export interface ReplyIdentity {channel:string;from:string|null;displayName:string;state:string;canSend:false;}
 export function ReplyIdentityNotice({identity}:{identity:ReplyIdentity}){
- return <p className="border-t px-4 py-2 text-xs text-muted-foreground" aria-label="Reply sender identity">Reply sender: <strong className="break-all text-foreground">{identity.from??identity.displayName}</strong> · {identity.channel} · {identity.state}. Sending remains subject to the existing runtime gates.</p>;
+ return <p className="shrink-0 border-t py-3 text-sm text-muted-foreground" aria-label="Reply sender identity">Replies come from: <strong className="break-words text-foreground">{identity.from??identity.displayName}</strong>. {identity.state}, so nothing is sent from here.</p>;
 }
 export function InboxReplyIdentity({sourceKey}:{sourceKey:string}){
  const query=useCrmQuery<ReplyIdentity>({queryKey:[`/api/inbox/items/${encodeURIComponent(sourceKey)}/reply-identity`]});
- if(query.isError)return <p role="alert" className="px-4 py-2 text-xs">Reply sender could not be verified. <Button variant="outline" size="sm" onClick={()=>void query.refetch()}>Retry sender</Button></p>;
- if(!query.data)return <p role="status" className="px-4 py-2 text-xs">Reading reply sender…</p>;
+ if(query.isError)return <p role="alert" className="py-2 text-sm">The reply address could not be checked. <Button variant="outline" className="min-h-11" onClick={()=>void query.refetch()}>Retry</Button></p>;
+ if(!query.data)return <p role="status" className="py-2 text-sm">Checking the reply address…</p>;
  return <ReplyIdentityNotice identity={query.data}/>;
 }

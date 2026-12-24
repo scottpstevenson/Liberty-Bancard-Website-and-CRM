@@ -55,7 +55,7 @@ try{
   if(await run('scripts/migrate.ts',env))throw new Error('QA_PRIVATE_MIGRATION_FAILED');
   if(canonical||cold||browser||trash){
     const target=new pg.Client({connectionString:url});await target.connect();
-    try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));if(trash)await target.query(readFileSync(new URL('../../migrations/0445_local_draft_trash.sql',import.meta.url),'utf8'));}finally{await target.end();}
+    try{await target.query(readFileSync(new URL('../../migrations/0429_exact_future_adoption.sql',import.meta.url),'utf8'));/* scripts/migrate.ts now applies 0445 itself; only an older checkout still needs it here. */if(trash&&!(await target.query("SELECT to_regclass('crm_draft_trash') IS NOT NULL present")).rows[0].present)await target.query(readFileSync(new URL('../../migrations/0445_local_draft_trash.sql',import.meta.url),'utf8'));}finally{await target.end();}
   }
   const code=await run(trash?'scripts/qa/test-draft-trash.ts':browser?'scripts/qa/serve-marketing-browser-fixture.ts':canonical?'scripts/certification/test-canonical-release-authority.ts':cold?'scripts/qa/test-adopted-cold-provider.ts':'scripts/qa/test-communications-followup.ts',env);
   process.exitCode=code;

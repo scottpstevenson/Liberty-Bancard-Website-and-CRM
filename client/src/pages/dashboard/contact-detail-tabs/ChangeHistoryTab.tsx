@@ -1,10 +1,7 @@
+import { formatBusinessDate, formatBusinessDateTime, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { User, Bot, Settings, ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
-import { formatRelativeTime } from "./shared";
+import { useOwnerNames } from "@/hooks/use-owner-names";
+import { getActionMeta, LoadProblem, SectionLoading, words, type ActivityEvent } from "./shared";
 
 interface AuditLogEntry {
   id: number;
@@ -25,192 +22,77 @@ interface ChangeHistoryTabProps {
   entityId: number;
 }
 
-const HIDDEN_FIELDS = new Set([
-  "updatedAt", "createdAt", "archivedAt", "scoreBreakdown",
-  "dealBlueprint", "savingsProposal", "boardingLog", "linkedinEnrichmentLog",
-]);
+/** Bookkeeping the system keeps for itself. A change to only these is still listed, as one plain line. */
+const internal = (key: string) => ["updatedAt", "createdAt", "scoreBreakdown", "dealBlueprint", "savingsProposal", "boardingLog", "linkedinEnrichmentLog", "version"].includes(key)
+  || /(Id|Ids|Fence|Version|Hash|Key|Token|Breakdown|Fingerprint)$/.test(key);
+const FIELD_WORDS: Record<string, string> = { doNotContact: "Do not contact", assignedTo: "Owner", owner: "Owner", companyName: "Business name", lifecycleState: "Relationship stage", dncReason: "Do not contact reason", archivedAt: "Archived" };
 
-function formatFieldName(key: string): string {
-  return key
-    .replace(/([A-Z])/g, " $1")
-    .replace(/^./, (s) => s.toUpperCase())
-    .trim();
+const fieldName = (key: string) => FIELD_WORDS[key] ?? words(key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()) ?? key;
+
+function valueText(key: string, value: unknown, nameOf: (owner: string) => string): string {
+  if (value === null || value === undefined || value === "") return "Empty";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.every(item => typeof item !== "object") ? value.join(", ") || "Empty" : plural(value.length, "item");
+  if (typeof value === "object") return "Updated";
+  const text = String(value);
+  if (/(volume|amount|value)$/i.test(key) && /^\d+(\.\d+)?$/.test(text)) return formatMoney(Number(text));
+  if (/phone$/i.test(key)) return formatPhone(text);
+  if (/^(owner|assignedTo)$/.test(key)) return nameOf(text);
+  if (/^\d{4}-\d\d-\d\d(T|$)/.test(text)) return formatBusinessDate(text);
+  return /^[A-Z]+(_[A-Z]+)*$/.test(text) && text.length > 3 || /^[a-z]+(_[a-z]+)+$/.test(text) ? words(text)! : text;
 }
 
-function formatValue(val: unknown): string {
-  if (val === null || val === undefined) return "—";
-  if (typeof val === "boolean") return val ? "Yes" : "No";
-  if (typeof val === "string" && val === "") return "—";
-  if (typeof val === "object") return JSON.stringify(val).slice(0, 120);
-  return String(val);
-}
-
-function computeDiff(
-  before: Record<string, unknown> | null,
-  after: Record<string, unknown> | null
-): Array<{ field: string; from: string; to: string }> {
-  if (!after) return [];
-  const allKeys = new Set([
-    ...Object.keys(before ?? {}),
-    ...Object.keys(after),
-  ]);
-  const changes: Array<{ field: string; from: string; to: string }> = [];
-
-  for (const key of allKeys) {
-    if (HIDDEN_FIELDS.has(key)) continue;
-    const oldVal = before?.[key] ?? null;
-    const newVal = after[key] ?? null;
-    const oldStr = formatValue(oldVal);
-    const newStr = formatValue(newVal);
-    if (oldStr !== newStr) {
-      changes.push({ field: formatFieldName(key), from: oldStr, to: newStr });
-    }
+function readChanges(entry: AuditLogEntry, nameOf: (owner: string) => string) {
+  const before = entry.beforeState ?? {}, after = entry.afterState ?? {}, shown: Array<{ field: string; from: string; to: string }> = [];
+  let hidden = false;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (JSON.stringify(before[key] ?? null) === JSON.stringify(after[key] ?? null)) continue;
+    const from = valueText(key, before[key], nameOf), to = valueText(key, after[key], nameOf);
+    if (internal(key) || (from === to && from !== "Updated")) hidden = true;
+    else shown.push({ field: fieldName(key), from, to });
   }
-  return changes;
+  return { shown, hidden };
 }
 
-function actorIcon(actorType: string | null) {
-  if (actorType === "ai") return <Bot className="h-3.5 w-3.5" />;
-  if (actorType === "system") return <Settings className="h-3.5 w-3.5" />;
-  return <User className="h-3.5 w-3.5" />;
-}
-
-function actorLabel(entry: AuditLogEntry): string {
-  if (entry.actorType === "ai") return entry.actorId ? `AI: ${entry.actorId}` : "AI";
-  if (entry.actorType === "system") return "System";
-  return entry.userId ? `User ${entry.userId.slice(0, 8)}` : "Unknown";
-}
-
-function actionLabel(action: string): string {
-  return action
-    .replace(/_/g, " ")
-    .replace(/^./, (s) => s.toUpperCase());
-}
-
-function actorTypeBadge(actorType: string | null) {
-  if (actorType === "ai") return <Badge variant="secondary" className="text-xs gap-1 bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200"><Bot className="h-3 w-3" />AI</Badge>;
-  if (actorType === "system") return <Badge variant="outline" className="text-xs"><Settings className="h-3 w-3 mr-1" />System</Badge>;
-  return <Badge variant="outline" className="text-xs"><User className="h-3 w-3 mr-1" />User</Badge>;
-}
-
-function ChangeEntry({ entry }: { entry: AuditLogEntry }) {
-  const [expanded, setExpanded] = useState(false);
-  const diff = computeDiff(entry.beforeState, entry.afterState);
-  const isCreate = entry.action.endsWith("_created") || entry.beforeState === null;
-
+function ChangeEntry({ entry, nameOf }: { entry: AuditLogEntry; nameOf: (owner: string) => string }) {
+  // A record without an earlier state has nothing to compare with, so its first values are not presented as edits.
+  const { shown, hidden } = entry.beforeState ? readChanges(entry, nameOf) : { shown: [], hidden: false };
+  const person = entry.userId ? nameOf(entry.userId) : null;
+  const who = entry.actorType === "ai" ? "AI assistant" : entry.actorType === "system" ? "Automatic" : person && person !== entry.userId ? person : entry.userId ? "Someone no longer on the team list" : "Person not recorded";
+  const { label } = getActionMeta({ id: String(entry.id), type: "audit", action: entry.action, entityType: entry.entityType, entityId: entry.entityId ?? 0, details: entry.details ?? {}, createdAt: entry.createdAt } as ActivityEvent);
   return (
-    <div className="relative flex gap-3 pb-4" data-testid={`history-entry-${entry.id}`}>
-      <div className="flex flex-col items-center">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground">
-          {actorIcon(entry.actorType)}
-        </div>
-        <div className="w-px flex-1 bg-border mt-1" />
-      </div>
-      <div className="flex-1 min-w-0 pt-0.5 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium" data-testid={`history-action-${entry.id}`}>
-            {actionLabel(entry.action)}
-          </span>
-          {actorTypeBadge(entry.actorType)}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span data-testid={`history-actor-${entry.id}`}>{actorLabel(entry)}</span>
-          <span>·</span>
-          <span data-testid={`history-time-${entry.id}`}>{formatRelativeTime(entry.createdAt)}</span>
-        </div>
-
-        {isCreate && entry.afterState && (
-          <p className="text-xs text-muted-foreground italic">Record created</p>
-        )}
-
-        {!isCreate && diff.length > 0 && (
-          <div className="mt-1">
-            <button
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setExpanded(!expanded)}
-              data-testid={`history-toggle-${entry.id}`}
-            >
-              {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              {diff.length} field{diff.length !== 1 ? "s" : ""} changed
-            </button>
-            {expanded && (
-              <div className="mt-2 space-y-1 rounded-md border p-2 bg-muted/30" data-testid={`history-diff-${entry.id}`}>
-                {diff.map((d, i) => (
-                  <div key={i} className="text-xs grid grid-cols-[auto_1fr] gap-x-2 items-start">
-                    <span className="font-medium text-muted-foreground whitespace-nowrap">{d.field}:</span>
-                    <span className="min-w-0">
-                      {d.from !== "—" && (
-                        <span className="line-through text-red-500 dark:text-red-400 mr-1 break-all">{d.from}</span>
-                      )}
-                      <span className="text-green-700 dark:text-green-400 break-all">{d.to}</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {!isCreate && diff.length === 0 && (
-          <p className="text-xs text-muted-foreground italic">No field changes recorded</p>
-        )}
-      </div>
-    </div>
+    <li className="space-y-1 py-3 text-sm first:pt-0" data-testid={`history-entry-${entry.id}`}>
+      <p className="font-medium" data-testid={`history-action-${entry.id}`}>{label}</p>
+      <p className="text-muted-foreground"><span data-testid={`history-actor-${entry.id}`}>{who}</span>, <span data-testid={`history-time-${entry.id}`}>{formatBusinessDateTime(entry.createdAt)}</span></p>
+      {shown.length > 0 && <dl className="space-y-1 pt-1" data-testid={`history-diff-${entry.id}`}>
+        {shown.map(change => <div key={change.field} className="break-words"><dt className="inline text-muted-foreground">{change.field}: </dt><dd className="inline">{change.from} <span className="text-muted-foreground">changed to</span> <span className="font-medium">{change.to}</span></dd></div>)}
+      </dl>}
+      {!shown.length && hidden && <p className="text-muted-foreground">Only system details changed.</p>}
+    </li>
   );
 }
 
+/** Shown inside the History drawer, so it is a plain list and not a card in a card. */
 export function ChangeHistoryTab({ entityType, entityId }: ChangeHistoryTabProps) {
+  const nameOf = useOwnerNames();
   const { data: logs, isLoading, isError, refetch } = useQuery<AuditLogEntry[]>({
     queryKey: ["/api/audit-logs/entity", entityType, entityId],
     queryFn: async () => {
       const res = await fetch(`/api/audit-logs/entity/${entityType}/${entityId}?limit=100`, { credentials: "include" });
-      if (!res.ok) throw new Error("Immutable change-history source unavailable");
+      if (!res.ok) throw new Error("Change history unavailable");
       return res.json();
     },
     enabled: !!entityId,
     staleTime: 30000,
   });
 
-  if (isError) return <p role="alert" className="text-sm border rounded p-4">Change history unavailable; no empty-event conclusion. <button className="min-h-11 px-3" onClick={()=>void refetch()}>Retry history</button></p>;
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="flex gap-3">
-              <Skeleton className="h-8 w-8 rounded-full" />
-              <div className="space-y-2 flex-1">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-3 w-24" />
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!logs || logs.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-muted-foreground" data-testid="history-empty">
-          No change history yet
-        </CardContent>
-      </Card>
-    );
-  }
-
+  if (isError) return <LoadProblem what="The change history" onRetry={() => void refetch()} />;
+  if (isLoading) return <SectionLoading label="Loading change history" />;
+  if (!logs?.length) return <p className="text-sm text-muted-foreground" data-testid="history-empty">No changes recorded yet.</p>;
   return (
-    <Card>
-      <CardContent className="pt-6" data-testid="change-history-timeline">
-        <div className="relative">
-          {logs.map((entry, index) => (
-            <div key={entry.id} className={index === logs.length - 1 ? "[&>div>div:first-child>div:last-child]:hidden" : ""}>
-              <ChangeEntry entry={entry} />
-            </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+    <div data-testid="change-history-timeline">
+      <ul className="divide-y">{logs.map(entry => <ChangeEntry key={entry.id} entry={entry} nameOf={nameOf} />)}</ul>
+      {logs.length >= 100 && <p className="border-t pt-3 text-sm text-muted-foreground">Showing the latest 100 changes.</p>}
+    </div>
   );
 }

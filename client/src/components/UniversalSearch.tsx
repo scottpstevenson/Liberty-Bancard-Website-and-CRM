@@ -1,17 +1,18 @@
 import { MobilePanel } from "@/components/crm/MobileWorkspace";
 import {companyOrigin} from "@/lib/company-return";
 import {actorIdentity} from "@/lib/queryClient";
+import { readDeadline } from "@/lib/read-deadline";
+import { ApiRequestError, describeReadError } from "@/lib/api-error";
 import { useState, useEffect, useRef } from "react"
 import { libertyNavigation } from "@/lib/liberty-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
+import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X, Inbox, ArrowLeft } from "lucide-react"
 
 interface SearchResult {
   type: string;
@@ -38,6 +39,13 @@ const typeIcons: Record<string, typeof Users> = {
   ticket: Ticket,
   task: ClipboardList,
   prospect: Target,
+  request: Inbox,
+};
+
+const typeLabels: Record<string, string> = {
+  tool: "Tools", "shared record": "Shared with me", company: "Companies", contact: "People", deal: "Deals", request: "Requests",
+  ticket: "Tickets", task: "Tasks", prospect: "Leads", location: "Locations", conversation: "Conversations", mid: "MIDs",
+  contacts: "People", deals: "Deals", tickets: "Tickets", tasks: "Tasks",
 };
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -50,7 +58,10 @@ export default function UniversalSearch() {
   const [searchRefresh,setSearchRefresh]=useState(0);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<string | null>(null);
+  /** Types with more matches than shown, and the one type opened with "See all". */
+  const [moreTypes, setMoreTypes] = useState<string[]>([]);
+  const [onlyType, setOnlyType] = useState<string | null>(null);
   const [coverageNote, setCoverageNote] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -76,6 +87,8 @@ export default function UniversalSearch() {
   };
   const [advancedResults, setAdvancedResults] = useState<AdvancedResults | null>(null);
   const [advancedLoading, setAdvancedLoading] = useState(false);
+  const [advancedProblem, setAdvancedProblem] = useState<string | null>(null);
+  const [advancedShown, setAdvancedShown] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const advancedTrigger = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -108,7 +121,7 @@ export default function UniversalSearch() {
   }, []);
 
   useEffect(() => {
-    setResults([]);setIsOpen(false);setSelectedIndex(-1);setCoverageNote(null);setIsLoading(false);setSearchFailed(false);
+    setResults([]);setIsOpen(false);setSelectedIndex(-1);setCoverageNote(null);setIsLoading(false);setSearchFailed(null);setMoreTypes([]);
     if (showAdvanced) return;
     if (!query.trim()) {
       setResults([]);
@@ -126,36 +139,37 @@ export default function UniversalSearch() {
 
       setIsLoading(true);
       try {
-        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
-          signal: controller.signal,
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}${onlyType ? `&type=${encodeURIComponent(onlyType)}` : ""}`, {
+          signal: readDeadline(controller.signal, 10_000),
           credentials: "include",
         });
-        if (!response.ok) throw new Error(`${response.status}: Search unavailable`);
+        if (!response.ok) throw new ApiRequestError(response.status, await response.text());
         const data = await response.json();
         if (controller.signal.aborted) return;
-        setSearchFailed(false);
+        setSearchFailed(null);
+        setMoreTypes(Array.isArray(data.more) ? data.more : []);
         setCoverageNote(typeof data.coverage?.note === "string" ? data.coverage.note : null);
         if (controller.signal.aborted) return;
-        const tools=libertyNavigation(user?.role??"").flatMap(a=>a.items.map(item=>({...item,area:a.name})))
+        const tools=onlyType?[]:libertyNavigation(user?.role??"").flatMap(a=>a.items.map(item=>({...item,area:a.name})))
           .filter(item=>(item.area+" "+item.label).toLowerCase().includes(query.trim().toLowerCase())).slice(0,5)
           .map((item,index)=>({id:-1-index,type:"tool",title:item.label,subtitle:item.area,href:item.href}));
         setResults([...tools,...(data.results || [])]);
         setSelectedIndex(-1);
         setIsOpen(true);
       } catch (err: unknown) {
-        if (err instanceof Error && err.name !== "AbortError") {
+        if (!controller.signal.aborted) {
           // A failed search is not "no results": say so.
           setResults([]);
-          setSearchFailed(true);
+          setSearchFailed(describeReadError(err, "Search").message);
           setIsOpen(true);
         }
       } finally {
         if(!controller.signal.aborted)setIsLoading(false);
       }
-    }, 300);
+    }, onlyType ? 0 : 300);
 
     return () => {clearTimeout(timer);abortRef.current?.abort()};
-  }, [query, showAdvanced,searchActor,searchRefresh]);
+  }, [query, showAdvanced,searchActor,searchRefresh,onlyType]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -200,14 +214,14 @@ export default function UniversalSearch() {
     setShowAdvanced(false);
     setQuery("");
     setSelectedIndex(-1);
-    setAdvancedResults(null);
+    setOnlyType(null);
     setLocation(href, href.startsWith("/dashboard/companies/") ? {state:companyOrigin()} : {});
   }
 
   async function handleAdvancedSearch() {
     advancedAbortRef.current?.abort();
     const controller=new AbortController();advancedAbortRef.current=controller;
-    setAdvancedLoading(true);
+    setAdvancedLoading(true);setAdvancedProblem(null);setAdvancedShown(null);
     try {
       const params = new URLSearchParams();
       if (query) params.set("q", query);
@@ -217,27 +231,30 @@ export default function UniversalSearch() {
       if (tags) params.set("tags", tags);
       if (entityType && entityType !== "all") params.set("entityType", entityType);
 
-      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include",signal:controller.signal });
-      if (res.ok) {
-        const data = await res.json();
-        if(!controller.signal.aborted)setAdvancedResults(data);
-      }
-    } catch {
-      if(!controller.signal.aborted)setAdvancedResults(null);
+      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include",signal:readDeadline(controller.signal, 10_000) });
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
+      const data = await res.json();
+      if(!controller.signal.aborted)setAdvancedResults(data);
+    } catch (error) {
+      if(!controller.signal.aborted){setAdvancedResults(null);setAdvancedProblem(describeReadError(error,"Search").message);}
     } finally {
       if(!controller.signal.aborted)setAdvancedLoading(false);
     }
   }
 
+  /** Closing keeps the filters and results, so opening it again continues where the person stopped. */
+  function closeAdvanced() {
+    setShowAdvanced(false);
+  }
+
   function clearAdvanced() {
-    advancedAbortRef.current?.abort();setAdvancedLoading(false);
+    advancedAbortRef.current?.abort();setAdvancedLoading(false);setAdvancedProblem(null);
     setDateFrom("");
     setDateTo("");
     setAssignedTo("");
     setTags("");
     setEntityType("all");
     setAdvancedResults(null);
-    setShowAdvanced(false);
   }
 
   function getAdvancedResultHref(type: string, item: any): string {
@@ -252,8 +269,8 @@ export default function UniversalSearch() {
 
   function getAdvancedResultTitle(type: string, item: any): string {
     switch (type) {
-      case "contacts": return `${item.firstName} ${item.lastName}`;
-      case "deals": return `Deal #${item.id} - ${item.stage}`;
+      case "contacts": return [item.firstName, item.lastName].filter(Boolean).join(" ") || item.companyName || item.email || "Unnamed contact";
+      case "deals": return `${item.name || item.business || `Deal #${item.id}`}${item.stage ? `, ${item.stage}` : ""}`;
       case "tickets": return item.subject;
       case "tasks": return item.title;
       default: return `#${item.id}`;
@@ -279,6 +296,8 @@ export default function UniversalSearch() {
     tasks: ClipboardList,
   };
 
+  const activeFilters = [dateFrom, dateTo, assignedTo, tags, entityType === "all" ? "" : entityType].filter((value) => value.trim()).length;
+
   const shortcutHint = isMac ? "⌘K" : "Ctrl+K";
 
   return (
@@ -291,10 +310,10 @@ export default function UniversalSearch() {
             data-testid="input-universal-search"
             placeholder="Search the CRM…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {setOnlyType(null);setQuery(e.target.value)}}
             onFocus={()=>{if(query.trim())setSearchRefresh(value=>value+1);else setIsOpen(true)}}
             className="pl-8 pr-14 min-w-0"
-            aria-label="Search companies, contacts, locations, conversations, MIDs and work"
+            aria-label="Search people, companies, deals, requests, messages and work"
             aria-autocomplete="list"
             aria-controls={isOpen && !showAdvanced ? listboxId : undefined}
             aria-activedescendant={selectedIndex >= 0 ? `search-result-item-${selectedIndex}` : undefined}
@@ -305,7 +324,7 @@ export default function UniversalSearch() {
             <Loader2 className="absolute right-8 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-muted-foreground" />
           )}
           {!isLoading && (
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground/60 pointer-events-none hidden sm:block">
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground/60 pointer-events-none hidden sm:block">
               {shortcutHint}
             </span>
           )}
@@ -313,7 +332,7 @@ export default function UniversalSearch() {
         <Button
           variant={showAdvanced ? "default" : "ghost"}
           size="icon"
-          aria-label="Advanced search"
+          aria-label={activeFilters ? `Advanced search, ${activeFilters} ${activeFilters === 1 ? "filter" : "filters"} set` : "Advanced search"}
           onClick={() => { setShowAdvanced(!showAdvanced); setIsOpen(false); }}
           ref={advancedTrigger} aria-expanded={showAdvanced} data-testid="button-advanced-search"
         >
@@ -322,22 +341,23 @@ export default function UniversalSearch() {
       </div>
 
       {showAdvanced && (
-        <MobilePanel trigger={advancedTrigger} title="Advanced search" close={clearAdvanced}>
+        <MobilePanel trigger={advancedTrigger} title="Advanced search" close={closeAdvanced}>
         <Card
           data-testid="panel-advanced-search"
           className="absolute top-full left-0 right-0 mt-1 z-50 p-4 space-y-3"
           style={{ minWidth: 0 }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">Advanced Search</span>
-            <Button variant="ghost" size="icon" aria-label="Close advanced search" onClick={clearAdvanced} data-testid="button-close-advanced">
+            <span className="mr-auto text-sm font-medium">Advanced search</span>
+            {activeFilters > 0 && <Button variant="ghost" size="sm" className="min-h-11 md:min-h-9" onClick={clearAdvanced} data-testid="button-clear-advanced">Clear filters</Button>}
+            <Button variant="ghost" size="icon" aria-label="Close advanced search" onClick={closeAdvanced} data-testid="button-close-advanced">
               <X className="w-4 h-4" />
             </Button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label htmlFor="advanced-date-from" className="text-xs">Date From</Label>
+              <Label htmlFor="advanced-date-from" className="text-xs">Created from</Label>
               <Input
                 type="date"
                 value={dateFrom}
@@ -346,7 +366,7 @@ export default function UniversalSearch() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="advanced-date-to" className="text-xs">Date To</Label>
+              <Label htmlFor="advanced-date-to" className="text-xs">Created to</Label>
               <Input
                 type="date"
                 value={dateTo}
@@ -357,9 +377,9 @@ export default function UniversalSearch() {
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="advanced-assigned-to" className="text-xs">Assigned To</Label>
+            <Label htmlFor="advanced-assigned-to" className="text-xs">Owner</Label>
             <Input
-              placeholder="Filter by assignee..."
+              placeholder="Name or email"
               value={assignedTo}
               onChange={(e) => setAssignedTo(e.target.value)}
               id="advanced-assigned-to" data-testid="input-advanced-assigned-to"
@@ -367,7 +387,7 @@ export default function UniversalSearch() {
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="advanced-tags" className="text-xs">Tags (comma-separated)</Label>
+            <Label htmlFor="advanced-tags" className="text-xs">Tags, separated by commas</Label>
             <Input
               placeholder="e.g. vip, high-value"
               value={tags}
@@ -377,14 +397,14 @@ export default function UniversalSearch() {
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="advanced-entity-type" className="text-xs">Entity Type</Label>
+            <Label htmlFor="advanced-entity-type" className="text-xs">Type</Label>
             <Select value={entityType} onValueChange={setEntityType}>
               <SelectTrigger id="advanced-entity-type" data-testid="select-advanced-entity-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="z-[110]">
-                <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="contact">Contacts</SelectItem>
+                <SelectItem value="all">All types</SelectItem>
+                <SelectItem value="contact">People</SelectItem>
                 <SelectItem value="deal">Deals</SelectItem>
                 <SelectItem value="ticket">Tickets</SelectItem>
                 <SelectItem value="task">Tasks</SelectItem>
@@ -402,11 +422,13 @@ export default function UniversalSearch() {
             Search
           </Button>
 
+          {advancedProblem && <p role="alert" className="border-t pt-3 text-sm" data-testid="text-advanced-problem">{advancedProblem}</p>}
+
           {advancedResults && (
             <div className="border-t pt-3 max-h-60 overflow-auto" data-testid="advanced-search-results">
               {totalAdvancedResults === 0 ? (
                 <div className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-advanced-results">
-                  No results found
+                  Nothing matches these filters.
                 </div>
               ) : (
                 Object.entries(advancedResults).map(([type, items]) => {
@@ -414,10 +436,10 @@ export default function UniversalSearch() {
                   const Icon = advancedTypeIcons[type] || Search;
                   return (
                     <div key={type} data-testid={`advanced-results-group-${type}`}>
-                      <div className="px-1 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                        {type} ({items.length})
+                      <div className="px-1 py-1.5 text-xs font-medium text-muted-foreground">
+                        {typeLabels[type] ?? type} ({items.length === 50 ? "first 50" : items.length})
                       </div>
-                      {items.slice(0, 10).map((item: any) => (
+                      {items.slice(0, advancedShown === type ? undefined : 10).map((item: any) => (
                         <button
                           key={`${type}-${item.id}`}
                           data-testid={`advanced-result-${type}-${item.id}`}
@@ -428,11 +450,11 @@ export default function UniversalSearch() {
                           <div className="flex-1 min-w-0">
                             <div className="text-sm font-medium truncate">{getAdvancedResultTitle(type, item)}</div><div className="text-xs text-muted-foreground line-clamp-2" title={item.preview?.summary}>{item.preview?.summary}</div>
                           </div>
-                          <Badge variant="secondary" className="text-xs shrink-0">
-                            {type.slice(0, -1)}
-                          </Badge>
                         </button>
                       ))}
+                      {items.length > 10 && advancedShown !== type && (
+                        <Button variant="ghost" size="sm" className="min-h-11 w-full md:min-h-9" onClick={() => setAdvancedShown(type)} data-testid={`button-advanced-see-all-${type}`}>See all {items.length}</Button>
+                      )}
                     </div>
                   );
                 })
@@ -451,7 +473,7 @@ export default function UniversalSearch() {
         >
           <div className="py-1">
             <div className="flex items-center justify-between px-3 py-1.5">
-              <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Recent</span>
+              <span className="text-xs font-medium text-muted-foreground">Recent</span>
               <button
                 className="text-xs text-muted-foreground hover:text-foreground"
                 onClick={clearRecentSearches}
@@ -478,17 +500,22 @@ export default function UniversalSearch() {
       {isOpen && !showAdvanced && query.trim() && (
         <Card
           data-testid="dropdown-search-results"
-          className="absolute top-full left-0 right-0 mt-1 max-h-80 overflow-auto z-50"
+          className="absolute top-full left-0 right-0 mt-1 max-h-[min(32rem,70vh)] overflow-auto z-50"
           id={listboxId}
           role="listbox"
           aria-label="Search results"
         >
+          {onlyType && (
+            <Button variant="ghost" size="sm" className="min-h-11 w-full justify-start gap-2 md:min-h-9" onClick={() => setOnlyType(null)} data-testid="button-search-back">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />All results
+            </Button>
+          )}
           {results.length === 0 ? (
             <div
               data-testid="text-no-results"
               className="p-4 text-sm text-muted-foreground text-center"
             >
-              {searchFailed ? "Search is unavailable right now. Try again in a moment." : "No results found"}
+              {searchFailed ?? "Nothing matches that search."}
               {!searchFailed && coverageNote && <span className="block mt-1 text-xs" data-testid="text-search-coverage">{coverageNote}</span>}
             </div>
           ) : (
@@ -497,8 +524,8 @@ export default function UniversalSearch() {
                 let globalIndex = 0;
                 return Object.entries(grouped).map(([type, items]) => (
                   <div key={type}>
-                    <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                      {type==="company"?"Companies":type==="mid"?"MIDs":type+"s"}
+                    <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                      {typeLabels[type] ?? type}
                     </div>
                     {items.map((item) => {
                       const currentIndex = globalIndex++;
@@ -519,15 +546,18 @@ export default function UniversalSearch() {
                             <div className="text-sm font-medium truncate">{item.title}</div>
                             <div className="text-xs text-muted-foreground line-clamp-2" title={item.subtitle}>{item.subtitle}</div>
                           </div>
-                          <Badge variant="secondary" className="text-xs shrink-0">
-                            {item.type}
-                          </Badge>
                         </button>
                       );
                     })}
+                    {!onlyType && moreTypes.includes(type) && (
+                      <Button variant="ghost" size="sm" className="min-h-11 w-full justify-start px-3 md:min-h-9" onClick={() => { setOnlyType(type); inputRef.current?.focus(); }} data-testid={`button-search-see-all-${type.replace(/\s+/g, "-")}`}>
+                        See all {(typeLabels[type] ?? type).toLowerCase().replace("mids", "MIDs")}
+                      </Button>
+                    )}
                   </div>
                 ));
               })()}
+              {onlyType && moreTypes.length > 0 && coverageNote && <p className="px-3 py-2 text-xs text-muted-foreground" data-testid="text-search-coverage">{coverageNote}</p>}
             </div>
           )}
         </Card>

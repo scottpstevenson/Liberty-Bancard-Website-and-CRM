@@ -12,6 +12,8 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
+import { monthLabel, recordedAmount } from "@/lib/recorded-amount";
 import { DollarSign, Clock, CheckCircle, Banknote, TrendingUp } from "lucide-react";
 
 interface AgentPayout {
@@ -27,23 +29,11 @@ interface AgentPayout {
   createdAt: string;
 }
 
-function formatCurrency(value: string | number | null | undefined): string {
-  if(value==null || (typeof value==="string"&&!/^[-+]?\d+(\.\d+)?$/.test(value.trim())))return "Unavailable";
-  const num = typeof value === "string" ? Number(value) : value;
-  if(!Number.isFinite(num))return "Unavailable";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(num);
-}
-
 function PayoutStatusBadge({ status }: { status: string }) {
   if (status === "paid") {
     return (
       <Badge className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-0">
-        <Banknote className="w-3 h-3 mr-1" />Paid
+        <Banknote className="w-3 h-3 mr-1" aria-hidden="true" />Marked paid
       </Badge>
     );
   }
@@ -85,16 +75,16 @@ export default function MyEarnings() {
     <CrmPage className="space-y-6" data-testid="page-my-earnings">
       <AgentReportsNavigation />
       <div>
-        <CrmPageHeader title="My Earnings" description="Your residual commission history — period by period" titleTestId="text-page-title" />
-        <p className="text-xs text-muted-foreground">Source: authorized /api/payouts/my ledger; client read {dataUpdatedAt?new Date(dataUpdatedAt).toISOString():"unavailable"}. USD display assumption; periods are the returned ledger periods. Recorded paid status is not a native settlement receipt or a complete earnings forecast.</p>
+        <CrmPageHeader title="My Earnings" description="Your share of residuals, month by month" titleTestId="text-page-title" />
+        <p className="text-xs text-muted-foreground">Payouts carry no currency, so amounts are shown without a symbol. {dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
       </div>
-      {isError ? <CrmDataState state="unavailable" message="Your payout ledger is unavailable; no zero earnings, empty history or pending assignment is inferred." onRetry={()=>void refetch()}/> : <>
+      {isError ? <CrmDataState state="unavailable" message="Your earnings could not be loaded. This does not mean they are zero." onRetry={()=>void refetch()}/> : <>
 
       {/* KPI Cards */}
       <ScopedMetricStrip className="grid-cols-1 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-3" testId="section-earnings-kpis" scopeId="my-earnings">
         <Card data-testid="card-total-paid">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Recorded Paid Share</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Marked paid</CardTitle>
             <Banknote className="w-4 h-4 text-green-600" />
           </CardHeader>
           <CardContent>
@@ -102,16 +92,16 @@ export default function MyEarnings() {
               <Skeleton className="h-8 w-24" />
             ) : (
               <div className="text-2xl font-bold text-green-600" data-testid="text-total-paid">
-                {payouts.length?formatCurrency(totalPaid):"Unavailable"}
+                {payouts.length?recordedAmount(totalPaid,"—"):"—"}
               </div>
             )}
-            <p className="text-xs text-muted-foreground mt-1">Returned ledger records marked paid; not native settlement</p>
+            <p className="text-xs text-muted-foreground mt-1">Your share in months marked paid</p>
           </CardContent>
         </Card>
 
         <Card data-testid="card-pending-earnings">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Pending / Approved</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Not paid yet</CardTitle>
             <Clock className="w-4 h-4 text-orange-500" />
           </CardHeader>
           <CardContent>
@@ -119,16 +109,16 @@ export default function MyEarnings() {
               <Skeleton className="h-8 w-24" />
             ) : (
               <div className="text-2xl font-bold" data-testid="text-pending-earnings">
-                {payouts.length?formatCurrency(totalPending):"Unavailable"}
+                {payouts.length?recordedAmount(totalPending,"—"):"—"}
               </div>
             )}
-            <p className="text-xs text-muted-foreground mt-1">Returned records marked pending or approved; not a payment forecast</p>
+            <p className="text-xs text-muted-foreground mt-1">Waiting for approval, or approved and not yet paid</p>
           </CardContent>
         </Card>
 
         <Card data-testid="card-latest-period">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Latest Returned Record</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Latest month</CardTitle>
             <TrendingUp className="w-4 h-4 text-primary" />
           </CardHeader>
           <CardContent>
@@ -137,9 +127,9 @@ export default function MyEarnings() {
             ) : latestPayout ? (
               <>
                 <div className="text-2xl font-bold" data-testid="text-latest-period-amount">
-                  {formatCurrency(latestPayout.agentShare)}
+                  {recordedAmount(latestPayout.agentShare)}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">{latestPayout.periodMonth}</p>
+                <p className="text-xs text-muted-foreground mt-1">{monthLabel(latestPayout.periodMonth)}</p>
               </>
             ) : (
               <div className="text-2xl font-bold text-muted-foreground">—</div>
@@ -153,10 +143,10 @@ export default function MyEarnings() {
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <DollarSign className="w-4 h-4 text-primary" />
-            Payout History
+            Payout history
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Stored payout ledger records. Local status does not prove native payment or complete imported earnings.
+            “Marked paid” means Liberty recorded the payment. Check your bank for when the money arrived.
           </p>
         </CardHeader>
         <CardContent className="p-0">
@@ -167,9 +157,9 @@ export default function MyEarnings() {
           ) : payouts.length === 0 ? (
             <div className="py-12 text-center" data-testid="text-no-earnings">
               <DollarSign className="w-8 h-8 text-muted-foreground/40 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground">No payout records returned in your authorized ledger.</p>
+              <p className="text-sm text-muted-foreground">No payouts recorded for you yet.</p>
               <p className="text-xs text-muted-foreground mt-1">
-                This does not establish zero earnings or native ingestion completeness.
+                They appear here after a month’s statement is confirmed. Ask your manager if you expected one.
               </p>
             </div>
           ) : (
@@ -178,25 +168,25 @@ export default function MyEarnings() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Period</TableHead>
-                    <TableHead className="text-right">Gross Residual</TableHead>
-                    <TableHead className="text-right">Your Share</TableHead>
-                    <TableHead className="text-right">Partner Share</TableHead>
+                    <TableHead className="text-right">Gross residual</TableHead>
+                    <TableHead className="text-right">Your share</TableHead>
+                    <TableHead className="text-right">Partner share</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Paid On</TableHead>
+                    <TableHead>Paid on</TableHead>
                     <TableHead>Notes</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {payouts.map((payout) => (
                     <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
-                      <TableCell className="font-mono font-medium">{payout.periodMonth}</TableCell>
-                      <TableCell className="text-right">{formatCurrency(payout.grossResidual)}</TableCell>
+                      <TableCell className="font-medium">{monthLabel(payout.periodMonth)}</TableCell>
+                      <TableCell className="text-right">{recordedAmount(payout.grossResidual)}</TableCell>
                       <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
-                        {formatCurrency(payout.agentShare)}
+                        {recordedAmount(payout.agentShare)}
                       </TableCell>
                       <TableCell className="text-right text-muted-foreground">
                         {parseFloat(payout.partnerShare || "0") > 0
-                          ? formatCurrency(payout.partnerShare)
+                          ? recordedAmount(payout.partnerShare)
                           : <span className="text-xs">—</span>}
                       </TableCell>
                       <TableCell>
@@ -204,7 +194,7 @@ export default function MyEarnings() {
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {payout.paidAt
-                          ? new Date(payout.paidAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                          ? formatBusinessDate(payout.paidAt)
                           : <span className="text-xs">—</span>}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">

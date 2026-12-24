@@ -78,9 +78,11 @@ try {
   assert.ok((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at);
   await browser.navigate("/dashboard/contacts?archived=true");
   await browser.waitFor(/Browser Retained/);
+  await browser.click(`[data-testid="button-actions-${contact.id}"]`);
+  for(let n=0;n<100 && !await browser.evaluate(`!!document.querySelector('[data-testid="button-restore-contact-${contact.id}"]')`);n++) await new Promise(r=>setTimeout(r,25));
   await browser.click(`[data-testid="button-restore-contact-${contact.id}"]`);
   await action(true);
-  await browser.waitFor(/1 contacts? changed locally/);
+  await browser.waitFor(/1 contact updated/);
   assert.equal((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at,null);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='contact' AND ((entity_id=$1 AND action='contact_archived') OR (action='recovery_restore' AND details->'ids' @> jsonb_build_array($1::int)))",[contact.id])).rows[0].n,2);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);

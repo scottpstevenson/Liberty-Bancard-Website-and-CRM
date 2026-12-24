@@ -10,8 +10,8 @@ import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
 import { pool, db } from "../db";
 import { effectiveContactVerticalSql, effectiveContactVerticalStatusSql } from "@shared/effective-vertical";
-import { sdrLeadState, insertCompanySchema, insertContactSchema, contacts as contactsTable } from "@shared/schema";
-import { eq, inArray, isNull, and, gte, count as drizzleCount, asc, sql } from "drizzle-orm";
+import { sdrLeadState, insertCompanySchema, insertContactSchema, contacts as contactsTable, users } from "@shared/schema";
+import { eq, inArray, isNull, and, gte, count as drizzleCount, asc, desc, sql } from "drizzle-orm";
 import crypto from "crypto";
 import {
   approveContactMerge,
@@ -34,6 +34,10 @@ import { ingestBusinessFromContact } from "../services/sdr/dedupe";
 import { isGhlConfigured } from "../services/ghl";
 import { normalizeGhlId } from "../utils/normalize";
 import { syncContactToGhl } from "../services/ghl-sync";
+import { contactReach } from "@shared/contact-reach";
+import { readContactNextSteps } from "../services/contact-next-step";
+import { lifecycleForContactStatus } from "../services/contact-status-lifecycle";
+import { changedSinceLoaded, ContactFieldConflictError } from "../services/contact-edit-conflict";
 import { writeContact, updateContactLocalFirst, stripProvenanceFields, ContactWriteConflictError } from "../services/contact-writer";
 import { assignNextRep } from "./toolkit";
 import { parse } from "csv-parse/sync";
@@ -45,6 +49,7 @@ import { LifecycleService, adminOverrideTransition, LIFECYCLE_STATES } from "../
 import type { LifecycleState } from "../services/lifecycle-service";
 import { applyConsentCommand } from "../services/consent-authority";
 import { agentOwnershipEmail, invalidPagination, parseStrictPagination } from "../services/crm-object-access";
+import { isLastContactChoice, isNextStepChoice } from "@shared/crm-list-filters";
 import { savedPeopleOrder, contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
 import { createCro03Batch } from "../services/cro03/enrichment-factory";
 import { enrichContactBatch, isContactEnrichRunning, getContactIdsNeedingEnrichment, getEnrichmentBacklogCount } from "../services/enrichment";
@@ -63,6 +68,7 @@ import {
   isZeroBounceConfigured,
   type ZbCampaignFilter,
 } from "../services/zerobounce-eligibility";
+import { ownerEmailSql, sameOwnerEmail } from "../services/owner-email";
 export {
   UNVALIDATED_EMAIL_PREDICATE,
   VALID_EMAIL_ELIGIBILITY,
@@ -296,6 +302,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     if (recordClass && !allowedClasses.has(String(recordClass))) {
       return { error: { code: "INVALID_RECORD_CLASS", message: `Invalid recordClass: '${String(recordClass)}'. Allowed: production, test, demo, synthetic, unknown` } };
     }
+    // Column filters. An unknown value is refused instead of quietly showing the whole list.
+    const nextStep = req.query.nextStep, lastContact = req.query.lastContact, owner = req.query.owner;
+    if ((nextStep !== undefined && !isNextStepChoice(nextStep)) || (lastContact !== undefined && !isLastContactChoice(lastContact)) || (owner !== undefined && (typeof owner !== "string" || !owner || owner.length > 200))) {
+      return { error: { code: "INVALID_LIST_FILTER", message: "Unsupported owner, next step or last contact filter" } };
+    }
     const blockedFilter = req.query.blocked ? String(req.query.blocked) : undefined;
     return {
       filters: {
@@ -324,6 +335,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         notContactedIn30: req.query.notContactedIn30 === "true",
         noDeal: req.query.noDeal === "true",
         createdThisWeek: req.query.createdThisWeek === "true",
+        owner, nextStep, lastContact,
       },
     };
   }
@@ -343,7 +355,12 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const parsed = parseContactsFilters(req);
       if (parsed.error) return res.status(parsed.error.code === "ARCHIVED_CONTACTS_FORBIDDEN" ? 403 : 400).json(parsed.error);
       const result = await readPeople(req.user as any, { ...parsed.filters!, limit, offset });
-      res.json(result);
+      // The next step is context. If it cannot be read, the rows still load and say so (nextStep: null).
+      const steps = await readContactNextSteps(req.user as any, result.data.map((row: { id: number }) => row.id)).catch((error: Error) => {
+        console.error("Contact next steps unavailable:", error.message);
+        return null;
+      });
+      res.json({ ...result, data: result.data.map((row: { id: number }) => ({ ...row, nextStep: steps?.get(row.id) ?? null })) });
     } catch (err: any) {
       console.error("Get contacts error:", err.message);
       serverError(res, err);
@@ -412,6 +429,19 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
   });
 
+  /** The owner's name for the contact page. The contact itself carries only the assignment email. */
+  app.get("/api/contacts/:id/owner", isDashboardUser, async (req, res) => {
+    try {
+      const contact = await authorizeContactAccess(req, res, Number(req.params.id));
+      if (!contact) return;
+      const owners = contact.assignedTo?.trim() ? await db.select({ firstName: users.firstName, lastName: users.lastName }).from(users)
+        .where(sql`lower(trim(${users.email})) = lower(trim(${contact.assignedTo}))`).limit(2) : [];
+      res.json({ name: owners.length === 1 ? [owners[0].firstName, owners[0].lastName].filter(Boolean).join(" ").trim() || null : null });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
   app.post("/api/contacts", isDashboardUser, async (req, res) => {
     let committedContact: Awaited<ReturnType<typeof writeContact>> | undefined;
     let durableRequestId: string | undefined;
@@ -423,7 +453,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     };
     try {
       const input = insertContactSchema.parse(req.body);
-      if (agent && (!dashboardUser?.email?.trim() || (input.assignedTo != null && input.assignedTo !== dashboardUser?.email))) {
+      if (agent && (!dashboardUser?.email?.trim() || (input.assignedTo != null && !sameOwnerEmail(input.assignedTo, dashboardUser?.email)))) {
         return res.status(403).json({message:"Contact assignment is unavailable."});
       }
       // Keep ownership out of the idempotency payload for ordinary header
@@ -532,8 +562,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           message: "Contact saved locally. Handoff is incomplete; retry with the same Idempotency-Key." });
       }
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join('.') });
-      if(["CONTACT_MAILBOX_IDENTITY_AMBIGUOUS","CONTACT_SOURCE_EVENT_IDENTITY_AMBIGUOUS"].includes(err?.message))
-        return res.status(409).json({message:"Several contacts match this identity. Select the existing contact instead of creating another.",code:err.message});
+      if(["CONTACT_MAILBOX_IDENTITY_AMBIGUOUS","CONTACT_SOURCE_EVENT_IDENTITY_AMBIGUOUS"].includes(err?.message)){
+        const matches=await Promise.all(((err.candidateContactIds ?? []) as number[]).slice(0,5).map(visible));
+        return res.status(409).json({message:"Several contacts already match this name and email. Open the right one instead of adding another.",code:err.message,existingContactId:matches.find(Boolean)?.id ?? null});
+      }
       if (isUniqueEmailViolation(err)) {
         const existing = await storage.getContactByEmail(req.body?.email || "").catch(() => undefined);
         return res.status(409).json({
@@ -654,7 +686,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const actor=req.user as {role?:string;email?:string};
       if (actor.role==="agent" && !actor.email?.trim()) return res.json({});
       const visible = actor.role==="agent" ? (await db.select({id:contactsTable.id}).from(contactsTable)
-        .where(and(inArray(contactsTable.id,unique),isNull(contactsTable.archivedAt),eq(contactsTable.assignedTo,actor.email!))))
+        .where(and(inArray(contactsTable.id,unique),isNull(contactsTable.archivedAt),ownerEmailSql(contactsTable.assignedTo,actor.email))))
         .map(row=>row.id) : unique;
       const result = visible.length ? await getContactConfirmationStatusBatch(visible) : {};
       res.json(result);
@@ -1159,6 +1191,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // may write it. Strip it here so agents/reps cannot bypass the guard via PUT.
       delete (strippedBody as any).assignedTo;
       delete (strippedBody as any).expectedVersion;
+      delete (strippedBody as any).expectedValues;
       delete (strippedBody as any).editVersion;
       delete (strippedBody as any).expectedActorId;
       delete (strippedBody as any).expectedAccountVersion;
@@ -1184,34 +1217,34 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           ? false : !!(strippedBody as any).vertical;
       }
       const body = strippedBody;
+      const expectedValues=z.record(z.string(), z.unknown()).optional().parse(req.body.expectedValues);
       const {pinActor}=await import('../services/company-authority');
       const {WorkCommandError}=await import('../services/work-item-command');
       let principal:Awaited<ReturnType<typeof pinActor>>;
-      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null },{
+      const compareAndSet:NonNullable<Parameters<typeof updateContactLocalFirst>[3]>={
         field:'editVersion',expectedValue:expectedVersion,
         beforeLockCheck:async tx=>{principal=await pinActor(tx,bindWorkActor(req.user,z.string().min(1).optional().parse(req.body.expectedActorId),z.number().int().positive().optional().parse(req.body.expectedAccountVersion)));},
         authorityCheck:async(_tx,before)=>{
           if(before.archivedAt || principal.role==='agent'&&(!before.assignedTo||before.assignedTo.trim().toLowerCase()!==principal.email?.trim().toLowerCase()))throw new WorkCommandError('Contact unavailable',404);
+          // Every UPDATE raises edit_version (migration 0447), including background ones. The row is locked here, so
+          // compare only the edited fields with the values the form loaded: unchanged fields may be saved against the
+          // current version, a changed one is returned for a field-by-field choice. The version CAS below still runs.
+          if(expectedValues && before.editVersion>expectedVersion){
+            const conflicts=changedSinceLoaded(before,body,expectedValues);
+            if(conflicts.length)throw new ContactFieldConflictError(before.editVersion,conflicts);
+            compareAndSet.expectedValue=before.editVersion;
+          }
           return true;
         },
-      });
+      };
+      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null },compareAndSet);
       if (!updated) return res.status(404).json({ message: "Not found" });
 
       // ── Lifecycle side-effect: status change may indicate lifecycle advance ──
       {
         const newLifecycleStage = (req.body as any)?.lifecycleStage as string | undefined;
         const newStatus = (req.body as any)?.status as string | undefined;
-        let lcState: import("../services/lifecycle-service").LifecycleState | null = null;
-        if (newStatus) {
-          const statusLower = newStatus.toLowerCase();
-          if (statusLower.includes("won") || statusLower.includes("closed won")) {
-            lcState = "APPLICATION_COMPLETE";
-          } else if (statusLower.includes("lost") || statusLower.includes("closed lost")) {
-            lcState = "CLOSED_LOST";
-          } else if (statusLower.includes("active")) {
-            lcState = "ACTIVE_PROCESSING";
-          }
-        }
+        let lcState = lifecycleForContactStatus(newStatus);
         if (!lcState && newLifecycleStage) {
           const stageLower = newLifecycleStage.toLowerCase();
           if (stageLower === "customer" || stageLower === "client") {
@@ -1292,6 +1325,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const statusCode = updated._ghlSyncFailed ? 202 : 200;
       res.status(statusCode).json(updated);
     } catch (err: any) {
+      if(err instanceof ContactFieldConflictError)return res.status(409).json({message:"Someone else changed a field you are editing. Choose which value to keep.",code:"CONTACT_EDIT_CONFLICT",currentVersion:err.currentVersion,conflicts:err.conflicts});
       if(err instanceof ContactWriteConflictError||err?.status===409)return res.status(409).json({message:"This contact changed. Reload it and review your edits before saving again.",code:"CONTACT_EDIT_CONFLICT"});
       if(err?.status===404)return res.status(404).json({message:"Contact unavailable"});
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
@@ -1300,7 +1334,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         const existing = await storage.getContactByEmail(req.body?.email || "").catch(() => undefined);
         return res.status(409).json({
           message: "A contact with this email address already exists.",
-          existingContactId: existing?.id ?? null,
+          existingContactId: existing && !existing.archivedAt && canAccessOwner(req.user as Parameters<typeof canAccessOwner>[0], existing.assignedTo, true) ? existing.id : null,
         });
       }
       serverError(res, err);
@@ -1553,7 +1587,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       const locations = await storage.getChildLocations(contactId);
-      res.json(locations);
+      // A location can belong to someone else's book, so only the ones this person may open are listed.
+      res.json(locations.filter(location => canAccessOwner(req.user as any, location.assignedTo, true)));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1580,8 +1615,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         return res.status(400).json({ message: "The parent contact is already a child location of another account. Nested hierarchies are not supported." });
       }
 
-      const child = await storage.getContact(childId);
-      if (!child) return res.status(404).json({ message: "Child contact not found" });
+      // The address names the parent and the body names the location, so both are checked: linking a contact shows its record.
+      const child = await authorizeContactAccess(req, res, childId);
+      if (!child) return;
 
       // Prevent child that is itself a parent (would create a fan-out hierarchy)
       const existingChildren = await storage.getChildLocations(childId);
@@ -1639,8 +1675,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const parentId = Number(req.params.id);
       const locationId = Number(req.params.locationId);
 
-      const child = await storage.getContact(locationId);
-      if (!child || child.parentContactId !== parentId) {
+      const child = await authorizeContactAccess(req, res, locationId);
+      if (!child) return;
+      if (child.parentContactId !== parentId) {
         return res.status(404).json({ message: "Location not linked to this parent" });
       }
 
@@ -1678,7 +1715,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       const parent = await storage.getParentAccount(contactId);
-      res.json(parent ?? null);
+      if (!parent) return res.json(null);
+      // The name says which business this location belongs to; the rest of the record is for people who may open it.
+      if (!canAccessOwner(req.user as any, parent.assignedTo, true)) return res.json({ id: parent.id, companyName: parent.companyName, firstName: null, lastName: null, restricted: true });
+      res.json(parent);
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1990,6 +2030,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         preferredChannel: contact.preferredChannel ?? null,
         doNotAutoContact: contact.doNotAutoContact ?? false,
         allChannelsFailed,
+        reach: contactReach(contact),
         nextRecommendedAction,
         recentEvents: recentEvents.map(e => ({
           id: e.id,
@@ -2417,8 +2458,15 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   app.get("/api/contacts/:id/suppression-status", isDashboardUser, async (req, res) => {
     try {
       const contactId = Number(req.params.id);
-      const contact = await storage.getContact(contactId) as any;
-      if (!contact) return res.status(404).json({ message: "Contact not found" });
+      const contact = await authorizeContactAccess(req, res, contactId) as any;
+      if (!contact) return;
+
+      // How each refusal got on the record: the newest opt-out per channel. The address it was sent to and the evidence stay in the audit.
+      const { consentAuditLogs } = await import("../../shared/schema");
+      const optOuts = await db.selectDistinctOn([consentAuditLogs.channel], { channel: consentAuditLogs.channel, source: consentAuditLogs.source, at: consentAuditLogs.createdAt,
+        method: sql<string | null>`${consentAuditLogs.details}->>'method'` })
+        .from(consentAuditLogs).where(and(eq(consentAuditLogs.contactId, contactId), eq(consentAuditLogs.action, "opt_out")))
+        .orderBy(consentAuditLogs.channel, desc(consentAuditLogs.createdAt), desc(consentAuditLogs.id));
 
       const suppressionReasons: string[] = [];
       if (contact.doNotContact) suppressionReasons.push("do_not_contact");
@@ -2433,10 +2481,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         isSuppressed: suppressionReasons.length > 0,
         suppressionReasons,
         suppressionReason: contact.suppressionReason || null,
+        optOuts,
         doNotContact: contact.doNotContact,
         dncReason: contact.dncReason,
         dncDate: contact.dncDate,
         dncSource: contact.dncSource,
+        smsStatus: contact.smsStatus,
+        optedOutEmail: contact.optedOutEmail === true,
         optOutStatus: contact.optOutStatus || "active",
         optOutDate: contact.optOutDate,
         optOutChannel: contact.optOutChannel,
@@ -2462,6 +2513,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       if (isNaN(contactId)) return res.status(400).json({ message: "Invalid contact ID" });
+      if (!await authorizeContactAccess(req, res, contactId)) return;
 
       const { db } = await import("../db");
       const { sql } = await import("drizzle-orm");
@@ -2932,7 +2984,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (!contact) return res.status(404).json({ message: "Contact not found" });
       const role = (req.user as any)?.role;
       const email = (req.user as any)?.email;
-      if (role === "agent" && contact.assignedTo && contact.assignedTo !== email) {
+      if (role === "agent" && contact.assignedTo && !sameOwnerEmail(contact.assignedTo, email)) {
         return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_CONTACT" });
       }
       if (!contact.email) return res.status(400).json({ message: "Contact has no email address" });

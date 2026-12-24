@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@shared/crm-format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -248,7 +249,7 @@ export function PartnerIntroductionsTab({ partnerCode, partnerActive }: { partne
                     <p className="text-sm font-medium text-foreground">{item.businessName}</p>
                     <span className="rounded-full border border-border px-2.5 py-0.5 text-xs text-foreground">{STATUS_LABEL[item.status]}</span>
                   </div>
-                  <p className="text-xs text-muted-foreground">Submitted {new Date(item.submittedAt).toLocaleDateString()}</p>
+                  <p className="text-xs text-muted-foreground">Submitted {formatBusinessDate(item.submittedAt)}</p>
                   <p className="text-sm text-muted-foreground">{item.nextStep}</p>
                 </li>
               ))}

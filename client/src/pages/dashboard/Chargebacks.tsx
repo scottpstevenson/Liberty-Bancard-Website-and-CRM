@@ -5,6 +5,8 @@ import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useChargebackSubmission } from "@/hooks/use-chargeback-submission";
 import { ChargebackCommandStatus } from "@/components/crm/ChargebackCommandStatus";
+import { DealPicker } from "@/components/crm/DealPicker";
+import { RecordPicker } from "@/components/communications/RecordPicker";
 import { ChargebackMidSelect } from "@/components/crm/ChargebackMidSelect";
 import type { Chargeback } from "@shared/schema";
 import { CHARGEBACK_STATUSES, CHARGEBACK_CARD_BRANDS, CHARGEBACK_DEADLINE_DAYS } from "@shared/schema";
@@ -217,7 +219,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Evidence intent accepted", description: "Queued only. No transmission or final card-brand receipt is established." });
+      toast({ title: "Evidence queued", description: "It has not been sent to the processor yet." });
     },
       onError: (err: any) => toast({ title: "Acceptance not confirmed", description: `${err.message} Retry unchanged and refresh submission status.`, variant: "destructive" }),
   });
@@ -907,11 +909,11 @@ export default function Chargebacks() {
 
         <Card data-testid="card-stat-winrate">
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">This Month Win Rate</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Win rate this month</CardTitle>
             <CheckCircle className="w-4 h-4 text-green-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-600 dark:text-green-400" data-testid="text-stat-winrate">{stats?.thisMonthWinRate == null ? "No decided deals" : `${stats.thisMonthWinRate}%`}</div>
+            <div className={`text-2xl font-bold ${stats?.thisMonthWinRate == null ? "text-muted-foreground" : "text-green-600 dark:text-green-400"}`} data-testid="text-stat-winrate">{stats?.thisMonthWinRate == null ? "—" : `${stats.thisMonthWinRate}%`}</div>
             <p className="text-xs text-muted-foreground" data-testid="text-stat-winrate-basis">
               {stats?.thisMonthWinRateBasis ? `${stats.thisMonthWinRateBasis.numerator} won of ${stats.thisMonthWinRateBasis.denominator} decided this month` : "This month's decided disputes"}
               {" · "}all time: {stats?.won ?? 0} won / {stats?.lost ?? 0} lost
@@ -921,7 +923,7 @@ export default function Chargebacks() {
 
         <Card data-testid="card-stat-at-risk">
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total At-Risk</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Total at risk</CardTitle>
             <DollarSign className="w-4 h-4 text-primary" />
           </CardHeader>
           <CardContent>
@@ -1095,28 +1097,8 @@ export default function Chargebacks() {
             <DialogTitle>Log New Chargeback</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <Label>Contact ID (optional)</Label>
-                <Input
-                  type="number"
-                  placeholder="e.g. 42"
-                  value={form.contactId}
-                  onChange={e => setForm(p => ({ ...p, contactId: e.target.value }))}
-                  data-testid="input-contact-id"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Deal ID (optional)</Label>
-                <Input
-                  type="number"
-                  placeholder="e.g. 7"
-                  value={form.dealId}
-                  onChange={e => setForm(p => ({ ...p, dealId: e.target.value }))}
-                  data-testid="input-deal-id"
-                />
-              </div>
-            </div>
+            <RecordPicker kind="contact" label="Contact (optional)" placeholder="Choose a contact" testId="input-contact-id" value={form.contactId ? Number(form.contactId) : undefined} onSelect={choice => setForm(p => ({ ...p, contactId: choice ? String(choice.id) : "" }))} />
+            <DealPicker label="Deal (optional)" testId="input-deal-id" value={form.dealId ? Number(form.dealId) : null} onChange={id => setForm(p => ({ ...p, dealId: id ? String(id) : "" }))} />
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">

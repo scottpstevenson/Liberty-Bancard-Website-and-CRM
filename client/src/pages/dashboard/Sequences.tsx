@@ -1,3 +1,7 @@
+import { useReviewTarget } from "@/hooks/use-review-target";
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatRate } from "@shared/crm-format";
+import { SequenceReadiness } from "@/components/communications/SequenceReadiness";
 import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useEffect, useRef } from "react";
@@ -29,8 +33,8 @@ import { DataState } from "@/components/ui/data-state";
 import {
   Plus, Trash2, Loader2, Play, Pause, Mail, MessageSquare, Phone,
   CheckSquare, Clock, ChevronDown, ChevronUp, Users, Zap, Send, ArrowDown,
-  Target, BarChart3, FlaskConical, Pencil, AlertTriangle, Tag, ShieldCheck,
-  Radio, Filter, Link2, Link2Off, HelpCircle, Eye,
+  FlaskConical, Pencil, AlertTriangle, Tag, ShieldCheck,
+  Radio, Link2, Link2Off, HelpCircle, Eye,
 } from "lucide-react";
 import EmailPreviewModal, { EmailPreviewContent } from "@/components/EmailPreviewModal";
 import { isGovernedSequence } from "@/lib/sequence-activation";
@@ -203,6 +207,10 @@ export default function Sequences() {
     queryKey: ["/api/sequences"],
   });
   const sequences = Array.isArray(sequencesRaw) ? sequencesRaw : [];
+  // A link to one sequence opens it here, the same way campaign links do.
+  const missingReview = useReviewTarget("reviewSequence", Array.isArray(sequencesRaw) ? sequencesRaw : undefined, (id) => {
+    setPackageFilter("all"); setBucketFilter("all"); setStatusFilter("all"); setWiringFilter("all"); setExpandedId(id);
+  }, (id) => `[data-testid="card-sequence-${id}"]`);
 
   // Admin-only endpoint: a denied or failed read means the grouping is unknown,
   // not that every sequence is uncategorized.
@@ -220,12 +228,14 @@ export default function Sequences() {
   // Package grouping comes only from the catalog authority. It labels and filters; it never changes what a sequence can do,
   // and while the catalog cannot be read no sequence is hidden or called "other".
   const catalogRead = useCatalogReadiness();
-  const [packageFilter, setPackageFilter] = useState<"all" | PackageScope>("current");
+  const [packageChoice, setPackageFilter] = useState<"all" | PackageScope | null>(null);
   const packageCounts = { current: 0, historical: 0, other: 0 };
   for (const seq of sequences) {
     const scope = packageScopeOf(catalogRead, "sequence", seq.id);
     if (scope) packageCounts[scope]++;
   }
+  // Start on the current package, but never on an empty one while other sequences exist.
+  const packageFilter = packageChoice ?? (packageCounts.current > 0 ? "current" : "all");
 
   const { data: allEnrollmentsRaw, isError: enrollmentReadError, isLoading: enrollmentReadLoading } = useQuery<any[]>({
     queryKey: ["/api/sequence-enrollments/owned"],
@@ -301,7 +311,7 @@ export default function Sequences() {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
       toast({
         title: partialCreate ? "Sequence created but not all steps were saved" : "Sequence create not confirmed",
-        description: `${err.message} Retry: the same request is recognized, so no duplicate sequence is created.`,
+        description: `${humanErrorMessage(err)} Trying again will not create a second sequence.`,
         variant: "destructive",
       });
     },
@@ -344,7 +354,7 @@ export default function Sequences() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
-      toast({ title: "Sequence retired",description:"History and receipts retained. Restore returns it to paused, never active." });
+      toast({ title: "Sequence retired",description:"Its history is kept. If you restore it, it comes back paused." });
     },
     onError:(error:Error)=>toast({title:"Retirement not applied",description:error.message,variant:"destructive"}),
   });
@@ -627,8 +637,8 @@ export default function Sequences() {
   };
 
   const totalEnrollments = allEnrollments?.length || 0;
-  const activeEnrollments = enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : allEnrollments.filter(e => e.status === "active").length;
-  const completedEnrollments = enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : allEnrollments.filter(e => e.status === "completed").length;
+  const activeEnrollments = enrollmentReadError ? "Not available" : enrollmentReadLoading ? "Loading" : allEnrollments.filter(e => e.status === "active").length;
+  const completedEnrollments = enrollmentReadError ? "Not available" : enrollmentReadLoading ? "Loading" : allEnrollments.filter(e => e.status === "completed").length;
 
   if (isLoading) {
     return (
@@ -647,8 +657,7 @@ export default function Sequences() {
       <div className="space-y-6" data-testid="sequences-page">
       <ContentWorkspaceEntrance />
         <div>
-          <h2 className="text-xl font-bold" data-testid="text-page-heading">Drip Sequences</h2>
-          <p className="text-sm text-muted-foreground">Build multi-step follow-up sequences and drip marketing campaigns</p>
+          <h2 className="text-xl font-bold" data-testid="text-page-heading">Sequences</h2>
         </div>
         <DataState
           query={{ isLoading: false, isError: true, error: sequencesErrorObj, refetch: refetchSequences }}
@@ -662,14 +671,13 @@ export default function Sequences() {
   }
 
   return (
-    <div className="space-y-6" data-testid="sequences-page">
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
+    <div className="space-y-4" data-testid="sequences-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold" data-testid="text-page-heading">Drip Sequences</h2>
-          <p className="text-sm text-muted-foreground">Build multi-step follow-up sequences and drip marketing campaigns</p>
+          <h2 className="text-xl font-bold" data-testid="text-page-heading">Sequences</h2>
         </div>
         <Button onClick={openCreateDialog} className="gap-2" data-testid="button-create-sequence">
-          <Plus className="w-4 h-4" /> Create Sequence
+          <Plus className="w-4 h-4" /> Create sequence
         </Button>
       </div>
 
@@ -696,70 +704,15 @@ export default function Sequences() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card data-testid="kpi-total-sequences">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-primary/10"><Zap className="w-5 h-5 text-primary" /></div>
-              <div>
-                <p className="text-2xl font-bold">{sequences?.length || 0}</p>
-                <p className="text-xs text-muted-foreground">Total Sequences</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        {/* #545 — Total emails sent across all sequences */}
-        <Card data-testid="kpi-total-emails-sent">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-indigo-500/10"><Mail className="w-5 h-5 text-indigo-600" /></div>
-              <div>
-                <p className="text-2xl font-bold">
-                  {sequences?.every((s:any)=>Number.isSafeInteger(s.totalSent)) ? sequences.reduce((sum:number,s:any)=>sum+s.totalSent,0).toLocaleString() : "Unavailable"}
-                </p>
-                <p className="text-xs text-muted-foreground">Sequence emails sent</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-active-enrollments">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-green-500/10"><Users className="w-5 h-5 text-green-600" /></div>
-              <div>
-                <p className="text-2xl font-bold">{activeEnrollments}</p>
-                <p className="text-xs text-muted-foreground">Active Enrollments</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-completed">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-blue-500/10"><Target className="w-5 h-5 text-blue-600" /></div>
-              <div>
-                <p className="text-2xl font-bold">{completedEnrollments}</p>
-                <p className="text-xs text-muted-foreground">Completed</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-conversion">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-orange-500/10"><BarChart3 className="w-5 h-5 text-orange-600" /></div>
-              <div>
-                <p className="text-2xl font-bold">
-                  {enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : `${totalEnrollments > 0 ? Math.round((Number(completedEnrollments) / totalEnrollments) * 100) : 0}%`}
-                </p>
-                <p className="text-xs text-muted-foreground">Completion Rate</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {canAccessOutreachHub && <WebsiteWarmRevisionsPanel canControl={user?.role === "admin"} sequences={sequences} />}
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label="Sequence totals">
+        {([
+          ["kpi-total-sequences", "Sequences", String(sequences?.length || 0)],
+          ["kpi-total-emails-sent", "Emails sent", sequences?.every((s:any)=>Number.isSafeInteger(s.totalSent)) ? sequences.reduce((sum:number,s:any)=>sum+s.totalSent,0).toLocaleString() : "Not available"],
+          ["kpi-active-enrollments", "Active members", String(activeEnrollments)],
+          ["kpi-completed", "Completed", String(completedEnrollments)],
+          ["kpi-conversion", "Completion rate", enrollmentReadError ? "Not available" : enrollmentReadLoading ? "Loading" : formatRate(Number(completedEnrollments), totalEnrollments)],
+        ] as const).map(([id, label, value]) => <div key={id} className="flex items-baseline gap-1.5" data-testid={id}><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}
+      </dl>
 
       {(!sequences || sequences.length === 0) ? (
         <Card>
@@ -777,21 +730,16 @@ export default function Sequences() {
           {groupingMetaError && (
             <p role="status" className="text-sm text-muted-foreground" data-testid="grouping-meta-unavailable">
               {groupingMetaDenied
-                ? "Grouping and wiring metadata is administrator-only for your role; groups and wiring are unknown, not uncategorized."
-                : "Grouping and wiring metadata could not be loaded; groups and wiring are unknown, not uncategorized."}
+                ? "Groups and workflow links are shown to administrators only."
+                : "Groups and workflow links could not be loaded, so they are not shown."}
             </p>
           )}
           <p className="text-sm text-muted-foreground" data-testid="text-sequence-readiness-note">
-            {sequences.length} sequences are listed. Configured, active and enrolled do not mean send-ready: each row separates configuration, content approval, enrollment history, current eligibility, worker selection, suppression, pause and release.
-            Existing enrollments stay as history and are not woken by this page. Held recipients are counted under{" "}
-            <Link className="underline" href="/dashboard/lead-ops?tab=sfp">SFP in Lead Ops</Link>, not in an empty queue.
+            Members on hold are not contacted. Sales campaign holds are listed in <Link className="underline" href="/dashboard/lead-ops?tab=sfp">Lead Ops</Link>.
           </p>
           <Card data-testid="card-sequence-filters">
-            <CardContent className="pt-4 pb-4">
-              <div className="flex items-center gap-2 mb-3 text-sm font-medium text-muted-foreground">
-                <Filter className="w-4 h-4" /> Filter &amp; Group Sequences
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <CardContent className="p-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label className="text-xs text-muted-foreground">Package</Label>
                   {catalogRead.status === "ready" ? (
@@ -819,7 +767,7 @@ export default function Sequences() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All Groups</SelectItem>
+                      <SelectItem value="all">All groups</SelectItem>
                       {BUCKET_ORDER.map(b => (
                         <SelectItem key={b} value={b}>{BUCKET_LABELS[b]}</SelectItem>
                       ))}
@@ -833,27 +781,28 @@ export default function Sequences() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All Statuses</SelectItem>
+                      <SelectItem value="all">All statuses</SelectItem>
                       <SelectItem value="active">Active</SelectItem>
                       <SelectItem value="paused">Paused</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">GHL Wiring</Label>
+                  <Label className="text-xs text-muted-foreground">HighLevel workflow</Label>
                   <Select value={wiringFilter} onValueChange={(v) => setWiringFilter(v as any)}>
                     <SelectTrigger data-testid="select-wiring-filter">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All Wiring States</SelectItem>
-                      <SelectItem value="missing">Missing GHL Workflow ID</SelectItem>
+                      <SelectItem value="all">Any</SelectItem>
+                      <SelectItem value="missing">Workflow not linked</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
               </div>
             </CardContent>
           </Card>
+          {missingReview && <p role="status" className="text-sm text-muted-foreground">That sequence could not be found in this account.</p>}
 
           {(() => {
             const enriched = sequences.map((seq: any) => {
@@ -907,14 +856,14 @@ export default function Sequences() {
             const hasSmsSteps = seq.channelsAllowed?.includes("sms");
             return (
               <Card key={seq.id} data-testid={`card-sequence-${seq.id}`}>
-                {(enrollmentReadError || enrollmentReadLoading) && <p role="status" className="px-4 pt-3 text-sm">Enrollment counts {enrollmentReadError ? "unavailable" : "loading"}; no zero-result assertion.</p>}
+                {(enrollmentReadError || enrollmentReadLoading) && <p role="status" className="px-4 pt-3 text-sm">{enrollmentReadError ? "Member counts could not be loaded." : "Loading member counts…"}</p>}
                 <CardContent className="pt-4 pb-4">
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="font-semibold truncate" data-testid={`text-seq-name-${seq.id}`}>{seq.name}</h3>
                         <Badge variant={seq.status === "active" ? "default" : "secondary"} data-testid={`badge-seq-status-${seq.id}`}>
-                          {seq.retiredAt?"retired (history retained)":seq.status}
+                          {seq.retiredAt?"retired":seq.status}
                         </Badge>
                         {seq.status === "paused" && (
                           <Badge variant="outline" className="text-yellow-600 border-yellow-400 bg-yellow-50 dark:bg-yellow-900/20" data-testid={`badge-paused-${seq.id}`}>
@@ -929,7 +878,7 @@ export default function Sequences() {
                             <Tag className="w-3 h-3 mr-1" />{seq.sequenceFamily}
                           </Badge>
                         )}
-                        {groupingMetaById.get(seq.id)?.wiring ? <WiringBadge status={wiring.status} /> : <span>Workflow status unavailable</span>}
+                        {groupingMetaById.get(seq.id)?.wiring ? <WiringBadge status={wiring.status} /> : <span className="text-xs text-muted-foreground">Workflow link not checked</span>}
                       {/* #986 — Enrolled contacts count badge */}
                       {seqEnrollments.length > 0 && (
                         <Badge variant="outline" className="text-xs border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-900/20" data-testid={`badge-enrolled-${seq.id}`}>
@@ -950,17 +899,7 @@ export default function Sequences() {
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "active").length} active</span>
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "completed").length} completed</span>
                       </div>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid={`sequence-runtime-${seq.id}`}>
-                        <span>Enrolled history: {(seq as any).runtimeFacts?.historicalEnrollments ?? "Unavailable"}</span>
-                        <span>Held/paused history: {(seq as any).runtimeFacts?.heldEnrollments ?? "Unavailable"}</span>
-                        <span>Held now (observed): {(seq as any).runtimeFacts?.heldNow ?? "Not observed"}</span>
-                        {Object.entries((seq as any).runtimeFacts?.holdReasons??{}).map(([reason,count])=><span key={reason}>{reason}: {String(count)}</span>)}
-                        <span>Eligible now (read-only preflight): {(seq as any).runtimeFacts?.eligibleNow ?? "Not observed"}</span>
-                        <span>Readiness: {(seq as any).runtimeFacts?.eligibilityState??"unavailable"} · dispatch gates revalidate at claim</span>
-                        <span>Revision: {(seq as any).runtimeFacts?.packageRevision?.slice(0,8) ?? "Not package-pinned"}</span>
-                        <span>Next recorded action: {(seq as any).runtimeFacts?.nextActionAt ? new Date((seq as any).runtimeFacts.nextActionAt).toLocaleString() : "None recorded"}</span>
-                        <span>Last accepted send: {(seq as any).runtimeFacts?.lastSentAt ? new Date((seq as any).runtimeFacts.lastSentAt).toLocaleString() : "Not observed"}</span>
-                      </div>
+                      <SequenceReadiness sequenceId={seq.id} facts={(seq as any).runtimeFacts} />
                       {(() => {
                         const lanes = sequenceLaneStates({
                           sequence: { id: seq.id, status: seq.status, totalSteps: seq.totalSteps ?? null, retiredAt: seq.retiredAt ?? null },
@@ -1110,6 +1049,8 @@ export default function Sequences() {
           })()}
         </>
       )}
+
+      {canAccessOutreachHub && <WebsiteWarmRevisionsPanel canControl={user?.role === "admin"} sequences={sequences} />}
 
       <Dialog open={showCreate || isEditMode} onOpenChange={(open) => { if (!open) closeDialog(); }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="dialog-create-sequence">
@@ -1375,7 +1316,7 @@ export default function Sequences() {
                         )}
 
                         {supportsABTest(step.actionType) && <div className="mt-3 border-t pt-3 space-y-2">
-                          <p className="text-sm font-medium">Governed subject experiments</p>
+                          <p className="text-sm font-medium">Subject line experiments</p>
                           <p className="text-xs text-muted-foreground">Experimental fields and results are managed by the reviewed design. Sequence edits cannot change an arm or select a winner.</p>
                           <DashboardLink className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</DashboardLink>
                           {step.variantBEnabled&&<details><summary className="min-h-11 cursor-pointer text-sm">Legacy variants · read-only history</summary><p className="text-sm whitespace-pre-wrap break-words">{step.variantBSubject}</p><pre className="text-xs whitespace-pre-wrap break-words">{step.variantBBody}</pre></details>}

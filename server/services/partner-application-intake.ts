@@ -7,6 +7,7 @@
  * resumes the missing work once instead of telling the applicant to resubmit. No provider call is made here: the
  * contact writer records durable provider work, and the receipt owner decides whether any email is ever sent.
  */
+import { crmChangesBlocked } from "./crm-protection";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { inboundRequests, notifications } from "@shared/schema";
@@ -270,6 +271,7 @@ export function startPartnerApplicationRecovery(): void {
   let cancellationCursor = "";
   let bookingCancellations: unknown;
   const tick = async () => {
+    if (crmChangesBlocked()) return; // Held while the database protection check is failing.
     if (running) return;
     running = true;
     try {

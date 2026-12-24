@@ -96,6 +96,19 @@ try{
   }
   await check("agent","GET",`/api/contacts/${foreign}/locations`,undefined,404,"forged Locations child denial");
   await check("agent","GET",`/api/contacts/${own}/locations`,undefined,200,"owned Locations read");
+  // The body names a second contact. Linking it would show its whole record, so it needs the same access as opening it.
+  for(const [other,label] of [[foreign,"another rep's"],[unassigned,"an unassigned"]] as const)
+    await check("agent","POST",`/api/contacts/${own}/locations`,{contactId:other},404,`cannot add ${label} contact as a location`);
+  assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE parent_contact_id=$1",[own])).rows[0].n,0,"a refused location is not linked");
+  await h.pool.query("UPDATE contacts SET parent_contact_id=$1 WHERE id=$2",[own,foreign]);
+  assert.deepEqual(await check("agent","GET",`/api/contacts/${own}/locations`,undefined,200,"locations list reads"),[],"a location in another book is not listed");
+  await check("agent","DELETE",`/api/contacts/${own}/locations/${foreign}`,undefined,404,"cannot unlink another rep's location");
+  assert.equal((await check("admin","GET",`/api/contacts/${own}/locations`,undefined,200,"staff see every location")).length,1);
+  await h.pool.query("UPDATE contacts SET parent_contact_id=NULL WHERE id=$1",[foreign]);
+  await h.pool.query("UPDATE contacts SET parent_contact_id=$1 WHERE id=$2",[foreign,own]);
+  const parentRow=await check("agent","GET",`/api/contacts/${own}/parent`,undefined,200,"parent business name reads");
+  assert.deepEqual(Object.keys(parentRow).sort(),["companyName","firstName","id","lastName","restricted"],"a parent in another book shows its business name only");
+  await h.pool.query("UPDATE contacts SET parent_contact_id=NULL WHERE id=$1",[own]);
   await check("agent","GET",`/api/contacts/${unassigned}`,undefined,404,"unassigned records require staff access");
   const projected=await check("agent","GET",`/api/contacts/${own}/detail?section=notes`,undefined,200,"only requested Contact interior loaded");
   assert.deepEqual(projected.loaded,{deals:false,tickets:false,tasks:false,notes:true});

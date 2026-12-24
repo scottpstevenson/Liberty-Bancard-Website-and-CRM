@@ -20,6 +20,7 @@ const queues=[{key:'replies',label:'Service requests past their response SLA',co
  if(url==='/api/home/priorities/summary')return Response.json({items:role==='admin'?[{id:1,title:'Urgent overdue fixture',company:'Fixture business',contactId:2,dueDate:'2026-12-22T10:00:00Z',priority:'urgent',overdue:true}]:[],totalOpen:role==='admin'?3:0,overdueCount:role==='admin'?2:0,asOf:'2026-12-23T12:00:00Z',scope:'Assigned to me'});
  if(url.startsWith('/api/appointments/range'))return Response.json({configured:false,appointments:[]});
  if(url.startsWith('/api/records/ownership-queue'))return Response.json({unassigned:0,claimable:0,awaiting_manager:0,total:0,items:[],nextCursor:null,scope:'Production work'});
+ if(url==='/api/home/department-work/Marketing')return Response.json({department:'Marketing',items:[{id:5,title:'Fixture campaign',context:'draft'}],asOf:'2026-12-23T12:00:00Z'});
  throw Error('Unexpected request '+url);
 };
 const root=createRoot(document.getElementById('root')!),wrap=(x:React.ReactNode)=><QueryClientProvider client={queryClient}>{x}</QueryClientProvider>;
@@ -35,7 +36,15 @@ role='agent';await act(async()=>{const agent={...user,id:'home-agent',email:'age
 ok(!document.querySelector('[data-testid="home-attention"]')?.textContent?.includes('Website requests'),'Changing account cannot retain a cached privileged intake card');
 await act(async()=>{release?.();});await flush();eq(document.querySelectorAll('[data-testid="home-attention"] .liberty-step').length,2,'Private rep gets only returned authorized queues');
 fail=true;await act(async()=>{await queryClient.invalidateQueries({queryKey:['/api/home/attention']});});await flush();
-ok(document.querySelector('[data-testid="home-attention"]')?.textContent?.includes('unavailable'),'Failed priority read is unavailable rather than zero');eq(document.querySelectorAll('[data-testid="home-attention"] .liberty-step').length,0,'Failed read does not show stale successful queue counts');
+ok(document.querySelector('[data-testid="home-attention"]')?.textContent?.includes('could not be loaded'),'Failed priority read is unavailable rather than zero');eq(document.querySelectorAll('[data-testid="home-attention"] .liberty-step').length,0,'Failed read does not show stale successful queue counts');
+// Each department sees its own work, a disconnected calendar offers the way to connect it, and unmeasured work says so.
+fail=false;role='admin';await act(async()=>{await transitionProtectedActor(user as any);queryClient.setQueryData(['/api/auth/user'],user);window.history.pushState(null,'','/dashboard');root.render(wrap(<PriorityWorkspace role="admin"/>));});await flush();await flush();
+ok(document.querySelector('[data-testid="home-calendar-disconnected"] a')?.textContent==='Connect calendar','A disconnected calendar offers Connect to a manager');
+ok([...document.querySelectorAll('h2')].some(n=>n.textContent==='Shortcuts'),'Page links are named Shortcuts, not dated work');ok(!document.querySelector('[data-testid="home-marketing-queue"]'),'Sales does not carry the Marketing queue');
+await act(async()=>{window.history.pushState(null,'','/dashboard?department=Marketing');window.dispatchEvent(new dom.window.PopStateEvent('popstate'));});await flush();await flush();
+ok(document.querySelector('[data-testid="home-marketing-queue"]')?.textContent?.includes('Fixture campaign'),'Marketing opens on its own approval queue');ok(![...document.querySelectorAll('h2')].some(n=>n.textContent==='Up next'),'Up next appears only with the sales calendar');
+await act(async()=>{window.history.pushState(null,'','/dashboard?department=Operations');window.dispatchEvent(new dom.window.PopStateEvent('popstate'));});await flush();await flush();
+ok(document.querySelector('[data-testid="home-overdue-replies"]')?.textContent?.includes('not measured'),'Overdue replies are labelled as not measured, never zero');
 await act(async()=>{window.history.pushState(null,'','/dashboard/tasks-appointments?tab=tasks&ownershipQueue=awaiting_manager');root.render(wrap(<OwnershipQueue/>));});await flush();
 ok(reads.some(url=>url.includes('/ownership-queue?cohort=awaiting_manager')),'Ownership destination opens the cohort selected by Home');ok([...document.querySelectorAll('[aria-pressed=true]')].some(n=>n.textContent?.includes('Awaiting manager')),'Destination visibly selects the counted cohort');
 await act(async()=>{root.unmount();});queryClient.clear();dom.window.close();console.log(`PASS ${checks} focused Home priority component checks; no provider calls`);

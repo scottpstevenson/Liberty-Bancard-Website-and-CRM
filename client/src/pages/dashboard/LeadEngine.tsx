@@ -23,7 +23,7 @@ export default function LeadEngine() {
           <LeadIntelligence />
         </TabsContent>
         <TabsContent value="cleaner">
-          <LeadGenCleaner />
+          <LeadGenCleaner embedded />
         </TabsContent>
       </Tabs>
     </div>

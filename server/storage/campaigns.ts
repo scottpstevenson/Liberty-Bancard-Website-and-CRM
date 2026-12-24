@@ -238,6 +238,26 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
     return result[0] ?? { sent: 0, opened: 0, replied: 0, bounced: 0 };
   }
 
+  /** The same totals for many campaigns in one read. Campaigns with no messages are absent. */
+  async getOutboundStatsByCampaign(campaignIds: number[]) {
+    const totals = new Map<number, { sent: number; opened: number; replied: number; bounced: number }>();
+    if (!campaignIds.length) return totals;
+    const result = await db.select({ campaignId: outboundMessages.campaignId, status: outboundMessages.status, n: sql<number>`count(*)::int` })
+      .from(outboundMessages).where(inArray(outboundMessages.campaignId, campaignIds))
+      .groupBy(outboundMessages.campaignId, outboundMessages.status);
+    for (const row of result) {
+      if (row.campaignId === null) continue;
+      const total = totals.get(row.campaignId) ?? { sent: 0, opened: 0, replied: 0, bounced: 0 };
+      const n = Number(row.n), status = row.status ?? "";
+      if (["sent", "delivered", "opened", "replied"].includes(status)) total.sent += n;
+      if (["opened", "replied"].includes(status)) total.opened += n;
+      if (status === "replied") total.replied += n;
+      if (status === "bounced") total.bounced += n;
+      totals.set(row.campaignId, total);
+    }
+    return totals;
+  }
+
   /**
    * Return messages that are stuck in `sending` status for more than 60 seconds.
    * These are in-flight rows that may have been orphaned by a worker crash before

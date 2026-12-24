@@ -1,136 +1,80 @@
+import { mayDiscard } from "@/lib/discard-changes";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader, CrmPage, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { readFailureKind, metricAvailability } from "@/lib/query-state";
-import {
-  Users, Building2, DollarSign, Calendar, CheckCircle, Clock,
-  Search, Plus, Edit, ExternalLink, Loader2, RefreshCw,
-} from "lucide-react";
+import { Search } from "lucide-react";
+import { formatBusinessDate, formatMoney } from "@shared/crm-format";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { plainError } from "@/lib/report-error";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { formatOpenPipelineVolume, summarizeOpenPipelineVolume, type PartnerPipelineRecord } from "@shared/partner-response";
 
 const PARTNER_CATEGORIES = [
   { value: "agent", label: "Agent" },
   { value: "iso", label: "ISO" },
-  { value: "cpa_accountant", label: "CPA / Accountant" },
-  { value: "pos_vendor", label: "POS Vendor" },
-  { value: "web_agency", label: "Web Agency" },
-  { value: "local_partner", label: "Local Partner" },
+  { value: "cpa_accountant", label: "CPA or accountant" },
+  { value: "pos_vendor", label: "POS vendor" },
+  { value: "web_agency", label: "Web agency" },
+  { value: "local_partner", label: "Local partner" },
   { value: "referral", label: "Referral" },
 ];
 
 const COMMISSION_STATUSES = [
-  { value: "pending", label: "Pending", badge: "secondary" as const },
-  { value: "approved", label: "Approved", badge: "outline" as const },
-  { value: "paid", label: "Paid", badge: "default" as const },
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "paid", label: "Paid" },
 ];
 
 type EnrichedPartner = PartnerPipelineRecord;
-
-function formatDate(d: string | Date | null | undefined) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
-function categoryLabel(cat: string | null | undefined) {
-  return PARTNER_CATEGORIES.find(c => c.value === cat)?.label || cat || "Referral";
-}
-
-function commissionBadge(status: string | null | undefined) {
-  const cfg = COMMISSION_STATUSES.find(s => s.value === status) || COMMISSION_STATUSES[0];
-  return <Badge variant={cfg.badge} className="text-xs">{cfg.label}</Badge>;
-}
+type Staff = { id: string; name: string | null; email: string };
+const useStaff = () => useCrmQuery<Staff[]>({ queryKey: ["/api/records/staff"], staleTime: 5 * 60_000 });
+const categoryLabel = (cat: string | null | undefined) => PARTNER_CATEGORIES.find((c) => c.value === cat)?.label ?? "Referral";
+const commissionLabel = (status: string | null | undefined) => COMMISSION_STATUSES.find((s) => s.value === status)?.label ?? "Pending";
+const PARTNER_STATUS: Record<string, string> = { active: "Active", pending: "Waiting for approval", suspended: "Suspended", inactive: "Inactive" };
+const selectClass = "block min-h-11 w-full rounded-md border bg-background px-3 text-base text-foreground md:text-sm";
 
 function TrackingEditDialog({ partner, onClose }: { partner: EnrichedPartner; onClose: () => void }) {
   const { toast } = useToast();
+  const staff = useStaff();
   const [referralOwner, setReferralOwner] = useState(partner.referralOwner || "");
   const [commissionStatus, setCommissionStatus] = useState(partner.commissionStatus || "pending");
   const [partnerCategory, setPartnerCategory] = useState(partner.partnerCategory || "referral");
   const [notes, setNotes] = useState(partner.notes || "");
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("PATCH", `/api/partners/${partner.id}/tracking`, {
-        referralOwner: referralOwner || null,
-        commissionStatus,
-        partnerCategory,
-        notes,
-        lastContactAt: new Date().toISOString(),
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partners/referral-pipeline"] });
-      toast({ title: "Partner updated" });
-      onClose();
-    },
-    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  const [contacted, setContacted] = useState(false);
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("PATCH", `/api/partners/${partner.id}/tracking`, {
+      referralOwner: referralOwner || null, commissionStatus, partnerCategory, notes, ...(contacted ? { lastContactAt: new Date().toISOString() } : {}),
+    })).json(),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/partners/referral-pipeline"] }); toast({ title: "Partner updated" }); onClose(); },
+    onError: (error) => toast({ title: "Partner not updated", description: plainError(error), variant: "destructive" }),
   });
-
+  const dirty = contacted || referralOwner !== (partner.referralOwner || "") || commissionStatus !== (partner.commissionStatus || "pending") || partnerCategory !== (partner.partnerCategory || "referral") || notes !== (partner.notes || "");
+  const leave = () => { if (!save.isPending && mayDiscard(dirty)) onClose(); };
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Partner Type</label>
-          <Select value={partnerCategory} onValueChange={setPartnerCategory}>
-            <SelectTrigger data-testid="select-partner-category">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PARTNER_CATEGORIES.map(c => (
-                <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Commission Status</label>
-          <Select value={commissionStatus} onValueChange={setCommissionStatus}>
-            <SelectTrigger data-testid="select-commission-status">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {COMMISSION_STATUSES.map(s => (
-                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <div className="space-y-1">
-        <label className="text-sm font-medium">Referral Owner (Liberty Staff)</label>
-        <Input
-          value={referralOwner}
-          onChange={e => setReferralOwner(e.target.value)}
-          placeholder="e.g. Scott Stevenson"
-          data-testid="input-referral-owner"
-        />
-      </div>
-      <div className="space-y-1">
-        <label className="text-sm font-medium">Notes</label>
-        <Input
-          value={notes}
-          onChange={e => setNotes(e.target.value)}
-          placeholder="Partner notes…"
-          data-testid="input-partner-notes"
-        />
-      </div>
-      <div className="flex justify-end gap-2 pt-2">
-        <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} data-testid="button-save-tracking">
-          {saveMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-          Save
-        </Button>
-      </div>
-    </div>
+    <Dialog open onOpenChange={(open) => { if (!open) leave(); }}>
+      <DialogContent className="flex max-h-[85dvh] max-w-md flex-col gap-0 p-0">
+        <DialogHeader className="border-b p-4 pr-12"><DialogTitle>Update partner</DialogTitle><DialogDescription>{partner.companyName || partner.contactName}</DialogDescription></DialogHeader>
+        <form id="partner-tracking" className="flex-1 space-y-4 overflow-y-auto p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <div className="space-y-1"><Label htmlFor="tracking-category">Partner type</Label><select id="tracking-category" className={selectClass} value={partnerCategory} onChange={(e) => setPartnerCategory(e.target.value)} data-testid="select-partner-category">{PARTNER_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select></div>
+          <div className="space-y-1"><Label htmlFor="tracking-commission">Commission</Label><select id="tracking-commission" className={selectClass} value={commissionStatus} onChange={(e) => setCommissionStatus(e.target.value)} data-testid="select-commission-status">{COMMISSION_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
+          <div className="space-y-1"><Label htmlFor="tracking-owner">Owner</Label><select id="tracking-owner" className={selectClass} value={referralOwner} onChange={(e) => setReferralOwner(e.target.value)} data-testid="input-referral-owner"><option value="">Nobody</option>{referralOwner && !staff.data?.some((p) => p.email === referralOwner) && <option value={referralOwner}>{referralOwner}</option>}{staff.data?.map((p) => <option key={p.id} value={p.email}>{p.name || p.email}</option>)}</select></div>
+          <div className="space-y-1"><Label htmlFor="tracking-notes">Notes</Label><Textarea id="tracking-notes" className="text-base md:text-sm" value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="input-partner-notes" /></div>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={contacted} onChange={(e) => setContacted(e.target.checked)} />I contacted this partner today</label>
+        </form>
+        <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"><Button variant="outline" className="min-h-11" disabled={save.isPending} onClick={leave}>Cancel</Button><Button type="submit" form="partner-tracking" className="min-h-11" disabled={save.isPending} data-testid="button-save-tracking">{save.isPending ? "Saving…" : "Save"}</Button></div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -146,7 +90,9 @@ export default function PartnerReferralPipeline() {
   const partners = partnersRead.data ?? [];
   const readFailed = partnersRead.isError;
   // Pending, real zero, forbidden and unavailable stay distinct; a failed read is never shown as zero.
-  const metric = (value: string | number) => isLoading ? "…" : partnersRead.data === undefined && readFailed ? "Unavailable" : value;
+  const metric = (value: string | number) => isLoading ? "…" : partnersRead.data === undefined && readFailed ? "Could not be loaded" : value;
+  const staff = useStaff();
+  const ownerName = (email: string) => staff.data?.find((p) => p.email === email)?.name || email;
 
   const filtered = partners.filter(p => {
     const matchesSearch = !search.trim() ||
@@ -162,72 +108,12 @@ export default function PartnerReferralPipeline() {
   const activePartners = partners.filter(p => p.status === "active").length;
 
   return (
-    <CrmPage className="space-y-6" data-testid="page-partner-referral-pipeline">
-      <PageHeader
-        title="Partner Referral Pipeline"
-        subtitle="Track partners, referred merchants, commission status, and follow-up schedules"
-        actions={
-          <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="button-refresh-partners">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Refresh
-          </Button>
-        }
-      />
-
-      {/* KPIs */}
-      <ScopedMetricStrip className="grid-cols-2 sm:grid-cols-4 md:grid-cols-4 xl:grid-cols-4" scopeId="PartnerReferralPipeline" availability={metricAvailability(partnersRead)}>
-        <Card data-testid="kpi-total-partners">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Users className="w-4 h-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Active Partners</p>
-                <p className="text-xl font-bold">{metric(activePartners)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-total-referrals">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
-                <Building2 className="w-4 h-4 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Total Referrals</p>
-                <p className="text-xl font-bold">{metric(totalReferrals)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-pipeline-value">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-green-100 dark:bg-green-900/40 flex items-center justify-center">
-                <DollarSign className="w-4 h-4 text-green-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground" title={pipelineSummary.status === "complete" ? "Total processing volume on open sales deals for referred contacts. Not revenue." : `Total processing volume on open sales deals for referred contacts. Not revenue. ${pipelineSummary.unknownDeals} open deal(s) have no usable amount and are not included.`}>Open Pipeline Volume</p>
-                <p className="text-xl font-bold">{metric(pipelineSummary.total === null ? "Unavailable" : `$${pipelineSummary.total.toLocaleString()}${pipelineSummary.status === "partial" ? " (partial)" : ""}`)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-total-all-partners">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-purple-100 dark:bg-purple-900/40 flex items-center justify-center">
-                <CheckCircle className="w-4 h-4 text-purple-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">All Partners</p>
-                <p className="text-xl font-bold">{metric(partners.length)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+    <CrmPage className="space-y-4" data-testid="page-partner-referral-pipeline">
+      <PageHeader title="Partner referral pipeline" />
+      <ScopedMetricStrip className="grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-3" scopeId="PartnerReferralPipeline" availability={metricAvailability(partnersRead)}>
+        {([["Active partners", metric(isLoading || !partnersRead.data ? "" : `${activePartners} of ${partners.length}`), "kpi-total-partners"], ["Referred merchants", metric(totalReferrals), "kpi-total-referrals"],
+          ["Card volume on open deals", metric(pipelineSummary.total === null ? "Not recorded" : `${formatMoney(pipelineSummary.total)}${pipelineSummary.status === "partial" ? " so far" : ""}`), "kpi-pipeline-value"]] as const).map(([label, value, testId]) => (
+          <Card key={testId} data-testid={testId}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no usable volume</p>}</CardContent></Card>))}
       </ScopedMetricStrip>
 
       {/* Filters */}
@@ -238,16 +124,16 @@ export default function PartnerReferralPipeline() {
             placeholder="Search partners…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="pl-9"
+            className="min-h-11 pl-9 text-base md:text-sm"
             data-testid="input-search-partners"
           />
         </div>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-44" data-testid="select-category-filter">
+          <SelectTrigger aria-label="Partner type" className="min-h-11 w-44" data-testid="select-category-filter">
             <SelectValue placeholder="All types" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="all">All types</SelectItem>
             {PARTNER_CATEGORIES.map(c => (
               <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
             ))}
@@ -264,9 +150,8 @@ export default function PartnerReferralPipeline() {
         <CrmDataState state={readFailureKind(partnersRead.error)} message={readFailureKind(partnersRead.error) === "denied" ? "You do not have access to the partner pipeline." : "The partner pipeline could not be loaded."} onRetry={() => void refetch()} />
       ) : filtered.length === 0 ? (
         <Card>
-          <CardContent className="flex flex-col items-center justify-center py-16 gap-3">
-            <Users className="w-12 h-12 text-muted-foreground opacity-30" />
-            <p className="font-medium text-muted-foreground">No partners found</p>
+          <CardContent className="p-4">
+<p className="text-sm">{partners.length ? "No partners match. Clear the search or choose another type." : "No partners yet. Add one on the Referral program page."}</p>
           </CardContent>
         </Card>
       ) : (
@@ -274,99 +159,19 @@ export default function PartnerReferralPipeline() {
           {filtered.map(partner => (
             <Card key={partner.id} data-testid={`card-partner-${partner.id}`}>
               <CardContent className="p-4 space-y-3">
-                {/* Header */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm truncate" data-testid={`text-partner-name-${partner.id}`}>
-                      {partner.companyName}
-                    </p>
-                    {partner.contactName && (
-                      <p className="text-xs text-muted-foreground">{partner.contactName}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <Badge variant={partner.status === "active" ? "default" : "secondary"} className="text-xs">
-                      {partner.status}
-                    </Badge>
-                    {commissionBadge(partner.commissionStatus)}
-                  </div>
+                  <div className="min-w-0"><p className="break-words font-semibold" data-testid={`text-partner-name-${partner.id}`}>{partner.companyName || partner.contactName}</p>{partner.companyName && partner.contactName && <p className="text-sm text-muted-foreground">{partner.contactName}</p>}</div>
+                  <Badge variant={partner.status === "active" ? "secondary" : "outline"} className="shrink-0">{PARTNER_STATUS[partner.status ?? "pending"] ?? "Unknown"}</Badge>
                 </div>
-
-                {/* Type badge */}
-                <div className="flex flex-wrap gap-1">
-                  <Badge variant="outline" className="text-xs">
-                    {categoryLabel(partner.partnerCategory)}
-                  </Badge>
-                  {partner.affiliateCode && (
-                    <Badge variant="secondary" className="text-xs font-mono">
-                      {partner.affiliateCode}
-                    </Badge>
-                  )}
-                </div>
-
-                {/* Stats */}
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="space-y-0.5">
-                    <p className="text-muted-foreground">Referred Merchants</p>
-                    <p className="font-semibold text-base" data-testid={`text-referred-count-${partner.id}`}>
-                      {partner.referredMerchantCount}
-                    </p>
-                  </div>
-                  <div className="space-y-0.5">
-                    <p className="text-muted-foreground" title="Total processing volume on open sales deals for referred contacts. Not revenue.">Open Pipeline Volume</p>
-                    <p className="font-semibold text-base text-green-600">
-                      {formatOpenPipelineVolume(partner, n => `$${n.toLocaleString()}`)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Contact info */}
-                <div className="space-y-1 text-xs text-muted-foreground">
-                  {partner.referralOwner && (
-                    <div className="flex items-center gap-1">
-                      <Users className="w-3 h-3" />
-                      <span>Owner: <span className="text-foreground font-medium">{partner.referralOwner}</span></span>
-                    </div>
-                  )}
-                  {partner.lastContactAt && (
-                    <div className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      <span>Last contact: {formatDate(partner.lastContactAt)}</span>
-                    </div>
-                  )}
-                  {partner.nextFollowupDue && (
-                    <div className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      <span>Next follow-up: {formatDate(partner.nextFollowupDue)}</span>
-                    </div>
-                  )}
-                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                  {([["Type", categoryLabel(partner.partnerCategory)], ["Commission", commissionLabel(partner.commissionStatus)], ["Referred merchants", partner.referredMerchantCount], ["Card volume, open deals", partner.openPipelineDealCount ? formatOpenPipelineVolume(partner, (n) => formatMoney(n)) : "No open deals"],
+                    ["Owner", partner.referralOwner ? ownerName(partner.referralOwner) : "Nobody"], ["Last contact", formatBusinessDate(partner.lastContactAt)], ...(partner.nextFollowupDue ? [["Next follow-up", formatBusinessDate(partner.nextFollowupDue)] as const] : [])] as const).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium" data-testid={label === "Referred merchants" ? `text-referred-count-${partner.id}` : undefined}>{value}</dd></div>)}
+                </dl>
 
                 {/* Actions */}
-                <div className="flex gap-2 pt-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 h-7 text-xs"
-                    onClick={() => setEditPartner(partner)}
-                    data-testid={`button-edit-partner-${partner.id}`}
-                  >
-                    <Edit className="w-3 h-3 mr-1" />
-                    Track
-                  </Button>
-                  {partner.email && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs"
-                      asChild
-                      data-testid={`button-email-partner-${partner.id}`}
-                    >
-                      <a href={`mailto:${partner.email}`} aria-label={`Email ${partner.email}`}>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </Button>
-                  )}
+                <div className="flex gap-2">
+                  <Button variant="outline" className="min-h-11" onClick={() => setEditPartner(partner)} data-testid={`button-edit-partner-${partner.id}`}>Update</Button>
+                  {partner.email && <Button variant="ghost" className="min-h-11" asChild data-testid={`button-email-partner-${partner.id}`}><a href={`mailto:${partner.email}`} aria-label={`Email ${partner.email}`}>Email</a></Button>}
                 </div>
               </CardContent>
             </Card>
@@ -374,17 +179,7 @@ export default function PartnerReferralPipeline() {
         </div>
       )}
 
-      {/* Edit Dialog */}
-      <Dialog open={!!editPartner} onOpenChange={open => { if (!open) setEditPartner(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Update Partner Tracking — {editPartner?.companyName}</DialogTitle>
-          </DialogHeader>
-          {editPartner && (
-            <TrackingEditDialog partner={editPartner} onClose={() => setEditPartner(null)} />
-          )}
-        </DialogContent>
-      </Dialog>
+      {editPartner && <TrackingEditDialog key={editPartner.id} partner={editPartner} onClose={() => setEditPartner(null)} />}
     </CrmPage>
   );
 }

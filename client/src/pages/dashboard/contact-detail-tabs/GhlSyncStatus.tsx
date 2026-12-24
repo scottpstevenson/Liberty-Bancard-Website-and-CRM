@@ -1,7 +1,6 @@
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import type { Contact } from "@shared/schema";
+import { Chip, Panel, type Tone } from "./shared";
 
 type ReceiptLevel = "recorded_locally" | "waiting" | "processing" | "provider_accepted" | "provider_accepted_partial" | "held" | "ambiguous" | "failed" | "not_applicable";
 
@@ -23,16 +22,16 @@ export interface ContactProjectionStatus {
   componentReceipts: Record<string, { attempted?: number; ok?: number; failed?: number; ambiguous?: number; lastHttpStatus?: number | null }>;
 }
 
-export const PROJECTION_LEVEL_LABELS: Record<ReceiptLevel, { label: string; detail: string }> = {
-  recorded_locally: { label: "Recorded locally", detail: "Saved in Liberty and queued; no GHL request has been made yet." },
-  waiting: { label: "Waiting", detail: "Queued for a later attempt (deferred or scheduled retry); nothing has been confirmed by GHL." },
-  processing: { label: "Processing", detail: "A worker currently holds this contact." },
-  provider_accepted: { label: "Provider accepted", detail: "GHL accepted the request. This is not a read-back verification." },
-  provider_accepted_partial: { label: "Provider accepted (partial)", detail: "GHL accepted the contact identity and owned tags. Some permission or profile fields were held and not sent. This is not a read-back verification." },
-  held: { label: "Held", detail: "Not exported: outside the current export scope, local-only, or test data." },
-  ambiguous: { label: "Needs reconciliation", detail: "A create request may have reached GHL without a recorded response; it will not be repeated blindly." },
-  failed: { label: "Failed (terminal)", detail: "Retries are exhausted or the contact cannot be exported." },
-  not_applicable: { label: "No projection recorded", detail: "No GHL export is queued for this contact." },
+export const PROJECTION_LEVEL_LABELS: Record<ReceiptLevel, { label: string; detail: string; tone: Tone }> = {
+  recorded_locally: { label: "Waiting to be sent", detail: "The latest changes are saved in this CRM and have not gone to GHL yet.", tone: "plain" },
+  waiting: { label: "Waiting to try again", detail: "GHL has not confirmed the latest changes yet.", tone: "warn" },
+  processing: { label: "Being sent", detail: "The latest changes are going to GHL now.", tone: "plain" },
+  provider_accepted: { label: "Accepted by GHL", detail: "GHL accepted the latest changes. We have not checked the saved copy in GHL.", tone: "good" },
+  provider_accepted_partial: { label: "Partly accepted by GHL", detail: "GHL accepted the contact and its tags. Some permission or profile fields were not sent. We have not checked the saved copy in GHL.", tone: "warn" },
+  held: { label: "Kept in this CRM", detail: "This contact is not sent to GHL.", tone: "plain" },
+  ambiguous: { label: "Needs a check", detail: "GHL may already have the latest changes, but it did not answer. They will not be sent again until someone checks.", tone: "warn" },
+  failed: { label: "Not sent", detail: "Every try failed, or GHL cannot take this contact.", tone: "bad" },
+  not_applicable: { label: "Nothing to send", detail: "No change to this contact is waiting to go to GHL.", tone: "plain" },
 };
 
 interface Props {
@@ -46,113 +45,49 @@ interface Props {
   resyncToGhlMutation: { mutate: () => void; isPending: boolean };
 }
 
-export function GhlSyncStatus({ contact, ghlSyncStatus, resyncToGhlMutation }: Props) {
-  const isSynced = ghlSyncStatus?.isSynced && ghlSyncStatus?.isRecent;
-  const ghlId = ghlSyncStatus?.ghlContactId || contact.ghlContactId;
-  const lastSyncedAt = ghlSyncStatus?.lastSyncedAt;
+/** Whether GHL (the outside marketing system) has this contact. The plain answer is on top; support details stay folded. */
+export function GhlSyncStatus({ contact, ghlSyncStatus }: Props) {
+  const status = ghlSyncStatus, projection = status?.projection, ghlId = status?.ghlContactId || contact.ghlContactId;
+  const level = projection ? PROJECTION_LEVEL_LABELS[projection.receiptLevel] ?? { label: "Not known", detail: "This page does not recognize the answer about GHL, so do not assume it worked.", tone: "warn" as const } : null;
   return (
-    <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg border bg-card" data-testid="section-ghl-sync-status">
-      {isSynced ? (
-        <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-      ) : (
-        <AlertCircle className="h-4 w-4 text-yellow-500 shrink-0" />
-      )}
-      <div className="flex-1 min-w-0">
-        <Badge
-          variant={isSynced ? "default" : "secondary"}
-          className={isSynced ? "whitespace-normal bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : "whitespace-normal bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200"}
-          data-testid="badge-ghl-sync-status"
-        >
-          {isSynced ? "Recent GHL sync receipt" : ghlSyncStatus ? "No recent GHL sync receipt" : "GHL sync status unavailable"}
-        </Badge>
-        {ghlId && (
-          <span className="ml-2 text-xs text-muted-foreground font-mono" data-testid="text-ghl-contact-id">
-            GHL contact ID (provider identity, not a business assignment): {ghlId}
-            <span data-testid="text-ghl-link-evidence"> — linked ID recorded locally; current native existence unverified</span>
-          </span>
-        )}
-        {lastSyncedAt && (
-          <span className="ml-2 text-xs text-muted-foreground" data-testid="text-ghl-last-synced">
-            Last synced: {new Date(lastSyncedAt).toLocaleString()}
-          </span>
-        )}
+    <Panel title="Copy in GHL" testId="section-ghl-sync-status">
+      <div className="space-y-2 text-sm">
+        <p className="flex flex-wrap items-center gap-2"><Chip tone={status?.isSynced && status.isRecent ? "good" : "warn"} testId="badge-ghl-sync-status">{!status ? "GHL status could not be loaded" : status.isSynced && status.isRecent ? "Synced with GHL recently" : "Not synced with GHL recently"}</Chip>
+          {status?.lastSyncedAt && <span className="text-muted-foreground" data-testid="text-ghl-last-synced">Last synced {formatBusinessDateTime(status.lastSyncedAt)}</span>}</p>
+        {level ? <p className="flex max-w-[70ch] flex-wrap items-center gap-2"><Chip tone={level.tone} testId="badge-projection-level">{level.label}</Chip><span>{level.detail}</span></p>
+          : status && <p data-testid="text-projection-unavailable">We could not tell whether the latest changes went to GHL.</p>}
+        <p className="max-w-[70ch] text-muted-foreground" data-testid="text-ghl-outgoing">{outgoingCopy(status?.outgoingControl)}</p>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled
-        aria-describedby="ghl-write-hold-reason"
-        className="shrink-0"
-        data-testid="button-resync-ghl"
-      >
-        <RefreshCw className={`h-3.5 w-3.5 mr-1 ${resyncToGhlMutation.isPending ? "animate-spin" : ""}`} />
-        Re-sync to GHL
-      </Button>
-      <ProjectionReceipts projection={ghlSyncStatus?.projection} loaded={!!ghlSyncStatus} />
-      <p id="ghl-write-hold-reason" className="basis-full text-xs">
-        Manual re-sync is unavailable. {outgoingCopy(ghlSyncStatus?.outgoingControl)}
-      </p>
-    </div>
+      {(ghlId || projection) && <details className="mt-2 border-t text-sm">
+        <summary className="cursor-pointer py-3 font-medium">Details for support</summary>
+        <div className="space-y-2 pb-1 text-muted-foreground">
+          {ghlId && <p className="break-all" data-testid="text-ghl-contact-id">GHL contact ID {ghlId} <span className="break-normal" data-testid="text-ghl-link-evidence">(saved here, not checked in GHL)</span></p>}
+          {projection && <SupportDetails projection={projection} />}
+        </div>
+      </details>}
+    </Panel>
   );
 }
 
 export function outgoingCopy(control?: { state: "enabled" | "paused" | "unknown" } | null): string {
-  if (!control || control.state === "unknown") {
-    return "The current outgoing sync control state is unknown; no claim is made about whether contacts are being sent to GHL.";
-  }
-  if (control.state === "paused") {
-    return "Outgoing contact projection to GHL is currently paused, so nothing is being sent; receipts below are history. It never sends messages or enrolls workflows.";
-  }
-  return "Outgoing contact projection to GHL is enabled and runs through the guarded sync worker when it is selected; it does not send messages or enroll workflows.";
+  if (!control || control.state === "unknown") return "We do not know whether contacts are being sent to GHL right now.";
+  if (control.state === "paused") return "Sending contacts to GHL is paused, so nothing is being sent now.";
+  return "Sending contacts to GHL is on. Changes go out when this contact's turn comes. No messages are sent to them.";
 }
 
-function ProjectionReceipts({ projection, loaded }: { projection?: ContactProjectionStatus | null; loaded: boolean }) {
-  if (!loaded || projection === undefined || projection === null) {
-    return (
-      <p className="basis-full text-xs text-muted-foreground" data-testid="text-projection-unavailable">
-        Outgoing export state is unavailable (unknown). It is not shown as healthy or empty.
-      </p>
-    );
-  }
-  const level = PROJECTION_LEVEL_LABELS[projection.receiptLevel] ?? { label: "Unrecognized state", detail: `Export receipt level "${String(projection.receiptLevel)}" is not recognized by this page; it is not shown as healthy.` };
-  const { components: componentOutcomes, ...requestReceipts } = (projection.componentReceipts ?? {}) as Record<string, any>;
-  const receipts = Object.entries(requestReceipts) as Array<[string, { ok?: number; failed?: number; ambiguous?: number }]>;
-  const outcomes = Object.entries((componentOutcomes ?? {}) as Record<string, { state?: string; heldKeys?: string[]; code?: string }>);
+function SupportDetails({ projection }: { projection: ContactProjectionStatus }) {
+  const { components, ...requests } = (projection.componentReceipts ?? {}) as Record<string, any>;
+  const receipts = Object.entries(requests) as Array<[string, { ok?: number; failed?: number; ambiguous?: number }]>;
+  const outcomes = Object.entries((components ?? {}) as Record<string, { state?: string; heldKeys?: string[]; code?: string }>);
+  const words = (code: string) => code.replace(/_/g, " ");
   return (
-    <div className="basis-full space-y-1 text-xs" data-testid="section-projection-receipts">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">Outgoing export:</span>
-        <Badge variant="secondary" className="whitespace-normal" data-testid="badge-projection-level">{level.label}</Badge>
-        {projection.exportDisposition && <span className="text-muted-foreground">scope: {projection.exportDisposition.replace(/_/g, " ")}</span>}
-      </div>
-      <p className="text-muted-foreground">{level.detail}</p>
-      {projection.present && (
-        <p className="text-muted-foreground" data-testid="text-projection-counters">
-          Generation {projection.settledGeneration ?? "?"} of {projection.desiredGeneration ?? "?"} applied; provider attempts {projection.attemptCount ?? "?"};
-          local deferrals {projection.deferralCount ?? "?"}
-          {projection.nextAttemptAt && ["waiting", "recorded_locally"].includes(projection.receiptLevel) ? `; next attempt ${new Date(projection.nextAttemptAt).toLocaleString()}` : ""}
-          {projection.lastErrorCode ? `; last reason ${projection.lastErrorCode}` : ""}
-          {projection.terminalReason ? `; terminal reason ${projection.terminalReason}` : ""}.
-        </p>
-      )}
-      {outcomes.length > 0 && (
-        <ul className="text-muted-foreground" data-testid="list-projection-component-outcomes">
-          {outcomes.map(([name, o]) => (
-            <li key={name}>
-              {name.replace(/_/g, " ")}: {String(o?.state ?? "unknown").replace(/_/g, " ")}
-              {o?.heldKeys && o.heldKeys.length > 0 ? ` (held, not installed in GHL: ${o.heldKeys.join(", ")})` : ""}
-              {o?.code ? ` (${o.code})` : ""}
-            </li>
-          ))}
-        </ul>
-      )}
-      {receipts.length > 0 && (
-        <ul className="text-muted-foreground" data-testid="list-projection-component-receipts">
-          {receipts.map(([name, r]) => (
-            <li key={name}>{name.replace(/_/g, " ")}: {r.ok ?? 0} accepted, {r.failed ?? 0} rejected, {r.ambiguous ?? 0} unconfirmed</li>
-          ))}
-        </ul>
-      )}
+    <div className="space-y-2 break-words" data-testid="section-projection-receipts">
+      {projection.present && <p data-testid="text-projection-counters">Version {projection.settledGeneration ?? "not known"} of {projection.desiredGeneration ?? "not known"} sent, {projection.attemptCount ?? "unknown"} tries, {projection.deferralCount ?? "unknown"} delays
+        {projection.nextAttemptAt && ["waiting", "recorded_locally"].includes(projection.receiptLevel) ? `, next try ${formatBusinessDateTime(projection.nextAttemptAt)}` : ""}
+        {projection.lastErrorCode ? `, last error ${projection.lastErrorCode}` : ""}{projection.terminalReason ? `, stopped because ${projection.terminalReason}` : ""}.</p>}
+      {outcomes.length > 0 && <ul data-testid="list-projection-component-outcomes">{outcomes.map(([name, outcome]) => <li key={name}>{words(name)}: {words(String(outcome?.state ?? "unknown"))}
+        {outcome?.heldKeys?.length ? ` (not sent to GHL: ${outcome.heldKeys.join(", ")})` : ""}{outcome?.code ? ` (${outcome.code})` : ""}</li>)}</ul>}
+      {receipts.length > 0 && <ul data-testid="list-projection-component-receipts">{receipts.map(([name, receipt]) => <li key={name}>{words(name)}: {receipt.ok ?? 0} accepted, {receipt.failed ?? 0} rejected, {receipt.ambiguous ?? 0} without an answer</li>)}</ul>}
     </div>
   );
 }

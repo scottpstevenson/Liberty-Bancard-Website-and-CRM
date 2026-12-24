@@ -8,12 +8,14 @@ export function upkeepCommandId(receiptId:string,sourceVersion:number){
  const h=createHash('sha256').update(JSON.stringify(['local-upkeep-v1',receiptId,sourceVersion])).digest('hex');
  return `${h.slice(0,8)}-${h.slice(8,12)}-5${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;
 }
+/** Older messages load in short batches so one tick never holds the worker for long. */
+const HISTORY_BUDGET_MS=8_000;
 /** Routine local-only caller. Reads already-committed projections, never polls a provider or guesses an identity.
  * Selection, account activity and field policy are independent gates; the command rechecks them inside its transaction. */
 export async function runCommunicationUpkeepTick(pool:Pool,limit=50){
  if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw new Error('UPKEEP_BATCH_INVALID');
  await refreshNativeReceiptHealth(pool,limit);
- await backfillStoredInbox(pool,limit);
+ const history=await backfillStoredInbox(pool,limit,HISTORY_BUDGET_MS);
  const {rows}=await pool.query(`SELECT r.id,r.source,r.account_id,a.version FROM crm_communication_receipts r
   JOIN crm_communication_outbox o ON o.receipt_id=r.id AND o.state='applied'
   JOIN crm_communication_accounts a ON a.source=r.source AND a.account_id=r.account_id AND a.state='active'
@@ -27,7 +29,7 @@ export async function runCommunicationUpkeepTick(pool:Pool,limit=50){
    AND (c.id IS NULL OR (c.archived_at IS NULL AND c.record_class='production'
      AND (c.last_contacted_at IS NULL OR r.occurred_at>(c.last_contacted_at AT TIME ZONE 'UTC'))))
   ORDER BY r.occurred_at,r.id LIMIT $1`,[limit]);
- const result={examined:rows.length,applied:0,replayed:0,unchanged:0,paused:0,review:0,providerEffects:0};
+ const result={examined:rows.length,applied:0,replayed:0,unchanged:0,paused:0,review:0,historyCopied:history.observed,historyComplete:history.complete,providerEffects:0};
  for(const row of rows){
   let decision:Awaited<ReturnType<typeof applyCommunicationUpkeep>>;
   try{decision=await applyCommunicationUpkeep(pool,{commandId:upkeepCommandId(row.id,row.version),receiptId:row.id,expectedSourceVersion:row.version,dryRun:false});}

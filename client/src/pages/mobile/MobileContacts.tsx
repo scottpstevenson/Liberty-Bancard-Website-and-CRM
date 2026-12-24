@@ -1,3 +1,4 @@
+import { contactReach } from "@shared/contact-reach";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -289,8 +290,9 @@ export default function MobileContacts() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
-                    {contact.phone && (
+                    {contact.phone && !contactReach(contact).call && (
                       <a
+                        aria-label={`Call ${contact.firstName || contact.companyName || "contact"}`}
                         data-testid={`link-call-${contact.id}`}
                         href={`tel:${contact.phone}`}
                         onClick={(e) => { e.stopPropagation(); trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts" }); }}
@@ -299,8 +301,9 @@ export default function MobileContacts() {
                         <Phone className="w-4 h-4 text-green-600 dark:text-green-400" />
                       </a>
                     )}
-                    {contact.phone && (
+                    {contact.phone && !contactReach(contact).text && (
                       <a
+                        aria-label={`Text ${contact.firstName || contact.companyName || "contact"}`}
                         data-testid={`link-sms-${contact.id}`}
                         href={`sms:${contact.phone}`}
                         onClick={(e) => e.stopPropagation()}
@@ -309,6 +312,7 @@ export default function MobileContacts() {
                         <MessageSquare className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                       </a>
                     )}
+                    {contact.doNotContact && <span className="text-xs font-medium text-red-700 dark:text-red-400">Do not contact</span>}
                     <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600 ml-1" />
                   </div>
                 </div>

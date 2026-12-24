@@ -15,7 +15,7 @@ export async function readNativeMessageWork(source:'gmail'|'sales',account:strin
    SELECT provider_message_id,min(contact_id) contact_id FROM identities
    GROUP BY provider_message_id HAVING count(DISTINCT contact_id)=1
   )
-  SELECT x.provider_message_id,c.id AS contact_id,c.company_name,w.deal_id,w.owner_id,w.department,w.status,
+  SELECT x.provider_message_id,c.id AS contact_id,c.company_name,ARRAY(SELECT cc.company_id FROM contact_companies cc WHERE cc.contact_id=c.id) AS company_ids,nullif(trim(concat_ws(' ',c.first_name,c.last_name)),'') AS contact_name,w.deal_id,w.owner_id,w.department,w.status,
    CASE WHEN w.id IS NOT NULL THEN coalesce(w.source_namespace,'legacy')||'::'||w.source_item_id END AS work_key,
    latest.direction AS last_direction,latest.occurred_at AS last_at
   FROM exact x JOIN contacts c ON c.id=x.contact_id AND c.archived_at IS NULL
@@ -33,7 +33,7 @@ export async function readNativeMessageWork(source:'gmail'|'sales',account:strin
      SELECT native_thread_id FROM identities WHERE provider_message_id=x.provider_message_id))
    ORDER BY r.occurred_at DESC,e.id DESC LIMIT 1
   ) latest ON true`);
- for(const row of resultRows(found))result.set(row.provider_message_id,{contactId:row.contact_id,company:row.company_name??'',dealId:row.deal_id??null,workSourceKey:row.work_key??null,ownerId:row.owner_id??null,department:row.department??null,status:row.status??null,lastReplyDirection:row.last_direction??null,lastReplyAt:row.last_at?new Date(row.last_at).toISOString():null});
+ for(const row of resultRows(found))result.set(row.provider_message_id,{contactId:row.contact_id,company:row.company_name??'',companyIds:row.company_ids??[],contactName:row.contact_name??undefined,dealId:row.deal_id??null,workSourceKey:row.work_key??null,ownerId:row.owner_id??null,department:row.department??null,status:row.status??null,lastReplyDirection:row.last_direction??null,lastReplyAt:row.last_at?new Date(row.last_at).toISOString():null});
  return result;
 }
 const resultRows=(r:any):any[]=>r.rows??[];

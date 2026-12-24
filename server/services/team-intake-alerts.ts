@@ -1,3 +1,5 @@
+import {formatBusinessDateTime} from "../../shared/business-time";
+import {requestTypeInWords} from "../../shared/task-text";
 import {isStaffTestSubmission} from "../../shared/staff-test-label";
 import {submittedIntakeAnswers,safeIntakeText,safeSubmittedIntakeContext} from "../../shared/intake-safe-summary";
 import {departmentForSource,departments} from "../../shared/intake-departments";
@@ -102,11 +104,11 @@ export function renderTeamIntakeAlert(row:{event_kind:string;source_kind:string;
  const link=`https://libertybancard.com${path}`;
  const label='Open Intake Center';
  const department=departments[departmentForSource(row.source_kind,p.sourceType)].title;
- const fields=[['Department queue',department],['Name',safeIntakeText(p.name)||'Not supplied'],['Business',safeIntakeText(p.company)||'Not supplied'],['Email',clean(p.email,254)||'Not supplied'],['Phone',safeIntakeText(p.phone,40)||'Not supplied'],['Role',safeIntakeText(p.role,100)||'Not supplied'],['Referred by',safeIntakeText(p.referrer)],
-   ['Received (UTC)',clean(p.receivedAt)||'Not recorded'],['Form source',clean(p.sourceType)||clean(row.source_kind)],
+ const fields=[['Team',department],['Name',safeIntakeText(p.name)||'Not supplied'],['Business',safeIntakeText(p.company)||'Not supplied'],['Email',clean(p.email,254)||'Not supplied'],['Phone',safeIntakeText(p.phone,40)||'Not supplied'],['Role',safeIntakeText(p.role,100)||'Not supplied'],['Referred by',safeIntakeText(p.referrer)],
+   ['Received',p.receivedAt?formatBusinessDateTime(p.receivedAt):'Not recorded'],['Form',requestTypeInWords(clean(p.sourceType)||clean(row.source_kind))],
    ...(Array.isArray(p.answers)?p.answers.filter((a:any)=>a&&typeof a.label==='string'&&typeof a.value==='string').slice(0,40).map((a:any)=>[clean(a.label,80),safeIntakeText(a.value,2000)]):[]),
-   ['Recorded owner',safeIntakeText(p.owner,254)||'Unassigned'],['Monitored fallback','Scott Stevenson — scott@libertybancard.com'],['Recorded response / SLA target',clean(p.responseDueAt)||'Not yet recorded — open CRM'],['Next action','Review the saved request and record the next step in CRM'],
-   ['Attachments',Number.isSafeInteger(p.attachmentCount)?`${p.attachmentCount} recorded file link(s); verify usability in authenticated CRM`:'Availability and protected details require authenticated CRM access'],['Reference',clean(row.source_id)]];
+   ['Owner',safeIntakeText(p.owner,254)||'Unassigned'],['Reply by',p.responseDueAt?formatBusinessDateTime(p.responseDueAt):'Not set yet'],
+   ['Attachments',Number.isSafeInteger(p.attachmentCount)?p.attachmentCount===0?'None':`${p.attachmentCount} (open the request to view)`:'Open the request to check'],['Reference',clean(row.source_id)]];
  const text=[title,'Received for review.',...fields.filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`),`${label}: ${link}`].join('\n');
  const html=brandedIntakeEmail(title,`Received for review.\n\n${fields.filter(([,v])=>v).map(([k,v])=>`${k}: ${v}`).join('\n')}`,`<p><a href="${escape(link)}">${label}</a></p>`,false);
  return {to:TEAM_INTAKE_RECIPIENT,subject:`${p.staffTest?"[STAFF TEST] ":""}[${department}] ${title} — ${clean(p.company)||'Business not supplied'} — ${clean(row.source_id,8)}`,html,text,category:'internal_ops' as const};

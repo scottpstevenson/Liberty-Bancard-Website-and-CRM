@@ -12,6 +12,7 @@
  *  5. Route returns 202 with import_run_id; live polling shows progress
  */
 
+import { humanErrorMessage } from "@/lib/api-error";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -266,7 +267,7 @@ export function SourceRegistryPanel() {
       }
       setActiveRunIds((prev) => ({ ...prev, [adapterKey]: body.import_run_id }));
     } catch (err: any) {
-      setUploadErrors((e) => ({ ...e, [adapterKey]: err?.message ?? "Upload failed" }));
+      setUploadErrors((e) => ({ ...e, [adapterKey]: humanErrorMessage(err) }));
     } finally {
       setUploadingKeys((s) => { const n = new Set(s); n.delete(adapterKey); return n; });
     }
@@ -329,7 +330,7 @@ export function SourceRegistryPanel() {
               <CardDescription className="text-xs mt-1">
                 Government operating-merchant data sources (DBPR, county business tax).
                 To import: download the CSV from the adapter's source URL, then click Import CSV and select the file.
-                Schedules are disabled — imports run manually until MI-09 activates production ingestion.
+                Schedules are off. Imports run manually until automatic importing is approved.
               </CardDescription>
             </div>
             <Button variant="ghost" size="sm" onClick={() => refetch()} className="h-7 px-2">
@@ -439,7 +440,7 @@ export function SourceRegistryPanel() {
             </Table>
           </div>
           <div className="px-4 py-2 text-xs text-muted-foreground border-t">
-            Records flow into the CRO-03 source-staging system (quarantined). No outreach or enrichment spend is triggered by import.
+            Records are held for review first. No outreach or enrichment spend is triggered by import.
           </div>
         </CardContent>
       </Card>

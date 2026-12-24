@@ -33,7 +33,7 @@ try{
  assert.ok(browser.requests.some(r=>r.url==='/api/phase8-delayed-log')&&releaseLogResponse,'Actual request reached the response barrier');
  browser.requests.length=0;releaseLogResponse();
  check(await browser.evaluate('window.__p8DelayedLog')===200,'Late native response survives clearing the public request log between role phases');
- const routes=[{url:'/dashboard/system-health?systemTab=readiness',tab:'[data-testid="tab-system-readiness"]',pattern:/Worker selection and heartbeat/},{url:'/dashboard/activation',tab:'[data-testid="tab-identity-wizard"]',pattern:/Identity saved — not usable/},{url:'/dashboard/lead-ops?tab=imports',tab:'',pattern:/Lead Operations|Lead Ops|Imports/}];
+ const routes=[{url:'/dashboard/system-health?systemTab=readiness',tab:'[data-testid="tab-system-readiness"]',pattern:/background jobs switched on/},{url:'/dashboard/activation',tab:'[data-testid="tab-identity-wizard"]',pattern:/Identity saved — not usable/},{url:'/dashboard/lead-ops?tab=imports',tab:'',pattern:/Lead Operations|Lead Ops|Imports/}];
  for(const width of [1280,768,390])for(const theme of ['light','dark']){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
   await browser.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
@@ -52,17 +52,17 @@ try{
   }
  }
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
- await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Worker selection and heartbeat/);
+ await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/background jobs switched on/);
  const selectedUrl=await browser.evaluate('location.pathname+location.search');
  await browser.navigate('/dashboard/activation');await browser.waitFor(/Activation Control Panel/);
  const history=await browser.call('Page.getNavigationHistory');const prior=[...history.entries].reverse().find((e:any)=>e.url===h.base+selectedUrl);assert(prior);
- await browser.call('Page.navigateToHistoryEntry',{entryId:prior.id});await browser.waitFor(/Worker selection and heartbeat/);
+ await browser.call('Page.navigateToHistoryEntry',{entryId:prior.id});await browser.waitFor(/background jobs switched on/);
  check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Back restores the selected diagnostic destination');
- await browser.call('Page.reload');await browser.waitFor(/Worker selection and heartbeat/);check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Reload preserves diagnostic selection');
+ await browser.call('Page.reload');await browser.waitFor(/background jobs switched on/);check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Reload preserves diagnostic selection');
  await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
  check(await browser.evaluate("document.activeElement!==document.body"),'Keyboard Tab reaches an actual focusable control');
  await browser.evaluate("document.documentElement.style.zoom='2'");check(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'200% reflow remains bounded');await browser.screenshot('zoom-200');
- browser.failRead('/api/admin/worker-heartbeats',{exact:true});await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Worker observations unavailable/);check(true,'Unavailable diagnostic displays retry, never invented healthy state');
+ browser.failRead('/api/admin/worker-heartbeats',{exact:true});await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Background jobs could not be loaded\./);check(true,'Unavailable diagnostic displays retry, never invented healthy state');
  browser.failRead(null);await browser.navigate('/dashboard/activation');await browser.waitFor(/Identity Wizard/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Identity saved — not usable/);
  browser.failRead('/api/sdr/sending-identities',{exact:true});await browser.navigate('/dashboard/activation');await browser.waitFor(/Identity Wizard/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Sender identities unavailable/);check(!(await browser.text()).includes('First Sending Identity Wizard'),'Unavailable identity source does not become an empty create wizard');
  check(h.externalCalls()===0,'Mounted CRM makes zero external transport requests');

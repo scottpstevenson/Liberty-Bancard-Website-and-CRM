@@ -11,7 +11,7 @@ export function ChargebackCommandStatus({id}:{id:number}) {
     queryKey:[`/api/chargebacks/${id}/submission-commands`],
   });
   if (query.isError) return <CrmDataState state="unavailable" message="Submission status unavailable. Do not assume transmission or start another intent." onRetry={()=>void query.refetch()}/>;
-  if (query.isLoading) return <CrmDataState state="loading" message="Reading durable submission status…"/>;
+  if (query.isLoading) return <CrmDataState state="loading" message="Checking the submission…"/>;
   if (!Array.isArray(query.data?.data)) return <CrmDataState state="unavailable" message="Submission status response is invalid."/>;
   return <div className="text-sm space-y-2" role="status">
     <p>Native execution is separate from evidence acceptance. Queued commands do not prove an available worker or transmission.</p>

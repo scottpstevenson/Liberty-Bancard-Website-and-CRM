@@ -265,7 +265,7 @@ export default function UnderwritingPage() {
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {statsError ? <CrmDataState state="unavailable" message="Underwriting statistics unavailable. No zero-population conclusion." onRetry={()=>void retryStats()}/> : statsLoading ? (
+        {statsError ? <CrmDataState state="unavailable" message="Underwriting totals could not be loaded." onRetry={()=>void retryStats()}/> : statsLoading ? (
           Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}><CardContent className="pt-4 pb-4"><Skeleton className="h-12 w-full" /></CardContent></Card>
           ))
@@ -460,7 +460,7 @@ export default function UnderwritingPage() {
 
         {/* ── Rules Config Tab ─────────────────────────────────────────── */}
         <TabsContent value="config" className="mt-4">
-          {rulesError ? <CrmDataState state="unavailable" message="Rules configuration unavailable; editing is blocked until a successful readback." onRetry={()=>void retryRules()}/> : null}
+          {rulesError ? <CrmDataState state="unavailable" message="The rules could not be loaded, so they cannot be changed yet." onRetry={()=>void retryRules()}/> : null}
           <fieldset disabled={rulesLoading || rulesError || !rules}>
           <Card>
             <CardHeader>

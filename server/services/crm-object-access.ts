@@ -4,6 +4,8 @@ import { getInboxItem,getInboxAccessMetadata } from "../storage/inbox";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import type { LiveChat } from "../../shared/schema";
+import { recordIdInPath } from "./api-boundary";
+import { ownerEmailSql, sameOwnerEmail } from "./owner-email";
 
 type DashboardUser = { role?: string; email?: string | null };
 
@@ -15,8 +17,7 @@ function isPrivileged(user: DashboardUser | undefined): boolean {
 
 export function canAccessOwner(user: DashboardUser | undefined, owner: string | null | undefined, exact: boolean): boolean {
   if (isPrivileged(user)) return true;
-  if (user?.role !== "agent" || !user.email) return false;
-  return !!user.email.trim() && owner === user.email;
+  return user?.role === "agent" && sameOwnerEmail(owner, user.email);
 }
 
 export function denyCrmObject(res: Response): false {
@@ -81,8 +82,8 @@ export async function authorizeBusinessAccess(req: Request, res: Response, busin
   if (!email?.trim()) return denyCrmObject(res);
   const row = (await db.execute(sql`
     SELECT b.id FROM businesses b WHERE b.id=${businessId} AND (
-      EXISTS (SELECT 1 FROM contacts c WHERE c.business_id=b.id AND c.archived_at IS NULL AND c.assigned_to=${email})
-      OR EXISTS (SELECT 1 FROM deals d JOIN contacts c ON c.id=d.contact_id WHERE c.business_id=b.id AND c.archived_at IS NULL AND d.archived_at IS NULL AND d.owner=${email})
+      EXISTS (SELECT 1 FROM contacts c WHERE c.business_id=b.id AND c.archived_at IS NULL AND ${ownerEmailSql(sql`c.assigned_to`, email)})
+      OR EXISTS (SELECT 1 FROM deals d JOIN contacts c ON c.id=d.contact_id WHERE c.business_id=b.id AND c.archived_at IS NULL AND d.archived_at IS NULL AND ${ownerEmailSql(sql`d.owner`, email)})
     ) LIMIT 1
   `) as any).rows?.[0];
   return row ? row : denyCrmObject(res);
@@ -122,18 +123,26 @@ export async function crmObjectAccessGuard(req: Request, res: Response, next: Ne
     const user = req.user as DashboardUser | undefined;
     if (user?.role !== "agent") return next();
 
-    const contactMatch = req.path.match(/^\/api\/contacts\/(\d+)(?:\/|$)/);
-    if (contactMatch) {
-      if (!await authorizeContactAccess(req, res, Number(contactMatch[1]))) return;
-    }
+    const contactId = recordIdInPath(req.path, /^\/api\/contacts\/([^/]+)/i);
+    if (contactId === "invalid") { denyCrmObject(res); return; }
+    if (contactId !== null && !await authorizeContactAccess(req, res, contactId)) return;
 
-    const dealMatch = req.path.match(/^\/api\/deals\/(\d+)(?:\/|$)/);
-    if (dealMatch) {
+    const dealId = recordIdInPath(req.path, /^\/api\/deals\/([^/]+)/i);
+    if (dealId === "invalid") { denyCrmObject(res); return; }
+    if (dealId !== null) {
       // Restore must reach the existing action owner for an archived record.
       // This is not permission to read/mutate its other archived subresources.
-      const restoring=req.method==="POST" && req.path===`/api/deals/${dealMatch[1]}/restore`;
-      if (!await authorizeDealAccess(req, res, Number(dealMatch[1]),{includeArchived:restoring})) return;
+      const restoring=req.method==="POST" && req.path===`/api/deals/${dealId}/restore`;
+      if (!await authorizeDealAccess(req, res, dealId,{includeArchived:restoring})) return;
     }
+
+    // Lead summaries, scores and routing name a contact or deal in the path; the same assignment rule applies.
+    const leadContactId = recordIdInPath(req.path, /^\/api\/lead-intelligence\/(?:full|score|route|routing)\/([^/]+)/i);
+    if (leadContactId === "invalid") { denyCrmObject(res); return; }
+    if (leadContactId !== null && !await authorizeContactAccess(req, res, leadContactId)) return;
+    const leadDealId = recordIdInPath(req.path, /^\/api\/lead-intelligence\/(?:blueprint|doc-readiness)\/([^/]+)/i);
+    if (leadDealId === "invalid") { denyCrmObject(res); return; }
+    if (leadDealId !== null && !await authorizeDealAccess(req, res, leadDealId)) return;
     return next();
   } catch (error) {
     return next(error);

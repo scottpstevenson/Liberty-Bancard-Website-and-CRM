@@ -19,6 +19,9 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate, formatBusinessDateTime, formatMoney } from "@shared/crm-format";
+import { MIN_CLOSED_FOR_WIN_RATE, winRateDisplay } from "@shared/win-rate";
 import {
   Trophy,
   TrendingUp,
@@ -51,6 +54,7 @@ interface LeaderboardEntry {
   callsMade: number | null;
   responseRate: number | null;
   closeRate: number | null;   // #530
+  dealsDecided?: number;
   contactsCreated: number | null; // #910
   prevDealsClosed: number;
   prevRevenueManaged: number | null;
@@ -88,14 +92,14 @@ interface LeaderboardData {
 }
 
 const PERIOD_LABELS: Record<TimePeriod, string> = {
-  week: "Last 7 Days",
-  month: "This Month",
-  quarter: "This Quarter",
-  all: "All Time",
+  week: "Last 7 days",
+  month: "This month",
+  quarter: "This quarter",
+  all: "All time",
 };
 
 function TrendIndicator({ current, prev }: { current: number | null; prev: number | null }) {
-  if(current==null||prev==null)return <span className="text-muted-foreground" aria-label="Comparison unavailable">—</span>;
+  if(current==null||prev==null)return <span className="text-muted-foreground" aria-label="No earlier period to compare">—</span>;
   if (prev === 0 && current === 0) return <Minus className="w-3 h-3 text-muted-foreground" />;
   if (current > prev) return <TrendingUp className="w-3 h-3 text-green-600" />;
   if (current < prev) return <TrendingDown className="w-3 h-3 text-destructive" />;
@@ -110,8 +114,7 @@ function RankBadge({ rank }: { rank: number }) {
 }
 
 function formatRevenue(val: number | null) {
-  if(val==null||!Number.isFinite(val))return "Unavailable";
-  return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2}).format(val);
+  return formatMoney(val);
 }
 
 export default function Leaderboard() {
@@ -150,7 +153,7 @@ export default function Leaderboard() {
       toast({ title: "Settings saved" });
       setEditingSettings(false);
     },
-    onError: (err: any) => toast({ title: "Failed to save settings", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Settings were not saved", description: plainError(err), variant: "destructive" }),
   });
 
   const settings = data?.settings;
@@ -179,37 +182,31 @@ export default function Leaderboard() {
 
   const sortedEntries = [...entries].sort((a, b) => {
     const key = metricKey[activeMetric];
-    return (b[key] as number) - (a[key] as number);
+    // People without a figure come last, whatever the metric.
+    return ((b[key] as number | null) ?? -Infinity) - ((a[key] as number | null) ?? -Infinity) || a.name.localeCompare(b.name);
   }).map((e, i) => ({ ...e, rank: i + 1 }));
 
   const currentUserEntry = sortedEntries.find(e => e.isCurrentUser);
-  const visibleEntries = sortedEntries.filter(e => !e.isCurrentUser || sortedEntries.indexOf(e) < 10);
   const top10 = sortedEntries.slice(0, 10);
   const needsSeparator = currentUserEntry && currentUserEntry.rank > 10;
 
-  const formatMetricValue = (entry: LeaderboardEntry, metric: string): string => {
-    if(entry[metricKey[metric]]==null)return "Unavailable";
-    switch (metric) {
-      case "deals": return `${entry.dealsClosed} deals`;
-      case "revenue": return formatRevenue(entry.revenueManaged);
-      case "proposals": return `${entry.proposalsSent} sent`;
-      case "calls": return `${entry.callsMade} calls`;
-      case "responseRate": return `${entry.responseRate}%`;
-      case "closeRate": return `${entry.closeRate ?? 0}%`; // #530
-      case "contacts": return `${entry.contactsCreated ?? 0} added`; // #910
-      default: return "";
-    }
+  const showMetric = (entry: LeaderboardEntry, metric: string): string => {
+    if (metric === "closeRate") return winRateDisplay(entry.dealsClosed, entry.dealsDecided ?? 0).value;
+    const value = entry[metricKey[metric]] as number | null;
+    if (metric === "revenue") return entry.dealsClosed === 0 ? "—" : formatRevenue(value);
+    if (value == null) return "—";
+    return metric === "responseRate" ? `${value}%` : value.toLocaleString("en-US");
   };
 
   type MetricTab = { key: string; label: string; icon: React.ElementType };
   const tabs = [
     settings?.showDeals !== false && { key: "deals", label: "Deals", icon: Trophy },
-    settings?.showRevenue !== false && { key: "revenue", label: "Recorded Volume", icon: DollarSign },
+    settings?.showRevenue !== false && { key: "revenue", label: "Volume won", icon: DollarSign },
     settings?.showProposals !== false && { key: "proposals", label: "Proposals", icon: Send },
     settings?.showCallsMade !== false && { key: "calls", label: "Calls", icon: PhoneCall },
-    settings?.showResponseRate && { key: "responseRate", label: "Proposal Ratio (proxy)", icon: Percent },
-    { key: "closeRate", label: "Close Rate", icon: Percent }, // #530
-    { key: "contacts", label: "Contacts Added", icon: Users }, // #910
+    settings?.showResponseRate && { key: "responseRate", label: "Proposals per deal", icon: Percent },
+    { key: "closeRate", label: "Win rate", icon: Percent }, // #530
+    { key: "contacts", label: "Contacts added", icon: Users }, // #910
   ].filter(Boolean) as MetricTab[];
 
   function openSettings() {
@@ -222,7 +219,7 @@ export default function Leaderboard() {
       {role==="agent"&&<AgentReportsNavigation />}
       <PageHeader
         title="Team Leaderboard"
-        subtitle="Active agent roster and recorded operational observations"
+        subtitle="What each active rep closed, sent and added"
         testId="text-leaderboard-title"
         actions={
           <>
@@ -246,17 +243,17 @@ export default function Leaderboard() {
       />
 
       <ProvenanceNote testId="leaderboard-provenance"
-        summary={<>Current period {data?.read.currentStart?.slice(0,10)??"unavailable"} through {data?.read.currentEnd?.slice(0,10)??"unavailable"} ({data?.read.timezone??"unavailable"}) · as of {data?.read.asOf??"unavailable"} · {data?.read.loadedDealCount??"unavailable"} of {data?.read.totalDealCount??"unavailable"} deals loaded ({data?.read.completeness??"unavailable"}). Stored closed-won volume is not observed revenue or native receipts.</>}>
-        <p>Source: {data?.read.source??"unavailable"}; period {data?.read.currentStart??"unavailable"} through {data?.read.currentEnd??"unavailable"}; read asOf {data?.read.asOf??"unavailable"}; {data?.read.consistency??"no snapshot assumed"}.</p>
-        <p>USD is a display assumption. Attribution: {data?.read.attribution??"unavailable"}. Call logs and immutable creator events are separate event populations, not merchant counts.</p>
-        <p>Call records {data?.read.sources.callLogs??"unavailable"}; per-agent call attribution unavailable because stored calls lack a canonical actor. Creator-event source {data?.read.sources.creatorEvents??"unavailable"}. Proposal ratio is a touched-deal proxy, not a prospect response receipt.</p>
+        summary={<>{data ? <>{period === "all" ? "All dates" : `${formatBusinessDate(data.read.currentStart)} to ${formatBusinessDate(data.read.currentEnd)}`}, Eastern Time · as of {formatBusinessDateTime(data.read.asOf)} · {data.read.loadedDealCount.toLocaleString("en-US")} of {data.read.totalDealCount.toLocaleString("en-US")} deals loaded. Volume is the merchant’s estimated monthly processing, not money received by Liberty.</> : "Loading…"}</>}>
+        <p>Deals count for the rep who owns them now. Win rate is won deals divided by won plus lost; it needs at least {MIN_CLOSED_FOR_WIN_RATE} closed deals before a percentage is shown.</p>
+        <p>Contacts added count for the person who created them. Proposals per deal compares proposals sent with deals created in the period.</p>
+        <p>Calls are not shown per person because stored calls do not record who made them.</p>
       </ProvenanceNote>
       {editingSettings && localSettings && (
         <Card data-testid="card-leaderboard-settings">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Settings className="w-4 h-4" />
-              Leaderboard Configuration
+              Leaderboard settings
             </CardTitle>
             <CardDescription>Choose which metrics appear and set monthly targets</CardDescription>
           </CardHeader>
@@ -264,12 +261,12 @@ export default function Leaderboard() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {(
                 [
-                  { key: "showDeals" as BooleanSettingKey, label: "Show Deals Closed" },
-                  { key: "showRevenue" as BooleanSettingKey, label: "Show Recorded Volume" },
-                  { key: "showProposals" as BooleanSettingKey, label: "Show Proposals Sent" },
-                  { key: "showCallsMade" as BooleanSettingKey, label: "Show Calls Made" },
-                  { key: "showResponseRate" as BooleanSettingKey, label: "Show Proposal Ratio (proxy)" },
-                  { key: "visibleToAgents" as BooleanSettingKey, label: "Visible to All Reps" },
+                  { key: "showDeals" as BooleanSettingKey, label: "Show deals won" },
+                  { key: "showRevenue" as BooleanSettingKey, label: "Show volume won" },
+                  { key: "showProposals" as BooleanSettingKey, label: "Show proposals sent" },
+                  { key: "showCallsMade" as BooleanSettingKey, label: "Show calls made" },
+                  { key: "showResponseRate" as BooleanSettingKey, label: "Show proposals per deal" },
+                  { key: "visibleToAgents" as BooleanSettingKey, label: "Reps can see the leaderboard" },
                 ] as { key: BooleanSettingKey; label: string }[]
               ).map(({ key, label }) => (
                 <div key={key} className="flex items-center gap-3">
@@ -285,7 +282,7 @@ export default function Leaderboard() {
             </div>
             <div className="grid grid-cols-2 gap-4 pt-2 border-t">
               <div className="space-y-1.5">
-                <Label className="text-sm">Monthly Deal Goal</Label>
+                <Label className="text-sm">Monthly deal goal</Label>
                 <Input
                   type="number"
                   min={0}
@@ -295,7 +292,7 @@ export default function Leaderboard() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-sm">Modeled Monthly Volume Target (USD assumed)</Label>
+                <Label className="text-sm">Monthly volume goal ($)</Label>
                 <Input
                   type="number"
                   min={0}
@@ -308,7 +305,7 @@ export default function Leaderboard() {
             <div className="flex gap-2 justify-end">
               <Button variant="outline" onClick={() => setEditingSettings(false)} data-testid="button-cancel-settings">Cancel</Button>
               <Button onClick={() => localSettings && saveSettingsMutation.mutate(localSettings)} disabled={saveSettingsMutation.isPending} data-testid="button-save-settings">
-                {saveSettingsMutation.isPending ? "Saving..." : "Save Settings"}
+                {saveSettingsMutation.isPending ? "Saving…" : "Save settings"}
               </Button>
             </div>
           </CardContent>
@@ -328,9 +325,9 @@ export default function Leaderboard() {
 
         {tabs.map(({ key }) => (
           <TabsContent key={key} value={key} className="mt-4">
-            {isError||(!isLoading&&!complete) ? <CrmDataState state="unavailable" message="Complete leaderboard population unavailable; no empty team or zero performance is inferred." onRetry={()=>void refetch()}/>
-            : data?.visibility==="disabled_by_configuration" ? <CrmDataState state="unavailable" message="Leaderboard visibility is disabled by configuration; the team is not assumed empty."/>
-            : entries.some(e=>e[metricKey[key]]==null) ? <CrmDataState state="unavailable" message="Required observations, attribution or ratio denominator unavailable; no zero performance or revenue ranking is inferred."/>
+            {isError||(!isLoading&&!complete) ? <CrmDataState state="unavailable" message="The leaderboard could not be loaded in full, so no ranking is shown." onRetry={()=>void refetch()}/>
+            : data?.visibility==="disabled_by_configuration" ? <CrmDataState state="unavailable" message="Your manager has turned the leaderboard off for reps."/>
+            : entries.length>0&&entries.every(e=>e[metricKey[key]]==null) ? <CrmDataState state="unavailable" message="Nothing has been recorded for this measure in this period, so there is nothing to rank."/>
             : isLoading ? (
               <Card>
                 <CardContent className="pt-4">
@@ -348,9 +345,9 @@ export default function Leaderboard() {
               <Card data-testid="card-empty-leaderboard">
                 <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                   <Users className="w-12 h-12 text-muted-foreground mb-3" />
-                  <p className="font-medium">No data yet</p>
+                  <p className="font-medium">No active reps</p>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Leaderboard data will appear once agents have activity for this period.
+                    Add reps under Settings to see them ranked here.
                   </p>
                 </CardContent>
               </Card>
@@ -359,8 +356,8 @@ export default function Leaderboard() {
                 <CardContent className="p-0">
                   <div className="divide-y">
                     {top10.map((entry) => {
-                      const metricVal = entry[metricKey[activeMetric]] as number;
-                      const prevVal = entry[prevMetricKey[activeMetric]] as number;
+                      const metricVal = entry[metricKey[activeMetric]] as number | null;
+                      const prevVal = entry[prevMetricKey[activeMetric]] as number | null;
                       const goalPct = settings?.monthlyDealGoal && key === "deals"
                         ? Math.min(100, Math.round((entry.dealsClosed / settings.monthlyDealGoal) * 100))
                         : null;
@@ -371,7 +368,7 @@ export default function Leaderboard() {
                           data-testid={`row-agent-${entry.agentId}`}
                         >
                           <div className="w-6 flex justify-center shrink-0">
-                            <RankBadge rank={entry.rank} />
+                            {metricVal == null ? <span className="text-muted-foreground" aria-label="Not ranked">—</span> : <RankBadge rank={entry.rank} />}
                           </div>
                           <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
                             {entry.initials}
@@ -395,30 +392,19 @@ export default function Leaderboard() {
                           <div className="text-right shrink-0">
                             <div className="flex items-center gap-1 justify-end">
                               <span className="font-semibold text-sm" data-testid={`text-metric-${entry.agentId}`}>
-                                {key === "revenue" ? formatRevenue(metricVal) : key === "responseRate" || key === "closeRate" ? `${metricVal}%` : metricVal}
+                                {showMetric(entry, key)}
                               </span>
                               <TrendIndicator current={metricVal} prev={prevVal} />
                             </div>
                             <span className="text-xs text-muted-foreground">
-                              {key === "deals" ? "deals" : key === "revenue" ? "recorded volume" : key === "proposals" ? "proposals" : key === "responseRate" ? "proposal ratio (proxy)" : key === "contacts" ? "creator events" : "calls"}
+                              {key === "deals" ? "deals won" : key === "revenue" ? "monthly volume won" : key === "proposals" ? "proposals sent" : key === "responseRate" ? "proposals per deal" : key === "closeRate" ? "won" : key === "contacts" ? "contacts added" : "calls"}
                             </span>
                             {/* #1001 — Avg deal size when sorting by deals or revenue */}
                             {(key === "deals" || key === "revenue") && entry.dealsClosed > 0 && entry.revenueManaged!=null && (
-                              <span className="text-[10px] text-muted-foreground block" data-testid={`text-avg-deal-${entry.agentId}`}>
+                              <span className="text-xs text-muted-foreground block" data-testid={`text-avg-deal-${entry.agentId}`}>
                                 avg {formatRevenue(Math.round(entry.revenueManaged / entry.dealsClosed))}
                               </span>
                             )}
-                            {/* #1101 — Rep efficiency score (deals closed ÷ contacts worked) */}
-                            {key === "deals" && (() => {
-                              const contactsWorked = (entry as any).contactsWorked as number | undefined;
-                              if (!contactsWorked || contactsWorked === 0) return null;
-                              const eff = entry.dealsClosed / contactsWorked;
-                              return (
-                                <span className="text-[10px] text-primary/70 block" data-testid={`text-efficiency-${entry.agentId}`}>
-                                  {Math.round(eff * 100)}% efficiency
-                                </span>
-                              );
-                            })()}
                           </div>
                         </div>
                       );
@@ -448,11 +434,7 @@ export default function Leaderboard() {
                           <div className="text-right shrink-0">
                             <div className="flex items-center gap-1 justify-end">
                               <span className="font-semibold text-sm">
-                                {key === "revenue"
-                                  ? formatRevenue(currentUserEntry[metricKey[activeMetric]] as number)
-                                  : key === "responseRate"
-                                  ? `${currentUserEntry[metricKey[activeMetric]]}%`
-                                  : currentUserEntry[metricKey[activeMetric]]}
+                                {showMetric(currentUserEntry, key)}
                               </span>
                               <TrendIndicator
                                 current={currentUserEntry[metricKey[activeMetric]] as number}
@@ -473,7 +455,7 @@ export default function Leaderboard() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm flex items-center gap-2">
                     <Target className="w-4 h-4 text-primary" />
-                    Monthly Deal Goal: {settings.monthlyDealGoal} deals
+                    Monthly goal: {settings.monthlyDealGoal} deals each
                   </CardTitle>
                 </CardHeader>
                 <CardContent>

@@ -16,6 +16,7 @@ import { authorizeContactAccess, authorizeDealAccess, denyCrmObject } from "../s
 import { taskReadPredicate,readTaskMetrics } from "../services/task-read-authority";
 import { readTaskEvidence } from "../services/task-evidence";
 import { APP_TIMEZONE } from "../config";
+import { ownerEmailText } from "../services/owner-email";
 
 export async function authorizeTicketScope(req: any, res: any, ticket: { contactId: number | null }) {
   if (!ticket.contactId) return req.user?.role === "agent" ? denyCrmObject(res) : true;
@@ -38,14 +39,14 @@ export function registerTicketsTasksRoutes(app: Express) {
       const statements:Record<string,string>={
         owner:`select email as id,concat_ws(' ',first_name,last_name) as title,email as detail from users
           where account_state='active' and role in ('admin','manager','agent') and email is not null
-          and email not ilike '%libertybancard.internal' and ($2::text is null or email=$2)`,
+          and email not ilike '%libertybancard.internal' and ($2::text is null or ${ownerEmailText("email","$2")})`,
         contact:`select id,concat_ws(' ',first_name,last_name) as title,concat_ws(' · ',company_name,email) as detail
-          from contacts where archived_at is null and record_class='production' and ($2::text is null or assigned_to=$2)`,
+          from contacts where archived_at is null and record_class='production' and ($2::text is null or ${ownerEmailText("assigned_to","$2")})`,
         deal:`select d.id,concat_ws(' · ',d.offer_path,d.stage) as title,concat_ws(' ',c.company_name,c.first_name,c.last_name) as detail
-          from deals d left join contacts c on c.id=d.contact_id and c.archived_at is null and ($2::text is null or c.assigned_to=$2)
-          where d.archived_at is null and d.record_class='production' and ($2::text is null or d.owner=$2)`,
+          from deals d left join contacts c on c.id=d.contact_id and c.archived_at is null and ($2::text is null or ${ownerEmailText("c.assigned_to","$2")})
+          where d.archived_at is null and d.record_class='production' and ($2::text is null or ${ownerEmailText("d.owner","$2")})`,
         ticket:`select t.id,t.subject as title,t.status as detail from tickets t left join contacts c on c.id=t.contact_id
-          where crm_work_is_active('ticket',t.id) AND ($2::text is null or (c.assigned_to=$2 and c.archived_at is null))`
+          where crm_work_is_active('ticket',t.id) AND ($2::text is null or (${ownerEmailText("c.assigned_to","$2")} and c.archived_at is null))`
       };
       const rows=await pool.query(`select * from (${statements[String(kind)]}) visible
         where concat_ws(' ',title,detail,id::text) ilike $1 order by title,id limit 15`,[term,management?null:actor.email]);
@@ -53,8 +54,8 @@ export function registerTicketsTasksRoutes(app: Express) {
     } catch(error){serverError(res,error)}
   });
   // Only portal-originated cases belong in this projection. Internal staff tickets can contain private notes.
-  const portalFields = { id: tickets.id, subject: tickets.subject, status: tickets.status,
-    priority: tickets.priority, createdAt: tickets.createdAt };
+  // Priority is set by staff after triage, so it is not returned to the merchant.
+  const portalFields = { id: tickets.id, subject: tickets.subject, status: tickets.status, createdAt: tickets.createdAt };
   const portalTicket = z.object({
     commandId: z.string().uuid(), subject: z.string().trim().min(1).max(180),
     description: z.string().trim().min(1).max(5000), priority: z.enum(["Low","Normal","High","Urgent"]),
@@ -123,7 +124,7 @@ export function registerTicketsTasksRoutes(app: Express) {
         if(status)where.push("t.status="+param(status));
         if(q)where.push(`strpos(lower(concat_ws(' ',t.subject,t.description)),lower(${param(q)}::text))>0`);
         const assignee="NULLIF(btrim(COALESCE(t.canonical_assignee,t.assigned_to)), '')";
-        if(owner==="mine")where.push(user.email?.trim()?assignee+"="+param(user.email):"FALSE");
+        if(owner==="mine")where.push(user.email?.trim()?ownerEmailText(assignee,param(user.email)):"FALSE");
         if(owner==="unassigned"||view==="unassigned")where.push(assignee+" IS NULL");
         const result=await pool.query(`WITH visible AS MATERIALIZED (
           SELECT t.id FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE ${where.join(" AND ")}
@@ -137,7 +138,7 @@ export function registerTicketsTasksRoutes(app: Express) {
           sa.next_action,sa.version AS action_version,coalesce(sa.waiting_on_merchant,false) AS waiting_on_merchant
           FROM (SELECT 1) anchor LEFT JOIN page ON TRUE LEFT JOIN tickets t ON t.id=page.id
           LEFT JOIN contacts c ON c.id=t.contact_id LEFT JOIN crm_service_actions sa ON sa.ticket_id=t.id
-          LEFT JOIN LATERAL (SELECT first_name,last_name,email FROM users WHERE email=coalesce(t.canonical_assignee,t.assigned_to) OR id=coalesce(t.canonical_assignee,t.assigned_to) ORDER BY id LIMIT 1) u ON TRUE ORDER BY t.id DESC`,values);
+          LEFT JOIN LATERAL (SELECT first_name,last_name,email FROM users WHERE lower(email)=lower(btrim(coalesce(t.canonical_assignee,t.assigned_to))) OR id=coalesce(t.canonical_assignee,t.assigned_to) ORDER BY id LIMIT 1) u ON TRUE ORDER BY t.id DESC`,values);
         const rows=result.rows.filter(row=>row.id!=null);
         const data=rows.slice(0,limit).map(({matching_total,...row})=>Object.fromEntries(Object.entries(row).map(([key,v])=>[key.replace(/_([a-z])/g,(_,letter)=>letter.toUpperCase()),v])));
         return res.set("Cache-Control","no-store").json({data,total:Number(result.rows[0].matching_total),limit,offset,next:rows.length>limit?rows[limit-1].id:null});

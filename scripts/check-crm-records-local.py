@@ -40,6 +40,12 @@ try:
     retry_column=base / "dispatcher-column.sql"
     retry_column.write_text((root / "migrations/0163_revenue_command_dispatch_recovery.sql").read_text().split("ALTER TABLE chargeback_submission_commands")[0])
     extras=[root / "migrations/0433_operations_admin.sql"]
+    last=[]
+    if "--qa-followup" in sys.argv[1:]:
+        # Home counts leave out work in Trash, so they need its migration-owned function; 0446 adds the same for requests and can run only once.
+        extras.append(root / "migrations/0430_operations_service.sql")
+        extras.append(root / "migrations/0444_work_local_trash.sql")
+        last.append(root / "migrations/0446_intake_trash.sql")
     if "--completion" in sys.argv[1:]:
         # Exact migration-owned read dependencies, without historical backfill.
         vertical_guard=base / "vertical-read-dependencies.sql"
@@ -48,7 +54,7 @@ try:
         extras.append(root / "migrations/0421_campaign_future_revisions.sql")
         extras.append(root / "migrations/0430_operations_service.sql")
         extras.append(root / "migrations/0444_work_local_trash.sql")
-    for path in [fixture, retry_column] + extras + patches + patches:
+    for path in [fixture, retry_column] + extras + patches + patches + last:
         result=subprocess.run(["psql",env["DATABASE_URL"],"-v","ON_ERROR_STOP=1","-f",str(path)],cwd=root,env=env,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
         if result.returncode:
             print(result.stderr[-4000:]);raise RuntimeError(f"Fixture schema failed: {path.name}")

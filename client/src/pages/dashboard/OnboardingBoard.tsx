@@ -10,6 +10,8 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate } from "@shared/crm-format";
 import { CheckCircle, Clock, AlertTriangle, FileText, Users, Activity, RefreshCw, ClipboardList, Upload } from "lucide-react";
 import { useState, useRef } from "react";
 import { getCsrfToken } from "@/lib/queryClient";
@@ -29,12 +31,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { getDealCardIdentity } from "@/lib/deal-identity";
 
 const BOARDING_STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  not_submitted: { label: "Not Submitted", variant: "outline" },
+  not_submitted: { label: "Not submitted", variant: "outline" },
   submitted: { label: "Submitted", variant: "default" },
-  under_review: { label: "Under Review", variant: "secondary" },
+  under_review: { label: "Under review", variant: "secondary" },
   approved: { label: "Approved", variant: "default" },
   declined: { label: "Declined", variant: "destructive" },
-  more_info_needed: { label: "Info Needed", variant: "outline" },
+  more_info_needed: { label: "More information needed", variant: "outline" },
 };
 
 type BoardEntry = {
@@ -73,7 +75,7 @@ type KpiData = {
 };
 
 const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline"; icon: React.ComponentType<{ className?: string }> }> = {
-  not_requested: { label: "Not Requested", variant: "outline", icon: Clock },
+  not_requested: { label: "Not requested", variant: "outline", icon: Clock },
   requested: { label: "Requested", variant: "default", icon: Clock },
   received: { label: "Received", variant: "secondary", icon: FileText },
   approved: { label: "Approved", variant: "default", icon: CheckCircle },
@@ -86,7 +88,7 @@ function KpiCard({ label, value, sub, icon: Icon, color }: { label: string; valu
       <CardContent className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs text-muted-foreground uppercase tracking-wide">{label}</p>
+            <p className="text-xs text-muted-foreground ">{label}</p>
             <p className={`text-2xl font-bold mt-1 ${color}`} data-testid={`kpi-value-${label.toLowerCase().replace(/\s/g, "-")}`}>{value}</p>
             {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
           </div>
@@ -125,7 +127,7 @@ function ChecklistRow({
       queryClient.invalidateQueries({ queryKey: ["/api/onboarding-board"] });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message || "Failed to update status", variant: "destructive" });
+      toast({ title: "Status not saved", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -142,7 +144,7 @@ function ChecklistRow({
         onValueChange={(val) => mutation.mutate(val)}
         disabled={mutation.isPending}
       >
-        <SelectTrigger className="h-7 w-[130px] text-xs shrink-0" data-testid={`select-status-${dealId}-${itemKey}`}>
+        <SelectTrigger className="min-h-11 w-[150px] shrink-0 text-base md:text-sm" data-testid={`select-status-${dealId}-${itemKey}`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -169,9 +171,9 @@ function WorkflowStageProgress({ dealId }: { dealId: number }) {
     },
   });
 
-  if (isError) return <CrmDataState state="unavailable" message="Workflow stages unavailable" onRetry={()=>void refetch()}/>;
-  if (isLoading) return <CrmDataState state="loading" message="Reading workflow stages…"/>;
-  if (stages.length === 0) return <CrmDataState state="empty" message="No workflow stages recorded."/>;
+  if (isError) return <CrmDataState state="unavailable" message="Onboarding steps could not be loaded." onRetry={()=>void refetch()}/>;
+  if (isLoading) return <CrmDataState state="loading" message="Loading steps…"/>;
+  if (stages.length === 0) return <p className="text-sm text-muted-foreground">No onboarding steps started.</p>;
 
   const complete = stages.filter(s => s.status === "complete").length;
   const total = MERCHANT_ONBOARDING_STAGE_KEYS.length;
@@ -184,19 +186,19 @@ function WorkflowStageProgress({ dealId }: { dealId: number }) {
       <div className="flex items-center justify-between text-xs">
         <span className="flex items-center gap-1 text-muted-foreground font-medium">
           <ClipboardList className="w-3 h-3" />
-          Onboarding Workflow
+          Onboarding steps
         </span>
-        <span className="text-muted-foreground">{complete}/{total} stages</span>
+        <span className="text-muted-foreground">{complete} of {total} done</span>
       </div>
       <Progress value={pct} className="h-1" data-testid={`workflow-progress-${dealId}`} />
       <div className="flex flex-wrap gap-1.5">
         {inProgress && (
-          <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
-            ▶ {MERCHANT_ONBOARDING_STAGE_LABELS[inProgress.stageKey as keyof typeof MERCHANT_ONBOARDING_STAGE_LABELS] || inProgress.stageKey}
+          <Badge variant="secondary" className="text-xs px-1.5">
+            Now: {MERCHANT_ONBOARDING_STAGE_LABELS[inProgress.stageKey as keyof typeof MERCHANT_ONBOARDING_STAGE_LABELS] || inProgress.stageKey}
           </Badge>
         )}
         {blocked > 0 && (
-          <Badge variant="destructive" className="text-[10px] h-4 px-1.5">
+          <Badge variant="destructive" className="text-xs px-1.5">
             {blocked} blocked
           </Badge>
         )}
@@ -239,10 +241,10 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/onboarding-board"] });
-      toast({ title: "Checklist initialized", description: "Document checklist created for this deal." });
+      toast({ title: "Checklist started" });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Checklist not started", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -252,8 +254,7 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
 
   return (
     <Card className={`${overdueFlag ? "border-amber-400 dark:border-amber-600" : ""}`} data-testid={`deal-card-${deal.id}`}>
-      {tasksError && <CrmDataState state="unavailable" message="SLA task facts unavailable; no no-assignment conclusion." onRetry={()=>void retryTasks()}/>}
-      {tasksLoading && <CrmDataState state="loading" message="Reading independent SLA task facts; task absence is not established."/>}
+      {tasksError && <CrmDataState state="unavailable" message="Tasks could not be loaded." onRetry={()=>void retryTasks()}/>}
       <CardHeader className="pb-2 px-4 pt-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -285,7 +286,7 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
                 const midDisplay = isAdminOnly ? deal.mid : `****${deal.mid.slice(-4)}`;
                 return (
                   <Badge variant="outline" className="text-xs font-mono text-green-700 dark:text-green-400 border-green-300" data-testid={`badge-mid-${deal.id}`}>
-                    MID: {midDisplay}
+                    Merchant ID {midDisplay}
                   </Badge>
                 );
               })()}
@@ -303,14 +304,14 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
               {!tasksLoading && !tasksError && nearestSlaDue && (
                 <Badge variant="outline" className="text-xs text-blue-600 border-blue-300" data-testid={`badge-next-sla-${deal.id}`}>
                   <Clock className="w-3 h-3 mr-1" />
-                  Next SLA: {nearestSlaDue.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  Next task due {formatBusinessDate(nearestSlaDue)}
                 </Badge>
               )}
             </div>
           </div>
           <div className="text-right shrink-0">
-            <p className="text-sm font-bold text-primary" data-testid={`text-progress-pct-${deal.id}`}>{stats.progressPct}%</p>
-            <p className="text-xs text-muted-foreground">{stats.approvedItems}/{stats.totalItems}</p>
+            <p className="text-sm font-bold text-primary" data-testid={`text-progress-pct-${deal.id}`}>{stats.totalItems ? `${stats.progressPct}%` : "—"}</p>
+            <p className="text-xs text-muted-foreground">{stats.totalItems ? `${stats.approvedItems} of ${stats.totalItems} approved` : "No checklist"}</p>
           </div>
         </div>
         <Progress value={stats.progressPct} className="h-1.5 mt-2" data-testid={`progress-bar-${deal.id}`} />
@@ -321,17 +322,17 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
 
         {checklistItems.length === 0 ? (
           <div className="text-center py-2">
-            <p className="text-xs text-muted-foreground mb-2">No checklist initialized</p>
+            <p className="text-xs text-muted-foreground mb-2">No document checklist yet.</p>
             <Button
               size="sm"
               variant="outline"
               onClick={() => initMutation.mutate()}
               disabled={initMutation.isPending}
-              className="text-xs h-7"
+              className="min-h-11"
               data-testid={`button-init-checklist-${deal.id}`}
             >
               {initMutation.isPending ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" /> : <FileText className="w-3 h-3 mr-1" />}
-              Initialize Checklist
+              Start checklist
             </Button>
           </div>
         ) : (
@@ -366,7 +367,7 @@ function InlineDocUpload({ dealId, contactId }: { dealId: number; contactId: num
 
   const handleFile = async (file: File) => {
     if (!contactId) {
-      toast({ title: "Cannot upload", description: "No contact linked to this deal.", variant: "destructive" });
+      toast({ title: "Link a contact first", description: "Documents are stored with the contact, and this deal has none.", variant: "destructive" });
       return;
     }
     setIsUploading(true);
@@ -394,7 +395,7 @@ function InlineDocUpload({ dealId, contactId }: { dealId: number; contactId: num
       queryClient.invalidateQueries({ queryKey: ["/api/onboarding-board"] });
       toast({ title: "Document uploaded", description: file.name });
     } catch (err: any) {
-      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      toast({ title: "Document not uploaded", description: plainError(err), variant: "destructive" });
     } finally {
       setIsUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -414,7 +415,7 @@ function InlineDocUpload({ dealId, contactId }: { dealId: number; contactId: num
       <Button
         size="sm"
         variant="ghost"
-        className="w-full h-7 text-xs text-muted-foreground hover:text-foreground"
+        className="min-h-11 w-full text-muted-foreground hover:text-foreground"
         onClick={() => fileRef.current?.click()}
         disabled={isUploading || !contactId}
         data-testid={`button-inline-upload-${dealId}`}
@@ -422,7 +423,7 @@ function InlineDocUpload({ dealId, contactId }: { dealId: number; contactId: num
         {isUploading
           ? <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
           : <Upload className="w-3 h-3 mr-1" />}
-        {isUploading ? "Uploading…" : "Upload Document"}
+        {isUploading ? "Uploading…" : "Upload document"}
       </Button>
     </div>
   );
@@ -469,16 +470,15 @@ export default function OnboardingBoard() {
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h2 className="text-lg font-semibold" data-testid="text-board-title">Onboarding Operations Board</h2>
-          <p className="text-sm text-muted-foreground mt-1">Track document collection and checklist progress per merchant deal</p>
+          <h2 className="text-lg font-semibold" data-testid="text-board-title">Document checklists</h2>
         </div>
         <Button
           variant="outline"
           size="sm"
           onClick={async () => {
             const [board,kpi]=await Promise.all([refetch(),retryKpis()]);
-            toast({title:board.isError || kpi.isError ? "Refresh incomplete" : "Refreshed",
-              description:board.isError || kpi.isError ? "One or more sources could not be read. No clear-board or zero-KPI conclusion is available." : "Board and KPI readback completed.",
+            toast({title:board.isError || kpi.isError ? "Not fully refreshed" : "Refreshed",
+              description:board.isError || kpi.isError ? "Some figures could not be loaded. Try again in a moment." : undefined,
               variant:board.isError || kpi.isError ? "destructive" : "default"});
           }}
           data-testid="button-refresh-board"
@@ -488,17 +488,17 @@ export default function OnboardingBoard() {
         </Button>
       </div>
 
-      {kpiError && <CrmDataState state="unavailable" message="Onboarding KPIs unavailable; board remains independent." onRetry={()=>void retryKpis()}/>}
+      {kpiError && <CrmDataState state="unavailable" message="The totals could not be loaded. The checklists below are still correct." onRetry={()=>void retryKpis()}/>}
       {kpiLoading ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
         </div>
       ) : kpis ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="kpi-grid">
-          <KpiCard label="Active Onboarding" value={kpis.totalActive} sub="deals in pipeline" icon={Users} color="text-blue-600 dark:text-blue-400" />
-          <KpiCard label="Pending Documents" value={kpis.pendingDocs} sub="not_requested + requested" icon={FileText} color="text-amber-600 dark:text-amber-400" />
-          <KpiCard label="Overdue Items" value={kpis.overdueItems} sub=">2 days without update" icon={AlertTriangle} color="text-red-600 dark:text-red-400" />
-          <KpiCard label="Approved This Month" value={kpis.completedThisMonth} sub="documents approved" icon={CheckCircle} color="text-emerald-600 dark:text-emerald-400" />
+          <KpiCard label="In onboarding" value={kpis.totalActive} icon={Users} color="text-blue-600 dark:text-blue-400" />
+          <KpiCard label="Documents to collect" value={kpis.pendingDocs} icon={FileText} color="text-amber-600 dark:text-amber-400" />
+          <KpiCard label="No update in 2 days" value={kpis.overdueItems} icon={AlertTriangle} color="text-red-600 dark:text-red-400" />
+          <KpiCard label="Approved this month" value={kpis.completedThisMonth} icon={CheckCircle} color="text-emerald-600 dark:text-emerald-400" />
         </div>
       ) : null}
 
@@ -511,7 +511,7 @@ export default function OnboardingBoard() {
           <SelectContent>
             {stages.map((s) => (
               <SelectItem key={s} value={s}>
-                {s === "all" ? "All Stages" : s}
+                {s === "all" ? "All stages" : s}
               </SelectItem>
             ))}
           </SelectContent>
@@ -521,7 +521,7 @@ export default function OnboardingBoard() {
         </p>
       </div>
 
-      {boardError ? <CrmDataState state="unavailable" message="Onboarding board unavailable; no empty-board conclusion is established." onRetry={()=>void refetch()}/> : boardLoading ? (
+      {boardError ? <CrmDataState state="unavailable" message="Checklists could not be loaded." onRetry={()=>void refetch()}/> : boardLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} className="h-56" />)}
         </div>
@@ -530,9 +530,9 @@ export default function OnboardingBoard() {
           <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
             <CheckCircle className="w-12 h-12 text-muted-foreground" />
             <div className="text-center space-y-1">
-              <h3 className="text-lg font-semibold">No Active Onboarding Deals</h3>
+              <h3 className="text-lg font-semibold">No merchants in onboarding</h3>
               <p className="text-sm text-muted-foreground">
-                {stageFilter !== "all" ? "No deals match the selected stage filter." : "Deals moved to the onboarding pipeline will appear here."}
+                {stageFilter !== "all" ? "Choose another stage." : "Start one from a won deal with New onboarding."}
               </p>
             </div>
           </CardContent>

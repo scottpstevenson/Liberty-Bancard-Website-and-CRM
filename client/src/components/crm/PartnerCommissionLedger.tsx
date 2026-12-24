@@ -1,7 +1,24 @@
-import {formatBusinessDateTime} from '@shared/business-time';
-import {Button} from '@/components/ui/button';
-export type OrganizationCommission={currency:null;reconciledEarnings:null;items:Array<{id:number;period:string;amount:string|null;status:string;paidAt:string|null}>;nextCursor:number|null;paymentEvidence:string};
+import { formatBusinessDate, formatMoney } from "@shared/crm-format";
+import { Button } from "@/components/ui/button";
+
+export type OrganizationCommission = { currency: null; reconciledEarnings: null; items: Array<{ id: number; period: string; amount: string | null; status: string; paidAt: string | null }>; nextCursor: number | null; paymentEvidence: string };
+const month = (period: string) => /^\d{4}-\d{2}$/.test(period) ? new Date(`${period}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : period;
+const STATUS: Record<string, string> = { pending: "Pending", approved: "Approved", paid: "Marked paid", held: "On hold" };
+
 /** Only the organization's own partner share is provided, never another payee's ledger fields. */
-export function PartnerCommissionLedger({data,onOlder,onLatest,older=false}:{data:OrganizationCommission;onOlder:(id:number)=>void;onLatest:()=>void;older?:boolean}){
- return <section className="rounded-lg border bg-card p-4 space-y-3" data-testid="partner-commission-ledger"><h3 className="font-semibold">Recorded organization commissions</h3><p className="text-sm text-muted-foreground">Currency is not recorded in this ledger. These are recorded allocations; earned, payable and bank settlement amounts have not been verified. A Paid status alone does not establish a payment receipt.</p>{data.items.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{['Period','Recorded allocation','Recorded status','Paid date'].map(x=><th className="text-left p-2" key={x}>{x}</th>)}</tr></thead><tbody>{data.items.map(row=><tr className="border-t" key={row.id}><td className="p-2 whitespace-nowrap">{row.period}</td><td className="p-2 tabular-nums">{row.amount??'Unavailable'} · currency not recorded</td><td className="p-2">{row.status}</td><td className="p-2 whitespace-nowrap">{row.paidAt?formatBusinessDateTime(row.paidAt):'Not recorded'}</td></tr>)}</tbody></table></div>:<p>No recorded organization allocation on this page. This does not establish a zero balance.</p>}<div className="flex gap-2">{older&&<Button variant="outline" onClick={onLatest}>Latest records</Button>}{data.nextCursor&&<Button variant="outline" onClick={()=>onOlder(data.nextCursor!)}>Older records</Button>}</div></section>;
+export function PartnerCommissionLedger({ data, onOlder, onLatest, older = false }: { data: OrganizationCommission; onOlder: (id: number) => void; onLatest: () => void; older?: boolean }) {
+  return (
+    <section className="space-y-3 rounded-lg border bg-card p-4" data-testid="partner-commission-ledger">
+      <h3 className="font-semibold">Recorded organization commissions</h3>
+      {data.items.length ? <>
+        <ul className="divide-y text-sm">{data.items.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+            <span><span className="font-medium">{month(row.period)}</span><span className="block text-muted-foreground">{STATUS[row.status] ?? "Status not recognized"}{row.paidAt ? ` ${formatBusinessDate(row.paidAt)}` : ""}</span></span>
+            <span className="tabular-nums">{formatMoney(row.amount, { currency: null, cents: true })}</span>
+          </li>))}</ul>
+        <p className="text-sm text-muted-foreground">These are the amounts entered by staff. They have not been checked against a bank payment.</p>
+      </> : <p className="text-sm">{older ? "No older commissions." : "No commissions have been recorded yet."}</p>}
+      {(older || data.nextCursor) && <div className="flex gap-2">{older && <Button variant="outline" className="min-h-11" onClick={onLatest}>Latest</Button>}{data.nextCursor && <Button variant="outline" className="min-h-11" onClick={() => onOlder(data.nextCursor!)}>Older</Button>}</div>}
+    </section>
+  );
 }

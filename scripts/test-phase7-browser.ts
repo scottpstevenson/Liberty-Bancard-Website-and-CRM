@@ -266,7 +266,7 @@ try {
         "/dashboard/reporting?tab=growth&growthView=conversion-funnel&funnelStart=2026-11-01&funnelEnd=2026-11-17",
       );
       await browser.waitFor(
-        /Open this page in the desktop layout|Seven-stage cohort/,
+        /Open this page in the desktop layout|Steps reached|No lead between these dates/,
       );
       if ((await browser.text()).includes("Skip tour"))
         await browser.click('button[aria-label="Skip tour"]');
@@ -274,7 +274,7 @@ try {
         (await browser.text()).includes("Open this page in the desktop layout")
       )
         await browser.click('[data-testid="button-open-desktop-layout"]');
-      await browser.waitFor(/Seven-stage cohort/);
+      await browser.waitFor(/Steps reached|No lead between these dates/);
       await browser.evaluate(
         `document.documentElement.classList.toggle('dark',${theme === "dark"})`,
       );
@@ -295,7 +295,7 @@ try {
         const assistant = document.querySelector('[data-testid="dashboard-data-agent"]');
         const vertical = document.querySelector('#funnel-vertical');
         const headerControls=[...document.querySelectorAll('header button,header a,header input')].map(rect).filter(r=>r.width>0&&r.height>0);
-        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Opportunity movement','Overview','Growth Metrics','Conversion Funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
+        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Overview','Opportunity movement','Growth Metrics','Conversion Funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
           assistantPresent:!!assistant,verticalPresent:!!vertical,
           assistantCoversVertical:!!assistant&&!!vertical&&overlap(rect(assistant),rect(vertical))};
       })()`);
@@ -318,7 +318,7 @@ try {
   await browser.navigate(
     "/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing",
   );
-  await browser.waitFor(/No governed experiments/);
+  await browser.waitFor(/No experiments yet/);
   const count = browser.requests.length;
   await browser.click('[data-testid="button-refresh-ab"]');
   await new Promise((r) => setTimeout(r, 500));
@@ -332,9 +332,9 @@ try {
 
   browser.failRead("/api/admin/cro07/experiments", { exact: true });
   await browser.click('[data-testid="button-refresh-ab"]');
-  await browser.waitFor(/Experiment evidence unavailable/);
+  await browser.waitFor(/Experiments could not be loaded/);
   ok(
-    !(await browser.text()).includes("No governed experiments"),
+    !(await browser.text()).includes("No experiments yet"),
     "failed A/B read is not rendered as no experiments",
   );
   browser.failRead(null);
@@ -342,7 +342,7 @@ try {
   await browser.navigate(
     "/dashboard/reporting?tab=growth&growthView=conversion-funnel&funnelStart=bad&funnelEnd=2026-11-17",
   );
-  await browser.waitFor(/Invalid or conflicting URL filters/);
+  await browser.waitFor(/The dates or filters in this link are not valid/);
   ok(
     !browser.requests
       .slice(invalidStart)

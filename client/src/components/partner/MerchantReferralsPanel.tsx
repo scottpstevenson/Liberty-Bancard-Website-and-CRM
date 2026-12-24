@@ -4,24 +4,24 @@ import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate, formatMoney, formatPhone } from "@shared/crm-format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import type { Referral } from "@shared/schema";
 import type { PartnerOperatorRecord as Partner } from "@shared/partner-response";
 const referralFormSchema = z.object({
-  partnerId: z.coerce.number<string | number>().min(1, "Select a partner"),
+  partnerId: z.coerce.number<string | number>().min(1, "Choose a partner"),
   referredName: z.string().optional(),
   referredEmail: z.string().email().optional().or(z.literal("")),
   referredPhone: z.string().optional(),
@@ -32,17 +32,9 @@ const referralFormSchema = z.object({
 });
 
 type ReferralFormData = z.infer<typeof referralFormSchema>;
-function referralStatusColor(status: string): string {
-  switch (status) {
-    case "pending": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
-    case "contacted": return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-    case "qualified": return "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200";
-    case "converted": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
-    case "lost": return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
-    case "paid": return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200";
-    default: return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200";
-  }
-}
+const STATUS: Record<string, string> = { pending: "New", contacted: "Contacted", qualified: "Qualified", converted: "Converted", lost: "Lost", paid: "Paid" };
+const statusLabel = (status: string | null) => STATUS[status ?? "pending"] ?? "Unknown";
+const INCENTIVE: Record<string, string> = { commission: "Commission", flat_fee: "Flat fee", bonus: "Bonus" };
 
 export function MerchantReferralsPanel() {
   const { toast } = useToast();
@@ -60,12 +52,12 @@ export function MerchantReferralsPanel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/referrals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/partners"] });
-      toast({ title: "Referral created" });
+      toast({ title: "Referral added" });
       setIsReferralDialogOpen(false);
       referralForm.reset();
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Referral not added", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -83,81 +75,73 @@ export function MerchantReferralsPanel() {
     },
   });
 
-  const getPartnerName = (partnerId: number | null) => {
-    if (!partnerId) return "—";
-    const p = partners.find((partner) => partner.id === partnerId);
-    return p ? p.companyName : "—";
-  };
+  const partnerNameOf = (id: number | null) => { const p = partners.find((x) => x.id === id); return p?.companyName || p?.contactName || "Not recorded"; };
   if (referralQuery.isError || partnerQuery.isError) return <CrmDataState state="unavailable" message="Merchant referrals could not be loaded." onRetry={() => { void referralQuery.refetch(); void partnerQuery.refetch(); }} />;
   return (
-        <>
-          <div className="flex justify-end">
-            <Dialog open={isReferralDialogOpen} onOpenChange={setIsReferralDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="gap-2" data-testid="button-add-referral">
-                  <Plus className="w-4 h-4" /> Add Referral
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add New Referral</DialogTitle>
-                </DialogHeader>
+    <section className="space-y-3" aria-labelledby="merchant-referrals-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="merchant-referrals-heading" className="text-lg font-semibold">Merchant referrals</h2>
+        <Button variant="outline" className="min-h-11 gap-2" onClick={() => setIsReferralDialogOpen(true)} data-testid="button-add-referral"><Plus className="h-4 w-4" /> Add referral</Button>
+      </div>
+      <Dialog open={isReferralDialogOpen} onOpenChange={setIsReferralDialogOpen}>
+        <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
+          <DialogHeader className="border-b p-4 pr-12"><DialogTitle>Add referral</DialogTitle><DialogDescription>A business one of your partners sent you.</DialogDescription></DialogHeader>
                 <Form {...referralForm}>
-                  <form onSubmit={referralForm.handleSubmit((d) => createReferral.mutate(d))} className="space-y-4">
+                  <form id="add-referral" onSubmit={referralForm.handleSubmit((d) => createReferral.mutate(d))} className="flex-1 space-y-4 overflow-y-auto p-4">
                     <FormField control={referralForm.control} name="partnerId" render={({ field }) => (
                       <FormItem>
                         <FormLabel>Partner</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={String(field.value)}>
+                        <Select onValueChange={field.onChange} value={field.value ? String(field.value) : ""}>
                           <FormControl>
                             <SelectTrigger data-testid="select-referral-partner">
-                              <SelectValue placeholder="Select partner" />
+                              <SelectValue placeholder="Choose a partner" />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
                             {partners.map((p) => (
-                              <SelectItem key={p.id} value={String(p.id)}>{p.companyName}</SelectItem>
+                              <SelectItem key={p.id} value={String(p.id)}>{p.companyName || p.contactName}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                         <FormMessage />
                       </FormItem>
                     )} />
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <FormField control={referralForm.control} name="referredName" render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Referred Name</FormLabel>
-                          <FormControl><Input {...field} data-testid="input-referral-name" /></FormControl>
+                          <FormLabel>Contact name</FormLabel>
+                          <FormControl><Input {...field} className="min-h-11 text-base md:text-sm" data-testid="input-referral-name" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                       <FormField control={referralForm.control} name="referredEmail" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Email</FormLabel>
-                          <FormControl><Input {...field} type="email" data-testid="input-referral-email" /></FormControl>
+                          <FormControl><Input {...field} className="min-h-11 text-base md:text-sm" type="email" data-testid="input-referral-email" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <FormField control={referralForm.control} name="referredPhone" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Phone</FormLabel>
-                          <FormControl><Input {...field} data-testid="input-referral-phone" /></FormControl>
+                          <FormControl><Input {...field} className="min-h-11 text-base md:text-sm" data-testid="input-referral-phone" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                       <FormField control={referralForm.control} name="referredCompany" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Company</FormLabel>
-                          <FormControl><Input {...field} data-testid="input-referral-company" /></FormControl>
+                          <FormControl><Input {...field} className="min-h-11 text-base md:text-sm" data-testid="input-referral-company" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <FormField control={referralForm.control} name="incentiveType" render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Incentive Type</FormLabel>
+                          <FormLabel>Incentive</FormLabel>
                           <Select onValueChange={field.onChange} defaultValue={field.value}>
                             <FormControl>
                               <SelectTrigger data-testid="select-incentive-type">
@@ -166,7 +150,7 @@ export function MerchantReferralsPanel() {
                             </FormControl>
                             <SelectContent>
                               <SelectItem value="commission">Commission</SelectItem>
-                              <SelectItem value="flat_fee">Flat Fee</SelectItem>
+                              <SelectItem value="flat_fee">Flat fee</SelectItem>
                               <SelectItem value="bonus">Bonus</SelectItem>
                             </SelectContent>
                           </Select>
@@ -175,8 +159,8 @@ export function MerchantReferralsPanel() {
                       )} />
                       <FormField control={referralForm.control} name="incentiveAmount" render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Incentive Amount</FormLabel>
-                          <FormControl><Input {...field} data-testid="input-referral-incentive" /></FormControl>
+                          <FormLabel>Amount, in US dollars</FormLabel>
+                          <FormControl><Input {...field} className="min-h-11 text-base md:text-sm" data-testid="input-referral-incentive" /></FormControl>
                           <FormMessage />
                         </FormItem>
                       )} />
@@ -184,79 +168,29 @@ export function MerchantReferralsPanel() {
                     <FormField control={referralForm.control} name="notes" render={({ field }) => (
                       <FormItem>
                         <FormLabel>Notes</FormLabel>
-                        <FormControl><Textarea {...field} className="resize-none" data-testid="input-referral-notes" /></FormControl>
+                        <FormControl><Textarea {...field} className="text-base md:text-sm" data-testid="input-referral-notes" /></FormControl>
                         <FormMessage />
                       </FormItem>
                     )} />
-                    <div className="flex justify-end pt-4">
-                      <Button type="submit" disabled={createReferral.isPending} data-testid="button-submit-referral">
-                        {createReferral.isPending ? "Creating..." : "Create Referral"}
-                      </Button>
-                    </div>
                   </form>
                 </Form>
-              </DialogContent>
-            </Dialog>
+          <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <Button variant="outline" className="min-h-11" onClick={() => setIsReferralDialogOpen(false)}>Cancel</Button>
+            <Button type="submit" form="add-referral" className="min-h-11" disabled={createReferral.isPending} data-testid="button-submit-referral">{createReferral.isPending ? "Adding…" : "Add referral"}</Button>
           </div>
-
-          <Card>
-            <CardContent className="p-0 overflow-x-auto">
-              <Table className="min-w-[900px]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Referred Company</TableHead>
-                    <TableHead>Referred Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Phone</TableHead>
-                    <TableHead>Partner</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Incentive</TableHead>
-                    <TableHead>Date</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loadingReferrals ? (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center h-24">
-                        <div className="flex items-center justify-center gap-2">
-                          <Skeleton className="h-4 w-32" />
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : referrals.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center h-24 text-muted-foreground" data-testid="text-no-referrals">
-                        No referrals yet
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    referrals.map((referral) => (
-                      <TableRow key={referral.id} data-testid={`row-referral-${referral.id}`}>
-                        <TableCell className="font-medium" data-testid={`text-referral-company-${referral.id}`}>{referral.referredCompany || "—"}</TableCell>
-                        <TableCell>{referral.referredName || "—"}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{referral.referredEmail || "—"}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{referral.referredPhone || "—"}</TableCell>
-                        <TableCell>{getPartnerName(referral.partnerId)}</TableCell>
-                        <TableCell>
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${referralStatusColor(referral.status || "pending")}`} data-testid={`badge-referral-status-${referral.id}`}>
-                            {referral.status || "pending"}
-                          </span>
-                        </TableCell>
-                        <TableCell data-testid={`text-referral-incentive-${referral.id}`}>
-                          {referral.incentiveAmount ? `$${parseFloat(referral.incentiveAmount).toLocaleString()}` : "—"}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {referral.createdAt ? new Date(referral.createdAt).toLocaleDateString() : "—"}
-                          <div className="mt-2"><IntakeRecordActions kind="referrals" id={String(referral.id)} /></div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </>
-
+        </DialogContent>
+      </Dialog>
+      {loadingReferrals ? <CrmDataState state="loading" message="Loading referrals…" />
+        : referrals.length === 0 ? <p className="rounded-lg border bg-card p-4 text-sm" data-testid="text-no-referrals">No merchant referrals yet. They appear when a partner refers a business or you add one.</p>
+        : <ul className="divide-y rounded-lg border bg-card text-sm">{referrals.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3" data-testid={`row-referral-${r.id}`}>
+            <div className="min-w-0">
+              <p className="break-words font-medium" data-testid={`text-referral-company-${r.id}`}>{r.referredCompany || r.referredName || "Name not recorded"}</p>
+              <p className="break-words text-muted-foreground">{[r.referredCompany ? r.referredName : null, r.referredEmail, r.referredPhone ? formatPhone(r.referredPhone) : null].filter(Boolean).join(", ") || "No contact details"}</p>
+              <p className="text-muted-foreground">From {partnerNameOf(r.partnerId)}, {formatBusinessDate(r.createdAt)}{r.incentiveAmount ? <span data-testid={`text-referral-incentive-${r.id}`}>. {INCENTIVE[r.incentiveType ?? "commission"] ?? "Incentive"} {formatMoney(r.incentiveAmount)}</span> : ""}</p>
+            </div>
+            <div className="flex items-center gap-2"><Badge variant="outline" data-testid={`badge-referral-status-${r.id}`}>{statusLabel(r.status)}</Badge><IntakeRecordActions kind="referrals" id={String(r.id)} /></div>
+          </li>))}</ul>}
+    </section>
   );
 }

@@ -1,28 +1,25 @@
-import {ReadStatus} from "@/components/ui/data-state";
-import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
-import { ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Link } from "wouter";
+import { ArrowRight, CheckCircle, Mail, Pen, Settings } from "lucide-react";
+import { formatRate } from "@shared/crm-format";
+import { ReadAge } from "@/components/crm/ReadAge";
+import { ScopedMetricStrip } from "@/components/crm/CrmPresentation";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { ReadStatus } from "@/components/ui/data-state";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  Mail, Target, TrendingUp, Users, Building2,
-  CheckCircle, Send, BarChart3, Pen, Settings,
-  ArrowRightLeft, Upload, Briefcase, Layers, ExternalLink,
-} from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
-
-import type { OutreachStatus } from "@/types/outreach-status";
+import { describeReadError, humanErrorMessage } from "@/lib/api-error";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { OutreachSection, OutreachStatus } from "@/types/outreach-status";
 export type { OutreachStatus } from "@/types/outreach-status";
 
 interface SignatureData {
@@ -49,11 +46,12 @@ export default function OutreachCommand() {
   const [editingSig, setEditingSig] = useState<string | null>(null);
   const [sigForm, setSigForm] = useState({ name: "", title: "", phone: "", email: "", calendlyLink: "" });
 
-  // Loaded on entry and on explicit refresh; no background recount.
-  const { data: status, isPending:isLoading, isError, error, refetch, isFetching,dataUpdatedAt } = useCrmQuery<OutreachStatus>({
+  // The server answers with its last good counts and refreshes them behind the scenes; ask again soon only while a group is on its way.
+  const { data: status, isPending: isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useCrmQuery<OutreachStatus>({
     queryKey: ["/api/outreach/status"],
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+    refetchInterval: (query) => Object.values(query.state.data?.sections ?? {}).some((section) => section.status === "preparing" || section.status === "refreshing") ? 5_000 : false,
   });
 
   const { data: signatures, isLoading: signaturesLoading, isError: signaturesError, refetch: refetchSignatures } = useCrmQuery<Record<string, SignatureData>>({
@@ -63,274 +61,123 @@ export default function OutreachCommand() {
   const saveSignatureMutation = useMutation({
     mutationFn: ({ type, data }: { type: string; data: any }) => apiRequest("PUT", `/api/email-signatures/${type}`, data),
     onSuccess: () => { toast({ title: "Signature saved" }); queryClient.invalidateQueries({ queryKey: ["/api/email-signatures"] }); setEditingSig(null); },
-    onError: (err: Error) => toast({ title: "Signature not saved", description: `${err.message || "The server did not accept the change."} The form is still open with your edits.`, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Signature not saved", description: `${humanErrorMessage(err)} The form is still open with your edits.`, variant: "destructive" }),
   });
 
-  const readStatus=<ReadStatus query={{data:status,isLoading,isError,refetch,isFetching,dataUpdatedAt}} source="Delivery pipeline" scope="Current authorized aggregate delivery view"/>;
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4">{readStatus}
-        <Skeleton className="h-8 w-64" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-28" />)}
+  if (!status) {
+    const readStatus = <ReadStatus query={{ data: status, isLoading, isError, refetch, isFetching, dataUpdatedAt }} source="Delivery pipeline" scope="Everything you can see" />;
+    if (isLoading) {
+      return (
+        <div className="space-y-4">{readStatus}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-20" />)}</div>
         </div>
-      </div>
-    );
-  }
-
-  if (isError || !status) {
-    const denied = error instanceof Error && /^40[13]:/.test(error.message);
+      );
+    }
+    const denied = describeReadError(error).kind === "no_access";
     return (
-      <div className="space-y-3 rounded-lg border border-destructive/30 p-4" role="alert" data-testid="outreach-status-unavailable">{readStatus}
+      <div className="space-y-3 rounded-lg border border-destructive/30 p-4" role="alert" data-testid="outreach-status-unavailable">
         <h2 className="font-semibold">{denied ? "Pipeline counts are not available for your role" : "Pipeline counts could not be loaded"}</h2>
         <p className="text-sm text-muted-foreground">
-          {denied ? "Your account is not permitted to read these aggregate counts." : "Nothing is shown as zero. The counts are unknown until the read succeeds."}
-
+          {denied ? "Ask an administrator if you need these counts." : describeReadError(error, "Pipeline counts").message}
         </p>
-        <TechnicalDetails text={error instanceof Error?error.message:null} testId="delivery-status-details"/>
-        {!denied && <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>Retry</Button>}
+        {!denied && readStatus}
       </div>
     );
   }
 
-  const s = status;
+  const { entities, prospects, contacts, deals, sections } = status;
+  const groups = Object.values(sections);
 
   return (
-    <div className="space-y-6" data-testid="outreach-command-center">{readStatus}
-      <div>
-        <h2 className="text-2xl font-bold">Outreach Command</h2>
-        <p className="text-muted-foreground text-sm">Read-only pipeline visibility. Import, enrichment, promotion, and GHL sync are managed on their owning pages.</p>
+    <div className="space-y-4" data-testid="outreach-command-center">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 className="text-lg font-semibold">Pipeline counts</h2>
+        <ReadAge testId="outreach-status-scope" asOf={status.asOf} failed={isError || groups.some((group) => group.status === "stale")}
+          refreshing={isFetching || groups.some((group) => group.status === "refreshing" || group.status === "preparing")} onRefresh={() => void refetch()} />
       </div>
 
-      <Card data-testid="card-pipeline-owners">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Where to manage the pipeline</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <Link href="/dashboard/lead-ops?tab=imports" data-testid="link-owner-imports">
-              <div className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm hover-elevate cursor-pointer">
-                <span className="flex items-center gap-2"><Upload className="w-4 h-4 text-muted-foreground" /> Imports</span>
-                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-              </div>
-            </Link>
-            <Link href="/dashboard/lead-ops?tab=businesses" data-testid="link-owner-enrichment">
-              <div className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm hover-elevate cursor-pointer">
-                <span className="flex items-center gap-2"><Target className="w-4 h-4 text-muted-foreground" /> Enrichment & Promotion</span>
-                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-              </div>
-            </Link>
-            <Link href="/dashboard/ghl-integration" data-testid="link-owner-ghl">
-              <div className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm hover-elevate cursor-pointer">
-                <span className="flex items-center gap-2"><ArrowRightLeft className="w-4 h-4 text-muted-foreground" /> GHL Sync</span>
-                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-              </div>
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+      <nav className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-1 text-sm" aria-label="Where to manage the pipeline" data-testid="card-pipeline-owners">
+        <span className="text-muted-foreground">Where to manage the pipeline</span>
+        {([["/dashboard/lead-ops?tab=imports", "Imports", "link-owner-imports"],
+          ["/dashboard/lead-ops?tab=businesses", "Enrichment and promotion", "link-owner-enrichment"],
+          ["/dashboard/ghl-integration", "GoHighLevel sync", "link-owner-ghl"]] as const).map(([href, label, testId]) => (
+          <Link key={href} href={href} data-testid={testId} className="inline-flex min-h-11 items-center gap-1 font-medium text-primary hover:underline md:min-h-9">
+            {label}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        ))}
+      </nav>
 
-      <p className="text-xs text-muted-foreground" role="note" data-testid="outreach-status-scope">
-        Counts come from the aggregate pipeline reader{s.asOf ? `, as of ${new Date(s.asOf).toLocaleString()}` : ""}. They use different scopes and units
-        and will not equal production-contact or open-deal totals on other pages. Nothing here refreshes in the background.{" "}
-        <button type="button" className="underline" onClick={() => refetch()} disabled={isFetching}>Refresh</button>
-      </p>
-      <ScopedMetricStrip scopeId="sunbiz-source-entities" sourceLabel="Source: Sunbiz entity table, raw entities (not CRM contacts)"
-        asOf={s.asOf ? new Date(s.asOf).toLocaleString() : undefined}>
-        <StatCard icon={Building2} color="blue" value={s.entities.total.toLocaleString()} label="Sunbiz source entities (raw)" testId="card-total-entities" />
-        <StatCard icon={Target} color="green" value={s.entities.classified} label="Classified" testId="card-classified" />
-        <StatCard icon={Mail} color="purple" value={s.entities.withEmail} label="With Email" testId="card-with-email" />
+      <ScopedMetricStrip scopeId="crm-contacts-and-deals" sourceLabel="Contacts and deals count every unarchived record, for all owners. Totals on pages that show one kind of record will differ.">
+        <StatCard value={contacts?.total} label="Contacts" testId="card-contacts" section={sections.contacts} />
+        <StatCard value={deals?.openSalesProduction} label="Open sales deals" testId="card-open-deals" section={sections.deals} />
+        <StatCard value={deals?.total} label="All deals" testId="card-deals" section={sections.deals} />
+        <StatCard value={prospects?.total} label="Prospects" testId="card-prospects" section={sections.prospects} />
+        <StatCard value={status.activeCampaigns} label="Active campaigns" testId="card-active-campaigns" section={sections.campaigns} />
       </ScopedMetricStrip>
-      <ScopedMetricStrip scopeId="crm-contacts-and-deals" sourceLabel="Source: CRM contacts and deals, scopes labelled on each card"
-        asOf={s.asOf ? new Date(s.asOf).toLocaleString() : undefined}
-        availability={s.commEventsUnavailable ? "partial" : "available"}>
-        <StatCard icon={Users} color="amber" value={s.contacts.total} label={s.contactsScope?.label ?? "All unarchived contacts (all record classes, all owners)"} testId="card-contacts" />
-        <StatCard icon={Briefcase} color="indigo" value={typeof s.deals.openSalesProduction === "number" ? s.deals.openSalesProduction.toLocaleString() : "—"}
-          label="Open production sales deals (unarchived, open stage, all owners)" testId="card-open-deals" />
-        <StatCard icon={Briefcase} color="indigo" value={s.deals.total} label="All unarchived deals (every pipeline and class)" testId="card-deals" />
+      <ScopedMetricStrip scopeId="sunbiz-source-entities" sourceLabel="Florida registry businesses are imported leads. They become contacts only after promotion.">
+        <StatCard value={entities?.total} label="Florida registry businesses" testId="card-total-entities" section={sections.registry} />
+        <StatCard value={entities?.classified} label="With an industry" testId="card-classified" section={sections.registry} />
+        <StatCard value={entities?.withEmail} label="With email" testId="card-with-email" section={sections.registry} />
+        <StatCard value={entities?.withPhone} label="With phone" testId="card-with-phone" section={sections.registry} />
+        <StatCard value={entities?.pendingPromotion} label="Ready to promote" testId="card-ready-to-promote" section={sections.registry} />
       </ScopedMetricStrip>
-
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-        <ScoreCard value={s.entities.hot} label="Hot" emoji="🔥" color="red" />
-        <ScoreCard value={s.entities.warm} label="Warm" emoji="🟠" color="orange" />
-        <ScoreCard value={s.entities.cold} label="Cold" emoji="❄️" color="blue" />
-        <ScoreCard value={s.entities.unqualified} label="Unqualified" emoji="⛔" color="gray" />
-        <ScoreCard value={s.entities.pendingPromotion} label="Ready" emoji="📤" color="green" />
-        <ScoreCard value={s.contacts.syncedToGhl} label="In GHL" emoji="🔗" color="indigo" />
-      </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex-wrap h-auto gap-1">
+        <TabsList className="h-auto flex-wrap gap-1">
           <TabsTrigger value="overview" data-testid="tab-overview">Pipeline</TabsTrigger>
-          <TabsTrigger value="outreach-sources" data-testid="tab-outreach-sources">Outreach Sources</TabsTrigger>
+          <TabsTrigger value="outreach-sources" data-testid="tab-outreach-sources">Messages by source</TabsTrigger>
           <TabsTrigger value="signatures" data-testid="tab-signatures">Signatures</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
-          <div className="grid md:grid-cols-4 gap-4">
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Building2 className="w-4 h-4" /> Sunbiz Entities</CardTitle></CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <Row label="Total" value={s.entities.total.toLocaleString()} />
-                <Row label="Enriched" value={s.entities.enriched} />
-                <Row label="Pending" value={s.entities.pending} highlight />
-                <Row label="With Email" value={s.entities.withEmail} color="green" />
-                <Row label="With Phone" value={s.entities.withPhone} color="green" />
-                <Row label="Classified" value={s.entities.classified} />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Users className="w-4 h-4" /> Prospects</CardTitle></CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <Row label="Total" value={s.prospects.total} />
-                <Row label="With Email" value={s.prospects.withEmail} />
-                <Row label="Qualified (A/B)" value={s.prospects.qualified} color="green" />
-                <Row label="Converted" value={s.prospects.converted} />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="w-4 h-4" /> Contacts</CardTitle></CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <Row label="Total" value={s.contacts.total} />
-                <Row label="From Sunbiz" value={s.contacts.fromSunbiz} />
-                <Row label="New Leads" value={s.contacts.newLeads} color="blue" />
-                <Row label="Synced to GHL" value={s.contacts.syncedToGhl} color="green" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Briefcase className="w-4 h-4" /> Deals</CardTitle></CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <Row label="Total" value={s.deals.total} />
-                <Row label="New Lead" value={s.deals.newLead} color="blue" />
-                <Row label="Contacted" value={s.deals.contacted} />
-                <Row label="Qualified" value={s.deals.qualified} color="green" />
-                <Row label="Won" value={s.deals.won} color="green" />
-              </CardContent>
-            </Card>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <Group title="Florida registry" section={sections.registry} rows={[
+              ["Hot", entities?.hot], ["Warm", entities?.warm], ["Cold", entities?.cold], ["Unqualified", entities?.unqualified],
+              ["Enriched", entities?.enriched], ["Waiting for enrichment", entities?.pending]]} />
+            <Group title="Prospects" section={sections.prospects} rows={[
+              ["With email", prospects?.withEmail], ["Qualified (A or B)", prospects?.qualified], ["Converted to contacts", prospects?.converted]]} />
+            <Group title="Contacts" section={sections.contacts} rows={[
+              ["From the Florida registry", contacts?.fromSunbiz], ["New leads", contacts?.newLeads], ["In GoHighLevel", contacts?.syncedToGhl]]} />
+            <Group title="Deals" section={sections.deals} rows={[
+              ["From the Florida registry", deals?.fromSunbiz], ["New lead", deals?.newLead], ["Contacted", deals?.contacted], ["Qualified", deals?.qualified], ["Won", deals?.won]]} />
           </div>
 
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><BarChart3 className="w-4 h-4" /> Industry Classification</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Registry businesses by industry</CardTitle></CardHeader>
             <CardContent>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(s.verticalBreakdown).sort((a, b) => b[1] - a[1]).map(([v, c]) => (
-                  <Badge key={v} variant={v === "Unclassified" ? "outline" : "secondary"} className="no-default-hover-elevate" data-testid={`badge-vertical-${v.toLowerCase().replace(/\s+/g, '-')}`}>
-                    {v}: {c.toLocaleString()}
-                  </Badge>
-                ))}
-              </div>
+              {status.verticalBreakdown ? (
+                <ul className="flex flex-wrap gap-2">
+                  {Object.entries(status.verticalBreakdown).sort((a, b) => b[1] - a[1]).map(([name, count]) => (
+                    <li key={name} className="rounded-md border px-2 py-1 text-xs" data-testid={`badge-vertical-${name.toLowerCase().replace(/\s+/g, "-")}`}>{plainLabel(name)}: {count.toLocaleString()}</li>
+                  ))}
+                </ul>
+              ) : <Missing section={sections.registry} />}
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">Sales Pipeline Funnel</CardTitle></CardHeader>
+          <Card data-testid="card-source-breakdown">
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Contacts by source</CardTitle></CardHeader>
             <CardContent>
-              <div className="flex items-center gap-2 flex-wrap text-sm">
-                <FunnelStep label="Entities" value={s.entities.total} color="bg-slate-200 dark:bg-slate-700" />
-                <span className="text-muted-foreground">→</span>
-                <FunnelStep label="Enriched" value={s.entities.enriched} color="bg-blue-100 dark:bg-blue-900" />
-                <span className="text-muted-foreground">→</span>
-                <FunnelStep label="Hot/Warm" value={s.entities.hot + s.entities.warm} color="bg-orange-100 dark:bg-orange-900" />
-                <span className="text-muted-foreground">→</span>
-                <FunnelStep label="Contacts" value={s.contacts.fromSunbiz} color="bg-green-100 dark:bg-green-900" />
-                <span className="text-muted-foreground">→</span>
-                <FunnelStep label="Deals" value={s.deals.fromSunbiz} color="bg-purple-100 dark:bg-purple-900" />
-                <span className="text-muted-foreground">→</span>
-                <FunnelStep label="Won" value={s.deals.won} color="bg-emerald-100 dark:bg-emerald-900" />
-              </div>
+              {!status.sourceBreakdown ? <Missing section={sections.contacts} />
+                : status.sourceBreakdown.length === 0 ? <p className="text-sm text-muted-foreground">No contacts yet.</p>
+                : <CountTable heads={["Source", "Contacts", "Deals", "Contacts with a deal"]} rows={status.sourceBreakdown.map((row) => ({
+                    key: row.source, testId: `source-row-${row.source}`,
+                    cells: [plainLabel(row.source), countText(row.contactCount), countText(row.dealCount), formatRate(row.dealCount, row.contactCount)],
+                  }))} />}
             </CardContent>
           </Card>
-
-          {s.sourceBreakdown && s.sourceBreakdown.length > 0 && (
-            <Card data-testid="card-source-breakdown">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Layers className="w-4 h-4" /> Contact Sources
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b text-muted-foreground">
-                        <th className="text-left py-2 pr-4 font-medium">Source</th>
-                        <th className="text-right py-2 px-4 font-medium">Contacts</th>
-                        <th className="text-right py-2 px-4 font-medium">Deals</th>
-                        <th className="text-right py-2 pl-4 font-medium">Conversion</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {s.sourceBreakdown.map((row) => {
-                        const rate = row.contactCount > 0 ? Math.round((row.dealCount / row.contactCount) * 100) : 0;
-                        return (
-                          <tr key={row.source} className="border-b last:border-0 hover:bg-muted/30" data-testid={`source-row-${row.source}`}>
-                            <td className="py-2 pr-4">
-                              <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono">{row.source}</code>
-                            </td>
-                            <td className="text-right py-2 px-4 font-medium">{row.contactCount.toLocaleString()}</td>
-                            <td className="text-right py-2 px-4 font-medium">{row.dealCount.toLocaleString()}</td>
-                            <td className="text-right py-2 pl-4">
-                              <span className={rate >= 50 ? "text-green-600 dark:text-green-400 font-medium" : rate >= 20 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}>
-                                {rate}%
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </TabsContent>
 
         <TabsContent value="outreach-sources" className="space-y-4" data-testid="tab-content-outreach-sources">
           <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Send className="w-4 h-4" /> Outreach Events by Source (last 90 days)
-              </CardTitle>
-              <p className="text-xs text-muted-foreground mt-1">
-                Counts of outbound communication events grouped by originating source (sequence automation, manual sends, SDR, campaign, etc.).
-              </p>
-            </CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Outgoing messages by source, last 90 days</CardTitle></CardHeader>
             <CardContent>
-              {s.commEventsUnavailable ? (
-                <p className="text-sm text-destructive" role="alert" data-testid="comm-events-unavailable">
-                  The outbound event breakdown could not be read. That is unknown, not zero events.
-                </p>
-              ) : (!s.commEventSourceBreakdown || s.commEventSourceBreakdown.length === 0) ? (
-                <p className="text-sm text-muted-foreground italic">No outbound events recorded in the last 90 days.</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b text-muted-foreground text-xs">
-                        <th className="text-left py-2 pr-4 font-medium">Source</th>
-                        <th className="text-right py-2 px-3 font-medium">Email</th>
-                        <th className="text-right py-2 px-3 font-medium">SMS</th>
-                        <th className="text-right py-2 px-3 font-medium">Call</th>
-                        <th className="text-right py-2 pl-3 font-medium">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {s.commEventSourceBreakdown.map((row) => (
-                        <tr key={row.source} className="border-b last:border-0 hover:bg-muted/30" data-testid={`comm-source-row-${row.source}`}>
-                          <td className="py-2 pr-4">
-                            <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono">{row.source}</code>
-                          </td>
-                          <td className="text-right py-2 px-3 text-blue-700 dark:text-blue-400">{row.emailCount.toLocaleString()}</td>
-                          <td className="text-right py-2 px-3 text-green-700 dark:text-green-400">{row.smsCount.toLocaleString()}</td>
-                          <td className="text-right py-2 px-3 text-amber-700 dark:text-amber-400">{row.callCount.toLocaleString()}</td>
-                          <td className="text-right py-2 pl-3 font-semibold">{row.total.toLocaleString()}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              {status.commEventsUnavailable ? <div data-testid="comm-events-unavailable"><Missing section={sections.messages} /></div>
+                : !status.commEventSourceBreakdown?.length ? <p className="text-sm text-muted-foreground">No outgoing messages in the last 90 days.</p>
+                : <CountTable heads={["Source", "Email", "Text", "Call", "Total"]} rows={status.commEventSourceBreakdown.map((row) => ({
+                    key: row.source, testId: `comm-source-row-${row.source}`,
+                    cells: [plainLabel(row.source), countText(row.emailCount), countText(row.smsCount), countText(row.callCount), countText(row.total)],
+                  }))} />}
             </CardContent>
           </Card>
         </TabsContent>
@@ -339,14 +186,14 @@ export default function OutreachCommand() {
           <Alert data-testid="alert-signatures-live">
             <Mail className="h-4 w-4" />
             <AlertDescription>
-              These signatures are appended to live campaign emails sent via the "sales" sender profile — edits take effect on the next send.
+              These signatures are appended to live campaign emails sent via the "sales" sender profile. Edits take effect on the next send.
             </AlertDescription>
           </Alert>
           {signaturesLoading && <p className="text-sm text-muted-foreground" data-testid="signatures-loading">Loading signatures…</p>}
           {signaturesError && (
             <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm" data-testid="signatures-unavailable">
               <p className="font-medium">Signatures could not be loaded.</p>
-              <p className="text-muted-foreground">This is a failed read, not an empty list; the stored signatures are unchanged.</p>
+              <p className="text-muted-foreground">The saved signatures are unchanged.</p>
               <Button variant="outline" size="sm" className="mt-2" onClick={() => refetchSignatures()} data-testid="button-retry-signatures">Retry</Button>
             </div>
           )}
@@ -393,69 +240,48 @@ export default function OutreachCommand() {
   );
 }
 
-function StatCard({ icon: Icon, color, value, label, testId }: { icon: any; color: string; value: any; label: string; testId: string }) {
-  const colorClasses: Record<string, string> = {
-    blue: "bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-400",
-    green: "bg-green-100 dark:bg-green-900 text-green-600 dark:text-green-400",
-    purple: "bg-purple-100 dark:bg-purple-900 text-purple-600 dark:text-purple-400",
-    amber: "bg-amber-100 dark:bg-amber-900 text-amber-600 dark:text-amber-400",
-    indigo: "bg-indigo-100 dark:bg-indigo-900 text-indigo-600 dark:text-indigo-400",
-  };
-  return (
-    <Card data-testid={testId}>
-      <CardContent className="p-3">
-        <div className="flex items-center gap-3">
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${colorClasses[color]}`}>
-            <Icon className="w-4 h-4" />
-          </div>
-          <div>
-            <p className="text-xl font-bold">{value}</p>
-            <p className="text-xs text-muted-foreground">{label}</p>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
+const missingText = (section: OutreachSection) => section.status === "unavailable" ? "Could not be read. Trying again." : "Counting now";
+function Missing({ section }: { section: OutreachSection }) {
+  return <p className="text-sm text-muted-foreground" role="status">{missingText(section)}</p>;
 }
 
-function ScoreCard({ value, label, emoji, color }: { value: number; label: string; emoji: string; color: string }) {
-  const borderColors: Record<string, string> = {
-    red: "border-red-200 dark:border-red-800", orange: "border-orange-200 dark:border-orange-800",
-    blue: "border-blue-200 dark:border-blue-800", gray: "border-gray-200 dark:border-gray-700",
-    green: "border-green-200 dark:border-green-800", indigo: "border-indigo-200 dark:border-indigo-800",
-  };
-  const textColors: Record<string, string> = {
-    red: "text-red-600 dark:text-red-400", orange: "text-orange-600 dark:text-orange-400",
-    blue: "text-blue-600 dark:text-blue-400", gray: "text-muted-foreground",
-    green: "text-green-600 dark:text-green-400", indigo: "text-indigo-600 dark:text-indigo-400",
-  };
+function StatCard({ value, label, testId, section }: { value: number | null | undefined; label: string; testId: string; section: OutreachSection }) {
+  const known = typeof value === "number";
   return (
-    <Card className={borderColors[color]}>
-      <CardContent className="p-2 text-center">
-        <p className={`text-lg font-bold ${textColors[color]}`}>{value.toLocaleString()}</p>
-        <p className="text-xs text-muted-foreground">{emoji} {label}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-function Row({ label, value, color, highlight }: { label: string; value: any; color?: string; highlight?: boolean }) {
-  const textColor = color === "green" ? "text-green-600 dark:text-green-400" : color === "blue" ? "text-blue-600 dark:text-blue-400" : color === "red" ? "text-red-600 dark:text-red-400" : "";
-  return (
-    <div className="flex justify-between">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={`font-medium ${textColor} ${highlight ? "text-amber-600 dark:text-amber-400" : ""}`}>
-        {typeof value === "number" ? value.toLocaleString() : value}
-      </span>
+    <div className="rounded-lg border bg-card px-3 py-2" data-testid={testId}>
+      <p className="text-xl font-semibold tabular-nums">{countText(value)}</p>
+      <p className="text-xs text-muted-foreground">{label}{!known && <span className="block">{missingText(section)}</span>}</p>
     </div>
   );
 }
 
-function FunnelStep({ label, value, color }: { label: string; value: number; color: string }) {
+function Group({ title, section, rows }: { title: string; section: OutreachSection; rows: Array<[string, number | null | undefined]> }) {
+  const unread = rows.every(([, value]) => typeof value !== "number");
   return (
-    <div className={`${color} rounded-lg px-3 py-2 text-center min-w-[80px]`}>
-      <p className="font-bold text-sm">{value.toLocaleString()}</p>
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle></CardHeader>
+      <CardContent>
+        {unread ? <Missing section={section} /> : (
+          <dl className="space-y-1 text-sm">{rows.map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{countText(value)}</dd></div>
+          ))}</dl>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CountTable({ heads, rows }: { heads: string[]; rows: Array<{ key: string; testId: string; cells: string[] }> }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="border-b text-xs text-muted-foreground">{heads.map((head, i) => <th key={head} scope="col" className={`py-2 font-medium ${i ? "pl-3 text-right" : "text-left"}`}>{head}</th>)}</tr></thead>
+        <tbody>{rows.map((row) => (
+          <tr key={row.key} className="border-b last:border-0" data-testid={row.testId}>
+            {row.cells.map((cell, i) => <td key={i} className={`py-2 ${i ? "pl-3 text-right tabular-nums" : "break-words"}`}>{cell}</td>)}
+          </tr>
+        ))}</tbody>
+      </table>
     </div>
   );
 }

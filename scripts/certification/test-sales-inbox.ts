@@ -319,10 +319,11 @@ try {
     Object.assign(this,{mailbox:{uidValidity:12n,uidNext:5}});
     return result;
   };
-  for (const [category,expected] of Object.entries({inbox:[4],other:[4],prospect:[],bounce:[2],auto_reply:[3],warmup:[1],all:[4,3,2,1]})) {
+  for (const [category,expected] of Object.entries({inbox:[4],other:[4],prospect:[],bounce:[2],auto_reply:[3],warmup:[1],mail:[4,3,2],all:[4,3,2,1]})) {
     const page=await call("/api/inbox/sales?category="+category,"admin");
     assert.deepEqual(page.data.items.map((item:any)=>item.id),expected.map(id=>"12:"+id),category);
   }
+  assert.deepEqual((await call("/api/inbox/sales","admin")).data.items.map((item:any)=>item.id),["12:4","12:3","12:2"],"Warm-up mail is left out unless it is asked for");
   ImapFlow.prototype.getMailboxLock=lock;
   ImapFlow.prototype.search=originalSearch;
   ImapFlow.prototype.fetchAll=originalFetch;

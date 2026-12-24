@@ -41,20 +41,27 @@ export async function exerciseCompanyDirectoryActions(h:Awaited<ReturnType<typeo
   await h.pool.query("INSERT INTO contact_companies(company_id,contact_id,role,is_primary) VALUES($1,$2,'employee',true)",[company.id,contact.id]);
   await act(async()=>root.render(<QueryClientProvider client={queryClient}><CompanyDirectory/></QueryClientProvider>));
   const group=()=>document.querySelector('[data-testid="company-actions-'+company.id+'"]');
-  await wait(()=>group()?.querySelectorAll('button').length===2,'Exact company active row offers two actions');
-  assert.match(group()!.textContent??'',/Edit record/);assert.match(group()!.textContent??'',/Delete to Trash/);pass('Active Company row exposes management Edit and Delete to Trash controls');
-  await click(group()!.querySelector('button')!);await wait(()=>document.getElementById('local-change-field'),'actual shared editor opens');await click(button('Cancel'));await wait(()=>!document.querySelector('[role="dialog"]'),'edit cancelled');pass('Row Edit opens actual shared editor and cancels');
-  await click(group()!.querySelectorAll('button')[1]);await wait(()=>document.getElementById('master-retention-reason'),'actual named master Trash review opens');
-  assert.equal(button('Calculate impact preview').disabled,true);
-  const reason=document.getElementById('master-retention-reason') as HTMLTextAreaElement;
-  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(reason,'Review exact retained company row');reason.dispatchEvent(new Event('input',{bubbles:true}))});await flush();
-  await click(button('Calculate impact preview'));await wait(()=>text().includes('1 matched')&&text().includes('Mounted row action company'),'real named impact');captures.namedImpact=text();
+  // One row menu: every change, including Delete to Trash, sits inside it.
+  // Opening it needs real layout, so scripts/test-crm-trash-browser.ts does that; here the drawer it opens is mounted directly.
+  await wait(group,'Exact company active row offers one menu');
+  assert.equal(group()!.getAttribute('aria-haspopup'),'menu');
+  assert.ok(![...document.querySelectorAll('button')].some(b=>/Delete to Trash|Edit record/.test(b.textContent??'')),'no change button sits on the row');pass('Active Company row exposes one menu and no destructive button');
+  const {RecordChangeDrawer}=await import('../../client/src/components/crm/RecordChangeActions');
+  const drawer=(open:boolean)=>act(async()=>root.render(<QueryClientProvider client={queryClient}><CompanyDirectory/><RecordChangeDrawer kind="company" ids={[company.id]} masterAction="trash" open={open} onOpenChange={next=>{if(!next)void drawer(false)}}/></QueryClientProvider>));
+  window.confirm=()=>true;await drawer(true);await wait(()=>text().includes('Ready:')&&text().includes('Mounted row action company'),'the check runs on its own and names the real company');captures.namedImpact=text();
+  // No reason is typed: the drawer shows the exact impact and leaves one confirmation, which this test does not press.
+  assert.equal(document.querySelectorAll('[data-testid=record-change-drawer] input,[data-testid=record-change-drawer] textarea').length,0,'no typed reason is asked for');
+  assert.equal((document.querySelector('[data-testid=confirm-record-change]') as HTMLButtonElement).textContent,'Delete to Trash');
+  assert.ok(requests.some(r=>r.url==='/api/records/local-changes/preview'&&r.status===200));assert.ok(!requests.some(r=>r.url==='/api/records/local-changes/confirm'),'reading the impact changes nothing');
   await click(button('Cancel'));await wait(()=>!document.querySelector('[role="dialog"]'),'trash cancelled');
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM crm_master_record_retention WHERE kind='company' AND record_id=$1",[company.id])).rows[0].n,0);
-  assert.deepEqual((await h.pool.query('SELECT * FROM companies WHERE id=$1',[company.id])).rows[0],company);pass('Row Trash uses real named HTTP impact, mandatory reason and cancel leaves exact source/state unchanged');
+  assert.deepEqual((await h.pool.query('SELECT * FROM companies WHERE id=$1',[company.id])).rows[0],company);pass('Row Trash uses real named HTTP impact, one unpressed confirmation and cancel leaves exact source/state unchanged');
+  await act(async()=>root.render(null));
   session=h.sessions.get('agent')!;await transitionProtectedActor(agentUser);queryClient.setQueryData(['/api/auth/user'],agentUser);
   await act(async()=>root.render(<QueryClientProvider client={queryClient}><CompanyDirectory key="agent"/></QueryClientProvider>));
-  await wait(()=>text().includes('Mounted row action company')&&!group(),'Owning rep can read company but has no new management actions');pass('Existing private rep read rights retained without new Edit/Delete grants');
+  await wait(()=>text().includes('Mounted row action company'),'Owning rep can read company');
+  const refused=await h.request('agent','POST','/api/records/local-changes/preview',{kind:'company',ids:[company.id],patch:{retention:'trashed'},reason:'Rep must not change this company',expectedActorId:h.userId('agent'),expectedAccountVersion:agentUser.accountVersion});
+  assert.ok([403,404].includes(refused.status),'server refuses a rep company change: '+refused.status+' '+JSON.stringify(refused.body));pass('Existing private rep read rights retained without new Edit/Delete grants');
   assert.equal(h.externalCalls(),0);pass('Connected Company row made zero provider calls');
  }finally{await act(async()=>root.unmount());queryClient.clear();globalThis.fetch=original;dom.window.close();writeFileSync('docs/crm-completion/qa/expanded-trash/request-master/company-list-ui.json',JSON.stringify({method:'Independent actual component DOM events and real local HTTP/session/CSRF/database; no mocked results',checks,requests,captures},null,2)+'\n');}
 }

@@ -161,6 +161,8 @@ export function scrubErrorString(value: string): string {
  */
 export function sanitizeEntityKey(key: string | null | undefined): string | null {
   if (key == null) return key ?? null;
+  // A UUID is a record ID, never a phone number, even when it holds a long run of digits.
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key)) return key;
   EMAIL_RE.lastIndex = 0;
   PHONE_RE.lastIndex = 0;
   if (EMAIL_RE.test(key) || PHONE_RE.test(key)) return redactToken(key);

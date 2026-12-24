@@ -1,3 +1,4 @@
+import { contactReach } from "@shared/contact-reach";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, getCsrfToken } from "@/lib/queryClient";
@@ -97,8 +98,10 @@ export default function MobileQuickLog({
   }
 
   async function logSms() {
-    setSendingSms(true);
     const contact = contacts.find((c: any) => String(c.id) === contactId);
+    const stop = contact ? contactReach(contact).text : null;
+    if (stop) return void toast({ title: "Do not text this contact", description: `${stop.reason}.`, variant: "destructive" });
+    setSendingSms(true);
     const body = smsBody.replace("{name}", contact?.firstName || "there");
     const { ok, queued,reason } = await executeOrQueue("POST", "/api/call-logs", {
       contactId: contactId ? Number(contactId) : undefined,
@@ -111,7 +114,7 @@ export default function MobileQuickLog({
       if (contact?.phone) {
         window.location.href = `sms:${contact.phone}?body=${encodeURIComponent(body)}`;
       }
-      toast({ title: "Message draft opened — sending not confirmed", description: queued ? reason : "Opening your messaging app; no send receipt is available." });
+      toast({ title: "Message draft opened — sending not confirmed", description: queued ? reason : "Opening your messaging app. The CRM cannot see whether you send it." });
       onClose();
     } else toast({title:"Message draft log not confirmed",description:reason,variant:"destructive"});
     setSendingSms(false);

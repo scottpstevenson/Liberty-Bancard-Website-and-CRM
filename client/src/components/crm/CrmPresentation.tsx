@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useHeadingLevel } from "@/components/ui/page-header";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {useIsMobile} from "@/hooks/use-mobile";
+import {useScrollOverflow} from "@/hooks/use-scroll-cue";
 
 export interface CrmPageHeaderProps {
   title: string;
@@ -37,7 +38,7 @@ export function CrmPageHeader({ title, headingLevel, description, context, prima
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {(primaryAction || secondaryActions) && (
-        <div className="flex flex-wrap items-center gap-2">{secondaryActions}{primaryAction}</div>
+        <div className="crm-header-actions flex flex-wrap items-center gap-2">{secondaryActions}{primaryAction}</div>
       )}
     </header>
   );
@@ -191,7 +192,7 @@ export function CrmAreaNav({ entries, current, className,label="CRM areas", onSe
     </select>
   );
   return (
-    <nav ref={rail} aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
+    <nav ref={rail} data-tab-rail aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (
         <Link key={entry.href} href={entry.href} aria-current={current === entry.href ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-4 text-sm", current === entry.href ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>
@@ -269,14 +270,15 @@ export function CrmDataTable<Row extends { id: string | number }>({
    density?: "standard" | "comfortable";
    pinIdentity?: boolean;
 }) {
+  const scroller = useRef<HTMLDivElement>(null), overflow = useScrollOverflow(scroller);
   const toggle = (id: string | number) => {
     if (!onSelectionChange) return;
     onSelectionChange(selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]);
   };
   return (
-    <div className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={0}
+    <div ref={scroller} className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={overflow.x || overflow.y ? 0 : undefined}
       data-page={page} data-page-size={pageSize} data-total-availability={totalAvailability} data-cursor={cursor ?? undefined}>
-      <p className="crm-table-scroll-cue">Scroll sideways for additional columns →</p>
+      {overflow.x && <p className="crm-table-scroll-cue">Scroll sideways for more columns →</p>}
       <div className={mobileCard ? containerResponsive ? "crm-worklist-table" : "hidden md:block" : undefined}
         data-testid={testId ? `${testId}-desktop` : undefined}>
       <table className="w-full border-collapse text-left text-sm crm-data-table">

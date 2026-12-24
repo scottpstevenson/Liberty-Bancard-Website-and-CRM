@@ -12,7 +12,7 @@ export function TechnicalDetails({ text, testId, label = "Details" }: { text: st
   return (
     <details className="text-xs text-muted-foreground" data-testid={testId}>
       <summary className="min-h-8 cursor-pointer select-none font-medium">{label}</summary>
-      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/30 p-2 font-mono text-[11px]">{raw}</pre>
+      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/30 p-2 font-mono text-xs">{raw}</pre>
     </details>
   );
 }

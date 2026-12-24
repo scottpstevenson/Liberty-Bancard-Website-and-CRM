@@ -71,12 +71,12 @@ async function main() {
   console.log("\n--- Live HTTP endpoint test (GET /unsubscribe?t=...) ---");
   let httpTestsPassed = false;
   try {
-    // Valid token — expect HTTP 200 with unsubscribe confirmation page
+    // Valid token — expect HTTP 200 and the confirm button
     const validUrl = `${SERVER_URL}/unsubscribe?t=${encodeURIComponent(testToken)}`;
     const { status: s200, body: b200 } = await httpGet(validUrl);
-    const validOk = s200 === 200 && b200.includes("unsubscribed");
+    const validOk = s200 === 200 && b200.includes("<form method='post'");
     const noPiiValid = !b200.match(/john@|jane@|test@|password|session/i);
-    console.log(`Valid token → HTTP ${s200}       : ${validOk ? "✓ PASS" : "✗ FAIL"} (expected 200, body contains 'unsubscribed')`);
+    console.log(`Valid token → HTTP ${s200}       : ${validOk ? "✓ PASS" : "✗ FAIL"} (expected 200 and a confirm button; opening the link opts nobody out)`);
     console.log(`Valid response — no PII     : ${noPiiValid ? "✓ PASS" : "✗ FAIL"}`);
 
     // Invalid HMAC token — expect HTTP 400 with safe error page

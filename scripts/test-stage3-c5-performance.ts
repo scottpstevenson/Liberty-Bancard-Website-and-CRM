@@ -24,7 +24,7 @@ const h=await stage3BHttpFixture(async app=>{
   app.use((req,res,next)=>serveStatic(clientRoot)(req,res,next));
   app.use((_req,res)=>res.sendFile("index.html",{root:clientRoot}));
 },undefined,{backgroundProfile:"off"});
-const pages:Array<[string,string]>=[["/dashboard",'[data-testid="text-page-title"]'],["/dashboard/admin-hub?tab=users",'[role=tab]'],["/dashboard/knowledge-base",'[data-testid="page-knowledge-base"]'],["/dashboard/permissions",'[data-testid="page-permissions"]']];
+const pages:Array<[string,string]>=[["/dashboard",'[data-testid="text-page-title"]'],["/dashboard/admin-hub?tab=users",'[role=tab],.liberty-tabs a'],["/dashboard/knowledge-base",'[data-testid="page-knowledge-base"]'],["/dashboard/permissions",'[data-testid="page-permissions"]']];
 const N=7;
 const median=(a:number[])=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
 const results:Record<string,Record<string,{medianMs:number;samples:number[];shellMedianMs:number;shellSamples:number[];jsBytes:number}>>={baseline:{},candidate:{}};

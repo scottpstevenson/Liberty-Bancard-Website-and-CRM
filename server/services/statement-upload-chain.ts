@@ -14,6 +14,7 @@ import { eq, sql } from "drizzle-orm";
 import { updateCheckpoint, updateCommandFKs, markSucceeded, markRecoverableFailed } from "./statement-upload-idempotency";
 import { advanceDealStage } from "./deal-stage-service";
 import { onStatementReceived } from "./statement-acquisition";
+import { uploadedFileCategory } from "@shared/uploaded-file-type";
 
 export interface StatementUploadInput {
   contactId: number;
@@ -325,8 +326,10 @@ export async function runStatementUploadChain(
       const storageKey = object.objectRef;
 
       const doc = await storage.createDocument({
+        // `type` records the statement form this came through and keeps the file attached to its review work.
+        // `category` is what staff see: the file's own name decides it, or it asks for a type.
         type: "merchant_statement",
-        category: "Processing Statement",
+        category: uploadedFileCategory(input.fileName),
         fileName: safeFileName,
         fileSize: null,
         storageKey,

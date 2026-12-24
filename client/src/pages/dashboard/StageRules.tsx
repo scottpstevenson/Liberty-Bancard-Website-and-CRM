@@ -238,7 +238,7 @@ export default function StageRules() {
   return (
     <CrmPage className="space-y-6" data-testid="page-stage-rules">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <CrmPageHeader title="Stage Automation Rules" description="Existing stage automation; configuration, activation and delivery authority remain separate." />
+        <CrmPageHeader title="Stage Automation Rules" description="What happens on its own when a deal changes stage. A rule does nothing until it is turned on." />
         <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeDialog(); else setCreateOpen(true); }}>
           <DialogTrigger asChild>
             <Button className="gap-2" data-testid="button-create-rule">

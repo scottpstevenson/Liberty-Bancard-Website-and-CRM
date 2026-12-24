@@ -76,7 +76,7 @@ export function AppointmentWindowPanel() {
         <p role="status" className="text-sm" data-testid="calendar-window-loading">Reading appointments…</p>
       ) : read.isError ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm" data-testid="calendar-window-unavailable">
-          <span>Appointments could not be read. This is not an all-clear.</span>
+          <span>Appointments could not be loaded. There may be some.</span>
           <Button type="button" variant="outline" className="min-h-11" onClick={() => void read.refetch()} data-testid="calendar-window-retry">Retry</Button>
         </div>
       ) : read.data && (read.data.configured === false || read.data.status === "not_configured") ? (

@@ -1,4 +1,7 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { PageTitle } from "@/components/ui/page-header";
+import { PageReads, ReadProblem } from "@/components/crm/ReadAge";
+import { ApiRequestError } from "@/lib/api-error";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -383,11 +386,11 @@ function CadenceTimeline() {
     setSelected(g === "primary" ? PRIMARY_CADENCE_SEQUENCES[0] : COLD_OUTBOUND_CADENCE_SEQUENCES[0]);
   };
 
-  const { data, isLoading, error } = useQuery<SequenceStepsResponse>({
+  const { data, isLoading, error, refetch, isFetching } = useQuery<SequenceStepsResponse>({
     queryKey: ["/api/sequences", selected, "steps"],
     queryFn: async () => {
       const r = await fetch(`/api/sequences/by-name/${encodeURIComponent(selected)}/steps`, { credentials: "include" });
-      if (!r.ok) throw new Error(`Failed to load sequence steps: ${r.status}`);
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json() as Promise<SequenceStepsResponse>;
     },
     enabled: !!selected,
@@ -462,9 +465,7 @@ function CadenceTimeline() {
       )}
 
       {error && (
-        <div className="text-sm text-red-500 py-4" data-testid="cadence-error">
-          Failed to load sequence steps. Make sure the sequence name matches a seeded sequence.
-        </div>
+        <ReadProblem error={error} subject="This sequence" onRetry={() => void refetch()} retrying={isFetching} testId="cadence-error" />
       )}
 
       {!isLoading && data && (
@@ -666,9 +667,10 @@ function CadenceBlueprints() {
   const [groupFilter, setGroupFilter] = useState<"all" | "inbound" | "cold_sdr" | "sales" | "ops">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { data: dbSequences = [], isLoading: dbLoading } = useQuery<DbSequence[]>({
+  const sequencesRead = useQuery<DbSequence[]>({
     queryKey: ["/api/sequences"],
   });
+  const { data: dbSequences = [], isLoading: dbLoading } = sequencesRead;
 
   const { data: blueprintApiData } = useQuery<{ sequences: SequenceListEntry[] }>({
     queryKey: ["/api/sequences/list"],
@@ -828,6 +830,7 @@ function CadenceBlueprints() {
         <p className="text-sm text-muted-foreground mt-1">
           Build-ready workflow blueprint for every sequence — trigger, node order, if/then branches, and exit conditions. Use the AI Workflow Prompts tab for copy-paste scripts.
         </p>
+        <PageReads reads={[["Sequence status", sequencesRead]]} className="mt-2" testId="blueprint-sequences" />
         {isAdminOrManager && (
           <Button
             variant="outline"
@@ -1465,7 +1468,7 @@ type GhlConnectionState = "verified" | "failed" | "auth_failed" | "access_denied
 const GHL_TOKEN_STEP = {
   step: 1,
   title: "GHL connection check failed — review the token",
-  detail: "The read-only GHL connection check failed. In GHL → Settings → Private Integrations confirm the token and its scopes, then update GHL_PRIVATE_INTEGRATION_TOKEN in Replit Secrets and restart the app. Do not rotate the token if the check passes.",
+  detail: "The read-only GHL connection check failed. In GHL → Settings → Private Integrations confirm the token and its scopes, then update GHL_PRIVATE_INTEGRATION_TOKEN in the server's private settings and restart the app. Do not rotate the token if the check passes.",
   link: "https://app.gohighlevel.com/settings/private-integrations",
   linkLabel: "GHL Private Integrations",
   critical: true,
@@ -1496,7 +1499,7 @@ const GHL_SETUP_STEPS = [
   {
     step: 2,
     title: "Build only the supported handoff workflows in GHL (executable handoffs)",
-    detail: "Replit owns sequence cadence, eligibility and timing under the global outbound pause. In GHL → Automation → Workflows, build only the supported handoff workflows listed on System Readiness (for example form confirmation, booking and proposal handoffs). Sequence workflows are optional reference material and are not needed to run Liberty sequences.",
+    detail: "The CRM owns sequence cadence, eligibility and timing under the global outbound pause. In GHL → Automation → Workflows, build only the supported handoff workflows listed on System Readiness (for example form confirmation, booking and proposal handoffs). Sequence workflows are optional reference material and are not needed to run Liberty sequences.",
     link: "https://app.gohighlevel.com/automation/workflows",
     linkLabel: "GHL Automation",
     critical: false,
@@ -1510,12 +1513,12 @@ const GHL_SETUP_STEPS = [
   {
     step: 4,
     title: "Paste the workflow ID into the fields below",
-    detail: "Find the matching sequence below, paste the GHL Workflow ID, and click Save. The ID is stored as a reference only. Replit keeps running cadence and execution; saving an ID does not enroll contacts in GHL or start anything.",
+    detail: "Find the matching sequence below, paste the GHL Workflow ID, and click Save. The ID is stored as a reference only. The CRM keeps running cadence and execution; saving an ID does not enroll contacts in GHL or start anything.",
     critical: false,
   },
   {
     step: 5,
-    title: "Sequences are controlled in Replit, not here",
+    title: "Sequences are controlled in the CRM, not here",
     detail: "Saving workflow IDs never starts sending. Sequences stay held until an administrator deliberately changes them in Dashboard → Sequences, and the global outbound pause still applies to every send. This guide does not change either control.",
     critical: false,
   },
@@ -1554,8 +1557,8 @@ function GhlSetupGuide({ configuredCount, totalCount, connection }: { configured
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {allDone
-                ? "Sequence IDs are reference-only; IDs for supported handoff workflows are used when Replit enrolls those contacts; a handoff whose workflow ID is not yet saved is held as an expiring obligation (never silently skipped) until the ID is saved. Replit owns cadence and sending; incoming GHL sync is controlled separately and the global outbound pause still applies."
-                : "Missing sequence IDs do not change sequence execution. A supported handoff workflow that is selected by a booking, call or statement step needs its ID: until it is saved, that handoff is held and visible, not skipped. Replit owns cadence. Click to see steps."}
+                ? "Sequence IDs are reference-only; IDs for supported handoff workflows are used when the CRM enrolls those contacts; a handoff whose workflow ID is not yet saved is held as an expiring obligation (never silently skipped) until the ID is saved. The CRM owns cadence and sending; incoming GHL sync is controlled separately and the global outbound pause still applies."
+                : "Missing sequence IDs do not change sequence execution. A supported handoff workflow that is selected by a booking, call or statement step needs its ID: until it is saved, that handoff is held and visible, not skipped. The CRM owns cadence. Click to see steps."}
             </p>
           </div>
         </div>
@@ -1572,8 +1575,8 @@ function GhlSetupGuide({ configuredCount, totalCount, connection }: { configured
           <div className="mt-4 mb-3 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 flex items-start gap-2">
             <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
             <p className="text-xs text-blue-800 dark:text-blue-300">
-              <span className="font-semibold">Architecture: Replit owns cadence.</span>{" "}
-              Replit manages contacts, decides eligibility and timing, and runs sequence delivery under the global outbound pause. Pasted sequence workflow IDs are reference-only records and are not required to launch sequences; IDs for supported handoff workflows (form confirmation, scheduling, merchant application, proposal follow-up, affiliate welcome) are used when Replit enrolls those contacts.
+              <span className="font-semibold">Architecture: The CRM owns cadence.</span>{" "}
+              The CRM manages contacts, decides eligibility and timing, and runs sequence delivery under the global outbound pause. Pasted sequence workflow IDs are reference-only records and are not required to launch sequences; IDs for supported handoff workflows (form confirmation, scheduling, merchant application, proposal follow-up, affiliate welcome) are used when the CRM enrolls those contacts.
             </p>
           </div>
 
@@ -1622,7 +1625,7 @@ function GhlSetupGuide({ configuredCount, totalCount, connection }: { configured
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/10 p-3">
                 <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5 mb-1.5">
-                  <Zap className="w-3.5 h-3.5" /> Replit manages
+                  <Zap className="w-3.5 h-3.5" /> The CRM manages
                 </p>
                 <ul className="space-y-0.5 text-xs text-blue-700 dark:text-blue-400">
                   <li>• Contact & lead database</li>
@@ -1659,9 +1662,10 @@ export default function GhlWorkflowManager() {
   const [testResults, setTestResults] = useState<Record<string, { valid: boolean; active?: boolean; warning?: string; error?: string; name?: string }>>({});
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { data: mappings = [], isLoading } = useQuery<WorkflowMapping[]>({
+  const mappingsRead = useQuery<WorkflowMapping[]>({
     queryKey: ["/api/ghl/workflow-mappings"],
   });
+  const { data: mappings = [], isLoading } = mappingsRead;
   // Read-only provider check. Token guidance appears only when this check actually fails.
   const connectionQuery = useQuery<{ connected: boolean; error?: string }>({
     queryKey: ["/api/ghl/health-check"],
@@ -1718,7 +1722,7 @@ export default function GhlWorkflowManager() {
         toast({ title: "Workflow not found", description: data.error || "GHL returned invalid for this ID.", variant: "destructive" });
       }
     } catch (err: any) {
-      setTestResults(prev => ({ ...prev, [sequenceName]: { valid: false, error: err.message } }));
+      setTestResults(prev => ({ ...prev, [sequenceName]: { valid: false, error: humanErrorMessage(err) } }));
       toast({ title: "Test failed", description: err.message, variant: "destructive" });
     } finally {
       setTestingSequences(prev => { const next = new Set(prev); next.delete(sequenceName); return next; });
@@ -1752,7 +1756,7 @@ export default function GhlWorkflowManager() {
             GHL Workflow Reference &amp; Sequence Blueprints
           </PageTitle>
           <p className="text-muted-foreground text-sm mt-1">
-            Replit controls all sequences, cadences, enrollment, and suppression. GHL is the transport and conversation layer.
+            The CRM controls all sequences, cadences, enrollment, and suppression. GHL is the transport and conversation layer.
           </p>
         </div>
       </div>
@@ -1761,9 +1765,9 @@ export default function GhlWorkflowManager() {
       <div className="flex items-start gap-3 px-4 py-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-900/10" data-testid="banner-ghl-arch-statement">
         <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
         <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-          <span className="font-semibold">Architecture note:</span> Replit owns all sequence cadences, routing logic, enrollment gates, suppression, sender policy, and audit.
+          <span className="font-semibold">How it fits together:</span> The CRM owns all sequence cadences, routing logic, enrollment gates, suppression, sender policy, and audit.
           GHL is used only for email/SMS delivery, the conversation inbox, contact sync, and inbound webhook events.
-          Outbound sequence cadences run inside Replit's sequence engine. Appointment follow-ups (booking confirmation, 24-hour reminder, no-show reschedule) are handed to the reviewed native workflow in the matching slot under Settings → Integrations → GHL Workflow IDs only after the owner installs and configures it.
+          Outbound sequence cadences run inside the CRM's sequence engine. Appointment follow-ups (booking confirmation, 24-hour reminder, no-show reschedule) are handed to the reviewed native workflow in the matching slot under Settings → Integrations → GHL Workflow IDs only after the owner installs and configures it.
           A slot that is not configured holds that handoff visibly; it is never reported as sent.
         </p>
       </div>
@@ -1789,6 +1793,7 @@ export default function GhlWorkflowManager() {
         </TabsList>
 
         <TabsContent value="id-manager" className="space-y-4 mt-4">
+          <PageReads reads={[["The saved workflow IDs", mappingsRead]]} testId="workflow-ids" />
           <GhlSetupGuide configuredCount={configuredCount} totalCount={ALL_SEQUENCES.length} connection={connection} />
 
           <div className="flex items-center justify-between flex-wrap gap-3">
@@ -1797,11 +1802,11 @@ export default function GhlWorkflowManager() {
                 <div className="flex items-center gap-6 flex-wrap">
                   <div className="flex items-center gap-2">
                     <CheckCircle className="w-4 h-4 text-green-500" />
-                    <span className="text-sm"><span className="font-semibold">{configuredCount}</span> of <span className="font-semibold">{ALL_SEQUENCES.length}</span> optional reference IDs recorded</span>
+                    <span className="text-sm"><span className="font-semibold">{mappingsRead.data ? configuredCount : "—"}</span> of <span className="font-semibold">{ALL_SEQUENCES.length}</span> optional reference IDs recorded</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <XCircle className="w-4 h-4 text-muted-foreground" />
-                    <span className="text-sm"><span className="font-semibold">{ALL_SEQUENCES.length - configuredCount}</span> have no reference ID (optional; Replit runs these sequences itself)</span>
+                    <span className="text-sm"><span className="font-semibold">{ALL_SEQUENCES.length - configuredCount}</span> have no reference ID (optional; the CRM runs these sequences itself)</span>
                   </div>
                 </div>
                 <div className="mt-2 h-2 w-full rounded-full bg-muted overflow-hidden">
@@ -1811,7 +1816,7 @@ export default function GhlWorkflowManager() {
                   />
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Replit's sequence engine schedules outbound sequence messages. Appointment follow-up workflows run natively in GHL
+                  The CRM's sequence engine schedules outbound sequence messages. Appointment follow-up workflows run natively in GHL
                   only once their slot in Settings → Integrations is configured; an unconfigured slot holds the handoff and nothing is sent.
                 </p>
               </CardContent>

@@ -111,6 +111,7 @@ try{
     await visit(base);
     for(const view of integrationViews){
       const selector=`[data-testid="tab-${view==="linkedin"?"linkedin-enrichment":view}"]`;
+      await until(async()=>await count(selector)>0,`${base} shows ${view}`);
       await b.click(selector);
       // The retained default selector is the absence of a key; every other selector must be written to the URL.
       if(view!=="ghl-workflows")await until(async()=>(await b!.evaluate("location.search") as string).includes(`integrationsView=${view}`),`${base} URL follows ${view}`,20);
@@ -228,11 +229,12 @@ try{
   // ── 6. Keyboard operation and browser accessibility tree (not a screen reader) ───────────────────
   await visit("/dashboard/admin-hub?tab=users");
   const key=async(k:string,code:string,vk:number)=>{await b!.call("Input.dispatchKeyEvent",{type:"keyDown",key:k,code,windowsVirtualKeyCode:vk});await b!.call("Input.dispatchKeyEvent",{type:"keyUp",key:k,code,windowsVirtualKeyCode:vk});};
-  const tabState=()=>b!.evaluate(`[...document.querySelectorAll('[role=tab]')].map(t=>t.getAttribute('aria-selected'))`) as Promise<string[]>;
-  // keyboard focus on the first area/child tab, then arrow
-  await b.evaluate(`(()=>{const t=document.querySelector('[role=tab][aria-selected=true]')||document.querySelector('[role=tab]');t.focus();})()`);
-  const before=await tabState();await key("ArrowRight","ArrowRight",39);await settle(500);const after=await tabState();
-  check(JSON.stringify(before)!==JSON.stringify(after),"keyboard ArrowRight moves the selected Administration tab");
+  // Settings pages are links in a navigation row: arrows move focus, and the open page is marked as current.
+  const focused=()=>b!.evaluate("document.activeElement?.textContent?.trim()") as Promise<string>;
+  check(await b.evaluate(`document.querySelectorAll('.liberty-subtabs a[aria-current=page]').length`)===1,"Settings marks exactly one page as current");
+  await b.evaluate(`document.querySelector('.liberty-subtabs a[aria-current=page]')?.focus()`);
+  const before=await focused();await key("ArrowRight","ArrowRight",39);await settle(500);const after=await focused();
+  check(!!after&&before!==after,`keyboard ArrowRight moves between Settings pages (${before} to ${after})`);
   const ring=await b.evaluate(`(()=>{const e=document.activeElement;const cs=getComputedStyle(e);return {tag:e.tagName,outline:cs.outlineStyle,outlineWidth:cs.outlineWidth,shadow:cs.boxShadow};})()`) as any;
   check(ring.outline!=="none"||ring.shadow!=="none",`keyboard focus shows a visible focus indicator (${JSON.stringify(ring)})`);
   await key("Tab","Tab",9);await key("Tab","Tab",9);

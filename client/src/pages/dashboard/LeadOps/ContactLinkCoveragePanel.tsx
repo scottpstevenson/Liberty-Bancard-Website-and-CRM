@@ -1,3 +1,6 @@
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { humanErrorMessage } from "@/lib/api-error";
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -199,7 +202,7 @@ function EvidenceReferences({ label, value }: { label: string; value: unknown })
   const entries = safeReferenceEntries(value);
   return (
     <div className="rounded-md border bg-background/70 p-2">
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
       {entries.length ? (
         <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-2">
           {entries.map(([key, text], index) => (
@@ -307,7 +310,7 @@ function ContactLinkCoveragePanelAdmin() {
     },
     onError: (error: Error) => toast({
       title: "Automatic-link program control failed",
-      description: error.message,
+      description: humanErrorMessage(error),
       variant: "destructive",
     }),
   });
@@ -354,8 +357,8 @@ function ContactLinkCoveragePanelAdmin() {
       invalidateCoverage();
     },
     onError: (error: Error) => {
-      setOperatorMessage(`Census control failed: ${error.message}`);
-      toast({ title: "Census control failed", description: error.message, variant: "destructive" });
+      setOperatorMessage(`Census control failed: ${humanErrorMessage(error)}`);
+      toast({ title: "Census control failed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -425,7 +428,7 @@ function ContactLinkCoveragePanelAdmin() {
         description: `${result.results.filter((item) => item.status === "READY").length} of ${result.denominator} selected identities are ready for exact-snapshot apply.`,
       });
     },
-    onError: (error: Error) => toast({ title: "Source-recovery preview failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Source-recovery preview failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const sourceRecoveryApplyMutation = useMutation({
     mutationFn: async () => {
@@ -446,13 +449,13 @@ function ContactLinkCoveragePanelAdmin() {
         ...Object.fromEntries(result.results.map((outcome) => [sourceRecoveryKey(outcome.identity), outcome])),
       }));
       toast({
-        title: "Source-recovery results received",
-        description: `${result.results.filter((item) => item.status === "MATERIALIZED" || item.status === "ALREADY_MATERIALIZED").length} materialized/already present · ${result.results.filter((item) => item.status === "HOLD" || item.status === "STALE_PREVIEW").length} held or stale.${materialized ? " The ordinary contact-link worker evaluates the new source link automatically; this did not approve the contact relationship." : ""}`,
+        title: "Source links checked",
+        description: `${result.results.filter((item) => item.status === "MATERIALIZED" || item.status === "ALREADY_MATERIALIZED").length} added or already there · ${result.results.filter((item) => item.status === "HOLD" || item.status === "STALE_PREVIEW").length} left for review.${materialized ? " The contact link is checked separately; this did not approve it." : ""}`,
       });
       invalidateCoverage();
       queryClient.invalidateQueries({ queryKey: candidatesQueryKey });
     },
-    onError: (error: Error) => toast({ title: "Source-recovery apply failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Source links were not added", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const reviewBatchMutation = useMutation({
     mutationFn: async () => {
@@ -500,7 +503,7 @@ function ContactLinkCoveragePanelAdmin() {
       invalidateCoverage();
       queryClient.invalidateQueries({ queryKey: candidatesQueryKey });
     },
-    onError: (error: Error) => toast({ title: "Batch review failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Batch review failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const canStart = !statusQuery.data?.runId || statusQuery.data.complete;
@@ -529,7 +532,7 @@ function ContactLinkCoveragePanelAdmin() {
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
           Contact link coverage census &amp; review
-          <Badge variant="outline" className="text-[10px]">Full-pool · admin</Badge>
+          <Badge variant="outline" className="text-xs">Full-pool · admin</Badge>
         </CardTitle>
         <CardDescription>
           A resumable census of every contact-link classification, plus explicit operator review through the existing reviewed writer.
@@ -541,7 +544,7 @@ function ContactLinkCoveragePanelAdmin() {
           <p className="text-sm text-muted-foreground" role="status">Loading census status…</p>
         ) : statusQuery.isError ? (
           <p className="text-sm text-destructive" role="alert">
-            Census status unavailable — counts are not zero: {(statusQuery.error as Error).message}
+            Census status unavailable — counts are not zero: {humanErrorMessage(statusQuery.error)}
           </p>
         ) : status ? (
           <section aria-label="Full-pool census progress" className="space-y-3 rounded-lg border bg-muted/20 p-3">
@@ -559,10 +562,8 @@ function ContactLinkCoveragePanelAdmin() {
               </span>
             </div>
             <p className="text-xs text-muted-foreground" data-testid="census-frozen-history-note">
-              <strong>Frozen history:</strong> this census classified the contacts that existed at its watermark
-              {status.watermark != null ? ` (${status.watermark.toLocaleString()})` : ""} and does not change as contacts are
-              imported or linked afterwards. Current linked and unresolved counts are reported separately by the automatic
-              contact-link worker on the Canonical Enrichment page.
+              <strong>Frozen history:</strong> this count covers the contacts that existed when it ran. It does not change as contacts are
+              imported or linked afterwards.
             </p>
             <div className="space-y-1" aria-label={`${progressPercent}% census progress`}>
               <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar"
@@ -581,11 +582,11 @@ function ContactLinkCoveragePanelAdmin() {
               {CENSUS_CATEGORIES.map((category) => (
                 <div key={category} className="min-w-0 rounded-md border bg-background px-2.5 py-2" data-testid={`coverage-bucket-${category}`}>
                   <div className="text-lg font-semibold tabular-nums">{Number(status.counts?.[category] ?? 0).toLocaleString()}</div>
-                  <div className="text-[11px] leading-tight text-muted-foreground">{category.replace(/_/g, " ")}</div>
+                  <div className="text-xs leading-tight text-muted-foreground">{category.replace(/_/g, " ")}</div>
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Bucket denominator: {status.processed.toLocaleString()} processed contacts of {status.total.toLocaleString()} contacts in the census pool.
               {" "}Exclusive bucket sum: {exclusiveTotal?.toLocaleString() ?? "unavailable"}
               {exclusiveTotal !== status.processed ? ` · bucket sum differs from processed count ${status.processed.toLocaleString()}` : ""}
@@ -608,10 +609,10 @@ function ContactLinkCoveragePanelAdmin() {
                 <p className="col-span-full text-xs text-muted-foreground">No reason counts returned.</p>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground">Reason totals can exceed the processed count because one contact can have multiple reasons.</p>
+            <p className="text-xs text-muted-foreground">Reason totals can exceed the processed count because one contact can have multiple reasons.</p>
             {operatorMessage && <p className="text-xs" role="status">{operatorMessage}</p>}
             {controlMutation.isError && (
-              <p className="text-xs text-destructive" role="alert">Control request failed: {(controlMutation.error as Error).message}</p>
+              <p className="text-xs text-destructive" role="alert">Control request failed: {humanErrorMessage(controlMutation.error)}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {canStart && (
@@ -638,12 +639,11 @@ function ContactLinkCoveragePanelAdmin() {
             </div>
             {status.status === "error" && (
               <p className="text-xs text-destructive" role="alert">
-                The census stopped in an error state. This run cannot be resumed through the current server contract; inspect the server state before starting a new census.
+                The census stopped in an error state. This run cannot be resumed. Ask an administrator to check it before starting a new one.
               </p>
             )}
-            <p className="text-[11px] text-muted-foreground">
-              Starting or resuming authorizes durable server-side processing; the run continues if this page closes. Pause disables
-              server processing. Census classification does not approve contact relationships.
+            <p className="text-xs text-muted-foreground">
+              The count keeps running if you close this page. Pause stops it. Counting does not approve any contact link.
             </p>
           </section>
         ) : null}
@@ -662,7 +662,7 @@ function ContactLinkCoveragePanelAdmin() {
             <p className="text-xs text-muted-foreground" role="status">Loading automatic-link program status…</p>
           ) : automationQuery.isError ? (
             <p className="text-xs text-destructive" role="alert">
-              Automatic-link status unavailable — no counts are assumed: {(automationQuery.error as Error).message}
+              Automatic-link status unavailable — no counts are assumed: {humanErrorMessage(automationQuery.error)}
             </p>
           ) : automationQuery.data?.program ? (
             <div className="space-y-3 rounded-md border bg-background/80 p-3">
@@ -681,7 +681,7 @@ function ContactLinkCoveragePanelAdmin() {
                   {automationQuery.data.program.runId ? `Run ${automationQuery.data.program.runId}` : "No run ID returned"}
                   {automationQuery.data.program.cursor != null ? ` · cursor ${automationQuery.data.program.cursor}` : ""}
                   {automationQuery.data.program.updatedAt
-                    ? ` · updated ${new Date(automationQuery.data.program.updatedAt).toLocaleString()}`
+                    ? ` · updated ${formatBusinessDateTime(automationQuery.data.program.updatedAt)}`
                     : ""}
                 </span>
               </div>
@@ -697,11 +697,11 @@ function ContactLinkCoveragePanelAdmin() {
                 ].map(([label, count]) => (
                   <div key={String(label)} className="min-w-0 rounded border bg-background px-2.5 py-2">
                     <div className="text-lg font-semibold tabular-nums">{Number(count ?? 0).toLocaleString()}</div>
-                    <div className="text-[11px] text-muted-foreground">{label}</div>
+                    <div className="text-xs text-muted-foreground">{label}</div>
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Scanned is server progress, not link volume. Committed is the actual count of links written; replayed and held outcomes are reported separately.
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -719,7 +719,7 @@ function ContactLinkCoveragePanelAdmin() {
                 <p className="text-xs text-destructive" role="alert">Last error: {automationQuery.data.program.lastError}</p>
               )}
               {automationMutation.isError && (
-                <p className="text-xs text-destructive" role="alert">Program control failed: {(automationMutation.error as Error).message}</p>
+                <p className="text-xs text-destructive" role="alert">Program control failed: {humanErrorMessage(automationMutation.error)}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 {automationQuery.data.program.enabled ? (
@@ -760,7 +760,7 @@ function ContactLinkCoveragePanelAdmin() {
             <div className="rounded-md border border-dashed bg-background/70 p-3">
               <p className="text-xs text-muted-foreground" role="status">No automatic-link program has been authorized. Census activity does not create verified links.</p>
               {automationMutation.isError && (
-                <p className="mt-2 text-xs text-destructive" role="alert">Program control failed: {(automationMutation.error as Error).message}</p>
+                <p className="mt-2 text-xs text-destructive" role="alert">Program control failed: {humanErrorMessage(automationMutation.error)}</p>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <AlertDialog>
@@ -796,14 +796,14 @@ function ContactLinkCoveragePanelAdmin() {
 
         <section aria-label="Bounded Sunbiz source recovery" className="space-y-3 rounded-lg border p-3">
           <div>
-            <h3 className="text-sm font-semibold">Bounded raw-to-canonical source recovery</h3>
+            <h3 className="text-sm font-semibold">Reconnect Sunbiz records</h3>
             <p className="text-xs text-muted-foreground">
-              Preview and, only for exact unique source-to-canonical identity matches, materialize a Sunbiz source link from retained raw evidence.
-              This does not create or reassign a business, change a contact link, record a verified decision, validate email, or authorize outreach.
-              The server rechecks the full snapshot before each apply; every result is independently audited to the authenticated admin.
+              Preview, then link a stored Sunbiz record to its business when exactly one business matches.
+              This does not create or reassign a business, change a contact link, approve a match, check an email or start outreach.
+              Each record is checked again before it is linked, and every result is logged under your name.
             </p>
             <p className="mt-1 text-xs font-medium text-amber-900 dark:text-amber-100">
-              After a materialization, the ordinary contact-link worker evaluates the new source link and applies the system link policy automatically; no manual preview/apply loop is needed. Census counts refresh the next time a census runs.
+              Contact links are then checked automatically. Counts update the next time the count runs.
               Only the normal independent Human Review queue can approve or reject the contact↔business relationship.
             </p>
           </div>
@@ -841,31 +841,29 @@ function ContactLinkCoveragePanelAdmin() {
                         />
                         <div className="min-w-0 flex-1">
                           <div className="font-medium">{source.entityName || "Unnamed raw Sunbiz entity"}</div>
-                          <div className="break-all font-mono text-[10px] text-muted-foreground">
+                          <div className="break-all font-mono text-xs text-muted-foreground">
                             Filing {source.filingNumber} · source entity #{source.sourceEntityId} · contact #{identity.contactId} · candidate {identity.candidateId}
                           </div>
                           {source.dba && <div>DBA: {source.dba}</div>}
                         </div>
                         {preview && (
-                          <Badge variant={preview.status === "READY" ? "outline" : "secondary"}>{preview.status.replace(/_/g, " ")}</Badge>
+                          <Badge variant={preview.status === "READY" ? "outline" : "secondary"}>{plainLabel(preview.status)}</Badge>
                         )}
                       </div>
                       {preview && (
-                        <div className="ml-8 space-y-1 rounded bg-muted/40 p-2 text-[11px]" data-testid={`source-recovery-preview-${key}`}>
+                        <div className="ml-8 space-y-1 rounded bg-muted/40 p-2 text-xs" data-testid={`source-recovery-preview-${key}`}>
                           <p>
                             Target: {preview.canonicalBusiness
-                              ? `${preview.canonicalBusiness.canonicalName} · business #${preview.canonicalBusiness.businessId}`
-                              : "no uniquely bound canonical business"}
+                              ? `${preview.canonicalBusiness.canonicalName} `
+                              : "no single matching business"}
                           </p>
-                          <p>Reasons: {preview.reasonCodes.join(", ") || "none returned"}</p>
-                          {preview.snapshotHash && <p className="break-all font-mono">Snapshot {preview.snapshotHash}</p>}
+                          <p>Reasons: {preview.reasonCodes.map((code) => plainLabel(code)).join(", ") || "none given"}</p>
                         </div>
                       )}
                       {outcome && (
-                        <p className="ml-8 text-[11px]" role="status">
-                          Apply result: <strong>{outcome.status}</strong>
-                          {outcome.reasonCodes.length ? ` · ${outcome.reasonCodes.join(", ")}` : ""}
-                          {outcome.sourceLinkId ? ` · source link ${outcome.sourceLinkId}` : ""}
+                        <p className="ml-8 text-xs" role="status">
+                          Result: <strong>{plainLabel(outcome.status)}</strong>
+                          {outcome.reasonCodes.length ? ` · ${outcome.reasonCodes.map((code) => plainLabel(code)).join(", ")}` : ""}
                         </p>
                       )}
                     </article>
@@ -877,22 +875,21 @@ function ContactLinkCoveragePanelAdmin() {
                   onClick={() => sourceRecoveryPreviewMutation.mutate()}
                   disabled={selectedSourceRecoveryOptions.length === 0 || selectedSourceRecoveryOptions.length > 25
                     || sourceRecoveryPreviewMutation.isPending || sourceRecoveryApplyMutation.isPending}>
-                  {sourceRecoveryPreviewMutation.isPending ? "Previewing…" : `Preview ${selectedSourceRecoveryOptions.length} selected raw identities`}
+                  {sourceRecoveryPreviewMutation.isPending ? "Previewing…" : `Preview ${selectedSourceRecoveryOptions.length} selected records`}
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button size="sm" variant="secondary"
                       disabled={readySourceRecoveryOptions.length === 0 || sourceRecoveryApplyMutation.isPending}>
-                      Apply {readySourceRecoveryOptions.length} exact-snapshot preview{readySourceRecoveryOptions.length === 1 ? "" : "s"}
+                      Apply {readySourceRecoveryOptions.length} checked record{readySourceRecoveryOptions.length === 1 ? "" : "s"}
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Apply exact Sunbiz source recovery?</AlertDialogTitle>
+                      <AlertDialogTitle>Link these Sunbiz records?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        The server will re-read each selected source and canonical identity inside a serializable transaction.
-                        Only a unique exact-name binding can add the canonical Sunbiz source tuple; stale, ambiguous, or changed records are held.
-                        No business/contact identity assignment, verification decision, email validation, enrollment, or outreach is performed.
+                        Each record is checked again first. Only an exact match to one business is linked; anything unclear or changed is left for review.
+                        No contact link, email check, enrollment or outreach is done.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -935,7 +932,7 @@ function ContactLinkCoveragePanelAdmin() {
             <p role="status" className="text-xs text-muted-foreground">Loading bounded candidate page…</p>
           ) : candidatesQuery.isError ? (
             <p role="alert" className="text-xs text-destructive">
-              Candidate page unavailable — no empty-queue conclusion can be made: {(candidatesQuery.error as Error).message}
+              Candidate page unavailable — no empty-queue conclusion can be made: {humanErrorMessage(candidatesQuery.error)}
             </p>
           ) : candidatesQuery.data ? (
             <>
@@ -984,17 +981,17 @@ function ContactLinkCoveragePanelAdmin() {
                             <Badge variant="outline">Business #{candidate.businessId}</Badge>
                             {(candidate.category || candidate.classification) && (
                               <Badge variant={blocked ? "secondary" : "outline"}>
-                                {(candidate.category ?? candidate.classification)!.replace(/_/g, " ")}
+                                {plainLabel(candidate.category ?? candidate.classification)}
                               </Badge>
                             )}
                           </div>
-                          <p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">
+                          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
                             Candidate {candidate.candidateId} · revision {candidate.expectedRevision} · snapshot {candidate.snapshotHash}
                           </p>
                           {blocked && <p className="mt-1 text-xs text-amber-800" role="note">{blocked}</p>}
                         </div>
                         <div className="flex min-w-[180px] flex-col gap-1.5">
-                          <label className="text-[11px] font-medium" htmlFor={`decision-${candidate.candidateId}`}>Independent decision</label>
+                          <label className="text-xs font-medium" htmlFor={`decision-${candidate.candidateId}`}>Independent decision</label>
                           <select
                             id={`decision-${candidate.candidateId}`}
                             className="h-9 w-full rounded-md border bg-background px-2 text-xs"
@@ -1011,11 +1008,11 @@ function ContactLinkCoveragePanelAdmin() {
                             <option value="rejected">Reject candidate</option>
                           </select>
                           {getEligibleEvidenceId(candidate) ? (
-                            <p className="text-[11px] text-muted-foreground" role="status">
+                            <p className="text-xs text-muted-foreground" role="status">
                               {draft?.decision === "verified" ? "Eligible retained evidence will be attached automatically." : "Eligible retained evidence is available for verification."}
                             </p>
                           ) : (
-                            <p className="rounded border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-950" role="note">
+                            <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" role="note">
                               Verification held: no eligible retained evidence is available. Next: recover the source record using Source recovery above, then refresh this candidate.
                             </p>
                           )}
@@ -1026,10 +1023,10 @@ function ContactLinkCoveragePanelAdmin() {
                         <EvidenceReferences label="Conflicts / competing references" value={candidate.conflicts} />
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-medium text-muted-foreground">Reasons:</span>
+                        <span className="text-xs font-medium text-muted-foreground">Reasons:</span>
                         {reasonText.length ? reasonText.map((reason, index) => (
-                          <Badge key={`${candidate.candidateId}-reason-${index}`} variant="secondary" className="text-[10px]">{reason}</Badge>
-                        )) : <span className="text-[11px] text-muted-foreground">None returned</span>}
+                          <Badge key={`${candidate.candidateId}-reason-${index}`} variant="secondary" className="text-xs">{reason}</Badge>
+                        )) : <span className="text-xs text-muted-foreground">None returned</span>}
                       </div>
                       {outcome && (
                         <div className={`rounded-md border p-2 text-xs ${outcome.status === "applied" || outcome.status === "replayed"
@@ -1146,7 +1143,7 @@ function ContactLinkCoveragePanelAdmin() {
                 </p>
               )}
               {reviewBatchMutation.isError && (
-                <p className="text-xs text-destructive" role="alert">Review batch failed: {(reviewBatchMutation.error as Error).message}</p>
+                <p className="text-xs text-destructive" role="alert">Review batch failed: {humanErrorMessage(reviewBatchMutation.error)}</p>
               )}
               {reviewBatchMutation.data?.outcomes?.some((outcome) => outcome.status === "stale" || /revision/i.test(outcome.code ?? "")) && (
                 <p className="text-xs text-amber-800" role="status">One or more records were stale or had a revision conflict. Refresh the page before making a new decision.</p>

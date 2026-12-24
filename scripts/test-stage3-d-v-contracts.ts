@@ -54,7 +54,7 @@ const read = (p: string) => readFileSync(p, "utf8");
 {
   const stats = read("server/routes/permissions-audit.ts");
   check(/populations: \{[\s\S]*tickets: \{ key: "all_open_tickets_not_role_scoped"/.test(stats) && !/population: "production_non_archived_whole_population"/.test(stats), "dashboard stats name a population per field; tickets are not labelled production non-archived");
-  check(/contactsScope/.test(read("server/routes/imports.ts")) && /All unarchived contacts \(all record classes, all owners\)/.test(read("server/routes/imports.ts")), "outreach status states the contact aggregate scope");
+  check(/res\.set\([^)]*\)\.json\(await readOutreachStatus\(\)\)/.test(read("server/routes/imports.ts")) && /contactsScope/.test(read("server/services/outreach-status.ts")) && /All unarchived contacts \(all record classes, all owners\)/.test(read("server/services/outreach-status.ts")), "outreach status states the contact aggregate scope");
   check(!/no archive or record-class filter/.test(read("client/src/pages/dashboard/OutreachCommand.tsx")) && /all unarchived/.test(read("client/src/pages/mobile/MobileOutreach.tsx")), "desktop and mobile contact totals disclose the true scope");
 }
 

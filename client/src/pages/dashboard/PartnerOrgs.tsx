@@ -1,38 +1,35 @@
-import {PartnerOrgRetention} from "@/components/crm/PartnerOrgRetention";
-import {StaffTable} from "@/components/crm/StaffTable";
-import {PartnerWorkspace} from "@/components/crm/PartnerWorkspace";
-import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { mayDiscard } from "@/lib/discard-changes";
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Textarea } from "@/components/ui/textarea";
+import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus } from "lucide-react";
+import { Link, useLocation, useSearch } from "wouter";
 import { z } from "zod";
+import { plural } from "@shared/crm-format";
 import type { PartnerOrganization, PartnerOrgUser } from "@shared/schema";
-import {
-  Plus, Building2, Users, DollarSign, ExternalLink, Copy,
-  Edit, Trash2, UserPlus, CheckCircle, XCircle, Globe,
-} from "lucide-react";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { PartnerOrgRetention } from "@/components/crm/PartnerOrgRetention";
+import { PartnerWorkspace } from "@/components/crm/PartnerWorkspace";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 
 const orgFormSchema = z.object({
   name: z.string().min(1, "Organization name is required"),
-  slug: z.string().min(1, "URL slug is required").regex(/^[a-z0-9-]+$/, "Slug must be lowercase letters, numbers, and hyphens only"),
-  logoUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
-  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a valid hex color").default("#2563eb"),
+  slug: z.string().min(1, "Enter a web address name").regex(/^[a-z0-9-]+$/, "Use lowercase letters, numbers and hyphens only"),
+  logoUrl: z.string().url("Enter a full web address, starting with https://").optional().or(z.literal("")),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Choose a color").default("#2563eb"),
   tagline: z.string().optional(),
-  commissionRate: z.coerce.number<string | number>().min(0).max(100).default(10),
+  commissionRate: z.preprocess((v) => typeof v === "string" && !v.trim() ? undefined : v, z.coerce.number({ error: "Enter the agreed percent" }).min(0, "Enter 0 to 100").max(100, "Enter 0 to 100")),
   contactName: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
@@ -43,183 +40,104 @@ const orgFormSchema = z.object({
 const userFormSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().optional(),
-  email: z.string().email("Valid email required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  email: z.string().email("Enter an email address"),
+  password: z.string().min(6, "Use at least 6 characters"),
   role: z.string().default("member"),
 });
 
 type OrgFormData = z.infer<typeof orgFormSchema>;
 type UserFormData = z.infer<typeof userFormSchema>;
 
-interface OrgPerformance extends PartnerOrganization {
-  dealCount: number;
-  closedDealCount: number;
-  leadCount: number;
-  totalCommissionEarned: number;
-}
+interface OrgPerformance extends PartnerOrganization { dealCount: number; closedDealCount: number; leadCount: number }
+const PERFORMANCE = "/api/partner-orgs-performance";
+const refresh = () => queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/partner-org") || String(q.queryKey[0]).startsWith("/api/operations/partners/") });
+const STATUS: Record<string, string> = { active: "Active", inactive: "Inactive", suspended: "Suspended", archived: "Archived" };
+const dialogShell = "flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0";
+const footer = "flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]";
+const input = "min-h-11 text-base md:text-sm";
 
-function KpiCard({ icon: Icon, label, value, color = "text-primary" }: {
-  icon: typeof Users; label: string; value: string | number; color?: string;
-}) {
+/** Who can sign in to the partner portal for this organization. */
+function SignInsDialog({ org, onClose }: { org: PartnerOrganization; onClose: () => void }) {
+  const { toast } = useToast();
+  const path = `/api/partner-orgs/${org.id}/users`;
+  const users = useCrmQuery<PartnerOrgUser[]>({ queryKey: [path] });
+  const form = useForm<z.input<typeof userFormSchema>, unknown, UserFormData>({ resolver: zodResolver(userFormSchema), defaultValues: { firstName: "", lastName: "", email: "", password: "", role: "member" } });
+  const add = useMutation({
+    mutationFn: async (data: UserFormData) => (await apiRequest("POST", path, data)).json(),
+    onSuccess: () => { void refresh(); toast({ title: "Sign-in added", description: "Share the password with them yourself. Nothing was emailed." }); form.reset(); },
+    onError: (error) => toast({ title: "Sign-in not added", description: plainError(error), variant: "destructive" }),
+  });
+  const toggle = useMutation({
+    mutationFn: async ({ id, status }: { id: number; status: string }) => (await apiRequest("PATCH", `${path}/${id}`, { status })).json(),
+    onSuccess: () => { void refresh(); toast({ title: "Sign-in updated" }); },
+    onError: (error) => toast({ title: "Sign-in not updated", description: plainError(error), variant: "destructive" }),
+  });
+  const text = (name: "firstName" | "lastName" | "email" | "password", label: string, testId: string, type = "text") => (
+    <FormField control={form.control} name={name} render={({ field }) => <FormItem><FormLabel>{label}</FormLabel><FormControl><Input {...field} type={type} autoComplete={type === "password" ? "new-password" : "off"} className={input} data-testid={testId} /></FormControl><FormMessage /></FormItem>} />
+  );
+  const { isDirty } = form.formState;
+  const leave = () => { if (!add.isPending && mayDiscard(isDirty)) onClose(); };
   return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-            <Icon className={`w-4 h-4 ${color}`} />
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="text-xl font-bold">{value}</p>
-          </div>
+    <Dialog open onOpenChange={(open) => { if (!open) leave(); }}>
+      <DialogContent className={dialogShell}>
+        <DialogHeader className="border-b p-4 pr-12"><DialogTitle>Portal sign-ins</DialogTitle><DialogDescription>{org.name}</DialogDescription></DialogHeader>
+        <div className="flex-1 space-y-5 overflow-y-auto p-4">
+          {users.isError ? <p role="alert" className="text-sm">Sign-ins could not be loaded. <button type="button" className="min-h-11 underline" onClick={() => void users.refetch()}>Try again</button></p>
+            : !users.data ? <p role="status" className="text-sm">Loading sign-ins…</p>
+            : users.data.length === 0 ? <p className="text-sm text-muted-foreground">Nobody can sign in yet.</p>
+            : <ul className="divide-y rounded-lg border">{users.data.map((u) => (
+              <li key={u.id} className="flex items-center justify-between gap-3 p-3 text-sm" data-testid={`row-user-${u.id}`}>
+                <div className="min-w-0"><p className="font-medium">{u.firstName} {u.lastName}</p><p className="break-all text-muted-foreground">{u.email}</p><p className="text-muted-foreground">{u.role === "admin" ? "Manages the team" : "Team member"}, {u.status === "active" ? "can sign in" : "sign-in turned off"}</p></div>
+                <Button variant="outline" className="min-h-11 shrink-0" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: u.id, status: u.status === "active" ? "inactive" : "active" })} data-testid={`button-${u.status === "active" ? "deactivate" : "activate"}-user-${u.id}`}>{u.status === "active" ? "Turn off" : "Turn on"}</Button>
+              </li>))}</ul>}
+          <Form {...form}><form id="add-sign-in" onSubmit={form.handleSubmit((d) => add.mutate(d))} className="grid gap-3 sm:grid-cols-2">
+            <h3 className="font-semibold sm:col-span-2">Add a sign-in</h3>
+            {text("firstName", "First name", "input-user-first-name")}{text("lastName", "Last name (optional)", "input-user-last-name")}{text("email", "Email", "input-user-email", "email")}{text("password", "First password", "input-user-password", "password")}
+          </form></Form>
         </div>
-      </CardContent>
-    </Card>
+        <div className={footer}><Button variant="outline" className="min-h-11" onClick={leave}>Close</Button><Button type="submit" form="add-sign-in" className="min-h-11" disabled={add.isPending} data-testid="button-invite-user">{add.isPending ? "Adding…" : "Add sign-in"}</Button></div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function OrgUserManager({ org }: { org: PartnerOrganization }) {
+function OrgDialog({ org, onClose }: { org: PartnerOrganization | null; onClose: () => void }) {
   const { toast } = useToast();
-  const [open, setOpen] = useState(false);
-
-  const { data: users = [], isLoading } = useQuery<PartnerOrgUser[]>({
-    queryKey: ["/api/partner-orgs", org.id, "users"],
-    queryFn: async () => {
-      const res = await apiRequest("GET", `/api/partner-orgs/${org.id}/users`);
-      return res.json();
-    },
-    enabled: open,
-  });
-
-  const form = useForm<z.input<typeof userFormSchema>, unknown, UserFormData>({
-    resolver: zodResolver(userFormSchema),
-    defaultValues: { firstName: "", lastName: "", email: "", password: "", role: "member" },
-  });
-
-  const inviteUser = useMutation({
-    mutationFn: async (data: UserFormData) => {
-      const res = await apiRequest("POST", `/api/partner-orgs/${org.id}/users`, data);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-orgs", org.id, "users"] });
-      toast({ title: "User invited successfully" });
-      form.reset();
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+  const form = useForm<z.input<typeof orgFormSchema>, unknown, OrgFormData>({
+    resolver: zodResolver(orgFormSchema),
+    defaultValues: {
+      name: org?.name ?? "", slug: org?.slug ?? "", logoUrl: org?.logoUrl ?? "", primaryColor: org?.primaryColor ?? "#2563eb", tagline: org?.tagline ?? "",
+      commissionRate: org ? org.commissionRate ?? "" : "", contactName: org?.contactName ?? "", email: org?.email ?? "", phone: org?.phone ?? "", notes: org?.notes ?? "", status: org?.status ?? "active",
     },
   });
-
-  const toggleUser = useMutation({
-    mutationFn: async ({ userId, status }: { userId: number; status: string }) => {
-      const res = await apiRequest("PATCH", `/api/partner-orgs/${org.id}/users/${userId}`, { status });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-orgs", org.id, "users"] });
-      toast({ title: "User updated" });
-    },
+  const save = useMutation({
+    mutationFn: async (data: OrgFormData) => (await apiRequest(org ? "PATCH" : "POST", org ? `/api/partner-orgs/${org.id}` : "/api/partner-orgs", data)).json(),
+    onSuccess: () => { void refresh(); toast({ title: org ? "Changes saved" : "Partner organization added" }); onClose(); },
+    onError: (error) => toast({ title: org ? "Changes not saved" : "Partner organization not added", description: plainError(error), variant: "destructive" }),
   });
-
+  const text = (name: "name" | "slug" | "logoUrl" | "tagline" | "contactName" | "email" | "phone" | "commissionRate", label: string, testId: string, more: { type?: string; inputMode?: "decimal"; help?: string } = {}) => (
+    <FormField control={form.control} name={name} render={({ field }) => <FormItem><FormLabel>{label}</FormLabel><FormControl><Input {...field} value={field.value as string} type={more.type} inputMode={more.inputMode} className={input} data-testid={testId}
+      onChange={(e) => field.onChange(name === "slug" ? e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") : e.target.value)} /></FormControl>{more.help && <p className="text-xs text-muted-foreground">{more.help}</p>}<FormMessage /></FormItem>} />
+  );
+  const { isDirty } = form.formState;
+  const leave = () => { if (!save.isPending && mayDiscard(isDirty)) onClose(); };
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1" data-testid={`button-manage-users-${org.id}`}>
-          <Users className="w-3.5 h-3.5" /> Users
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Manage Users — {org.name}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-5">
-          <div>
-            <h4 className="text-sm font-semibold mb-3">Invite New User</h4>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(d => inviteUser.mutate(d))} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <FormField control={form.control} name="firstName" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>First Name</FormLabel>
-                      <FormControl><Input {...field} data-testid="input-user-first-name" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="lastName" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Last Name</FormLabel>
-                      <FormControl><Input {...field} data-testid="input-user-last-name" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                </div>
-                <FormField control={form.control} name="email" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Email</FormLabel>
-                    <FormControl><Input {...field} type="email" data-testid="input-user-email" /></FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-                <FormField control={form.control} name="password" render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Password</FormLabel>
-                    <FormControl><Input {...field} type="password" placeholder="Min 6 characters" data-testid="input-user-password" /></FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )} />
-                <Button type="submit" disabled={inviteUser.isPending} className="w-full gap-2" data-testid="button-invite-user">
-                  <UserPlus className="w-4 h-4" />
-                  {inviteUser.isPending ? "Inviting..." : "Invite User"}
-                </Button>
-              </form>
-            </Form>
-          </div>
-
-          <div>
-            <h4 className="text-sm font-semibold mb-3">Existing Users ({users.length})</h4>
-            {isLoading ? (
-              <Skeleton className="h-16 w-full" />
-            ) : users.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">No users yet.</p>
-            ) : (
-              <div className="space-y-2">
-                {users.map((u) => (
-                  <div key={u.id} className="flex items-center justify-between rounded-lg border p-3" data-testid={`row-user-${u.id}`}>
-                    <div>
-                      <p className="text-sm font-medium">{u.firstName} {u.lastName}</p>
-                      <p className="text-xs text-muted-foreground">{u.email} · {u.role}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={u.status === "active" ? "default" : "secondary"} className="text-xs">
-                        {u.status}
-                      </Badge>
-                      {u.status === "active" ? (
-                        <Button
-                          variant="ghost" size="sm"
-                          className="h-7 px-2 text-red-600"
-                          onClick={() => toggleUser.mutate({ userId: u.id, status: "inactive" })}
-                          data-testid={`button-deactivate-user-${u.id}`}
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="ghost" size="sm"
-                          className="h-7 px-2 text-green-600"
-                          onClick={() => toggleUser.mutate({ userId: u.id, status: "active" })}
-                          data-testid={`button-activate-user-${u.id}`}
-                        >
-                          <CheckCircle className="w-4 h-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+    <Dialog open onOpenChange={(open) => { if (!open) leave(); }}>
+      <DialogContent className={dialogShell}>
+        <DialogHeader className="border-b p-4 pr-12"><DialogTitle>{org ? `Edit ${org.name}` : "Add partner organization"}</DialogTitle><DialogDescription>Shown on the partner's own portal and public page.</DialogDescription></DialogHeader>
+        <Form {...form}><form id="partner-org" onSubmit={form.handleSubmit((d) => save.mutate(d))} className="grid flex-1 gap-4 overflow-y-auto p-4 sm:grid-cols-2">
+          {text("name", "Organization name", "input-org-name")}
+          {text("slug", "Web address name", "input-org-slug", { help: "The page opens at /partner/ followed by this name." })}
+          {text("contactName", "Contact name", "input-org-contact")}
+          {text("email", "Email", "input-org-email", { type: "email" })}
+          {text("phone", "Phone", "input-org-phone", { type: "tel" })}
+          {text("commissionRate", "Commission, percent", "input-org-commission", { inputMode: "decimal", help: "From the signed agreement." })}
+          {text("logoUrl", "Logo web address (optional)", "input-org-logo")}
+          {text("tagline", "Tagline (optional)", "input-org-tagline")}
+          <FormField control={form.control} name="primaryColor" render={({ field }) => <FormItem><FormLabel>Brand color</FormLabel><FormControl><input type="color" value={field.value} onChange={field.onChange} className="block h-11 w-20 cursor-pointer rounded border border-input bg-background p-1" data-testid="input-org-color" /></FormControl><FormMessage /></FormItem>} />
+          <FormField control={form.control} name="notes" render={({ field }) => <FormItem className="sm:col-span-2"><FormLabel>Notes</FormLabel><FormControl><Textarea {...field} rows={2} className="text-base md:text-sm" data-testid="input-org-notes" /></FormControl><FormMessage /></FormItem>} />
+        </form></Form>
+        <div className={footer}><Button variant="outline" className="min-h-11" disabled={save.isPending} onClick={leave}>Cancel</Button><Button type="submit" form="partner-org" className="min-h-11" disabled={save.isPending} data-testid="button-submit-org">{save.isPending ? "Saving…" : "Save"}</Button></div>
       </DialogContent>
     </Dialog>
   );
@@ -227,321 +145,50 @@ function OrgUserManager({ org }: { org: PartnerOrganization }) {
 
 export default function PartnerOrgs() {
   const { toast } = useToast();
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editOrg, setEditOrg] = useState<PartnerOrganization | null>(null);
+  const [, navigate] = useLocation();
+  const selected = Number(new URLSearchParams(useSearch()).get("org")) || null;
+  const [editing, setEditing] = useState<PartnerOrganization | "new" | null>(null);
+  const [signIns, setSignIns] = useState<PartnerOrganization | null>(null);
+  const query = useCrmQuery<OrgPerformance[]>({ queryKey: [PERFORMANCE] });
+  const orgs = query.data ?? [], org = selected ? orgs.find((o) => o.id === selected) : undefined;
+  const href = (id: number) => `/dashboard/partner-orgs?org=${id}`;
+  const dialogs = <>
+    {editing && <OrgDialog key={editing === "new" ? "new" : editing.id} org={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    {signIns && <SignInsDialog org={signIns} onClose={() => setSignIns(null)} />}
+  </>;
 
-  const { data: orgs = [], isLoading } = useQuery<OrgPerformance[]>({
-    queryKey: ["/api/partner-orgs-performance"],
-  });
+  if (org) return <CrmPage><PartnerWorkspace key={org.id} org={org} actions={<>
+    <Button variant="outline" className="min-h-11" onClick={() => setEditing(org)} data-testid={`button-edit-${org.id}`}>Edit</Button>
+    <Button variant="outline" className="min-h-11" onClick={() => setSignIns(org)} data-testid={`button-manage-users-${org.id}`}>Portal sign-ins</Button>
+    {org.slug && <Button variant="outline" className="min-h-11" data-testid={`button-copy-portal-${org.id}`} onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/partner/${org.slug}`).then(() => toast({ title: "Partner page link copied" }), () => toast({ title: "The link was not copied", description: `${window.location.origin}/partner/${org.slug}`, variant: "destructive" }))}>Copy page link</Button>}
+    <PartnerOrgRetention id={org.id} name={org.name} archived={org.status === "archived"} />
+  </>} />{dialogs}</CrmPage>;
 
-  const createForm = useForm<z.input<typeof orgFormSchema>, unknown, OrgFormData>({
-    resolver: zodResolver(orgFormSchema),
-    defaultValues: {
-      name: "", slug: "", logoUrl: "", primaryColor: "#2563eb",
-      commissionRate: 10, contactName: "", email: "", phone: "", notes: "", status: "active",
-    },
-  });
-
-  const editForm = useForm<z.input<typeof orgFormSchema>, unknown, OrgFormData>({
-    resolver: zodResolver(orgFormSchema),
-  });
-
-  const createOrg = useMutation({
-    mutationFn: async (data: OrgFormData) => {
-      const res = await apiRequest("POST", "/api/partner-orgs", data);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-orgs-performance"] });
-      toast({ title: "Partner organization created" });
-      setIsCreateOpen(false);
-      createForm.reset();
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const updateOrg = useMutation({
-    mutationFn: async ({ id, data }: { id: number; data: Partial<OrgFormData> }) => {
-      const res = await apiRequest("PATCH", `/api/partner-orgs/${id}`, data);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-orgs-performance"] });
-      toast({ title: "Organization updated" });
-      setEditOrg(null);
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-
-
-  const handleEdit = (org: PartnerOrganization) => {
-    setEditOrg(org);
-    editForm.reset({
-      name: org.name,
-      slug: org.slug,
-      logoUrl: org.logoUrl || "",
-      primaryColor: org.primaryColor || "#2563eb",
-      commissionRate: org.commissionRate || 10,
-      contactName: org.contactName || "",
-      email: org.email || "",
-      phone: org.phone || "",
-      notes: org.notes || "",
-      status: org.status || "active",
-    });
-  };
-
-  const totalDeals = orgs.reduce((s, o) => s + (o.dealCount || 0), 0);
-  const totalClosed = orgs.reduce((s, o) => s + (o.closedDealCount || 0), 0);
-  const totalCommission = orgs.reduce((s, o) => s + (o.totalCommissionEarned || 0), 0);
-
-  const OrgForm = ({ form, onSubmit, submitting }: { form: any; onSubmit: (d: OrgFormData) => void; submitting: boolean }) => (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
-          <FormField control={form.control} name="name" render={({ field }) => (
-            <FormItem>
-              <FormLabel>Organization Name *</FormLabel>
-              <FormControl><Input {...field} placeholder="Acme Payments" data-testid="input-org-name" /></FormControl>
-              <FormMessage />
-            </FormItem>
-          )} />
-          <FormField control={form.control} name="slug" render={({ field }) => (
-            <FormItem>
-              <FormLabel>URL Slug *</FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  placeholder="acme-payments"
-                  onChange={e => field.onChange(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
-                  data-testid="input-org-slug"
-                />
-              </FormControl>
-              <FormMessage />
-              <p className="text-xs text-muted-foreground">/partner/{field.value || "slug"}</p>
-            </FormItem>
-          )} />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <FormField control={form.control} name="primaryColor" render={({ field }) => (
-            <FormItem>
-              <FormLabel>Brand Color</FormLabel>
-              <FormControl>
-                <div className="flex gap-2 items-center">
-                  <input type="color" value={field.value} onChange={e => field.onChange(e.target.value)} className="h-9 w-14 rounded cursor-pointer border border-input" data-testid="input-org-color" />
-                  <Input {...field} placeholder="#2563eb" className="flex-1" />
-                </div>
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )} />
-          <FormField control={form.control} name="commissionRate" render={({ field }) => (
-            <FormItem>
-              <FormLabel>Commission Rate (%)</FormLabel>
-              <FormControl><Input {...field} type="number" min={0} max={100} step={0.5} data-testid="input-org-commission" /></FormControl>
-              <FormMessage />
-            </FormItem>
-          )} />
-        </div>
-        <FormField control={form.control} name="logoUrl" render={({ field }) => (
-          <FormItem>
-            <FormLabel>Logo URL (optional)</FormLabel>
-            <FormControl><Input {...field} placeholder="https://yoursite.com/logo.png" data-testid="input-org-logo" /></FormControl>
-            <FormMessage />
-          </FormItem>
-        )} />
-        <FormField control={form.control} name="tagline" render={({ field }) => (
-          <FormItem>
-            <FormLabel>Tagline (optional)</FormLabel>
-            <FormControl><Input {...field} placeholder="e.g. Helping businesses save on processing" data-testid="input-org-tagline" /></FormControl>
-            <FormMessage />
-          </FormItem>
-        )} />
-        <div className="grid grid-cols-2 gap-4">
-          <FormField control={form.control} name="contactName" render={({ field }) => (
-            <FormItem>
-              <FormLabel>Contact Name</FormLabel>
-              <FormControl><Input {...field} data-testid="input-org-contact" /></FormControl>
-              <FormMessage />
-            </FormItem>
-          )} />
-          <FormField control={form.control} name="email" render={({ field }) => (
-            <FormItem>
-              <FormLabel>Email</FormLabel>
-              <FormControl><Input {...field} type="email" data-testid="input-org-email" /></FormControl>
-              <FormMessage />
-            </FormItem>
-          )} />
-        </div>
-        <FormField control={form.control} name="notes" render={({ field }) => (
-          <FormItem>
-            <FormLabel>Notes</FormLabel>
-            <FormControl><Textarea {...field} className="resize-none" rows={2} data-testid="input-org-notes" /></FormControl>
-            <FormMessage />
-          </FormItem>
-        )} />
-        <div className="flex justify-end pt-2">
-          <Button type="submit" disabled={submitting} data-testid="button-submit-org">
-            {submitting ? "Saving..." : "Save Organization"}
-          </Button>
-        </div>
-      </form>
-    </Form>
-  );
-
+  const badge = (o: OrgPerformance) => <Badge variant={o.status === "active" ? "secondary" : "outline"} data-testid={`badge-status-${o.id}`}>{STATUS[o.status ?? "active"] ?? "Unknown"}</Badge>;
+  const won = (o: OrgPerformance) => o.dealCount ? `${o.closedDealCount} of ${o.dealCount} won` : "No deals yet";
   return (
-    <CrmPage className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
-        <CrmPageHeader title="Partner Organizations" description="Manage white-label Sub-ISO partner portals" titleTestId="text-page-title" />
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="button-create-org">
-              <Plus className="w-4 h-4" /> New Partner Org
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Create Partner Organization</DialogTitle>
-            </DialogHeader>
-            <OrgForm
-              form={createForm}
-              onSubmit={(d) => createOrg.mutate(d)}
-              submitting={createOrg.isPending}
-            />
-          </DialogContent>
-        </Dialog>
+    <CrmPage className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <CrmPageHeader title="Partner organizations" titleTestId="text-page-title" />
+        <Button className="min-h-11 gap-2" onClick={() => setEditing("new")} data-testid="button-create-org"><Plus className="h-4 w-4" /> Add organization</Button>
       </div>
-
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <KpiCard icon={Building2} label="Total Orgs" value={isLoading ? "..." : orgs.length} />
-        <KpiCard icon={Users} label="Total Deals" value={isLoading ? "..." : totalDeals} />
-        <KpiCard icon={CheckCircle} label="Closed Won" value={isLoading ? "..." : totalClosed} color="text-green-600" />
-        <KpiCard icon={DollarSign} label="Total Commission" value={isLoading ? "..." : `$${totalCommission.toLocaleString()}`} color="text-emerald-600" />
-      </div>
-
-      {/* Orgs table */}
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <StaffTable className="min-w-[900px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Organization</TableHead>
-                <TableHead>Portal URL</TableHead>
-                <TableHead>Commission</TableHead>
-                <TableHead className="text-center">Deals</TableHead>
-                <TableHead className="text-center">Closed</TableHead>
-                <TableHead className="text-right">Commission Earned</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center h-24">
-                    <Skeleton className="h-4 w-48 mx-auto" />
-                  </TableCell>
-                </TableRow>
-              ) : orgs.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center h-24 text-muted-foreground" data-testid="text-no-orgs">
-                    No partner organizations yet. Create one to get started.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                orgs.map(org => (
-                  <TableRow key={org.id} data-testid={`row-org-${org.id}`}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <div
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0"
-                          style={{ backgroundColor: org.primaryColor || "#2563eb" }}
-                        >
-                          {org.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="font-medium text-sm">{org.name}</p>
-                          <p className="text-xs text-muted-foreground">{org.contactName || org.email || ""}</p>
-                        </div>
-                      </div>
-                    <PartnerWorkspace id={org.id}/></TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <code className="text-xs bg-muted px-2 py-0.5 rounded">/partner/{org.slug}</code>
-                        <button
-                          className="text-muted-foreground hover:text-foreground"
-                          onClick={() => {
-                            navigator.clipboard.writeText(`${window.location.origin}/partner/${org.slug}`);
-                            toast({ title: "Portal URL copied!" });
-                          }}
-                          data-testid={`button-copy-url-${org.id}`}
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <a href={`/partner/${org.slug}`} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground" data-testid={`link-portal-${org.id}`}>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-sm font-medium">{org.commissionRate}%</span>
-                    </TableCell>
-                    <TableCell className="text-center" data-testid={`text-deal-count-${org.id}`}>
-                      {org.dealCount || 0}
-                    </TableCell>
-                    <TableCell className="text-center" data-testid={`text-closed-count-${org.id}`}>
-                      {org.closedDealCount || 0}
-                    </TableCell>
-                    <TableCell className="text-right font-medium text-green-700" data-testid={`text-commission-${org.id}`}>
-                      ${(org.totalCommissionEarned || 0).toLocaleString()}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={org.status === "active" ? "default" : "secondary"} data-testid={`badge-status-${org.id}`}>
-                        {org.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <OrgUserManager org={org} />
-                        <Button
-                          variant="ghost" size="sm"
-                          className="h-7 px-2"
-                          onClick={() => handleEdit(org)}
-                          data-testid={`button-edit-${org.id}`}
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </Button>
-                        <PartnerOrgRetention id={org.id} name={org.name} archived={org.status==='archived'}/>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </StaffTable>
-        </CardContent>
-      </Card>
-
-      {/* Edit dialog */}
-      <Dialog open={!!editOrg} onOpenChange={open => { if (!open) setEditOrg(null); }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Edit — {editOrg?.name}</DialogTitle>
-          </DialogHeader>
-          {editOrg && (
-            <OrgForm
-              form={editForm}
-              onSubmit={(d) => updateOrg.mutate({ id: editOrg.id, data: d })}
-              submitting={updateOrg.isPending}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {query.isError ? <CrmDataState state={/^403:/.test(query.error?.message ?? "") ? "denied" : "unavailable"} message="Partner organizations could not be loaded." onRetry={() => void query.refetch()} />
+        : !query.data ? <CrmDataState state="loading" message="Loading partner organizations…" /> : <>
+        {selected && <p role="status" className="rounded-lg border bg-card p-4 text-sm">That partner organization was not found. Choose one below.</p>}
+        <p className="text-sm text-muted-foreground">{plural(orgs.length, "organization")}</p>
+        {orgs.length === 0 ? <p className="rounded-lg border bg-card p-4 text-sm" data-testid="text-no-orgs">No partner organizations yet. Add one to give a partner company its own portal.</p> : <>
+          <div className="hidden rounded-lg border bg-card md:block"><Table className="table-fixed [&_td]:px-3 [&_td]:!py-0 [&_th]:px-3" aria-label="Partner organizations">
+            <TableHeader><TableRow><TableHead className="w-[36%]">Organization</TableHead><TableHead>Contact</TableHead><TableHead>Commission</TableHead><TableHead>Contacts</TableHead><TableHead>Deals</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+            <TableBody>{orgs.map((o) => <TableRow key={o.id} className="h-14 cursor-pointer" onClick={() => navigate(href(o.id))} data-testid={`row-org-${o.id}`}>
+              <TableCell className="truncate"><Link href={href(o.id)} className="font-medium hover:underline" title={o.name} onClick={(e) => e.stopPropagation()}>{o.name}</Link></TableCell>
+              <TableCell className="truncate" title={o.contactName || o.email || undefined}>{o.contactName || o.email || "Not recorded"}</TableCell>
+              <TableCell>{o.commissionRate == null ? "Not recorded" : `${o.commissionRate}%`}</TableCell><TableCell className="tabular-nums">{o.leadCount}</TableCell><TableCell data-testid={`text-deal-count-${o.id}`}>{won(o)}</TableCell><TableCell>{badge(o)}</TableCell>
+            </TableRow>)}</TableBody>
+          </Table></div>
+          <ul className="space-y-2 md:hidden">{orgs.map((o) => <li key={o.id}><Link href={href(o.id)} className="block rounded-lg border bg-card p-3 text-sm"><span className="flex items-start justify-between gap-2"><span className="font-medium">{o.name}</span>{badge(o)}</span><span className="block text-muted-foreground">{o.contactName || o.email || "No contact recorded"}</span><span className="block text-muted-foreground">{plural(o.leadCount, "contact")}. {won(o)}.</span></Link></li>)}</ul>
+        </>}
+      </>}
+      {dialogs}
     </CrmPage>
   );
 }

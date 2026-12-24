@@ -135,7 +135,8 @@ export default function Chat() {
   };
 
   useEffect(() => {
-    scrollToBottom();
+    // An empty conversation has nothing to scroll to, and scrolling would hide the page heading.
+    if (messages.length > 0) scrollToBottom();
   }, [messages]);
 
   const handleSend = async (prompt = inputValue) => {

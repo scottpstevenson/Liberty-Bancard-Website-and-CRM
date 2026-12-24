@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import {useEffect,useMemo,useState} from 'react';
 import {useQuery,useMutation,useQueryClient} from '@tanstack/react-query';
@@ -103,6 +104,15 @@ function RunEvidence({id}:{id:string}) {
   <div className="flex gap-2"><Button variant="outline" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-25))}>Previous rows</Button><Button variant="outline" disabled={!detail.data||detail.data.rows.length<25||offset>=75} onClick={()=>setOffset(offset+25)}>Next rows</Button></div>
  </details>;
 }
+const REASONS:Record<string,string>={
+ DISCOVERY_ACTIVE_V2_PROGRAM_COUNT:'There is no single active lead program',
+ OUTSCRAPER_MONTHLY_BUDGET_PRICING_UNVERIFIED:'The current Outscraper price has not been confirmed',
+ OUTSCRAPER_MONTHLY_BUDGET_LEGACY_UNRECONCILED:'Some earlier searches still have an unknown cost',
+ provider_disabled:'Turned off',
+ deployment_identity_unverified:'This server has not been confirmed as the one that runs searches',
+};
+/** Staff read a sentence; the exact code stays in the title for support. */
+const reasonText=(reason:string|null|undefined)=>reason?REASONS[reason.split(':')[0]]??label(reason.split(':')[0]):'Unavailable';
 export default function ScheduledDiscoveryPanel(){
  const {user}=useAuth();const admin=user?.role==='admin';const cache=useQueryClient();
  const [filter,setFilter]=useUrlParam('discoveryFilter','',v=>v.length<=100?v:undefined);
@@ -128,7 +138,7 @@ export default function ScheduledDiscoveryPanel(){
   if(variables.path.endsWith('/reconcile')){setEvidence('');setTaskId('');}
   if(variables.body.areaType)setSlice({areaType:'city',areaKey:'',query:'',resultLimit:100});
   void cache.invalidateQueries({queryKey:[URL]});
- },onError:(e:Error)=>{setError(e.message);setNotice('');}});
+ },onError:(e:Error)=>{setError(humanErrorMessage(e));setNotice('');}});
  const act=(path:string,body:any={},method='POST',paid=false)=>mutation.mutate({method,path,body,paid});
  useEffect(()=>{if(read.data&&!settingsDirty)setSettings({enabled:read.data.schedule.enabled,monthlyBudgetUsd:read.data.monthlyBudget.limitMicros/1000000,dailyDispatchCount:read.data.schedule.daily_dispatch_count,repeatDays:read.data.schedule.repeat_days,timezone:read.data.schedule.timezone});},[read.data,settingsDirty]);
  const d=read.data;const definition=d?.definitions.find(x=>x.id===selected);const runs=d?.runs.filter(r=>r.definition_id===selected)??[];
@@ -142,17 +152,17 @@ export default function ScheduledDiscoveryPanel(){
  return <section className="rounded-lg border bg-card p-4 sm:p-6 space-y-5" aria-labelledby="scheduled-discovery-heading">
   <div className="flex flex-wrap justify-between gap-3"><div><h2 id="scheduled-discovery-heading" className="text-lg font-semibold">Scheduled Outscraper discovery</h2><p className="text-sm text-muted-foreground">Find new businesses in your active program. Preview first or automatically import scheduled results.</p></div><Button variant="outline" onClick={()=>void read.refetch()}>Refresh discovery</Button></div>
   {read.isLoading&&<p role="status">Loading discovery controls…</p>}
-  {read.isError&&<div role="alert"><p>Discovery status unavailable. {String((read.error as Error)?.message??'')}</p><Button onClick={()=>void read.refetch()}>Retry discovery</Button></div>}
+  {read.isError&&<div role="alert"><p>{humanErrorMessage(read.error)}</p><Button onClick={()=>void read.refetch()}>Retry discovery</Button></div>}
   {error&&<p role="alert" className="text-sm text-destructive break-words">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
   {d&&<>
-   {d.programReason&&<p role="alert">Program unavailable: {d.programReason}. No new search can dispatch.</p>}
+   {d.programReason&&<p role="alert" title={d.programReason}>{reasonText(d.programReason)}, so no new search can run.</p>}
    <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
     <div className="rounded-lg border p-3"><dt>Schedule</dt><dd className="font-semibold">{d.schedule.enabled?'Enabled':'Off'}</dd><dd>{d.dailyDispatches} new searches today</dd></div>
-    <div className="rounded-lg border p-3"><dt>Provider</dt><dd>{d.provider.ready?'Ready':d.provider.reason??'Unavailable'}</dd><dd>Actual charge: unknown unless independently reconciled.</dd></div>
-    <div className="rounded-lg border p-3"><dt>Worker</dt><dd>{d.worker.selected?'Selected':'Not selected'} · {d.worker.redisConfigured?'Redis configured':'Redis missing'}</dd><dd>Heartbeat: {fmt(d.worker.heartbeat)}</dd><dd>Profile: {d.worker.profile}</dd></div>
-    <div className="rounded-lg border p-3"><dt>Runtime authority</dt><dd>{d.runtime.ready?'Ready':d.runtime.reason??'Unavailable'}</dd></div>
+    <div className="rounded-lg border p-3"><dt>Provider</dt><dd title={d.provider.reason??undefined}>{d.provider.ready?'Ready':reasonText(d.provider.reason)}</dd><dd>The real charge is on the Outscraper invoice.</dd></div>
+    <div className="rounded-lg border p-3"><dt>Background job</dt><dd>{d.worker.selected&&d.worker.redisConfigured?'Switched on':d.worker.selected?'Switched on, but its queue is not connected':'Not switched on'}</dd><dd>Last ran: {fmt(d.worker.heartbeat)}</dd></div>
+    <div className="rounded-lg border p-3"><dt>Server</dt><dd title={d.runtime.reason??undefined}>{d.runtime.ready?'Ready':reasonText(d.runtime.reason)}</dd></div>
    </dl>
-   <div role="status" className="rounded-lg border p-3 text-sm"><p className="font-medium">CRM-wide Outscraper budget: ${(d.monthlyBudget.limitMicros/1000000).toFixed(2)} per calendar month</p><p>${(d.monthlyBudget.committedMicros/1000000).toFixed(2)} known maximum liability committed · {d.monthlyBudget.timezone}</p>{(!d.monthlyBudget.pricingReady||d.monthlyBudget.unknownOperations>0)&&<p role="alert">New searches blocked: {d.monthlyBudget.pricingReason}. Current reviewed pricing and resolved legacy accounting are required.</p>}{!d.monthlyBudget.enrichmentPricingReady&&<p>Leads &amp; Contacts purchases are blocked until their endpoint-specific price and billing unit are verified.</p>}<p className="text-muted-foreground">{d.monthlyBudget.scope} Existing-task retrieval does not purchase another search.</p></div>
+   <div role="status" className="rounded-lg border p-3 text-sm"><p className="font-medium">Outscraper budget for the whole CRM: ${(d.monthlyBudget.limitMicros/1000000).toFixed(2)} a month</p><p>${(d.monthlyBudget.committedMicros/1000000).toFixed(2)} spent or set aside this month, as far as the CRM knows</p>{(!d.monthlyBudget.pricingReady||d.monthlyBudget.unknownOperations>0)&&<p role="alert" title={d.monthlyBudget.pricingReason??undefined}>New searches are blocked. {reasonText(d.monthlyBudget.pricingReason)}.</p>}{!d.monthlyBudget.enrichmentPricingReady&&<p>Buying Leads &amp; Contacts details is blocked until their price is confirmed.</p>}<p className="text-muted-foreground">{d.monthlyBudget.scope} Existing-task retrieval does not purchase another search.</p></div>
    <DiscoveryYieldComparison />
    {admin && <DiscoveryReceiptReview />}
    <p className="text-sm">Selected validation promotion: {d.downstreamReadiness.validationPromotionEnabled?'Enabled':'Off'}. ZeroBounce: {d.downstreamReadiness.zeroBounce.ready?'Ready':d.downstreamReadiness.zeroBounce.reason}. Crawling, contact materialization, recipient preparation and completed validation are separate outcomes.</p>

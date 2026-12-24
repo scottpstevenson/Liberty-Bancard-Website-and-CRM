@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
 
 type Example = { name:string; receipt:string; contact:number|null };
@@ -35,17 +36,17 @@ export function CoordinationReview(){
     }
   });
   const rows=read.data?.filter(row=>view==="all" || (view==="reviewed"?row.reviewed:!row.reviewed && row.matches.length));
-  return <details onToggle={e=>setOpen(e.currentTarget.open)} className="rounded-xl border p-4">
-    <summary className="cursor-pointer font-semibold">Coordinated application review</summary>
+  return <details onToggle={e=>setOpen(e.currentTarget.open)} className="rounded-lg border bg-card px-4">
+    <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Coordinated application review</summary>
     <p className="my-3 text-sm text-muted-foreground">Last 90 days · Shared hosting and networks can be unrelated. Review only records a decision here. It never rejects a lead or sends a message.</p>
     <Button type="button" variant="outline" className="mr-2" disabled={probe.isPending} onClick={()=>probe.mutate()}>Check this browser</Button>
     {probe.isError && <p role="alert">Browser check failed.</p>}
     {probe.data && <p role="status" className="my-2 text-sm">This request only · IP {probe.data.via}{!probe.data.proxyConfigured && " (proxy path unset)"} · {probe.data.device} · Sample campaign {probe.data.sourceReceived?"received":"missing"} · No submission created</p>}
-    <select aria-label="Review queue" className="rounded border bg-background p-2 text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>
+    <select aria-label="Review queue" className="min-h-11 rounded-md border bg-background px-3 text-base sm:min-h-9 sm:text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>
       <option value="pending">Matches needing review</option><option value="reviewed">Reviewed</option><option value="all">All submission diagnostics</option>
     </select>
-    {read.isError ? <p role="alert">Could not load diagnostics. <button onClick={()=>read.refetch()}>Retry</button></p> :
-      !rows ? <p>Loading…</p> : <p className="py-2 text-sm">{rows.length} records</p>}
+    {read.isError ? <p role="alert">Could not load diagnostics. <button className="underline" onClick={()=>read.refetch()}>Retry</button></p> :
+      !rows ? <p>Loading…</p> : <p className="py-2 text-sm">{plural(rows.length, "record")}</p>}
     {update.isError && <p role="alert">Review could not be saved.</p>}
     {rows?.slice(0,limit).map(row=>{
       const f=row.facts;
@@ -53,8 +54,8 @@ export function CoordinationReview(){
       const latest=[f.latestSource,f.latestMedium,f.latestCampaign].filter(Boolean).join(" · ");
       const signals=[f.googleClick&&"Google",f.metaClick&&"Meta",f.microsoftClick&&"Microsoft"].filter(Boolean).join(", ");
       return <article key={row.receipt} className="space-y-2 break-words border-t py-4 text-sm">
-        <h3 className="font-semibold"><RecordLink row={row}/> · {new Date(row.received).toLocaleString()}</h3>
-        <p>{row.receipt} · {row.domain || "Domain unknown"} · {row.hosts.join(", ") || (row.dnsChecked?"No public address found":"Hosting unknown")}</p>
+        <h3 className="font-semibold"><RecordLink row={row}/> · {formatBusinessDateTime(row.received)}</h3>
+        <p title={row.receipt}>Ref {row.receipt.slice(0, 8).toUpperCase()} · {row.domain || "Domain unknown"} · {row.hosts.join(", ") || (row.dnsChecked?"No public address found":"Hosting unknown")}</p>
         {row.matches.map(m=><p key={m.label}><strong>{m.label} ({m.count})</strong> {m.examples.map(x=><span key={x.receipt}> · <RecordLink row={x}/></span>)}</p>)}
         <p>Attribution · {f.collection || "Collection status unavailable"}</p>
         <p>Visitor IP · {f.via} | Device · {[f.category,f.os,f.browser].filter(Boolean).join(" / ") || "Unknown"}</p>
@@ -63,10 +64,11 @@ export function CoordinationReview(){
         {signals && <p>Click signals · {signals} (paid source unverified)</p>}
         {f.reportedSource && <p>Visitor reported · {f.reportedSource} (self-reported)</p>}
         <p>Referrer · {f.referrer||"Unknown"} | Landing · {f.landing||"Unknown"}</p>
-        {row.reviewedAt && <p>Last reviewed {new Date(row.reviewedAt).toLocaleString()}</p>}
+        {row.reviewedAt && <p>Last reviewed {formatBusinessDateTime(row.reviewedAt)}</p>}
         {(row.matches.length>0 || row.reviewed) && <Button size="sm" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({receipt:row.receipt,reviewed:!row.reviewed})}>{row.reviewed?"Reopen":"Mark reviewed"}</Button>}
       </article>;
     })}
     {rows && rows.length>limit && <Button variant="outline" onClick={()=>setLimit(limit+20)}>Show more</Button>}
+    <div className="pb-4" />
   </details>;
 }

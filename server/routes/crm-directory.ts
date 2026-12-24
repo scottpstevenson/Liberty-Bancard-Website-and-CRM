@@ -1,8 +1,21 @@
-import { merchantSummary, merchantPage, merchantQueues } from "../services/merchant-opportunities";
+import { merchantSavedAt, merchantSummary, merchantPage, merchantQueues } from "../services/merchant-opportunities";
 import type { Express } from "express";
 import { pool } from "../db";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { directoryPage, directoryFilters, saveDirectory } from "../services/crm-directory";
+
+/** Totals change only when the scores are rebuilt, so they are counted once per saved_at instead of on every page or filter. */
+let merchantTotals: { saved: string; groups: Promise<any[]> } | null = null;
+async function merchantGroups(): Promise<any[]> {
+  const saved: string | undefined = (await pool.query(merchantSavedAt)).rows[0]?.saved;
+  if (!saved) return [];
+  if (merchantTotals?.saved !== saved) {
+    const entry = { saved, groups: pool.query(`select json_agg(g) as groups from (${merchantSummary}) g`).then(r => r.rows[0].groups ?? []) };
+    merchantTotals = entry;
+    entry.groups.catch(() => { if (merchantTotals === entry) merchantTotals = null; });
+  }
+  return merchantTotals!.groups;
+}
 
 export function registerDirectory(app: Express) {
   const path = "/api/admin/crm-directory";
@@ -15,10 +28,11 @@ export function registerDirectory(app: Express) {
       return res.status(400).json({message:"Invalid merchant filters"});
     }
     try {
-      const sql = `select (select json_agg(g) from (${merchantSummary}) g) as groups,
-        (select json_agg(item) from (${merchantPage(queue as keyof typeof merchantQueues)}) item) as items`;
-      const {rows:[data]}=await pool.query(sql,[industry,region,search,Number(page)*50]);
-      res.json({ready:true,groups:data.groups??[],items:data.items??[]});
+      const [groups, {rows:[data]}] = await Promise.all([
+        merchantGroups(),
+        pool.query(`select json_agg(item) as items from (${merchantPage(queue as keyof typeof merchantQueues)}) item`,[industry,region,search,Number(page)*50]),
+      ]);
+      res.json({ready:true,groups,items:data.items??[]});
     } catch(error:any) {
       if(error.code==="42P01" && error.message.includes("merchant_opportunities_v2"))
         return res.json({ready:false,groups:[],items:[]});

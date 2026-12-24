@@ -1,4 +1,5 @@
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { formatBusinessDateTime } from "@shared/business-time";
 import { readNpsStats, readNpsRecords } from "@/lib/nps-observation-reader";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +38,7 @@ export default function NpsDashboard() {
   const recentSubmitted = responses.filter(r => r.submittedAt).slice(0, 10);
 
   const getScoreCategory = (score: number | null) => {
-    if (score === null || score < 0 || score > 10) return { label: "Unassessed", variant: "secondary" as const };
+    if (score === null || score < 0 || score > 10) return { label: "No score", variant: "secondary" as const };
     if (score >= 9) return { label: "Promoter", variant: "default" as const };
     if (score >= 7) return { label: "Passive", variant: "secondary" as const };
     return { label: "Detractor", variant: "destructive" as const };
@@ -52,14 +53,14 @@ export default function NpsDashboard() {
   return (
     <div className="space-y-6" data-testid="nps-dashboard-page">
       <PageHeader
-        title="NPS / CSAT Dashboard"
-        subtitle="Net Promoter Score tracking and merchant satisfaction surveys"
+        title="Merchant survey scores"
+        subtitle="How likely merchants are to recommend Liberty, from 0 to 10."
       />
 
-      {statsError && <CrmDataState state="unavailable" message="NPS aggregate unavailable; no zero score or survey count is inferred." onRetry={()=>void retryStats()}/>}
-      {statsLoading && <p role="status">Loading NPS aggregate…</p>}
+      {statsError && <CrmDataState state="unavailable" message="The survey score could not be loaded." onRetry={()=>void retryStats()}/>}
+      {statsLoading && <p role="status">Loading survey scores…</p>}
       {!statsError && !statsLoading && stats && <>
-      <p className="text-xs text-muted-foreground">Source: {stats.metadata.source}; nonarchived production-contact survey records, all stored observations up to {stats.metadata.asOf}, UTC. One aggregate statement; independent records are not the same atomic snapshot. Counts are surveys, not unique merchants. {stats.scored} valid scored submissions; {stats.invalidSubmitted} submitted records lack a valid score.</p>
+      <p className="text-xs text-muted-foreground">Based on {stats.scored} scored {stats.scored === 1 ? "response" : "responses"} up to {formatBusinessDateTime(stats.metadata.asOf)}. A merchant who answered twice is counted twice.{stats.invalidSubmitted > 0 && ` ${stats.invalidSubmitted} ${stats.invalidSubmitted === 1 ? "response has" : "responses have"} no valid score and ${stats.invalidSubmitted === 1 ? "is" : "are"} left out.`}</p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card data-testid="card-nps-score">
@@ -69,7 +70,7 @@ export default function NpsDashboard() {
           </CardHeader>
           <CardContent>
             <div className={`text-3xl font-bold ${stats.npsScore === null ? "text-muted-foreground" : npsColor(stats.npsScore)}`} data-testid="text-nps-score">
-              {stats.npsScore ?? "Unassessed"}
+              {stats.npsScore ?? "No score yet"}
             </div>
             <p className="text-xs text-muted-foreground mt-1">−100 to +100</p>
           </CardContent>
@@ -93,7 +94,7 @@ export default function NpsDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold" data-testid="text-submitted">{stats?.submitted ?? 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">of {stats.total} stored surveys; not a sent count</p>
+            <p className="text-xs text-muted-foreground mt-1">of {stats.total} surveys on record</p>
           </CardContent>
         </Card>
 
@@ -126,7 +127,7 @@ export default function NpsDashboard() {
             <ScoreBar label="Detractors (0–6)" count={stats.detractors} total={stats.scored} color="bg-red-500" />
             <div className="pt-2 border-t">
               <p className="text-xs text-muted-foreground">
-                Submission share: {stats.total ? `${Math.round((stats.submitted / stats.total) * 100)}%` : "Unavailable"}
+                Answered: {stats.total ? `${Math.round((stats.submitted / stats.total) * 100)}%` : "—"}
               </p>
             </div>
           </CardContent>
@@ -140,7 +141,7 @@ export default function NpsDashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {responsesError ? <CrmDataState state="unavailable" message="Independent NPS records unavailable; no empty response list is inferred." onRetry={()=>void retryResponses()}/> : responsesLoading ? <p role="status">Loading NPS records…</p> : recentSubmitted.length === 0 ? (
+            {responsesError ? <CrmDataState state="unavailable" message="Recent responses could not be loaded." onRetry={()=>void retryResponses()}/> : responsesLoading ? <p role="status">Loading responses…</p> : recentSubmitted.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8">No responses yet</p>
             ) : (
               <div className="space-y-3">

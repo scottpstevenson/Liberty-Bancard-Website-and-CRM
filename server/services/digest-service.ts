@@ -83,7 +83,7 @@ export async function buildDailyDigest(): Promise<{
       SELECT COUNT(*)::text AS cnt FROM deals
       WHERE archived_at IS NULL AND stage = 'Closed Lost' AND closed_at >= $1
     `, [twentyFourHoursAgo]),
-    readTaskDigestFacts({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "UTC" }, twentyFourHoursAgo),
+    readTaskDigestFacts({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "America/New_York" }, twentyFourHoursAgo),
     pool.query<{ cnt: string }>(`
       SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND created_at >= $1
     `, [twentyFourHoursAgo]),
@@ -227,7 +227,7 @@ export async function buildWeeklyDigest(): Promise<{
     pool.query<{ cnt: string }>(`
       SELECT COUNT(*)::text AS cnt FROM tickets WHERE crm_work_is_active('ticket',id) AND resolved_at >= $1
     `, [sevenDaysAgo]),
-    readTaskMetrics({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "UTC" }),
+    readTaskMetrics({ actor: { role: "admin" }, recordClass: "production", asOf: now, timezone: "America/New_York" }),
     pool.query<{ total_value: string }>(`
       SELECT COALESCE(SUM(CASE WHEN estimated_gross_profit_monthly IS NOT NULL AND estimated_gross_profit_monthly != ''
         THEN CAST(REGEXP_REPLACE(estimated_gross_profit_monthly, '[^0-9.]', '', 'g') AS DECIMAL) ELSE 0 END), 0)::text AS total_value

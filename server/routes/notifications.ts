@@ -57,12 +57,11 @@ async function computeDigestHealth() {
 }
 
 export function registerNotificationsRoutes(app: Express) {
-  // Lightweight unread count — uses SQL COUNT, scoped to current user
+  // Unread counts for the current user: `unread` needs action (the badge), `unreadTotal` includes routine notices
   app.get("/api/notifications/count", isAuthenticated, async (req, res) => {
     try {
       const userId = (req.user as any)?.id;
-      const unread = await storage.getNotificationsUnreadCount(userId);
-      res.json({ unread });
+      res.json(await storage.getNotificationsUnreadCount(userId));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -75,15 +74,17 @@ export function registerNotificationsRoutes(app: Express) {
       const offset=z.coerce.number().int().min(0).max(100000).parse(req.query.offset ?? 0);
       const category=z.enum(["all","leads","deals","sla","system"]).parse(req.query.category ?? req.query.type ?? "all");
 
+      const view=z.enum(["current","history"]).parse(req.query.view ?? "current");
+
       const userId = (req.user as any)?.id;
-      const { data, total } = await storage.getNotificationsPaginated({ limit, offset, category, userId });
+      const { data, total } = await storage.getNotificationsPaginated({ limit, offset, category, userId, view });
 
       // Preference-based event-type filtering is applied in SQL by the storage layer,
       // so the page's data and total are already accurate post-filter.
       const hasMore = total > offset + limit;
       res.json({ data, total, limit, offset, hasMore });
     } catch (err: any) {
-      if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid notification pagination or category"});
+      if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid notification pagination, category or view"});
       console.error("Get notifications error:", err.message);
       serverError(res, err);
     }

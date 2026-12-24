@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { formatAge, formatBusinessDate, formatDurationMinutes, formatMoney, formatPhone, formatRate, plural } from "../shared/crm-format";
+
+for (const raw of ["3055550123", "+13055550123", "305.555.0123", "(305) 555-0123", "1 305 555 0123"]) assert.equal(formatPhone(raw), "(305) 555-0123");
+assert.equal(formatPhone("+44 20 7946 0958"), "+44 20 7946 0958");
+assert.equal(formatPhone("  "), "Not recorded");
+assert.equal(plural(1, "deal"), "1 deal");
+assert.equal(plural(1232, "company", "companies"), "1,232 companies");
+assert.equal(formatDurationMinutes(0.4), "Less than a minute");
+assert.equal(formatDurationMinutes(125), "2 hr");
+assert.equal(formatDurationMinutes(60 * 24 * 58), "58 days");
+assert.equal(formatDurationMinutes(null), "Not recorded");
+assert.equal(formatAge("2026-12-20T00:00:00Z", new Date("2026-12-24T00:00:00Z")), "4 days");
+assert.equal(formatMoney(null), "Not recorded");
+assert.equal(formatMoney(0), "$0");
+assert.equal(formatMoney("1234.5"), "$1,234.50");
+assert.equal(formatMoney(1200, { currency: null }), "1,200 (currency not recorded)");
+assert.equal(formatRate(0, 0), "—");
+assert.equal(formatRate(1, 4), "25%");
+assert.equal(formatBusinessDate("2026-12-24T02:00:00Z"), "Dec 23, 2026");
+console.log("PASS shared CRM formatting: phone, plural, age, money, rate and business date");

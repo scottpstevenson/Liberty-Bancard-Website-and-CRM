@@ -18,7 +18,7 @@ export function registerExecutiveRoutes(app: Express) {
   const adminOrManager = requireRole("admin", "manager");
 
   // GET /api/executive/snapshot
-  // Returns the most recent stored snapshot, or computes current week on-the-fly
+  // Current week's figures, with the last written briefing
   app.get("/api/executive/snapshot", isDashboardUser, adminOrManager, async (req, res) => {
     try {
       const [latest] = await db
@@ -27,20 +27,11 @@ export function registerExecutiveRoutes(app: Express) {
         .orderBy(desc(executiveWeeklySnapshots.weekStart))
         .limit(1);
 
-      // If there's a stored snapshot from this week, return it
-      const now = new Date();
-      const todayStr = now.toISOString().split("T")[0];
-      if (latest && latest.weekStart <= todayStr && latest.createdAt) {
-        const snapshotAge = Date.now() - new Date(latest.createdAt).getTime();
-        // Serve stored snapshot if < 24 hours old
-        if (snapshotAge < 24 * 60 * 60 * 1000) {
-          return res.json({ source: "stored", snapshot: latest });
-        }
-      }
-
-      // Compute on-the-fly (no AI generation for on-the-fly)
-      const snap = await buildExecutiveSnapshot(now);
-      return res.json({ source: "live", snapshot: snap });
+      // Figures are always read now, so they match the other reports. Only the written briefing is stored,
+      // and it is shown with the week and time it was written for.
+      const snap = await buildExecutiveSnapshot(new Date());
+      const briefing = latest?.generatedAt ? { gptBriefing: latest.gptBriefing, claudeCoaching: latest.claudeCoaching, generatedAt: latest.generatedAt, briefingWeekStart: latest.weekStart } : {};
+      return res.json({ source: "live", asOf: new Date().toISOString(), snapshot: { ...snap, ...briefing } });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -180,7 +171,7 @@ export function registerExecutiveRoutes(app: Express) {
       const totalBlocked  = blocked.rows.reduce((s: number, r: any) => s + parseInt(r.blocked, 10), 0);
       const totalSkipped  = skipped.rows.reduce((s: number, r: any) => s + parseInt(r.skipped, 10), 0);
       const totalAttempts = totalEnrolled + totalBlocked + totalSkipped;
-      const enrollmentRate = totalAttempts > 0 ? Math.round((totalEnrolled / totalAttempts) * 100) : 0;
+      const enrollmentRate = totalAttempts > 0 ? Math.round((totalEnrolled / totalAttempts) * 100) : null;
 
       res.json({
         days,

@@ -53,7 +53,7 @@ const contact = read("client/src/pages/dashboard/ContactDetail.tsx");
 check(/RetainedContactCore/.test(contact) && /protectedScope\(user\)/.test(contact) && /contact-section-loading/.test(contact), "Contact core is retained only for the same actor and contact");
 const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/crm/DepartmentHome.tsx');
 check(/<PriorityWorkspace\b/.test(overview)&&priorities.includes('/api/home/priorities/summary')&&priorities.includes('home-priority-task-')&&priorities.includes('<th>Next action</th>'), "Home renders the current shared priority worklist and exact task links");
-const people = read("client/src/pages/dashboard/Contacts.tsx");
+const people = read("client/src/pages/dashboard/Contacts.tsx") + read("client/src/components/crm/ContactListFilters.tsx").replace(/^import .*$/gm, "");
 check(/people-selected-filters/.test(people) && /people-quick-filters/.test(people), "People has selected chips and a filter drawer");
 check(/aria-current/.test(read("client/src/components/crm/LibertyNavigation.tsx")), "Current workspace navigation is announced; mounted grouping is covered by test-pr17-workspace-tabs");
 check(isValidReturnUrl("people", "/dashboard/contacts?emailHealth=valid&page=2"), "Return context accepts a filtered People URL");
@@ -91,8 +91,8 @@ check(unresolved.length === 0, `Every shared presentation tag in use is imported
 const prov = read("client/src/components/crm/CrmPresentation.tsx");
 check(/export function ProvenanceNote/.test(prov) && /<details\b/.test(prov) && /role="note"/.test(prov), "ProvenanceNote renders a visible summary plus expandable details");
 const lb = read("client/src/pages/dashboard/Leaderboard.tsx");
-check(/<ProvenanceNote testId="leaderboard-provenance"/.test(lb) && /not observed revenue or native receipts/.test(lb.slice(lb.indexOf("<ProvenanceNote"), lb.indexOf("</ProvenanceNote>"))) &&
-  /summary=\{<>[^]*?as of[^]*?deals loaded[^]*?not observed revenue/.test(lb), "Leaderboard summary keeps period, as-of, population and the not-revenue limit visible");
+check(/<ProvenanceNote testId="leaderboard-provenance"/.test(lb) && /not money received by Liberty/.test(lb.slice(lb.indexOf("<ProvenanceNote"), lb.indexOf("</ProvenanceNote>"))) &&
+  /summary=\{<>[^]*?as of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps period, as-of, population and the not-revenue limit visible");
 check(/<ProvenanceNote testId="document-vault-provenance"[^>]*summary="[^"]*not complete relationship coverage/.test(read("client/src/pages/dashboard/DocumentVault.tsx").replace(/\n\s*/g, " ")), "Document Vault summary keeps the coverage limit visible");
 check(/detail="Validation figures describe pending intents/.test(read("client/src/pages/dashboard/CanonicalEnrichment.tsx")), "Canonical Enrichment moves diagnostic provenance into expandable detail");
 // D-V metric parity: the dashboard KPI endpoint is a whole-population read under the shared definitions, never a capped sample.
@@ -110,7 +110,7 @@ function namedSwitch(source:string,id:string,label:string){
   }ts.forEachChild(node,visit);
  };visit(sf);return found;
 }
-check(namedSwitch(people,'switch-show-archived-contacts','Include archived contacts and Trash'), "People retained-record switch renders its precise accessible name");
+check(namedSwitch(people,'switch-show-archived-contacts','Show archived contacts and Trash instead'), "People retained-record switch renders its precise accessible name");
 const pipelineSource=read('client/src/pages/dashboard/Pipeline.tsx');
 check(namedSwitch(pipelineSource,'switch-show-archived-deals','Include archived opportunities and Trash')&&['Hide empty stages','Show unassigned deals only'].every(l=>pipelineSource.includes(`aria-label="${l}"`)), "Pipeline retained-record and scope toggles have accessible names");
 check(/aria-label=\{`Email \$\{partner\.email\}`\}/.test(read("client/src/pages/dashboard/PartnerReferralPipeline.tsx")), "Partner email icon link has an accessible name");

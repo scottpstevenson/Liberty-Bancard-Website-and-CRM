@@ -18,6 +18,8 @@ import {
   RefreshCw, Download, Settings, Plus, Pencil, Trash2, Loader2,
   ShieldCheck, ShieldAlert, ShieldX, MoreHorizontal,
 } from "lucide-react";
+import { formatBusinessDateTime, formatMoney } from "@shared/crm-format";
+import { plainError } from "@/lib/report-error";
 import { exportToCSV } from "@/lib/export-csv";
 import type { EquipmentModel } from "@shared/schema";
 
@@ -59,24 +61,26 @@ interface RoiReport {
 }
 
 const tierLabel: Record<string, string> = {
-  green: "On Track",
-  yellow: "Caution",
-  red: "At Risk",
-  unknown: "N/A",
+  green: "Quick payback",
+  yellow: "Slow payback",
+  red: "Very slow payback",
+  unknown: "Not enough data",
 };
+
+const approvalLabel: Record<string, string> = { approved: "Approved", pending_approval: "Waiting for approval", rejected: "Rejected" };
 
 const tierBadge = (tier: string) => {
   if (tier === "green") return <Badge className="bg-green-100 text-green-700 border-green-200 no-default-hover-elevate no-default-active-elevate">{tierLabel[tier]}</Badge>;
   if (tier === "yellow") return <Badge className="bg-amber-100 text-amber-700 border-amber-200 no-default-hover-elevate no-default-active-elevate">{tierLabel[tier]}</Badge>;
   if (tier === "red") return <Badge className="bg-red-100 text-red-700 border-red-200 no-default-hover-elevate no-default-active-elevate">{tierLabel[tier]}</Badge>;
-  return <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate">N/A</Badge>;
+  return <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate">{tierLabel.unknown}</Badge>;
 };
 
 const approvalBadge = (status: string) => {
   if (status === "approved") return <span className="inline-flex items-center gap-1 text-xs text-green-700"><ShieldCheck className="w-3.5 h-3.5" /> Approved</span>;
   if (status === "pending_approval") return <span className="inline-flex items-center gap-1 text-xs text-amber-700"><ShieldAlert className="w-3.5 h-3.5" /> Pending</span>;
   if (status === "rejected") return <span className="inline-flex items-center gap-1 text-xs text-red-700"><ShieldX className="w-3.5 h-3.5" /> Rejected</span>;
-  return <span className="text-xs text-muted-foreground">—</span>;
+  return <span className="text-xs text-muted-foreground">Not requested</span>;
 };
 
 export default function TerminalROI() {
@@ -126,7 +130,7 @@ export default function TerminalROI() {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
       setConfigOpen(false);
     },
-    onError: (e: any) => toast({ title: e.message || "Failed to save", variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Payback limits were not saved", description: plainError(e), variant: "destructive" }),
   });
 
   const createModelMutation = useMutation({
@@ -144,7 +148,7 @@ export default function TerminalROI() {
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
       setNewModelForm({ name: "", category: "Terminal", description: "", msrp: "", libertyCost: "", isActive: true });
     },
-    onError: (e: any) => toast({ title: e.message || "Failed to create", variant: "destructive" }),
+    onError: (e: any) => toast({ title: "The model was not added", description: plainError(e), variant: "destructive" }),
   });
 
   const updateModelMutation = useMutation({
@@ -155,7 +159,7 @@ export default function TerminalROI() {
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
       setEditModel(null);
     },
-    onError: (e: any) => toast({ title: e.message || "Failed to update", variant: "destructive" }),
+    onError: (e: any) => toast({ title: "The model was not saved", description: plainError(e), variant: "destructive" }),
   });
 
   const deleteModelMutation = useMutation({
@@ -164,7 +168,7 @@ export default function TerminalROI() {
       toast({ title: "Model removed" });
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
     },
-    onError: (e: any) => toast({ title: e.message || "Failed to delete", variant: "destructive" }),
+    onError: (e: any) => toast({ title: "The model was not deleted", description: plainError(e), variant: "destructive" }),
   });
 
   const rows = report?.rows ?? [];
@@ -178,26 +182,26 @@ export default function TerminalROI() {
         dealId: r.dealId,
         merchant: r.merchantName,
         model: r.terminalModel,
-        cost: r.terminalCost?.toFixed(2) ?? "Unavailable",
-        monthlyGP: r.monthlyGP?.toFixed(2) ?? "Unavailable",
-        paybackMonths: r.paybackMonths ?? "N/A",
-        tier: r.tier,
-        status: r.paybackStatus,
+        cost: r.terminalCost?.toFixed(2) ?? "Not recorded",
+        monthlyGP: r.monthlyGP?.toFixed(2) ?? "Not recorded",
+        paybackMonths: r.paybackMonths ?? "Not enough data",
+        tier: tierLabel[r.tier] ?? tierLabel.unknown,
         stage: r.stage,
-        approval: r.terminalApprovalStatus,
+        approval: approvalLabel[r.terminalApprovalStatus] ?? "Not requested",
+        asOf: formatBusinessDateTime(report.generatedAt),
       })),
       "terminal-roi-report",
       [
         { key: "dealId", label: "Deal ID" },
         { key: "merchant", label: "Merchant" },
-        { key: "model", label: "Terminal Model" },
+        { key: "model", label: "Terminal" },
         { key: "cost", label: "Terminal Cost ($)" },
-        { key: "monthlyGP", label: "Monthly GP ($)" },
+        { key: "monthlyGP", label: "Estimated monthly profit ($)" },
         { key: "paybackMonths", label: "Payback (months)" },
-        { key: "tier", label: "Tier" },
-        { key: "status", label: "Status" },
+        { key: "tier", label: "Payback speed" },
         { key: "stage", label: "Stage" },
-        { key: "approval", label: "Approval Status" },
+        { key: "approval", label: "Approval" },
+        { key: "asOf", label: "As of" },
       ]
     );
   };
@@ -205,7 +209,7 @@ export default function TerminalROI() {
   if (!isManagerOrAdmin) {
     return (
       <div className="flex items-center justify-center h-64 text-muted-foreground">
-        <p>Access restricted to managers and administrators.</p>
+        <p>Only managers and admins can open this report.</p>
       </div>
     );
   }
@@ -214,8 +218,8 @@ export default function TerminalROI() {
     <div className="space-y-6" data-testid="terminal-roi-page">
       <CrmPageHeader
         headingLevel={2}
-        title="Terminal Recommendation Forecasts"
-        description="Model-based forecasts; verified deployment and actual cash recovery are unavailable."
+        title="Terminal payback"
+        description="How long a recommended terminal takes to pay for itself, from the estimates on each deal"
         primaryAction={
           <Button onClick={handleExport} disabled={!report || isFetching || isError} className="gap-2" data-testid="button-export-report">
             <Download className="w-4 h-4" /> Export CSV
@@ -238,10 +242,10 @@ export default function TerminalROI() {
                 if (configOpen || modelsOpen) event.preventDefault();
               }}>
                 <DropdownMenuItem onClick={() => setModelsOpen(true)} data-testid="button-manage-models">
-                  <Monitor className="mr-2 h-4 w-4" /> Equipment Catalog
+                  <Monitor className="mr-2 h-4 w-4" /> Terminal models
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { setConfigOpen(true); refetchConfig(); }} data-testid="button-configure-thresholds">
-                  <Settings className="mr-2 h-4 w-4" /> Thresholds
+                  <Settings className="mr-2 h-4 w-4" /> Payback limits
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -259,40 +263,40 @@ export default function TerminalROI() {
             <CardContent className="pt-5 pb-4">
               <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
                 <Monitor className="w-4 h-4" />
-                <span className="text-xs font-medium uppercase tracking-wide">Recommendations</span>
+                <span className="text-xs font-medium uppercase tracking-wide">Terminals recommended</span>
               </div>
               <div className="text-2xl font-bold">{summary.totalRecommendations}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.forecastCost === null ? "Forecast cost unavailable" : `$${summary.forecastCost.toLocaleString(undefined, { maximumFractionDigits: 0 })} modelled cost (not invested cash)`}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{summary.forecastCost === null ? "Cost not recorded" : `${formatMoney(Math.round(summary.forecastCost))} estimated cost`}</div>
             </CardContent>
           </Card>
           <Card data-testid="stat-this-month">
             <CardContent className="pt-5 pb-4">
               <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
                 <TrendingUp className="w-4 h-4" />
-                <span className="text-xs font-medium uppercase tracking-wide">This Month</span>
+                <span className="text-xs font-medium uppercase tracking-wide">Closing this month</span>
               </div>
               <div className="text-2xl font-bold">{summary.thisMonthCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.thisMonthCost === null ? "Forecast cost unavailable" : `$${summary.thisMonthCost.toLocaleString(undefined, { maximumFractionDigits: 0 })} forecast cost`} · close-date cohort, not deployment</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{summary.thisMonthCount===0 ? "None" : summary.thisMonthCost === null ? "Cost not recorded" : `${formatMoney(Math.round(summary.thisMonthCost))} estimated cost`}</div>
             </CardContent>
           </Card>
           <Card data-testid="stat-paid-off">
             <CardContent className="pt-5 pb-4">
               <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
                 <CheckCircle2 className="w-4 h-4 text-green-600" />
-                <span className="text-xs font-medium uppercase tracking-wide">Paid Off</span>
+                <span className="text-xs font-medium uppercase tracking-wide">Quick or slow payback</span>
               </div>
-              <div className="text-xl font-bold text-green-600">Unavailable</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.greenCount} green / {summary.yellowCount} yellow</div>
+              <div className="text-2xl font-bold">{summary.greenCount + summary.yellowCount}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{summary.greenCount} quick, {summary.yellowCount} slow</div>
             </CardContent>
           </Card>
           <Card data-testid="stat-at-risk">
             <CardContent className="pt-5 pb-4">
               <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
                 <AlertTriangle className="w-4 h-4 text-red-600" />
-                <span className="text-xs font-medium uppercase tracking-wide">Forecast threshold</span>
+                <span className="text-xs font-medium uppercase tracking-wide">Very slow payback</span>
               </div>
               <div className="text-2xl font-bold text-red-600">{summary.atRiskCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.redCount} exceed {report?.config?.yellowThresholdMonths}mo threshold</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{report?.config ? `Over ${report.config.yellowThresholdMonths} months` : ""}</div>
             </CardContent>
           </Card>
         </div>
@@ -301,9 +305,9 @@ export default function TerminalROI() {
       <Card data-testid="card-roi-table">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <CardTitle className="text-base">Deal Breakdown</CardTitle>
+            <CardTitle className="text-base">By deal</CardTitle>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Filter:</span>
+
               {["all", "green", "yellow", "red"].map((t) => (
                 <button
                   key={t}
@@ -325,16 +329,16 @@ export default function TerminalROI() {
         <CardContent className="p-0">
           {isError ? (
             <div role="alert" className="p-4 text-sm text-destructive" data-testid="terminal-report-error">
-              Terminal recommendation report unavailable. Refresh to retry; export is disabled until the source recovers.
+              The terminal report could not be loaded. Select Refresh to try again.
             </div>
           ) : isLoading ? (
             <div className="p-4 space-y-2">
               {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
             </div>
           ) : filteredRows.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm" data-testid="text-no-terminal-data">
+            <div className="px-4 text-center py-12 text-muted-foreground text-sm" data-testid="text-no-terminal-data">
               <Monitor className="w-8 h-8 mx-auto mb-2 opacity-40" />
-              No deals with terminal recommendations found.
+              {filterTier === "all" ? "No deal has a recommended terminal yet. Add one on the deal to see its payback." : "No deals on this page match this filter."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -344,9 +348,9 @@ export default function TerminalROI() {
                     <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground">Merchant</th>
                     <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground">Terminal</th>
                     <th className="text-right py-3 px-4 text-xs font-medium text-muted-foreground">Cost</th>
-                    <th className="text-right py-3 px-4 text-xs font-medium text-muted-foreground">Monthly GP</th>
+                    <th className="text-right py-3 px-4 text-xs font-medium text-muted-foreground">Monthly profit</th>
                     <th className="text-center py-3 px-4 text-xs font-medium text-muted-foreground">Payback</th>
-                    <th className="text-center py-3 px-4 text-xs font-medium text-muted-foreground">Tier</th>
+                    <th className="text-center py-3 px-4 text-xs font-medium text-muted-foreground">Payback speed</th>
                     <th className="text-center py-3 px-4 text-xs font-medium text-muted-foreground">Approval</th>
                     <th className="text-left py-3 px-4 text-xs font-medium text-muted-foreground">Stage</th>
                   </tr>
@@ -355,14 +359,14 @@ export default function TerminalROI() {
                   {filteredRows.map((row) => (
                     <tr key={row.dealId} className="border-b last:border-0 hover:bg-muted/30 transition-colors" data-testid={`row-terminal-${row.dealId}`}>
                       <td className="py-3 px-4 font-medium">{row.merchantName}</td>
-                      <td className="py-3 px-4 text-muted-foreground">{row.terminalModel || "—"}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.terminalCost === null ? "Unavailable" : `$${row.terminalCost.toFixed(0)}`}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.monthlyGP !== null && row.monthlyGP > 0 ? `$${row.monthlyGP.toFixed(0)}` : "Unavailable"}</td>
+                      <td className="py-3 px-4 text-muted-foreground">{row.terminalModel || "Not recorded"}</td>
+                      <td className="py-3 px-4 text-right font-mono">{formatMoney(row.terminalCost)}</td>
+                      <td className="py-3 px-4 text-right font-mono">{formatMoney(row.monthlyGP)}</td>
                       <td className="py-3 px-4 text-center">
                         {row.paybackMonths != null ? (
                           <span className="inline-flex items-center gap-1 text-xs">
                             <Clock className="w-3.5 h-3.5 opacity-60" />
-                            {row.paybackMonths} mo
+                            {row.paybackMonths} {row.paybackMonths === 1 ? "month" : "months"}
                           </span>
                         ) : "—"}
                       </td>
@@ -379,15 +383,12 @@ export default function TerminalROI() {
       </Card>
 
       {report && (
-        <p className="text-xs text-muted-foreground text-right" data-testid="text-report-generated-at">
-          <span>Production recommendations · forecasts only; verified deployment and actual cash recovery unavailable. Details and exports cover page {reportPage + 1} only; tier filter applies to this page.</span>
-          <Button variant="outline" disabled={reportPage === 0 || isFetching} onClick={() => setReportPage(page => page - 1)}>Previous</Button>
-          <Button variant="outline" disabled={(reportPage + 1) * report.meta.pageSize >= report.meta.total || isFetching} onClick={() => setReportPage(page => page + 1)}>Next</Button>
-          Report generated: {new Date(report.generatedAt).toLocaleString()}
-          {report.config && (
-            <> · Thresholds: ≤{report.config.greenThresholdMonths}mo = green, ≤{report.config.yellowThresholdMonths}mo = yellow</>
-          )}
-        </p>
+        <footer className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground" data-testid="text-report-generated-at">
+          <span>As of {formatBusinessDateTime(report.generatedAt)}.{report.config && <> Quick is up to {report.config.greenThresholdMonths} months, slow is up to {report.config.yellowThresholdMonths}.</>} Estimates only; actual money recovered is not recorded.</span>
+          {report.meta.total > report.meta.pageSize && <span className="flex items-center gap-2">Page {reportPage + 1} of {Math.ceil(report.meta.total / report.meta.pageSize)}. The filter and export cover this page.
+            <Button variant="outline" className="min-h-11" disabled={reportPage === 0 || isFetching} onClick={() => setReportPage(page => page - 1)}>Previous</Button>
+            <Button variant="outline" className="min-h-11" disabled={(reportPage + 1) * report.meta.pageSize >= report.meta.total || isFetching} onClick={() => setReportPage(page => page + 1)}>Next</Button></span>}
+        </footer>
       )}
 
       <Dialog open={configOpen} onOpenChange={setConfigOpen}>
@@ -396,14 +397,14 @@ export default function TerminalROI() {
           moreActionButtonRef.current?.focus();
         }}>
           <DialogHeader>
-            <DialogTitle>Payback Threshold Configuration</DialogTitle>
+            <DialogTitle>Payback limits</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <p className="text-sm text-muted-foreground">
-              Define how many months until a terminal is considered at-risk. Green = low concern, Yellow = caution, Red = requires manager approval.
+              A terminal that takes longer than the second limit to pay for itself needs manager approval.
             </p>
             <div className="space-y-2">
-              <Label>Green Threshold (months)</Label>
+              <Label>Quick payback, up to (months)</Label>
               <Input
                 type="number"
                 min={1}
@@ -412,10 +413,10 @@ export default function TerminalROI() {
                 placeholder="e.g. 6"
                 data-testid="input-green-threshold"
               />
-              <p className="text-xs text-muted-foreground">Deals with payback ≤ this many months are flagged green.</p>
+              <p className="text-xs text-muted-foreground">Terminals that pay for themselves within this time.</p>
             </div>
             <div className="space-y-2">
-              <Label>Yellow Threshold (months)</Label>
+              <Label>Slow payback, up to (months)</Label>
               <Input
                 type="number"
                 min={1}
@@ -424,7 +425,7 @@ export default function TerminalROI() {
                 placeholder="e.g. 12"
                 data-testid="input-yellow-threshold"
               />
-              <p className="text-xs text-muted-foreground">Deals between green and yellow thresholds. Red = beyond yellow threshold.</p>
+              <p className="text-xs text-muted-foreground">Anything longer is “very slow” and needs approval.</p>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setConfigOpen(false)}>Cancel</Button>
@@ -434,7 +435,7 @@ export default function TerminalROI() {
                   const g = parseInt(greenThreshold);
                   const y = parseInt(yellowThreshold);
                   if (!g || !y || g <= 0 || y <= g) {
-                    toast({ title: "Yellow threshold must be greater than green threshold", variant: "destructive" });
+                    toast({ title: "The slow limit must be longer than the quick limit", variant: "destructive" });
                     return;
                   }
                   saveConfigMutation.mutate({ greenThresholdMonths: g, yellowThresholdMonths: y });
@@ -442,7 +443,7 @@ export default function TerminalROI() {
                 data-testid="button-save-thresholds"
               >
                 {saveConfigMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
-                Save Thresholds
+                Save
               </Button>
             </div>
           </div>
@@ -457,18 +458,18 @@ export default function TerminalROI() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Monitor className="w-5 h-5" />
-              Equipment Model Catalog
+              Terminal models
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-2">
-            <div className="border rounded-lg overflow-hidden">
+            <div className="border rounded-lg overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-muted/40 border-b">
                     <th className="text-left py-2.5 px-3 text-xs font-medium text-muted-foreground">Name</th>
                     <th className="text-left py-2.5 px-3 text-xs font-medium text-muted-foreground">Category</th>
                     <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">MSRP</th>
-                    <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">Our Cost</th>
+                    <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">Our cost</th>
                     <th className="text-center py-2.5 px-3 text-xs font-medium text-muted-foreground">Active</th>
                     <th className="py-2.5 px-3" />
                   </tr>
@@ -526,8 +527,8 @@ export default function TerminalROI() {
                         <>
                           <td className="py-2.5 px-3 font-medium">{m.name}</td>
                           <td className="py-2.5 px-3 text-muted-foreground">{m.category}</td>
-                          <td className="py-2.5 px-3 text-right font-mono">${m.msrp.toFixed(0)}</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-primary">${m.libertyCost.toFixed(0)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono">{formatMoney(m.msrp)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-primary">{formatMoney(m.libertyCost)}</td>
                           <td className="py-2.5 px-3 text-center">
                             {m.isActive ? <CheckCircle2 className="w-4 h-4 text-green-600 mx-auto" /> : <span className="text-muted-foreground text-xs">Off</span>}
                           </td>
@@ -550,7 +551,7 @@ export default function TerminalROI() {
             </div>
 
             <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
-              <h4 className="text-sm font-semibold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add New Model</h4>
+              <h4 className="text-sm font-semibold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add a model</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="col-span-2 sm:col-span-2">
                   <Label className="text-xs">Name</Label>
@@ -582,7 +583,7 @@ export default function TerminalROI() {
                   data-testid="button-add-model"
                 >
                   {createModelMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                  Add Model
+                  Add model
                 </Button>
               </div>
             </div>

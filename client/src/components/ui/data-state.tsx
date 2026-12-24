@@ -57,7 +57,7 @@ export function DataState({
   const loading = query.isLoading ?? query.isPending ?? false;
   const [timedOut,setTimedOut]=useState(false);
   useEffect(()=>{setTimedOut(false);if(!loading)return;const timer=setTimeout(()=>setTimedOut(true),timeoutMs);return()=>clearTimeout(timer)},[loading,timeoutMs]);
-  const meta=<p className="text-xs text-muted-foreground">Source: {source} · Scope: {scope} · Last successful read: {query.dataUpdatedAt?new Date(query.dataUpdatedAt).toLocaleString():"Not yet available"}</p>;
+  const meta=<p className="text-xs text-muted-foreground" title={`${source}: ${scope}`}>{query.dataUpdatedAt?`Updated ${new Date(query.dataUpdatedAt).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})} ET`:"Not loaded yet"}</p>;
   if(loading&&timedOut)return <Alert variant="destructive" data-testid={testId?`${testId}-timeout`:"datastate-timeout"}><AlertTitle>Taking longer than expected</AlertTitle><AlertDescription><p>This information has not loaded within {Math.round(timeoutMs/1000)} seconds. No empty or zero result is assumed.</p>{meta}{query.refetch&&<Button variant="outline" onClick={()=>query.refetch?.()}>Retry</Button>}</AlertDescription></Alert>;
 
 
@@ -125,5 +125,5 @@ export default DataState;
 
 /** Shared provenance/status line for legacy panels retaining their own content renderer. */
 export function ReadStatus({query,source,scope}:{query:QueryLike;source:string;scope:string}){
- return <>{query.isError&&query.data!=null&&<p role="status">Previously loaded {source.toLowerCase()} snapshot exists. Current information is unavailable.</p>}<DataState query={query} source={source} scope={scope} isEmpty={()=>false}><p role="status" className="text-xs text-muted-foreground">Source: {source} · Scope: {scope} · Last successful read: {query.dataUpdatedAt?new Date(query.dataUpdatedAt).toLocaleString():"Not yet available"}</p></DataState></>;
+ return <>{query.isError&&query.data!=null&&<p role="status">Previously loaded {source.toLowerCase()} snapshot exists. Current information is unavailable.</p>}<DataState query={query} source={source} scope={scope} isEmpty={()=>false}><p role="status" className="text-xs text-muted-foreground"><span title={`${source}: ${scope}`}>{query.dataUpdatedAt?`Updated ${new Date(query.dataUpdatedAt).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})} ET`:"Not loaded yet"}</span></p></DataState></>;
 }

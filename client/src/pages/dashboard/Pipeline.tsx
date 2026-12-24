@@ -1,5 +1,5 @@
+import { mayDiscard } from "@/lib/discard-changes";
 import { Link as DashboardLink } from "wouter";
-import {formatStaffAge} from "@/lib/staff-time";
 import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
@@ -10,72 +10,77 @@ import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
 import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {defaultSavedLayout} from "@shared/saved-view-presentation";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
-import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
-import {ShareRecord} from "@/components/crm/Collaboration";
+import {ShareRecordPanel} from "@/components/crm/Collaboration";
+import { NewRequestsLane } from "@/components/crm/NewRequestsLane";
+import { OriginalRequestCard } from "@/components/crm/OriginalRequestCard";
 import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { formatDistanceToNow } from "date-fns";
 import { useSearch, useLocation } from "wouter";
 import { useMutation, type InfiniteData } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { apiRequest, queryClient, protectedContextToken, protectedScope } from "@/lib/queryClient";
-import { requireDealTransitionObservation, DealTransitionObservationError } from "@/lib/deal-transition-observation";
+import { bulkStageReason, requireDealTransitionObservation, DealTransitionObservationError } from "@/lib/deal-transition-observation";
+import { dealCreatedToast, currentDealVersion, saveDealFields, dealSaveError, DealChangedError, readDeal, type DealRow } from "@/lib/save-deal";
+import { companyOrigin } from "@/lib/company-return";
+import { getApiErrorMessage } from "@/lib/ghlTruth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Calendar, Sparkles, Loader2, Download, ChevronDown, ChevronUp, Archive, Settings, ArrowUp, ArrowDown, Pencil, Trash2, RotateCcw, MoreVertical, TrendingUp, TrendingDown, UserRound, AlertTriangle, Activity, ArrowUpDown, FileText, Copy, ExternalLink, Send, CheckCircle2, History, User, Bot, Monitor, ShieldCheck, ShieldAlert, ShieldX, Clock, RefreshCw, ListChecks, Eye, StickyNote, Users } from "lucide-react";
+import { Plus, Sparkles, Loader2, Download, ChevronDown, ChevronUp, Archive, Settings, ArrowUp, ArrowDown, Pencil, Trash2, RotateCcw, MoreHorizontal, TrendingUp, TrendingDown, AlertTriangle, Activity, FileText, Copy, ExternalLink, Send, CheckCircle2, History, User, Bot, Monitor, ShieldCheck, ShieldAlert, ShieldX, Clock, ListChecks, Eye, Users, Search, Info, X } from "lucide-react";
 import TerminalEconomicsCard from "@/components/TerminalEconomicsCard";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { useAuth } from "@/hooks/use-auth";
 import {useAuthorizedSelectedRecord} from "@/hooks/use-authorized-selected-record";
 import { exportToCSV } from "@/lib/export-csv";
-import { getDealCardIdentity as dealCardIdentityFn } from "@/lib/deal-identity";
-import { dealCardFacts, focusedBoardStages } from "@/lib/pipeline-focus";
-import { formatBusinessDateTime } from "@shared/business-time";
+import { focusedBoardStages } from "@/lib/pipeline-focus";
+import { businessInputToInstant, formatBusinessDateTime, instantToBusinessInput } from "@shared/business-time";
+import { formatBusinessDate, formatPhone, plural } from "@shared/crm-format";
+import { compactMoney, dealSummary, dealVolume, dealVolumeTotals, matchesDealFilters, monthlyVolumeAmount, parseMonthlyVolume, showsHandoffReview, showsManagerReview, wonDealGaps, wonGapMessage } from "@shared/deal-summary";
 import { pipelineCohortState, pipelineStageSelection } from "@/lib/crm-destination-state";
-import type { Deal, Contact, PipelineStage, Agent, AgentMerchant, CoBrandedProposal } from "@shared/schema";
+import type { Deal, PipelineStage, Agent, AgentMerchant, CoBrandedProposal } from "@shared/schema";
 import { SALES_STAGES, OFFER_PATHS, VERTICALS, OPEN_SALES_LEAD_STAGES } from "@shared/schema";
 import Comments from "@/components/Comments";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import DashboardErrorState from "@/components/DashboardErrorState";
-import { useConfirmationFailedBatch, type ConfirmationFailedStatus } from "@/hooks/use-confirmation-failed-batch";
-import { CrmPage, CrmPageHeader, CrmDataState, CrmDataTable } from "@/components/crm/CrmPresentation";
+import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batch";
+import { CrmPage, CrmDataState } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
+import { DealActionsMenu, DealColumn, NextStepText, dealNames, type DealActions, type DealCardContext } from "@/components/pipeline/DealBoard";
+import { DealCompanyPicker, MonthlyVolumeField, keepDialogForPicker, volumeInputValue, type LinkedCompany } from "@/components/pipeline/deal-fields";
+import { FiltersButton, NO_DEAL_FILTERS, SelectField, asOptions, dealFilterCriteria, type DealFilterState } from "@/components/pipeline/PipelineFilters";
 import {
   DndContext,
   DragOverlay,
   closestCorners,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragStartEvent,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 
 const STAGE_COLORS: Record<string, string> = {
   "New Lead": "bg-blue-500",
@@ -124,14 +129,6 @@ interface BulkStageResponse {
   results: BulkStageResult[];
   confirmedDealIds: number[];
   unresolvedDealIds: number[];
-}
-
-function fmtCompactCurrency(n: unknown): string {
-  const val = typeof n === "number" ? n : Number(n);
-  if (n === null || n === undefined || n === "" || !isFinite(val)) return "Value unknown";
-  if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(val >= 10_000_000 ? 0 : 1)}M`;
-  if (val >= 1_000) return `$${(val / 1_000).toFixed(val >= 10_000 ? 0 : 1)}k`;
-  return `$${val.toFixed(0)}`;
 }
 
 function VolumeSparkline({ values }: { values: number[] }) {
@@ -212,774 +209,52 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
   );
 }
 
-// #474 — Quick inline note editor on deal card
-function QuickNoteEditor({ deal }: { deal: Deal }) {
-  const { toast } = useToast();
-  const [editing, setEditing] = useState(false);
-  const [noteText, setNoteText] = useState(deal.notes || "");
-  const [, queryClientInstance] = [null, null]; // placeholder
-  const saveNote = async (text: string) => {
-    try {
-      const res = await apiRequest("PUT", `/api/deals/${deal.id}`, { notes: text });
-      if (!res.ok) throw new Error("Failed");
-    } catch (err: any) {
-      toast({ title: "Note save failed", description: err.message, variant: "destructive" });
-    }
-  };
-
-  if (editing) {
-    return (
-      <div onClick={e => e.stopPropagation()}>
-        <textarea
-          className="w-full text-xs border rounded p-1 resize-none bg-background"
-          value={noteText}
-          autoFocus
-          rows={2}
-          placeholder="Add note…"
-          data-testid={`textarea-quick-note-${deal.id}`}
-          onChange={e => setNoteText(e.target.value)}
-          onBlur={() => {
-            if (noteText !== (deal.notes || "")) saveNote(noteText);
-            setEditing(false);
-          }}
-          onKeyDown={e => {
-            if (e.key === "Escape") { setNoteText(deal.notes || ""); setEditing(false); }
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <button
-      className="text-muted-foreground/40 hover:text-muted-foreground text-xs flex items-center gap-1 mt-0.5"
-      onClick={e => { e.stopPropagation(); setNoteText(deal.notes || ""); setEditing(true); }}
-      data-testid={`button-quick-note-${deal.id}`}
-      title="Add/edit note"
-    >
-      <StickyNote className="h-3 w-3" />
-      {deal.notes ? "Edit note" : "Add note"}
-    </button>
-  );
-}
-
-// #427 — Self-contained notes expand dialog for deal cards
-function NotesExpandButton({ deal, identity }: { deal: Deal; identity: { primary: string; secondary: string | null } }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        className="text-[10px] text-primary/70 hover:text-primary underline-offset-2 hover:underline mt-0.5"
-        onClick={e => { e.stopPropagation(); setOpen(true); }}
-        data-testid={`button-view-full-notes-${deal.id}`}
-      >
-        View full notes
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent data-testid={`dialog-full-notes-${deal.id}`}>
-          <DialogHeader>
-            <DialogTitle>Deal Notes</DialogTitle>
-            <p className="text-xs text-muted-foreground">{identity.primary} · {deal.stage}</p>
-          </DialogHeader>
-          <div className="py-2">
-            <p className="text-sm whitespace-pre-wrap" data-testid={`text-full-notes-${deal.id}`}>{deal.notes}</p>
-          </div>
-          <div className="flex justify-end">
-            <Button variant="outline" size="sm" onClick={() => setOpen(false)} data-testid={`button-close-notes-${deal.id}`}>Close</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
 // ── Deal Quick-Edit Sheet ──────────────────────────────────────────────────
-function DealQuickEditSheet({deal,open,onClose}:{deal:Deal|null;open:boolean;onClose:()=>void}){
+function DealQuickEditSheet({deal,open,onClose}:{deal:DealRow|null;open:boolean;onClose:()=>void}){
  const {toast}=useToast(),{user}=useAuth();
  // The parent clears deal as the Sheet closes. Its exit animation can unmount
  // the focus scope later, after the original menu item has disappeared.
  const openerId=useRef<Deal["id"] | null>(null);
  useEffect(()=>{if(open && deal) openerId.current=deal.id;},[open,deal?.id]);
  const context=JSON.stringify([protectedScope(user),deal?.id,open]),current=useRef(context);current.current=context;
- const [name,setName]=useState(''),[offer,setOffer]=useState(''),[contactOpen,setContactOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{setName((deal as any)?.name??'');setOffer((deal as any)?.offerPath??'');setContactOpen(false);setBusy(false);setError('')},[context]);
+ const [name,setName]=useState(''),[offer,setOffer]=useState(''),[volume,setVolume]=useState(''),[contactOpen,setContactOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const opened=useRef<DealRow|null>(null);
+ useEffect(()=>{opened.current=deal;setName(deal?.name??'');setOffer(deal?.offerPath??'');setVolume(volumeInputValue(deal?.totalVolume));setContactOpen(false);setBusy(false);setError('')},[context]);
  const contact=useQuery<any>({queryKey:['/api/contacts',deal?.contactId],enabled:open&&!!deal?.contactId,staleTime:0,retry:false,queryFn:async({signal})=>{const row=await(await apiRequest('GET',`/api/contacts/${deal!.contactId}`,undefined,undefined,signal)).json();if(row?.id!==deal?.contactId)throw Error('Linked contact unavailable');return row}});
- async function save(){if(!deal||busy)return;const submitted=context;setBusy(true);setError('');try{const saved=await(await apiRequest('PUT',`/api/deals/${deal.id}`,{name:name.trim()||null,offerPath:offer||null})).json();if(saved?.id!==deal.id)throw Error('Confirmation unavailable');await queryClient.invalidateQueries({queryKey:['/api/deals']});if(current.current===submitted){toast({title:'Opportunity details saved',description:'Contact profile changes use their own save confirmation.'});onClose()}}catch{if(current.current===submitted)setError('Opportunity save was not confirmed. Review the current opportunity before retrying.')}finally{if(current.current===submitted)setBusy(false)}}
- return <Sheet open={open} onOpenChange={v=>{if(!v&&!busy)onClose()}}><SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="sheet-deal-quick-edit" onCloseAutoFocus={event=>{const caller=document.querySelector<HTMLButtonElement>(`[data-testid="button-deal-actions-${openerId.current}"]`);if(caller?.isConnected){event.preventDefault();caller.focus()}}}><SheetHeader><SheetTitle>Edit opportunity details</SheetTitle></SheetHeader><div className="mt-6 space-y-4">
- {deal?.contactId&&<section className="space-y-2 rounded border p-3"><h3 className="font-medium">Linked contact profile</h3>{contact.isError?<CrmDataState state="unavailable" message="Linked contact could not be loaded." onRetry={()=>void contact.refetch()}/>:!contact.data?<p role="status">Loading the authorized linked contact…</p>:<><p>{contact.data.companyName||[contact.data.firstName,contact.data.lastName].filter(Boolean).join(' ')||'Recorded contact'}</p><Button data-testid="edit-linked-profile" variant="outline" onClick={()=>setContactOpen(true)}>Edit contact profile</Button><ContactProfileEditor contact={contact.data} open={contactOpen} onOpenChange={setContactOpen}/></>}<p className="text-sm text-muted-foreground">Contact and opportunity changes are saved separately. Saving this form changes only opportunity fields.</p></section>}
- <Label htmlFor="quick-edit-opportunity-name">Opportunity name</Label><Input id="quick-edit-opportunity-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)} data-testid="input-qe-deal-name"/><Label htmlFor="quick-edit-offer">Offer path</Label><select id="quick-edit-offer" className="w-full min-h-11 rounded border bg-background" value={offer} disabled={busy} onChange={e=>setOffer(e.target.value)}><option value="">None</option>{OFFER_PATHS.map(o=><option key={o} value={o}>{o}</option>)}</select>{error&&<p role="alert">{error}</p>}<div className="flex justify-end gap-2"><Button data-testid="cancel-opportunity-changes" variant="outline" disabled={busy} onClick={onClose}>Cancel opportunity changes</Button><Button disabled={busy} onClick={()=>void save()}>Save opportunity details</Button></div></div></SheetContent></Sheet>;
-}
-
-function SortableDealCard({
-  deal,
-  isDealArchived,
-  selectedDealIds,
-  toggleDealSelection,
-  openDealDetail,
-  archiveDealMutation,
-  restoreDealMutation,
-  onTrash,
-  onRestore,
-  retentionStates,
-  getDealCardIdentity,
-  getContactVertical,
-  getContactEmployeeCount,
-  getContactLeadSource,
-  midSummary,
-  proposals,
-  proposalsFailed,
-  onRetryProposals,
-  proposalsRetrying,
-  confirmationFailed,
-  onQuickEdit,
-}: {
-  deal: Deal;
-  isDealArchived: boolean;
-  selectedDealIds: Set<number>;
-  toggleDealSelection: (id: number) => void;
-  openDealDetail: (deal: Deal) => void;
-  archiveDealMutation: any;
-  restoreDealMutation: any;
-  onTrash?: (id:number)=>void;
-  onRestore?: (id:number)=>void;
-  retentionStates:Record<string,string>;
-  getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
-  getContactVertical: (id: number | null) => string | null;
-  getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
-  getContactLeadSource: (id: number | null) => string | null;
-  midSummary?: MidSummary;
-  proposals?: CoBrandedProposal[];
-  proposalsFailed?: boolean;
-  onRetryProposals?: (dealId: number) => void;
-  proposalsRetrying?: boolean;
-  confirmationFailed?: ConfirmationFailedStatus | null;
-  onQuickEdit?: (deal: Deal) => void;
-}) {
-  const { data: checklistSummary } = useQuery<{ total: number; completed: number }>({
-    queryKey: ["/api/deals", deal.id, "checklist-summary"],
-    queryFn: async () => {
-      const res = await fetch(`/api/deals/${deal.id}/checklist-summary`, { credentials: "include" });
-      if (!res.ok) return { total: 0, completed: 0 };
-      return res.json();
-    },
-    staleTime: 5 * 60 * 1000, // cache 5 min — many cards render at once
-    enabled: true,
-  });
-  const [, navigateTo] = useLocation();
-  // alias used by URL filter sync
-  const navigatePipeline = navigateTo;
-  const identity = getDealCardIdentity(deal, deal.contactId);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: deal.id,
-    data: { stage: deal.stage },
-  });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-
-  return (
-    <div ref={setNodeRef} style={style} {...attributes}>
-      <Card
-        className={`cursor-pointer hover-elevate ${isDealArchived ? "opacity-50" : ""}`}
-        onClick={() => openDealDetail(deal)}
-        data-testid={`card-deal-${deal.id}`}
-      >
-        <CardContent className="p-3 space-y-2">
-          <div className="flex items-start gap-2">
-            <Checkbox
-              aria-label={`Select deal ${deal.id}`}
-              checked={selectedDealIds.has(deal.id)}
-              onCheckedChange={() => toggleDealSelection(deal.id)}
-              onClick={(e) => e.stopPropagation()}
-              data-testid={`checkbox-deal-${deal.id}`}
-            />
-            <div
-              {...listeners}
-              className="flex-1 cursor-grab active:cursor-grabbing touch-none"
-              onClick={(e) => e.stopPropagation()}
-              title="Drag to move"
-            >
-              <div className={`font-medium text-sm ${isDealArchived ? "line-through" : ""}`} title={identity.primary} data-testid={`text-deal-contact-${deal.id}`}>
-                {identity.primary}
-              </div>
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="shrink-0" aria-label="Deal actions" onClick={(e) => e.stopPropagation()} data-testid={`button-deal-actions-${deal.id}`}>
-                  <MoreVertical className="h-3 w-3" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onQuickEdit?.(deal);
-                  }}
-                  data-testid={`menu-quick-edit-deal-${deal.id}`}
-                >
-                  <Pencil className="w-4 h-4 mr-2" /> Edit Lead
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const v = getContactVertical(deal.contactId);
-                    navigateTo(`/dashboard/chat${v ? `?vertical=${encodeURIComponent(v)}` : ""}`);
-                  }}
-                  data-testid={`menu-ai-advisor-deal-${deal.id}`}
-                >
-                  <Bot className="w-4 h-4 mr-2" /> Ask AI Advisor
-                </DropdownMenuItem>
-                {isDealArchived ? (
-                  <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); onRestore?onRestore(deal.id):restoreDealMutation.mutate(deal.id); }}
-                    data-testid={`menu-restore-deal-${deal.id}`}
-                  >
-                    <RotateCcw className="w-4 h-4 mr-2" /> Restore
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); archiveDealMutation.mutate(deal.id); }}
-                    data-testid={`menu-archive-deal-${deal.id}`}
-                  >
-                    <Archive className="w-4 h-4 mr-2" /> Archive
-                  </DropdownMenuItem>
-                )}
-                {!isDealArchived&&onTrash&&<DropdownMenuItem data-testid={`menu-trash-deal-${deal.id}`} onClick={e=>e.stopPropagation()} onSelect={()=>onTrash(deal.id)}>Delete to Trash</DropdownMenuItem>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {(() => {
-            const facts = dealCardFacts(deal as any, new Date());
-            return (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs" data-testid={`deal-card-facts-${deal.id}`}>
-                <dt className="text-muted-foreground">Owner</dt>
-                <dd className="min-w-0 truncate" data-testid={`deal-fact-owner-${deal.id}`} data-state={facts.owner.state}>{facts.owner.text}</dd>
-                <dt className="text-muted-foreground">Changed</dt>
-                <dd data-testid={`deal-fact-updated-${deal.id}`} data-state={facts.lastUpdated.state}>{facts.lastUpdated.text}</dd>
-                <dt className="text-muted-foreground">Follow-up</dt>
-                <dd className={facts.nextAction.state === "overdue" ? "font-medium text-destructive" : ""} data-testid={`deal-fact-next-${deal.id}`} data-state={facts.nextAction.state}
-                  title="The follow-up date saved on this deal. Tasks linked to the deal are listed on the deal and are not counted here.">{facts.nextAction.text}</dd>
-                {facts.blockers.length > 0 && (
-                  <>
-                    <dt className="text-muted-foreground">Needs</dt>
-                    <dd className="font-medium text-amber-800 dark:text-amber-300" data-testid={`deal-fact-blockers-${deal.id}`}>{facts.blockers.join(" · ")}</dd>
-                  </>
-                )}
-              </dl>
-            );
-          })()}
-          <Button variant="outline" className="w-full" aria-label={`Open deal ${deal.id}: ${identity.primary}`} data-testid={`button-open-deal-${deal.id}`}
-            onClick={event=>{event.stopPropagation();openDealDetail(deal);}}>
-            Open deal
-          </Button>
-          {isDealArchived && (
-            <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-archived-deal-${deal.id}`}>
-              <Archive className="w-3 h-3 mr-1" /> {retentionLabel(retentionStates[deal.id])}
-            </Badge>
-          )}
-          {/* #400 — Submitted stage stale badge (7+ days) */}
-          {!isDealArchived && deal.stage === "Submitted" && deal.createdAt && (() => {
-            const daysInStage = Math.floor((Date.now() - new Date(deal.createdAt).getTime()) / 86400000);
-            return daysInStage >= 7 ? (
-              <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate border-orange-300 bg-orange-50 text-orange-700" data-testid={`badge-submitted-stale-${deal.id}`}>
-                ⏳ {daysInStage}d
-              </Badge>
-            ) : null;
-          })()}
-          {/* #1019 — Profitability tier badge (High/Medium/Low based on volume) */}
-          {!isDealArchived && (() => {
-            const volStr = String((deal as any).estimatedProcessingVolume ?? "");
-            const vol = parseFloat(volStr.replace(/[^0-9.]/g, "")) || 0;
-            if (vol <= 0) return null;
-            const tier = vol >= 100000 ? { label: "High Value", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300" }
-              : vol >= 25000 ? { label: "Mid Value", cls: "border-blue-200 bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300" }
-              : { label: "Small Deal", cls: "border-slate-200 bg-slate-50 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400" };
-            return (
-              <Badge variant="outline" className={`text-[10px] no-default-hover-elevate no-default-active-elevate ${tier.cls}`} data-testid={`badge-profit-tier-${deal.id}`}>
-                {tier.label}
-              </Badge>
-            );
-          })()}
-          {/* #966 — Quick Win badge: small volume deal ($0–$50k) in a late stage (Submitted or beyond) */}
-          {!isDealArchived && (() => {
-            const lateStages = ["Submitted", "Under Review", "Approved", "Go-Live Scheduled"];
-            if (!lateStages.includes(deal.stage ?? "")) return null;
-            const volStr = String((deal as any).estimatedProcessingVolume ?? "");
-            const vol = parseFloat(volStr.replace(/[^0-9.]/g, "")) || 0;
-            if (vol <= 0 || vol > 50000) return null;
-            return (
-              <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate border-green-300 bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-300" data-testid={`badge-quick-win-${deal.id}`} title="Quick Win — small deal, late stage">
-                ⚡ Quick Win
-              </Badge>
-            );
-          })()}
-          {/* #874 — General stage age badge for non-closed stages stuck 14+ days (uses updatedAt as proxy) */}
-          {!isDealArchived && deal.stage !== "Submitted" && deal.stage !== "Closed Won" && deal.stage !== "Closed Lost" && deal.updatedAt && (() => {
-            const daysStuck = Math.floor((Date.now() - new Date(deal.updatedAt).getTime()) / 86400000);
-            if (daysStuck < 14) return null;
-            return (
-              <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate border-yellow-300 bg-yellow-50 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300" data-testid={`badge-stage-age-${deal.id}`} title={`${daysStuck} days since last update`}>
-                🕐 {daysStuck}d stale
-              </Badge>
-            );
-          })()}
-          {/* #399 — Future follow-up date when set (not overdue) */}
-          {!isDealArchived && deal.nextFollowUp && new Date(deal.nextFollowUp) >= new Date() && (
-            <Badge
-              variant="outline"
-              className="text-xs no-default-hover-elevate no-default-active-elevate border-blue-200 bg-blue-50 text-blue-700"
-              data-testid={`badge-followup-${deal.id}`}
-              title={`Deal follow-up: ${formatBusinessDateTime(deal.nextFollowUp)}`}
-            >
-              <Clock className="w-3 h-3 mr-1" /> {formatBusinessDateTime(deal.nextFollowUp)}
-            </Badge>
-          )}
-          {/* #213 — Overdue follow-up indicator */}
-          {!isDealArchived && deal.nextFollowUp && new Date(deal.nextFollowUp) < new Date() && (
-            <Badge
-              variant="outline"
-              className="text-xs no-default-hover-elevate no-default-active-elevate border-red-300 bg-red-50 text-red-700"
-              data-testid={`badge-overdue-followup-${deal.id}`}
-              title={`Deal follow-up was due ${formatBusinessDateTime(deal.nextFollowUp)}`}
-            >
-              <Clock className="w-3 h-3 mr-1" /> Overdue
-            </Badge>
-          )}
-          {identity.secondary && (
-            <div className="text-xs text-muted-foreground" data-testid={`text-deal-company-${deal.id}`}>
-              {identity.secondary}
-            </div>
-          )}
-          {/* #565 — Owner chip */}
-          {deal.owner && (
-            <div className="text-xs text-muted-foreground/70 truncate" data-testid={`text-deal-owner-${deal.id}`}>
-              👤 {deal.owner}
-            </div>
-          )}
-          {/* #509 — Vertical badge on deal card */}
-          {(deal as any).vertical && (
-            <div className="text-xs text-muted-foreground/70" data-testid={`text-deal-vertical-${deal.id}`}>
-              🏷 {(deal as any).vertical}
-            </div>
-          )}
-          {/* Post-enrichment Next Action chip — set by the enrichment automation worker */}
-          {!isDealArchived && (deal as any).nextAction && (
-            <div
-              className={`text-[10px] rounded px-2 py-0.5 border font-medium truncate max-w-full ${
-                (deal as any).nextAction.startsWith("Manual")
-                  ? "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-700"
-                  : (deal as any).nextAction.includes("blocked")
-                  ? "bg-red-50 text-red-800 border-red-200 dark:bg-red-950/30 dark:text-red-300 dark:border-red-700"
-                  : "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-700"
-              }`}
-              data-testid={`badge-next-action-${deal.id}`}
-              title={(deal as any).nextAction}
-            >
-              ⚡ {(deal as any).nextAction}
-            </div>
-          )}
-          {/* Lead import source batch — prefer embedded JOIN field, fall back to contacts map */}
-          {(() => {
-            const src = (deal as any).contactLeadSource || getContactLeadSource(deal.contactId);
-            if (!src) return null;
-            const label = src === "google_ads" ? "Google Ads"
-              : src === "sunbiz" ? "Sunbiz"
-              : src === "imported_list" ? "Imported List"
-              : src === "referral" ? "Referral"
-              : src === "outbound" ? "Outbound"
-              : src.replace(/_/g, " ");
-            return (
-              <div className="text-[10px] text-muted-foreground/60 truncate" data-testid={`text-deal-source-${deal.id}`}>
-                📋 {label}
-              </div>
-            );
-          })()}
-          {/* #1146 — Company size badge: uses embedded contactEmployeeCount from deal JOIN, fallback to map */}
-          {!isDealArchived && (() => {
-            const empCount = getContactEmployeeCount(deal.contactId, (deal as any).contactEmployeeCount);
-            if (!empCount || empCount <= 0) return null;
-            const tier = empCount < 10 ? "< 10"
-              : empCount <= 50 ? "10–50"
-              : empCount <= 200 ? "51–200"
-              : "200+";
-            return (
-              <Badge
-                variant="outline"
-                className="text-[10px] no-default-hover-elevate no-default-active-elevate border-slate-200 bg-slate-50 text-slate-600 dark:bg-slate-900/20 dark:border-slate-700 dark:text-slate-400"
-                data-testid={`badge-company-size-${deal.id}`}
-                title={`${empCount} employees`}
-              >
-                👥 {tier} emp.
-              </Badge>
-            );
-          })()}
-          {/* #477 — High-value merchant badge (>$100K monthly volume) */}
-          {Number((deal as any).totalVolume) >= 100000 && (
-            <Badge
-              variant="outline"
-              className="text-[10px] no-default-hover-elevate no-default-active-elevate border-yellow-400 bg-yellow-50 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300 dark:border-yellow-600"
-              data-testid={`badge-high-value-${deal.id}`}
-              title={`Monthly volume $${Number((deal as any).totalVolume).toLocaleString()}`}
-            >
-              💎 High Value
-            </Badge>
-          )}
-          {/* #562 / #427 — Notes preview with tooltip + "View all" dialog button */}
-          {deal.notes && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="text-xs text-muted-foreground/70 truncate mt-0.5 cursor-help" data-testid={`text-deal-notes-preview-${deal.id}`}>
-                    📝 {deal.notes.slice(0, 50)}{deal.notes.length > 50 ? "…" : ""}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs" side="bottom">
-                  <p className="text-xs">{deal.notes}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-          {/* #427 — Full notes expand button (only when notes are long) */}
-          {deal.notes && deal.notes.length > 50 && (
-            <NotesExpandButton deal={deal} identity={identity} />
-          )}
-          {/* #606 — Past expected go-live date warning */}
-          {(() => {
-            const egl = (deal as any).expectedGoLiveDate;
-            const bs = (deal as any).boardingStatus;
-            if (!egl || bs === "live" || bs === "approved") return null;
-            const diffDays = Math.floor((Date.now() - new Date(egl).getTime()) / 86400000);
-            if (diffDays <= 0) return null;
-            return (
-              <Badge
-                variant="outline"
-                className="text-[10px] no-default-hover-elevate no-default-active-elevate border-red-300 bg-red-50 text-red-700 dark:bg-red-900/20 dark:border-red-700 dark:text-red-300"
-                data-testid={`badge-past-golive-${deal.id}`}
-                title={`Expected go-live: ${formatBusinessDateTime(egl)} — ${diffDays}d overdue`}
-              >
-                ⚠️ {diffDays}d past go-live
-              </Badge>
-            );
-          })()}
-          {deal.offerPath && (
-            <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-offer-${deal.id}`}>
-              {deal.offerPath}
-            </Badge>
-          )}
-          {(deal as any).boardingStatus && (deal as any).boardingStatus !== "not_submitted" && (deal as any).boardingStatus !== "not submitted" && (() => {
-            const bs = (deal as any).boardingStatus as string;
-            const statusMap: Record<string, { label: string; className: string }> = {
-              pending_review: { label: "Pending Review", className: "bg-amber-50 text-amber-800 border-amber-300" },
-              submitted:  { label: "Boarding Submitted", className: "bg-blue-50 text-blue-800 border-blue-200" },
-              under_review: { label: "Under Review", className: "bg-amber-50 text-amber-800 border-amber-200" },
-              approved:   { label: "Board Approved", className: "bg-green-50 text-green-800 border-green-200" },
-              declined:   { label: "Board Declined", className: "bg-red-50 text-red-800 border-red-200" },
-              live:       { label: "Live / Active", className: "bg-emerald-50 text-emerald-800 border-emerald-200" },
-            };
-            const s = statusMap[bs] ?? { label: bs.replace(/_/g, " "), className: "bg-muted text-muted-foreground" };
-            // #394 — Stuck badge: submitted or under_review for 14+ days
-            const boardingSubmittedAt = (deal as any).boardingSubmittedAt;
-            const stuckDays = boardingSubmittedAt && (bs === "submitted" || bs === "under_review")
-              ? Math.floor((Date.now() - new Date(boardingSubmittedAt).getTime()) / 86400000)
-              : 0;
-            return (
-              <>
-                <Badge variant="outline" className={`text-xs no-default-hover-elevate no-default-active-elevate ${s.className}`} data-testid={`badge-boarding-${deal.id}`}>
-                  {s.label}
-                </Badge>
-                {stuckDays >= 14 && (
-                  <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate bg-yellow-50 text-yellow-800 border-yellow-300" data-testid={`badge-boarding-stuck-${deal.id}`} title={`Submitted ${stuckDays}d ago — may need follow-up`}>
-                    ⏳ Stuck {stuckDays}d
-                  </Badge>
-                )}
-              </>
-            );
-          })()}
-          {proposals && proposals.length > 0 ? (() => {
-            const accepted = proposals.some(p => p && p.status === "accepted");
-            const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-            const oneDayAgo   = Date.now() - 24 * 60 * 60 * 1000;
-            // Find the most recently viewed proposal within the last 7 days
-            const recentlyViewedProposal = proposals
-              .filter(p => p && ((p as any).viewCount > 0 || p.status === "viewed") && p.viewedAt && new Date(p.viewedAt).getTime() >= sevenDaysAgo)
-              .sort((a, b) => new Date(b.viewedAt!).getTime() - new Date(a.viewedAt!).getTime())[0];
-            if (accepted) {
-              return (
-                <Badge variant="outline" className="text-xs bg-green-100 text-green-800 border-green-200 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-proposal-accepted-${deal.id}`}>
-                  Proposal Accepted
-                </Badge>
-              );
-            }
-            if (recentlyViewedProposal) {
-              const viewedAgo  = formatDistanceToNow(new Date(recentlyViewedProposal.viewedAt!), { addSuffix: true });
-              const viewCount  = (recentlyViewedProposal as any).viewCount || 1;
-              // Views within the last 24 h get a pulsing engagement-alert badge so reps
-              // can act immediately (call / follow-up) while the prospect is still engaged.
-              const isAlert    = new Date(recentlyViewedProposal.viewedAt!).getTime() >= oneDayAgo;
-              return (
-                <Badge
-                  variant="outline"
-                  className={`text-xs no-default-hover-elevate no-default-active-elevate ${
-                    isAlert
-                      ? "bg-orange-50 text-orange-700 border-orange-400 animate-pulse"
-                      : "bg-amber-50 text-amber-800 border-amber-300"
-                  }`}
-                  data-testid={isAlert ? `badge-proposal-alert-${deal.id}` : `badge-proposal-viewed-${deal.id}`}
-                  title={`Proposal viewed ${viewCount} time${viewCount !== 1 ? "s" : ""} — last opened ${viewedAgo}`}
-                >
-                  <span className="mr-1">{isAlert ? "🔔" : "👁"}</span>
-                  {isAlert ? `Viewed ${viewedAgo}!` : `Viewed ${viewedAgo}`}
-                </Badge>
-              );
-            }
-            return null;
-          })() : proposalsFailed ? (
-            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-              <Badge variant="outline" className="text-xs bg-muted text-foreground border-dashed no-default-hover-elevate no-default-active-elevate" data-testid={`badge-proposal-unavailable-${deal.id}`} title="Could not load proposal status for this deal">
-                Details unavailable
-              </Badge>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
-                aria-label="Retry loading proposal status"
-                disabled={proposalsRetrying}
-                data-testid={`button-retry-proposals-${deal.id}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRetryProposals?.(deal.id);
-                }}
-              >
-                {proposalsRetrying
-                  ? <Loader2 className="h-3 w-3 animate-spin" />
-                  : <RefreshCw className="h-3 w-3" />}
-              </Button>
-            </div>
-          ) : null}
-          {/* deal.proposalStatus fallback badge — only shown when no co-branded proposals
-              are loaded for this deal, to avoid conflicting with the live-proposal badge above */}
-          {deal.proposalStatus && deal.proposalStatus !== "none" && !proposals?.length && (
-            <Badge 
-              variant="outline" 
-              className={`text-xs no-default-hover-elevate no-default-active-elevate ${
-                deal.proposalStatus === "accepted" ? "border-green-500 text-green-700 bg-green-50/50" : 
-                deal.proposalStatus === "viewed" ? "border-blue-500 text-blue-700 bg-blue-50/50" :
-                deal.proposalStatus === "resent" ? "border-orange-500 text-orange-700 bg-orange-50/50" :
-                "border-amber-500 text-amber-700 bg-amber-50/50"
-              }`}
-              data-testid={`badge-proposal-status-${deal.id}`}
-            >
-              <FileText className="w-3 h-3 mr-1" />
-              {deal.proposalStatus === "resent" ? "Proposal Re-sent" : 
-               deal.proposalStatus === "sent" ? (() => {
-                 // #303 — show days since proposal was sent
-                 const sentAt = (deal as any).proposalEmailSentAt;
-                 if (sentAt) {
-                   const days = Math.floor((Date.now() - new Date(sentAt).getTime()) / 86400000);
-                   return days > 0 ? `Proposal Sent · ${days}d, No Reply` : "Proposal Not Opened";
-                 }
-                 return "Proposal Not Opened";
-               })() :
-               `Proposal ${deal.proposalStatus.charAt(0).toUpperCase() + deal.proposalStatus.slice(1)}`}
-            </Badge>
-          )}
-          {deal.mid && <DealMidBadge summary={midSummary} />}
-          {confirmationFailed && deal.contactId && (
-            <Badge
-              variant="destructive"
-              className="text-xs gap-1 cursor-pointer no-default-hover-elevate no-default-active-elevate"
-              data-testid={`badge-confirmation-failed-deal-${deal.id}`}
-              title="Confirmation failed — click to view contact details"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigateTo(`/dashboard/contacts/${deal.contactId}#confirmation-status`);
-              }}
-            >
-              <AlertTriangle className="h-3 w-3" />
-              Confirm Failed
-            </Badge>
-          )}
-          {checklistSummary && checklistSummary.total > 0 && (
-            <Badge
-              variant="outline"
-              className="text-xs gap-1 no-default-hover-elevate no-default-active-elevate"
-              data-testid={`badge-checklist-${deal.id}`}
-              title={`Onboarding checklist: ${checklistSummary.completed} of ${checklistSummary.total} items complete`}
-            >
-              <ListChecks className="w-3 h-3" />
-              {checklistSummary.completed}/{checklistSummary.total} ✓
-            </Badge>
-          )}
-          {/* #249 — Monthly volume estimate when no live MID data */}
-          {!deal.mid && (deal as any).totalVolume && (deal as any).totalVolume > 0 && (
-            <Badge
-              variant="outline"
-              className="text-xs no-default-hover-elevate no-default-active-elevate text-blue-700 border-blue-200 bg-blue-50"
-              data-testid={`badge-est-volume-${deal.id}`}
-              title="Estimated monthly volume"
-            >
-              {`~$${Number((deal as any).totalVolume).toLocaleString()}/mo est.`}
-            </Badge>
-          )}
-          <div className="text-xs text-muted-foreground flex items-center gap-1" data-testid={`text-deal-date-${deal.id}`}>
-            <Calendar className="w-3 h-3 inline-block" />
-            {(() => {
-              if (!deal.createdAt) return "N/A";
-              const d = new Date(deal.createdAt);
-              if (isNaN(d.getTime())) return "Unknown date";
-              return <>{formatBusinessDateTime(d)} <span className="text-muted-foreground/60" data-testid={`text-deal-age-${deal.id}`}>({formatStaffAge(d)} old)</span></>;
-            })()}
-          </div>
-          {/* #376 — Last modified display */}
-          {(deal as any).updatedAt && (() => {
-            const upd = new Date((deal as any).updatedAt);
-            const updDays = Math.floor((Date.now() - upd.getTime()) / 86400000);
-            if (updDays < 1) return null; // same-day updates not shown
-            return (
-              <div className="text-[10px] text-muted-foreground/50" data-testid={`text-deal-updated-${deal.id}`}>
-                Updated {updDays}d ago
-              </div>
-            );
-          })()}
-          {/* #474 — Quick inline note editor */}
-          <QuickNoteEditor deal={deal} />
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-function DroppableColumn({
-  stage,
-  colorClass,
-  stageDeals,
-  selectedDealIds,
-  toggleDealSelection,
-  openDealDetail,
-  archiveDealMutation,
-  restoreDealMutation,
-  onTrash,
-  onRestore,
-  retentionStates,
-  getDealCardIdentity,
-  getContactVertical,
-  getContactEmployeeCount,
-  getContactLeadSource,
-  setCreateOpen,
-  midSummaries,
-  proposalsByDeal,
-  proposalsFailedByDeal,
-  onRetryProposals,
-  proposalsRetryingByDeal,
-  confirmationFailedMap,
-  onQuickEdit,
-}: {
-  stage: string;
-  colorClass: string;
-  stageDeals: Deal[];
-  selectedDealIds: Set<number>;
-  toggleDealSelection: (id: number) => void;
-  openDealDetail: (deal: Deal) => void;
-  archiveDealMutation: any;
-  restoreDealMutation: any;
-  onTrash?: (id:number)=>void;
-  onRestore?: (id:number)=>void;
-  retentionStates:Record<string,string>;
-  getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
-  getContactVertical: (id: number | null) => string | null;
-  getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
-  getContactLeadSource: (id: number | null) => string | null;
-  setCreateOpen: (open: boolean) => void;
-  midSummaries: Record<string, MidSummary>;
-  proposalsByDeal: Record<string, CoBrandedProposal[]>;
-  proposalsFailedByDeal?: Record<string, boolean>;
-  onRetryProposals?: (dealId: number) => void;
-  proposalsRetryingByDeal?: Record<string, boolean>;
-  confirmationFailedMap?: Map<number, ConfirmationFailedStatus>;
-  onQuickEdit?: (deal: Deal) => void;
-}) {
-  return (
-    <div className="w-[270px] max-w-[300px] flex-shrink-0" data-testid={`stage-column-${stage.replace(/\s+/g, "-").toLowerCase()}`}>{/* #233 — kanban column max-width cap */}
-      <div className="bg-primary text-primary-foreground px-3 py-2 rounded-md mb-3 flex items-center justify-between gap-2">
-        <span aria-hidden="true" className={`${colorClass} h-2 w-2 rounded-full shrink-0`}/>
-        <span className="text-sm font-semibold break-words" title={stage}>{stage}</span>
-        <div className="flex items-center gap-1">
-          {/* #367 — Stage estimated revenue total · #469 — avg deal value tooltip */}
-          {(() => {
-            const vols = stageDeals.map(d => Number((d as any).totalVolume) || 0).filter(v => v > 0);
-            if (vols.length === 0) return null;
-            const totalVol = vols.reduce((s, v) => s + v, 0);
-            const avgVol = Math.round(totalVol / vols.length);
-            return (
-              <span
-                className="text-[10px] opacity-80 font-normal"
-                data-testid={`text-stage-revenue-${stage.replace(/\s+/g, "-").toLowerCase()}`}
-                title={`Total: $${totalVol.toLocaleString()} · Avg: $${avgVol.toLocaleString()}/mo`}
-              >
-                ~${totalVol.toLocaleString()}
-              </span>
-            );
-          })()}
-          <Badge variant="secondary" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-count-${stage.replace(/\s+/g, "-").toLowerCase()}`}>
-            {stageDeals.length}
-          </Badge>
-        </div>
-      </div>
-      <SortableContext items={stageDeals.map((d) => d.id)} strategy={verticalListSortingStrategy}>
-        <div className="space-y-3 min-h-[200px]" data-droppable-stage={stage}>
-          {stageDeals.map((deal) => {
-            const isDealArchived = !!(deal as any).archivedAt;
-            return (
-              <SortableDealCard
-                key={deal.id}
-                deal={deal}
-                isDealArchived={isDealArchived}
-                selectedDealIds={selectedDealIds}
-                toggleDealSelection={toggleDealSelection}
-                openDealDetail={openDealDetail}
-                archiveDealMutation={archiveDealMutation}
-                restoreDealMutation={restoreDealMutation}
-                onTrash={onTrash}
-                onRestore={onRestore}
-                retentionStates={retentionStates}
-                getDealCardIdentity={getDealCardIdentity}
-                getContactVertical={getContactVertical}
-                getContactEmployeeCount={getContactEmployeeCount}
-                getContactLeadSource={getContactLeadSource}
-                midSummary={midSummaries[String(deal.id)]}
-                proposals={proposalsByDeal[String(deal.id)]}
-                proposalsFailed={proposalsFailedByDeal?.[String(deal.id)]}
-                onRetryProposals={onRetryProposals}
-                proposalsRetrying={proposalsRetryingByDeal?.[String(deal.id)]}
-                confirmationFailed={deal.contactId != null ? confirmationFailedMap?.get(deal.contactId) : undefined}
-                onQuickEdit={onQuickEdit}
-              />
-            );
-          })}
-          {stageDeals.length === 0 && (
-            <div className="flex flex-col items-center justify-center text-center py-8 gap-2" data-testid={`empty-state-${stage.replace(/\s+/g, "-").toLowerCase()}`}>
-              <TrendingUp className="w-6 h-6 text-muted-foreground/30" />
-              <p className="text-xs text-muted-foreground">No deals in this stage</p>
-              <Button variant="ghost" size="sm" className="text-xs h-7 px-2" onClick={() => setCreateOpen(true)} data-testid={`button-add-deal-${stage.replace(/\s+/g, "-").toLowerCase()}`}>
-                <Plus className="w-3 h-3 mr-1" />
-                Add Deal
-              </Button>
-            </div>
-          )}
-        </div>
-      </SortableContext>
-    </div>
-  );
+ async function save(){
+  const from=opened.current;if(!from||busy)return;
+  const parsed=parseMonthlyVolume(volume);
+  const updates:Record<string,unknown>={};
+  if(name.trim()!==(from.name??''))updates.name=name.trim()||null;
+  if(offer!==(from.offerPath??''))updates.offerPath=offer||null;
+  if(volume!==volumeInputValue(from.totalVolume)){if(!parsed.ok){setError(parsed.message);return}updates.totalVolume=parsed.value}
+  if(!Object.keys(updates).length){onClose();return}
+  const submitted=context;setBusy(true);setError('');
+  try{await saveDealFields(from,updates);await queryClient.invalidateQueries({queryKey:['/api/deals']});
+   if(current.current===submitted){toast({title:'Deal saved'});onClose()}
+  }catch(cause){if(current.current===submitted){if(cause instanceof DealChangedError)opened.current=cause.latest;setError(dealSaveError(cause))}}
+  finally{if(current.current===submitted)setBusy(false)}
+ }
+ const dirty=!!opened.current&&(name!==(opened.current.name??'')||offer!==(opened.current.offerPath??'')||volume!==volumeInputValue(opened.current.totalVolume));
+ const leave=()=>{if(!busy&&mayDiscard(dirty))onClose()};
+ return <Sheet open={open} onOpenChange={v=>{if(!v)leave()}}><SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg" data-testid="sheet-deal-quick-edit" onCloseAutoFocus={event=>{const caller=document.querySelector<HTMLButtonElement>(`[data-testid="button-deal-actions-${openerId.current}"]`);if(caller?.isConnected){event.preventDefault();caller.focus()}}}>
+  <SheetHeader className="shrink-0 border-b px-5 py-4 pr-16"><SheetTitle>Edit opportunity details</SheetTitle><SheetDescription className="truncate">{deal?dealNames(deal).title:''}</SheetDescription></SheetHeader>
+  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+   <MonthlyVolumeField value={volume} onChange={setVolume} disabled={busy} statedVolumeBand={deal?.statedVolumeBand} testId="input-qe-deal-volume"/>
+   <div className="space-y-1.5"><Label htmlFor="quick-edit-opportunity-name">Deal name</Label><Input id="quick-edit-opportunity-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)} data-testid="input-qe-deal-name"/></div>
+   <SelectField label="Offer path" value={offer} onChange={setOffer} disabled={busy} empty="Not chosen" options={asOptions(OFFER_PATHS)}/>
+   {deal?.contactId&&<section className="space-y-2 rounded-md border p-3"><h3 className="text-sm font-medium">Contact</h3>{contact.isError?<CrmDataState state="unavailable" message="Linked contact could not be loaded." onRetry={()=>void contact.refetch()}/>:!contact.data?<p role="status" className="text-sm text-muted-foreground">Loading the contact</p>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="min-w-0 break-words text-sm">{contact.data.companyName||[contact.data.firstName,contact.data.lastName].filter(Boolean).join(' ')||'Name not recorded'}</p><Button data-testid="edit-linked-profile" variant="outline" size="sm" onClick={()=>setContactOpen(true)}>Edit contact profile</Button><ContactProfileEditor contact={contact.data} open={contactOpen} onOpenChange={setContactOpen}/></div>}<p className="text-xs text-muted-foreground">The contact has its own Save. Saving here changes only the deal.</p></section>}
+  </div>
+  <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{error&&<p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
+   <div className="flex justify-end gap-2"><Button data-testid="cancel-opportunity-changes" variant="outline" disabled={busy} onClick={leave}>Cancel</Button><Button disabled={busy} data-testid="button-save-opportunity" onClick={()=>void save()}>{busy?'Saving':'Save changes'}</Button></div></div>
+ </SheetContent></Sheet>;
 }
 
 // #1281 — Deal competitors section (inline component, uses existing /api/deal-competitors endpoints)
 function DealCompetitorsSection({ dealId }: { dealId: number }) {
-  const { data: competitors = [], refetch } = useQuery<Array<{ id: number; name: string; notes: string | null }>>({
+  const { data: competitors = [], isError, refetch } = useQuery<Array<{ id: number; name: string; notes: string | null }>>({
     queryKey: ["/api/deal-competitors/deal", dealId],
-    queryFn: () => fetch(`/api/deal-competitors/deal/${dealId}`).then(r => r.json()),
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/deal-competitors/deal/${dealId}`, undefined, undefined, signal)).json(),
   });
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
@@ -1020,7 +295,8 @@ function DealCompetitorsSection({ dealId }: { dealId: number }) {
           <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>Add</Button>
         </div>
       )}
-      {competitors.length === 0 && !adding && (
+      {isError && <p role="alert" className="text-xs text-destructive">Competitors could not be loaded. <button type="button" className="underline" onClick={() => void refetch()}>Try again</button></p>}
+      {!isError && competitors.length === 0 && !adding && (
         <p className="text-xs text-muted-foreground">No competitors tracked yet.</p>
       )}
       <ul className="space-y-1">
@@ -1075,7 +351,7 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
   }
 
   if (isLoading) return <div className="py-4 text-sm text-muted-foreground">Loading history...</div>;
-  if (isError) return <CrmDataState state="unavailable" message="Immutable deal history could not be loaded; this is not an empty history." onRetry={()=>void refetch()}/>;
+  if (isError) return <CrmDataState state="unavailable" message="The deal history could not be loaded." onRetry={()=>void refetch()}/>;
   if (!logs || logs.length === 0) return <div className="py-4 text-sm text-muted-foreground italic">No change history recorded yet.</div>;
 
   return (
@@ -1127,6 +403,40 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
   );
 }
 
+type DealDraft = {
+  stage: string; notes: string; nextAction: string; nextFollowUp: string; expectedGoLiveDate: string; mid: string;
+  vertical: string; offerPath: string; volume: string; owner: string; company: LinkedCompany | null;
+};
+const EMPTY_DRAFT: DealDraft = { stage: "", notes: "", nextAction: "", nextFollowUp: "", expectedGoLiveDate: "", mid: "", vertical: "", offerPath: "", volume: "", owner: "", company: null };
+const dealDraft = (deal: DealRow): DealDraft => ({
+  stage: deal.stage, notes: deal.notes ?? "", nextAction: deal.nextAction ?? "",
+  nextFollowUp: deal.nextFollowUp ? instantToBusinessInput(deal.nextFollowUp) : "",
+  expectedGoLiveDate: deal.expectedGoLiveDate ? new Date(deal.expectedGoLiveDate).toISOString().slice(0, 10) : "",
+  mid: deal.mid ?? "", vertical: deal.vertical ?? "", offerPath: deal.offerPath ?? "", volume: volumeInputValue(deal.totalVolume),
+  owner: deal.owner?.trim().toLowerCase() ?? "",
+  company: deal.companyId ? { id: deal.companyId, name: deal.linkedCompanyName ?? "Linked company" } : null,
+});
+const sameDraftValue = (key: keyof DealDraft, a: DealDraft, b: DealDraft) => key === "company" ? a.company?.id === b.company?.id : a[key] === b[key];
+/** Keeps what the person typed and takes the latest saved value for everything else. */
+const rebaseDraft = (draft: DealDraft, opened: DealRow, latest: DealRow): DealDraft => {
+  const before = dealDraft(opened), now = dealDraft(latest);
+  return Object.fromEntries((Object.keys(draft) as Array<keyof DealDraft>).map((key) => [key, sameDraftValue(key, draft, before) ? now[key] : draft[key]])) as DealDraft;
+};
+const EMPTY_NEW_DEAL = { contactId: "", pipeline: "sales", stage: "New Lead", offerPath: "", notes: "", vertical: "", totalVolume: "", nextAction: "", company: null as LinkedCompany | null };
+/** Days until a usual follow-up after each stage. */
+const STAGE_FOLLOWUP_DAYS: Record<string, number> = {
+  "Call Booked": 2, "Proposal Sent": 7, "Negotiation / Follow-Up": 3, "Verbal Commit": 1, "Statement Received": 2, "Review In Progress": 5,
+};
+const SORTS = [
+  { value: "past_golive", label: "Past expected go-live" }, { value: "urgency", label: "Most urgent (size and timing)" },
+  { value: "volume_desc", label: "Highest processed volume, 30 days" }, { value: "trending_down", label: "Processing volume trending down" },
+  { value: "no_activity", label: "No processing activity" },
+] as const;
+type SortMode = "default" | (typeof SORTS)[number]["value"];
+const OUTCOME_LABELS: Record<BulkStageOutcome, string> = { confirmed: "Moved", blocked: "Not moved", unknown: "Not confirmed", unattempted: "Not tried" };
+
+const NOTICE = "rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200";
+
 export default function Pipeline() {
 
   useAuth();
@@ -1135,21 +445,22 @@ export default function Pipeline() {
 
 function PipelineWorkspace() {
   const archiveReview=useArchiveReview();
-  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${n} opportunities changed locally`})});
+  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${plural(n,"deal")} updated`})});
   const { toast } = useToast();
   const { user } = useAuth();
-  const { openTour } = useTour();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
-  const [activeDeal, setActiveDeal] = useState<Deal | null>(null);
+  const [activeDeal, setActiveDeal] = useState<DealRow | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    // A short press starts a drag on touch screens, so a swipe still scrolls the board.
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
   );
   const [createOpen, setCreateOpen] = useState(false);
 
-  const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
+  const [selectedDeal, setSelectedDeal] = useState<DealRow | null>(null);
   const selectedDealRef = useRef(selectedDeal);
   selectedDealRef.current = selectedDeal;
-  const [quickEditDeal, setQuickEditDeal] = useState<Deal | null>(null);
+  const [quickEditDeal, setQuickEditDeal] = useState<DealRow | null>(null);
   const checklistCommands = useWorkCommands("task");
   const checklistChange = useMutation({
     mutationFn: async ({ dealId, task }: { dealId: number; task: {id:number;authorityFence:number;status:string} }) => {
@@ -1162,8 +473,8 @@ function PipelineWorkspace() {
     },
     onError: (_error, {dealId}) => {
       if (selectedDealRef.current?.id === dealId) toast({
-        title:"Checklist update was not confirmed",
-        description:"Check the refreshed task before trying again.",
+        title:"Checklist item not saved",
+        description:"Check whether it changed below, then try again.",
         variant:"destructive",
       });
     },
@@ -1185,6 +496,7 @@ function PipelineWorkspace() {
     staleTime: 0,
   });
   const [detailOpen, setDetailOpen] = useState(false);
+  const [sharingDealId, setSharingDealId] = useState<number | null>(null);
   const search = useSearch();
   const [, navigatePipeline] = useLocation();
   useEffect(()=>{
@@ -1195,7 +507,7 @@ function PipelineWorkspace() {
     setCreateOpen(true);
   },[search]);
 
-  const selectedRecord=useAuthorizedSelectedRecord<Deal>("/api/deals",search);
+  const selectedRecord=useAuthorizedSelectedRecord<DealRow>("/api/deals",search);
   const dealIdParam=selectedRecord.id;
   const [configOpen, setConfigOpen] = useState(false);
   const [configPipeline, setConfigPipeline] = useState("sales");
@@ -1206,14 +518,8 @@ function PipelineWorkspace() {
   const [editStageColor, setEditStageColor] = useState("");
   const [deleteConfirmStage, setDeleteConfirmStage] = useState<PipelineStage | null>(null);
 
-  const [newDeal, setNewDeal] = useState({
-    contactId: "",
-    pipeline: "sales",
-    stage: "New Lead",
-    offerPath: "",
-    notes: "",
-    vertical: "",
-  });
+  const [newDeal, setNewDeal] = useState(EMPTY_NEW_DEAL);
+  const [createError, setCreateError] = useState("");
 
   // Terminal economics state
   const [terminalEcon, setTerminalEcon] = useState<{
@@ -1313,7 +619,7 @@ function PipelineWorkspace() {
   // #191 — Initialise filters from URL so bookmarks and back-nav work
   const _initParams = new URLSearchParams(search);
   const [showArchived, setShowArchivedRaw] = useState(() => _initParams.get("archived") === "true");
-  const [sortMode, setSortModeRaw] = useState<"default" | "volume_desc" | "trending_down" | "no_activity" | "past_golive" | "urgency">(
+  const [sortMode, setSortModeRaw] = useState<SortMode>(
     () => (["default", "volume_desc", "trending_down", "no_activity", "urgency", "past_golive"].includes(_initParams.get("sort") ?? "")
       ? _initParams.get("sort") as any : "default")
   );
@@ -1336,43 +642,40 @@ function PipelineWorkspace() {
   };
 
   const setShowArchived = (v: boolean) => { setShowArchivedRaw(v); syncFiltersToUrl({ archived: v }); };
-  const setSortMode = (v: "default" | "volume_desc" | "trending_down" | "no_activity" | "urgency" | "past_golive") => { setSortModeRaw(v); syncFiltersToUrl({ sort: v }); };
+  const setSortMode = (v: SortMode) => { setSortModeRaw(v); syncFiltersToUrl({ sort: v }); };
   const setGroupFilterContactId = (v: number | null) => { setGroupFilterContactIdRaw(v); syncFiltersToUrl({ group: v }); };
 
-  const [editStage, setEditStage] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editFollowUp, setEditFollowUp] = useState("");
-  const [editExpectedGoLiveDate, setEditExpectedGoLiveDate] = useState(""); // #393
+  // Record editor. One draft, compared with the deal as it was opened, so only what the person changed is saved.
+  const [draft, setDraft] = useState<DealDraft>(EMPTY_DRAFT);
+  const edit = (patch: Partial<DealDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [editAgentId, setEditAgentId] = useState<string>("none");
-  const [editMid, setEditMid] = useState("");
-  const [editVertical, setEditVertical] = useState("");
-  // #537 — Won/lost reason prompt
+  // Won or lost asks for the reason inside the same dialog.
   const [closeReasonOpen, setCloseReasonOpen] = useState(false);
   const [closeReasonDraft, setCloseReasonDraft] = useState("");
   const [payarcApprovalReference, setPayarcApprovalReference] = useState("");
-  // #361 — Pipeline board vertical filter
-  const [verticalFilter, setVerticalFilter] = useState("");
-  // #405 — Pipeline board offer path filter
-  const [offerPathFilter, setOfferPathFilter] = useState("");
-  // #480 — Hide empty stages toggle
+  // Board scope. Owner, search and the archive scope always apply; the filter group combines with "match all" or "match any".
+  const [filters, setFilters] = useState<DealFilterState>(NO_DEAL_FILTERS);
+  const [searchText, setSearchText] = useState("");
+  const [repEmailFilter, setRepEmailFilter] = useState("");
+  const changeFilters = (patch: Partial<DealFilterState>) => {
+    // An owner and "no owner" can never both be true, so the newer choice wins.
+    if (patch.unassigned) setRepEmailFilter("");
+    setFilters((current) => ({ ...current, ...patch }));
+  };
   const [hideEmptyStages, setHideEmptyStages] = useState(false);
   // Closed and parked stages open on demand; the board starts on the stages a rep works every day.
   const [showSecondaryStages, setShowSecondaryStages] = useState(false);
-  // #475 — No follow-up filter
-  const [showNoFollowUpOnly, setShowNoFollowUpOnly] = useState(false);
-  // #623 — Unassigned deals (no owner) filter
-  const [showUnassignedOnly, setShowUnassignedOnly] = useState(false);
-  // #739 — Filter by assigned rep
-  const [repEmailFilter, setRepEmailFilter] = useState("");
-  // #450 — Kanban / list view toggle
-  const [showBoardTools,setShowBoardTools]=useState(false);
+  const isMobile = useIsMobile();
   const [viewMode, setViewMode] = useUrlParam<"kanban"|"list">("view",window.matchMedia("(max-width:767px)").matches?"list":"kanban",raw=>raw==="kanban"||raw==="list"?raw:undefined);
+  // A phone always gets the list: a board wider than the screen cannot be read or dragged there.
+  const listView = viewMode === "list" || isMobile;
   const savedPipelineLayout=useSavedViewLayout("deal");
   useEffect(()=>{if(!new URLSearchParams(window.location.search).has("view")&&savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
-  // #450 — List sort
-  const [listSortField, setListSortField] = useState<"stage" | "volume" | "updatedAt" | "owner">("updatedAt");
-  const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30); // #1443 — period toggle for rep summary bar
-  // #427 — Notes dialog handled inside NotesExpandButton (self-contained)
+  const [listSort, setListSort] = useState<{ column: string; direction: "asc" | "desc" }>({ column: "updated", direction: "desc" });
+  const [countsOpen, setCountsOpen] = useState(false);
+  const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30);
 
   const fetchSingleDealProposals = useCallback(async (dealId: number): Promise<CoBrandedProposal[] | null> => {
     const context=protectedContextToken();
@@ -1413,14 +716,13 @@ function PipelineWorkspace() {
   // Back/Forward restore it. Same population as the Today figure: sales deals created in the last 7 days.
   const wonLast30Days = new URLSearchParams(search).get("won")==="30d";
   const createdLast7Days = new URLSearchParams(search).get("created") === "7d";
-  const clearCreatedCohort = () => { const params = new URLSearchParams(search); params.delete("created"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
   const savedSort=savedPipelineLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
   const dealScopeFilters={...(savedSort?{savedSort}:{}),pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
-    ...(["trending_down","no_activity"].includes(sortMode)?{processingSignal:sortMode}:{}),noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
-    ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(verticalFilter?{vertical:verticalFilter}:{}),
-    ...(offerPathFilter?{offerPath:offerPathFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
+    ...(["trending_down","no_activity"].includes(sortMode)?{processingSignal:sortMode}:{}),pastGoLive:String(sortMode==="past_golive"),
+    // The combinable filters run on this page, over every loaded row, so "match any" and "match all" read the same deals and need no new request.
+    ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
   const dealPagesQueryKey = ["/api/deals", dealScopeFilters] as const;
-  type DealPage = { data: Deal[]; total: number; stageDistribution:Record<string,number> };
+  type DealPage = { data: DealRow[]; total: number; stageDistribution:Record<string,number> };
   const { data: dealPages, isLoading: firstPageLoading, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, isError: dealsError, refetch: refetchDeals } = useCrmInfiniteQuery<
     DealPage,
     Error,
@@ -1454,7 +756,6 @@ function PipelineWorkspace() {
     total: allDealPages[allDealPages.length - 1].total,
     stageDistribution:allDealPages[allDealPages.length-1].stageDistribution,
   } : undefined;
-  const dealsLoading = firstPageLoading || isFetchingNextPage;
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, allDealPages.length]);
@@ -1464,7 +765,8 @@ function PipelineWorkspace() {
   const { data: pipelineMetrics } = useQuery<{
     sales: { total: number; stageDistribution: Record<string, number>; wonLast30Days: number };
   }>({
-    enabled:user?.role==="admin"||user?.role==="manager",
+    // Read only when someone opens the counts; it is the slowest read this page can make.
+    enabled:isManagerOrAdmin&&countsOpen,
     queryKey: ["/api/analytics/pipeline"],
     queryFn: async () => {
       const res = await fetch("/api/analytics/pipeline", { credentials: "include" });
@@ -1480,21 +782,11 @@ function PipelineWorkspace() {
   );
   const { failedMap: confirmationFailedMap } = useConfirmationFailedBatch(dealContactIds);
 
-  // Linked facts are supplied by the authorized deal reader. Picker search has
-  // its own scoped/paged read; page one is never a linked-contact inventory.
-  const contacts=useMemo(()=>[...new Map((deals??[]).filter(deal=>deal.contactId!=null).map(deal=>{
-    const facts=deal as Deal&{contactName?:string;companyName?:string|null;contactEmail?:string|null;contactPhone?:string|null;contactVertical?:string;contactEmployeeCount?:number;contactLeadSource?:string};
-    return [deal.contactId,{id:deal.contactId,firstName:facts.contactName??"",lastName:"",
-      companyName:facts.companyName??null,email:facts.contactEmail??null,phone:facts.contactPhone??null,
-      vertical:facts.contactVertical,employeeCount:facts.contactEmployeeCount,leadSource:facts.contactLeadSource} as Contact] as const;
-  })).values()],[deals]);
-
   const midSummaries=useMemo(()=>Object.fromEntries((deals??[]).flatMap(deal=>{
     const summary=(deal as Deal&{processingSummary?:MidSummary|null}).processingSummary;
     return summary?[[String(deal.id),summary]]:[];
   })),[deals]);
 
-  // Parent accounts available in the filter dropdown
   const [newDealContactChoice,setNewDealContactChoice]=useState<ContactChoice|null>(null);
   const [groupPickerOpen,setGroupPickerOpen]=useState(false);
 
@@ -1505,6 +797,7 @@ function PipelineWorkspace() {
       if (!res.ok) throw new Error("Failed to fetch pipeline stages");
       return res.json();
     },
+    enabled: configOpen,
   });
 
   const ownerOptions=useQuery<string[]>({
@@ -1523,7 +816,7 @@ function PipelineWorkspace() {
     enabled: isManagerOrAdmin,
   });
 
-  const { data: dealAssignment, refetch: refetchDealAssignment } = useQuery<AgentMerchant | null>({
+  const { data: dealAssignment } = useQuery<AgentMerchant | null>({
     queryKey: ["/api/agent-merchants/deal", selectedDeal?.id],
     queryFn: async () => {
       if (!selectedDeal) return null;
@@ -1531,7 +824,7 @@ function PipelineWorkspace() {
       if (!res.ok) return null;
       return res.json();
     },
-    enabled: isManagerOrAdmin && !!selectedDeal,
+    enabled: isManagerOrAdmin && detailOpen && !!selectedDeal,
   });
 
   const assignAgentMutation = useMutation({
@@ -1545,7 +838,7 @@ function PipelineWorkspace() {
       toast({ title: "Agent assignment updated" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update agent assignment", description: err.message, variant: "destructive" });
+      toast({ title: "Agent assignment not updated", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1561,7 +854,7 @@ function PipelineWorkspace() {
       toast({ title: "Stage created" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to create stage", description: err.message, variant: "destructive" });
+      toast({ title: "Stage not created", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1576,7 +869,7 @@ function PipelineWorkspace() {
       toast({ title: "Stage updated" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update stage", description: err.message, variant: "destructive" });
+      toast({ title: "Stage not updated", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1591,7 +884,7 @@ function PipelineWorkspace() {
       toast({ title: "Stage deleted" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to delete stage", description: err.message, variant: "destructive" });
+      toast({ title: "Stage not deleted", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1604,7 +897,7 @@ function PipelineWorkspace() {
       queryClient.invalidateQueries({ queryKey: ["/api/pipeline-stages"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to reorder stages", description: err.message, variant: "destructive" });
+      toast({ title: "Stages not reordered", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1612,7 +905,7 @@ function PipelineWorkspace() {
   const localChange=async(ids:number[],operation:"archive"|"restore")=>{
     const items=ids.map(id=>{
       const row=deals?.find(d=>d.id===id)??(selectedDeal?.id===id?selectedDeal:null);
-      if(!row) throw new Error("Reload the selected deals before making changes.");
+      if(!row) throw new Error("One of these deals is no longer in the list. Reload the page, then choose them again.");
       return {id,updatedAt:row.updatedAt?new Date(row.updatedAt).toISOString():null};
     });
     if(!await archiveReview.review({kind:"deal",ids,action:operation}))return null;
@@ -1635,7 +928,7 @@ function PipelineWorkspace() {
       toast({ title: "Deal archived" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to archive deal", description: err.message, variant: "destructive" });
+      toast({ title: "Deal not archived", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1650,7 +943,7 @@ function PipelineWorkspace() {
       toast({ title: "Deal restored" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to restore deal", description: err.message, variant: "destructive" });
+      toast({ title: "Deal not restored", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1661,7 +954,6 @@ function PipelineWorkspace() {
     ...SALES_STAGES, ...Object.keys(dealsResult?.stageDistribution ?? {}),
     ...(deals ?? []).map(deal=>deal.stage).filter((stage):stage is string=>typeof stage==="string"&&stage.length>0),
   ])];
-  const hasLoadedSignalFilter=false; // Signal membership is resolved before server paging.
 
   const handleDragStart = (event: DragStartEvent) => {
     const deal = deals?.find((d) => d.id === event.active.id);
@@ -1739,15 +1031,14 @@ function PipelineWorkspace() {
       const res = await apiRequest("POST", "/api/deals", data);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       setCreateOpen(false);
-      setNewDeal({ contactId: "", pipeline: "sales", stage: "New Lead", offerPath: "", notes: "", vertical: "" });
-      toast({ title: "Deal created successfully" });
+      setNewDeal(EMPTY_NEW_DEAL);
+      setNewDealContactChoice(null);
+      toast(dealCreatedToast(created));
     },
-    onError: (err: Error) => {
-      toast({ title: "Failed to create deal", description: err.message, variant: "destructive" });
-    },
+    onError: (err: Error) => setCreateError(getApiErrorMessage(err, "The deal was not created. Check your connection, then try again.")),
   });
 
   const updateDealMutation = useMutation({
@@ -1755,18 +1046,18 @@ function PipelineWorkspace() {
       const context = protectedContextToken();
       const scopedKey = [...dealPagesQueryKey, protectedScope(user)];
       await queryClient.cancelQueries({ queryKey: scopedKey, exact: true });
-      if (context !== protectedContextToken()) throw new Error("Workspace changed; review the deal before saving.");
+      if (context !== protectedContextToken()) throw new Error("You switched account while this was saving. Nothing was changed.");
       const previous = queryClient.getQueryData<InfiniteData<DealPage, number>>(scopedKey);
       const previousDeal = previous?.pages.flatMap(page => page.data).find(deal => deal.id === variables.id);
       if (typeof variables.stage === "string") {
         try {
-          if(typeof variables.expectedStage!=="string")throw new DealTransitionObservationError("Displayed source stage unavailable; no move was sent.");
+          if(typeof variables.expectedStage!=="string")throw new DealTransitionObservationError("The current stage of this deal could not be confirmed. Nothing was changed. Reload the board, then try again.");
           const observed=await (await apiRequest("GET",`/api/deals/${variables.id}/transition-options`)).json();
           requireDealTransitionObservation(observed,variables.id,variables.expectedStage,variables.stage);
-          if(context!==protectedContextToken())throw new DealTransitionObservationError("Workspace changed; review the deal before moving it.");
+          if(context!==protectedContextToken())throw new DealTransitionObservationError("You switched account while this was saving. Nothing was changed.");
         } catch(error) {
           throw new DealTransitionObservationError(error instanceof DealTransitionObservationError?error.message:
-            "Structural transition read unavailable; no move was sent.",context);
+            "The current stage of this deal could not be read. Nothing was changed. Check your connection, then try again.",context);
         }
         queryClient.setQueryData<InfiniteData<DealPage, number>>(scopedKey, old => old ? ({
           ...old, pages: old.pages.map(page => ({
@@ -1777,22 +1068,31 @@ function PipelineWorkspace() {
       }
       return { context, scopedKey, previousDeal };
     },
-    mutationFn: async ({ id, ...data }: { id: number; expectedStage?: string } & Record<string, unknown>) => {
-      const res = await apiRequest("PUT", `/api/deals/${id}`, data);
+    // `opened` is the deal as the person saw it. With it, a save is refused if someone else changed the same fields since.
+    mutationFn: async ({ id, opened, keepOpen: _keepOpen, ...data }: { id: number; expectedStage?: string; opened?: DealRow; keepOpen?: boolean } & Record<string, unknown>) => {
+      const fields = Object.keys(data).filter(field => !["stage", "expectedStage", "payarcApprovalReference"].includes(field));
+      const expectedUpdatedAt = opened ? (await currentDealVersion(opened, fields)).expectedUpdatedAt : undefined;
+      const res = await apiRequest("PUT", `/api/deals/${id}`, { ...data, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) });
       return res.json();
     },
     onSuccess: (_data, variables, context) => {
       if (context?.context !== protectedContextToken()) return;
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      if (selectedDealRef.current?.id === variables.id) {
+      const shown = selectedDealRef.current;
+      if (shown?.id === variables.id && variables.keepOpen) {
+        // A single action inside the deal: keep it open with whatever the person has typed.
+        const latest = { ...shown, ...(_data as Partial<DealRow>) };
+        setDraft(current => rebaseDraft(current, shown, latest));
+        setSelectedDeal(latest);
+      } else if (shown?.id === variables.id) {
         setDetailOpen(false);
         setSelectedDeal(current => current?.id === variables.id ? null : current);
       }
-      toast({ title: "Deal updated successfully" });
+      toast({ title: typeof variables.stage === "string" ? `Moved to ${variables.stage}` : "Deal saved" });
     },
     onError: async (err: Error, variables, context) => {
       if(err instanceof DealTransitionObservationError){
-        if(err.scope===protectedContextToken())toast({title:"Move not sent",description:err.message,variant:"destructive"});
+        if(err.scope===protectedContextToken()&&!variables.opened)toast({title:"Deal not moved",description:err.message,variant:"destructive"});
         return;
       }
       if (context?.context !== protectedContextToken()) return;
@@ -1804,28 +1104,31 @@ function PipelineWorkspace() {
         }) : old);
       }
       let readbackNote = "";
-      if (typeof variables.stage === "string") {
+      if (typeof variables.stage === "string" && !(err instanceof DealChangedError)) {
         try {
           const response = await apiRequest("GET", `/api/deals/${variables.id}`);
-          const authoritativeDeal = await response.json() as Deal;
+          const authoritativeDeal = await response.json() as DealRow;
           if (context.context !== protectedContextToken()) return;
           queryClient.setQueryData<InfiniteData<DealPage, number>>(context.scopedKey, old => old ? ({
             ...old,
             pages: old.pages.map(page => ({
               ...page,
-              data: page.data.map(deal => deal.id === authoritativeDeal.id ? authoritativeDeal : deal),
+              data: page.data.map(deal => deal.id === authoritativeDeal.id ? { ...deal, ...authoritativeDeal } : deal),
             })),
           }) : old);
-          setSelectedDeal(current => current?.id === authoritativeDeal.id ? authoritativeDeal : current);
-          if (selectedDealRef.current?.id === authoritativeDeal.id) setEditStage(authoritativeDeal.stage);
-          readbackNote = ` Server read-back confirms the current stage is “${authoritativeDeal.stage}”.`;
+          if (selectedDealRef.current?.id === authoritativeDeal.id) {
+            const shown = selectedDealRef.current;
+            setDraft(current => ({ ...rebaseDraft(current, shown, authoritativeDeal), stage: authoritativeDeal.stage }));
+            setSelectedDeal({ ...shown, ...authoritativeDeal });
+          }
+          readbackNote = ` It is in ${authoritativeDeal.stage}.`;
         } catch {
-          readbackNote = " Server read-back was unavailable; the board is being refreshed before another move.";
+          readbackNote = " Its current stage could not be read, so check the board before moving it again.";
         }
       }
       if (context.context !== protectedContextToken()) return;
       void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Deal update not confirmed", description: `${err.message} The board is being refreshed to restore the saved state.${readbackNote}`, variant: "destructive" });
+      if (!variables.opened) toast({ title: "Deal not saved", description: `${dealSaveError(err)}${readbackNote}`, variant: "destructive" });
     },
   });
 
@@ -1839,11 +1142,11 @@ function PipelineWorkspace() {
       if (data.progressed === 0) {
         toast({ title: "No deals to advance", description: "All deals are at the correct stage based on their data." });
       } else {
-        toast({ title: `AI advanced ${data.progressed} deal${data.progressed > 1 ? "s" : ""}`, description: data.progressions.map(p => `Deal #${p.dealId}: ${p.from} → ${p.to}`).join(", ") });
+        toast({ title: `AI advanced ${data.progressed} deal${data.progressed > 1 ? "s" : ""}`, description: data.progressions.map(p => { const row = deals?.find(deal => deal.id === p.dealId); return `${row ? dealNames(row).title : "A deal"}: ${p.from} to ${p.to}`; }).join(", ") });
       }
     },
     onError: (err: Error) => {
-      toast({ title: "Auto-progression failed", description: err.message, variant: "destructive" });
+      toast({ title: "Deals were not advanced", description: getApiErrorMessage(err, "Check your connection, then try again."), variant: "destructive" });
     },
   });
 
@@ -1852,7 +1155,7 @@ function PipelineWorkspace() {
     mutationFn: async ({ dealIds, stage }: { dealIds: number[]; stage: string }) => {
       const expectedStages=Object.fromEntries(dealIds.map(id=>{
         const displayed=deals?.find(deal=>deal.id===id);
-        if(!displayed)throw new Error("A selected deal has no displayed stage. Read back the board before moving it.");
+        if(!displayed)throw new Error("One of the selected deals is no longer in the list. Reload the page, then choose them again.");
         return [id,displayed.stage];
       }));
       const res = await apiRequest("POST", "/api/deals/bulk-stage", { dealIds, stage,expectedStages });
@@ -1882,9 +1185,9 @@ function PipelineWorkspace() {
       const confirmedCount = confirmedIds.size;
       toast({
         title: unknownCount || unattemptedCount
-          ? `${confirmedCount} confirmed · batch stopped for reconciliation`
-          : `${confirmedCount} confirmed · ${blockedCount} blocked`,
-        description: `${confirmedCount} confirmed deal${confirmedCount === 1 ? "" : "s"} removed from selection. Blocked, unknown, and unattempted deals remain selected with their server reasons.`,
+          ? `${plural(confirmedCount, "deal")} moved, then the move stopped`
+          : `${plural(confirmedCount, "deal")} moved${blockedCount ? `, ${blockedCount} not moved` : ""}`,
+        description: unknownCount || unattemptedCount || blockedCount ? "Deals that did not move are still selected. The reasons are listed above the board." : undefined,
         variant: unknownCount || unattemptedCount || blockedCount ? "destructive" : "default",
       });
     },
@@ -1893,12 +1196,13 @@ function PipelineWorkspace() {
       // Middleware denies these requests before any per-record dispatch.
       // Keep the selection, but do not invent an unknown partial outcome.
       if(/^(401|403):/.test(err.message)){
-        toast({title:"Stage move denied",description:`${err.message} No stage movement was authorized. Selection retained.`,variant:"destructive"});
+        toast({title:"You cannot move these deals",description:"No deals moved. Ask a manager to move them, or open one deal to change its stage.",variant:"destructive"});
         return;
       }
       setBulkUnresolvedIds(previous=>new Set([...previous,...variables.dealIds]));
       void queryClient.invalidateQueries({queryKey:["/api/deals"]});
-      toast({ title: "Move outcome unconfirmed", description: `${err.message} Selection retained. Read back before retrying; do not replay the uncertain batch.`, variant: "destructive" });
+      setBulkStageResults(previous=>[...(previous??[]).filter(row=>!variables.dealIds.includes(row.id)),...variables.dealIds.map(id=>({id,outcome:"unknown" as const,reason:"The answer did not arrive, so this deal may or may not have moved."}))]);
+      toast({ title: "The move could not be confirmed", description: "Some deals may have moved. Check their current stages before trying again.", variant: "destructive" });
     },
   });
 
@@ -1914,7 +1218,7 @@ function PipelineWorkspace() {
       toast({ title: "Deals archived successfully" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to archive deals", description: err.message, variant: "destructive" });
+      toast({ title: "Deals not archived", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -1930,15 +1234,6 @@ function PipelineWorkspace() {
     });
   };
 
-  const toggleAllDeals = () => {
-    if (!deals) return;
-    if (selectedDealIds.size === deals.length) {
-      setSelectedDealIds(new Set());
-    } else {
-      setSelectedDealIds(new Set(deals.map((d) => d.id)));
-    }
-  };
-
   const reconcileUnresolvedBulkMoves = async () => {
     const refreshed = await refetchDeals();
     const pages = refreshed.data?.pages ?? [];
@@ -1946,8 +1241,8 @@ function PipelineWorkspace() {
     const currentDeals = pages.flatMap(page => page.data);
     if (refreshed.isError || !latestPage || latestPage.total !== currentDeals.length) {
       toast({
-        title: "Stage reconciliation incomplete",
-        description: "The deal list is not a complete read-back. Unknown and unattempted deals remain selected and cannot be moved again yet.",
+        title: "Current stages could not be checked",
+        description: "Not every deal loaded. The unconfirmed deals stay selected and cannot be moved until the check succeeds.",
         variant: "destructive",
       });
       return;
@@ -1959,172 +1254,133 @@ function PipelineWorkspace() {
         : row,
     ) ?? null);
     setBulkUnresolvedIds(new Set());
-    toast({ title: "Current stages read back", description: "Review the reported stages and reasons before choosing another move." });
-  };
-
-  const contactsMap = new Map<number, Contact>();
-  contacts?.forEach((c) => contactsMap.set(c.id, c));
-
-  const getDealCardIdentity = (
-    deal: { id: number },
-    contactId: number | null
-  ): { primary: string; secondary: string | null } => {
-    const contact = contactId ? contactsMap.get(contactId) : undefined;
-    return dealCardIdentityFn(deal, contact);
-  };
-
-  const getContactVertical = (contactId: number | null): string | null => {
-    if (!contactId) return null;
-    const contact = contactsMap.get(contactId);
-    return contact?.vertical || null;
-  };
-
-  // #1146 — Employee count: read from deal's embedded contactEmployeeCount (included by server JOIN)
-  // Fallback to contactsMap for any deals not covered by the join result
-  const getContactEmployeeCount = (contactId: number | null, dealEmployeeCount?: number | null): number | null => {
-    if (dealEmployeeCount != null) return Number(dealEmployeeCount) || null;
-    if (!contactId) return null;
-    const contact = contactsMap.get(contactId);
-    const ec = (contact as any)?.employeeCount;
-    return ec != null ? Number(ec) || null : null;
-  };
-
-  // Lead source / import batch from the contact record
-  const getContactLeadSource = (contactId: number | null): string | null => {
-    if (!contactId) return null;
-    const contact = contactsMap.get(contactId);
-    return (contact as any)?.leadSource || null;
+    toast({ title: "Current stages checked", description: "Look at where each deal is now before moving it again." });
   };
 
   const handleCreateDeal = () => {
-    if(user?.role==="agent"&&(!newDeal.contactId||newDeal.pipeline!=="sales")){
-      toast({title:"Choose an assigned contact",description:"Create a sales deal from a verified contact. Onboarding starts from a won deal.",variant:"destructive"});
+    if(user?.role==="agent"&&!newDeal.contactId){
+      setCreateError("Choose one of your contacts first. A deal you create has to belong to a contact assigned to you.");
       return;
     }
-    if (!newDeal.stage) {
-      toast({ title: "Stage required", description: "Select a pipeline stage before creating the deal.", variant: "destructive" });
-      return;
-    }
-    const payload: Record<string, unknown> = {
+    const volume = parseMonthlyVolume(newDeal.totalVolume);
+    if (!volume.ok) { setCreateError(volume.message); return; }
+    setCreateError("");
+    createDealMutation.mutate({
       pipeline: newDeal.pipeline,
       stage: newDeal.stage,
       notes: newDeal.notes || undefined,
       offerPath: newDeal.offerPath || undefined,
       vertical: newDeal.vertical || undefined,
-    };
-    if (newDeal.contactId) {
-      payload.contactId = Number(newDeal.contactId);
-    }
-    createDealMutation.mutate(payload);
+      nextAction: newDeal.nextAction.trim() || undefined,
+      totalVolume: volume.value ?? undefined,
+      companyId: newDeal.company?.id,
+      contactId: newDeal.contactId ? Number(newDeal.contactId) : undefined,
+    });
   };
 
-  // #537 — Won/lost reason dialog handler
-  const submitDealUpdateWithReason = async (reason?: string) => {
-    if (!selectedDeal) return;
+  const saveDeal = async (reason?: string) => {
+    const opened = selectedDeal;
+    if (!opened || saving) return;
+    const before = dealDraft(opened), context = protectedContextToken();
+    const changed = (key: keyof DealDraft) => !sameDraftValue(key, draft, before);
     const updates: Record<string, unknown> = {};
-    if (editStage && editStage !== selectedDeal.stage) updates.stage = editStage;
-    if (updates.stage === "Closed Won" && payarcApprovalReference.trim()) {
-      updates.payarcApprovalReference = payarcApprovalReference.trim();
+    if (changed("volume")) {
+      const volume = parseMonthlyVolume(draft.volume);
+      if (!volume.ok) { setCloseReasonOpen(false); setSaveError(volume.message); return; }
+      updates.totalVolume = volume.value;
     }
-    if (editNotes !== (selectedDeal.notes || "")) updates.notes = editNotes;
-    else if (reason) updates.notes = reason; // embed reason in notes when no other note change
-    if (editFollowUp) updates.nextFollowUp = new Date(editFollowUp).toISOString();
-    if (editExpectedGoLiveDate) (updates as any).expectedGoLiveDate = new Date(editExpectedGoLiveDate).toISOString(); // #393
-    // REV-05A: MID changes must go through the canonical service (PUT /api/admin/merchants/:id/mid),
-    // not the generic deal PUT. Handled separately below.
-    if (editVertical !== (selectedDeal.vertical || "")) updates.vertical = editVertical || null;
-    if (reason && !updates.notes) updates.closeReason = reason;
-
-    const midChanged = editMid.trim() !== (selectedDeal.mid || "").trim();
-
-    // REV-05A: If MID changed, call canonical endpoint.
-    // Clearing (empty input) shows a message — full revoke requires an admin action.
-    if (midChanged) {
-      if (!editMid.trim()) {
-        // Clearing a MID requires explicit operator revocation, not a silent blank.
-        toast({
-          title: "Cannot clear MID here",
-          description: "MID removal is an explicit close action in Boarding → MID Registry (/dashboard/boarding?view=mid-registry). A closed MID stays in history.",
-          action: (
-            <ToastAction altText="Open the MID Registry" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
-              Open MID Registry
-            </ToastAction>
-          ),
-          variant: "destructive",
-        });
-        setEditMid(selectedDeal.mid || ""); // restore original
-        return;
-      }
-      try {
-        const midRes = await apiRequest("PUT", `/api/admin/merchants/${selectedDeal.id}/mid`, {
-          mid: editMid.trim(),
-        });
-        if (!midRes.ok) {
-          const body = await midRes.json().catch(() => ({}));
-          toast({
-            title: "MID assignment failed",
-            description: (body as any).message ?? "Could not assign MID. Check your permissions.",
-            variant: "destructive",
-          });
-          return; // stop; don't close dialog or run generic update
-        }
-        queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      } catch (err: any) {
-        toast({
-          title: "MID assignment failed",
-          description: err?.message ?? "Network error — MID not saved.",
-          variant: "destructive",
-        });
-        return;
-      }
+    if (changed("nextAction")) updates.nextAction = draft.nextAction.trim() || null;
+    if (changed("nextFollowUp")) {
+      const due = draft.nextFollowUp ? businessInputToInstant(draft.nextFollowUp) : null;
+      if (draft.nextFollowUp && !due) { setCloseReasonOpen(false); setSaveError("Enter the follow-up as a full date and time, or clear it."); return; }
+      updates.nextFollowUp = due?.toISOString() ?? null;
     }
-
-    // If only the MID changed (no other fields), close dialog and exit.
-    if (Object.keys(updates).length === 0) {
-      if (midChanged) {
-        toast({ title: "MID updated successfully" });
-        setDetailOpen(false);
-        setSelectedDeal(null);
-      } else {
-        setDetailOpen(false);
-      }
-      setCloseReasonOpen(false);
-      setCloseReasonDraft("");
+    if (changed("expectedGoLiveDate")) updates.expectedGoLiveDate = draft.expectedGoLiveDate ? new Date(draft.expectedGoLiveDate).toISOString() : null;
+    if (changed("vertical")) updates.vertical = draft.vertical || null;
+    if (changed("offerPath")) updates.offerPath = draft.offerPath || null;
+    if (changed("company")) updates.companyId = draft.company?.id ?? null;
+    if (changed("notes")) updates.notes = draft.notes;
+    // The reason is added under the notes already on the deal; it never replaces them.
+    if (reason?.trim()) updates.notes = [draft.notes.trim(), `${draft.stage}: ${reason.trim()}`].filter(Boolean).join("\n\n");
+    const stageChanged = changed("stage"), ownerChanged = changed("owner") && !!draft.owner, midChanged = draft.mid.trim() !== before.mid.trim();
+    if (midChanged && !draft.mid.trim()) {
+      toast({
+        title: "A merchant ID cannot be cleared here",
+        description: "Close it in the MID Registry instead, so it stays in the history.",
+        action: (
+          <ToastAction altText="Open the MID Registry" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
+            Open MID Registry
+          </ToastAction>
+        ),
+        variant: "destructive",
+      });
+      edit({ mid: before.mid });
       return;
     }
+    if (!Object.keys(updates).length && !stageChanged && !ownerChanged && !midChanged) { setCloseReasonOpen(false); setDetailOpen(false); return; }
 
-    const displayedStage = selectedDeal.stage;
-    updateDealMutation.mutate({
-      id: selectedDeal.id,
-      ...updates,
-      ...(typeof updates.stage === "string" ? { expectedStage: displayedStage } : {}),
-    });
-    setCloseReasonOpen(false);
-    setCloseReasonDraft("");
-    setPayarcApprovalReference("");
+    setSaving(true); setSaveError("");
+    let baseline = opened;
+    try {
+      // Nothing is written until every field this save touches is known to be as the person saw it.
+      if (Object.keys(updates).length || ownerChanged) await currentDealVersion(opened, [...Object.keys(updates), ...(ownerChanged ? ["owner"] : [])]);
+      if (midChanged) {
+        // REV-05A: MID changes go only through the canonical service, never the generic deal PUT.
+        await apiRequest("PUT", `/api/admin/merchants/${opened.id}/mid`, { mid: draft.mid.trim() });
+        baseline = { ...baseline, mid: draft.mid.trim() };
+      }
+      if (ownerChanged) {
+        const latest = await readDeal(opened.id);
+        await apiRequest("POST", "/api/records/deal-owners", {
+          commandId: crypto.randomUUID(), expectedActorId: user?.id, expectedAccountVersion: user?.accountVersion, owner: draft.owner,
+          items: [{ id: opened.id, owner: latest.owner ?? null, updatedAt: latest.updatedAt ? new Date(latest.updatedAt).toISOString() : null }],
+        });
+        baseline = { ...baseline, owner: draft.owner };
+      }
+      if (Object.keys(updates).length || stageChanged) {
+        await updateDealMutation.mutateAsync({
+          id: opened.id, ...updates, opened: baseline,
+          ...(stageChanged ? { stage: draft.stage, expectedStage: opened.stage } : {}),
+          ...(draft.stage === "Closed Won" && stageChanged && payarcApprovalReference.trim() ? { payarcApprovalReference: payarcApprovalReference.trim() } : {}),
+        });
+      } else {
+        await queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+        toast({ title: "Deal saved" });
+        setDetailOpen(false); setSelectedDeal(null);
+      }
+      if (ownerChanged) void queryClient.invalidateQueries({ predicate: q => /^\/api\/(home|collaborations|pipeline-owner-options|search)/.test(String(q.queryKey[0])) });
+      if (context === protectedContextToken()) { setCloseReasonOpen(false); setCloseReasonDraft(""); setPayarcApprovalReference(""); }
+    } catch (error) {
+      if (context !== protectedContextToken() || selectedDealRef.current?.id !== opened.id) return;
+      setCloseReasonOpen(false);
+      const latest = error instanceof DealChangedError ? error.latest : baseline !== opened ? baseline : null;
+      if (latest) { setDraft(current => rebaseDraft(current, opened, latest)); setSelectedDeal(current => current?.id === latest.id ? { ...current, ...latest } : current); }
+      setSaveError(dealSaveError(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const dealDirty = !!selectedDeal && (closeReasonDraft.trim() !== "" || (Object.keys(draft) as Array<keyof DealDraft>).some(key => !sameDraftValue(key, draft, dealDraft(selectedDeal))));
   const handleUpdateDeal = () => {
     if (!selectedDeal) return;
-    // If stage is changing to Closed Won / Closed Lost, require a reason
-    if (editStage && editStage !== selectedDeal.stage &&
-        (editStage === "Closed Won" || editStage === "Closed Lost")) {
+    // Winning or losing a deal asks why before it is saved.
+    if (draft.stage !== selectedDeal.stage && (draft.stage === "Closed Won" || draft.stage === "Closed Lost")) {
       setPayarcApprovalReference("");
+      setSaveError("");
       setCloseReasonOpen(true);
       return;
     }
-    submitDealUpdateWithReason();
+    void saveDeal();
   };
 
-  const openDealDetail = (deal: Deal) => {
+  const openDealDetail = (deal: DealRow) => {
     setSelectedDeal(deal);
-    setEditStage(deal.stage);
-    setEditNotes(deal.notes || "");
-    setEditFollowUp(deal.nextFollowUp ? new Date(deal.nextFollowUp).toISOString().slice(0, 16) : "");
-    setEditExpectedGoLiveDate((deal as any).expectedGoLiveDate ? new Date((deal as any).expectedGoLiveDate).toISOString().slice(0, 10) : ""); // #393
+    setDraft(dealDraft(deal));
+    setSaveError("");
+    setCloseReasonOpen(false);
+    setCloseReasonDraft("");
     setEditAgentId("none");
-    setEditMid(deal.mid || "");
-    setEditVertical(deal.vertical || "");
     setDetailOpen(true);
     setTerminalEcon(null);
     setDealProposalsFailed(false);
@@ -2186,14 +1442,18 @@ function PipelineWorkspace() {
     }
   };
 
+  // A link opens its deal once. Saving or closing it, or opening another deal, must not bring it back.
+  const openedFromLink = useRef<number | null>(null);
   useEffect(() => {
-    if (dealIdParam == null || !selectedRecord.data) return;
+    if (dealIdParam == null) { openedFromLink.current = null; return; }
+    if (!selectedRecord.data || openedFromLink.current === dealIdParam) return;
     const deal = selectedRecord.data;
-    if (deal && (!detailOpen || selectedDeal?.id !== dealIdParam)) {
+    openedFromLink.current = dealIdParam;
+    if (!detailOpen || selectedDeal?.id !== dealIdParam) {
       openDealDetail(deal);
       // #229 — Auto-scroll the kanban card into view
       setTimeout(() => {
-        const el = document.querySelector<HTMLElement>(`[data-testid="deal-card-${dealIdParam}"]`);
+        const el = document.querySelector<HTMLElement>(`[data-testid="card-deal-${dealIdParam}"]`);
         el?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
       }, 300);
     }
@@ -2201,393 +1461,332 @@ function PipelineWorkspace() {
   useEffect(()=>{if(selectedRecord.isError || selectedRecord.invalid) {setDetailOpen(false);setSelectedDeal(null);}},
     [selectedRecord.isError,selectedRecord.invalid]);
 
-  const getDealsByStage = (stage: string) => {
-    const filtered = (deals || []).filter((d) => {
-      if (d.stage !== stage) return false;
-      const isArchived = !!(d as any).archivedAt;
-      if (!showArchived && isArchived) return false;
-      // Group membership and all population filters are resolved by the
-      // existing authorized reader, not the first contact page.
-      // #1055 — past expected go-live date filter (overdue, not yet closed/live)
-      if ((d as any).showPastGoLiveOnly) { /* handled as sort mode */ }
-      if (sortMode === "past_golive") {
-        // #1055 — filter to deals where expected go-live is in the past and not already closed/live
-        const egl = (d as any).expectedGoLiveDate;
-        const bs = (d as any).boardingStatus;
-        if (!egl || bs === "live" || bs === "approved") return false;
-        if (new Date(egl).getTime() >= Date.now()) return false;
-      }
-      return true;
-    });
-    if(savedSort)return filtered;
+  // The list already carries the contact's facts. A deal opened from a link may not be in the list, so its contact is read once.
+  const needsContact = detailOpen && !!selectedDeal?.contactId && selectedDeal.contactName === undefined;
+  const { data: linkedContact, isLoading: contactLoading } = useQuery<{ firstName?: string; lastName?: string; companyName?: string | null; email?: string | null; phone?: string | null; leadSource?: string | null; employeeCount?: number | null }>({
+    queryKey: ["/api/contacts", selectedDeal?.contactId],
+    enabled: needsContact,
+  });
+  const listed = selectedDeal as (DealRow & { contactLeadSource?: string | null; contactEmployeeCount?: number | string | null }) | null;
+  const contactFacts = needsContact
+    ? { name: [linkedContact?.firstName, linkedContact?.lastName].filter(Boolean).join(" ").trim(), company: linkedContact?.companyName?.trim() || null, email: linkedContact?.email || null, phone: linkedContact?.phone || null, leadSource: linkedContact?.leadSource || null, employees: linkedContact?.employeeCount ?? null }
+    : { name: listed?.contactName?.trim() || "", company: listed?.companyName?.trim() || null, email: listed?.contactEmail || null, phone: listed?.contactPhone || null, leadSource: listed?.contactLeadSource || null, employees: listed?.contactEmployeeCount ?? null };
 
-    if (sortMode === "urgency") {
-      // #1199 — Urgency = volume score + go-live proximity score
-      filtered.sort((a, b) => {
-        const volA = parseFloat(String((a as any).estimatedProcessingVolume ?? "").replace(/[^0-9.]/g, "")) || 0;
-        const volB = parseFloat(String((b as any).estimatedProcessingVolume ?? "").replace(/[^0-9.]/g, "")) || 0;
-        const eglA = (a as any).expectedGoLiveDate ? Math.max(0, 90 - Math.floor((new Date((a as any).expectedGoLiveDate).getTime() - Date.now()) / 86400000)) : 0;
-        const eglB = (b as any).expectedGoLiveDate ? Math.max(0, 90 - Math.floor((new Date((b as any).expectedGoLiveDate).getTime() - Date.now()) / 86400000)) : 0;
-        return (volB / 10000 + eglB) - (volA / 10000 + eglA);
-      });
-    } else if (sortMode === "volume_desc") {
-      filtered.sort((a, b) => {
-        const av = midSummaries[String(a.id)]?.totalVolume || 0;
-        const bv = midSummaries[String(b.id)]?.totalVolume || 0;
-        return bv - av;
-      });
-    } else if (sortMode === "trending_down") {
-      filtered.sort((a, b) => {
-        const at = midSummaries[String(a.id)]?.trendPct ?? 0;
-        const bt = midSummaries[String(b.id)]?.trendPct ?? 0;
-        return at - bt;
-      });
+  // Everything the page shows comes from one list: the authorized rows, then the filters and the search on this screen.
+  const criteria = dealFilterCriteria(filters);
+  const query = searchText.trim().toLowerCase();
+  const phoneDigits = /^[\d\s()+.-]+$/.test(query) ? query.replace(/\D/g, "") : "";
+  const visibleDeals = useMemo(() => (deals ?? []).filter(deal => {
+    if (!showArchived && deal.archivedAt) return false;
+    if (!matchesDealFilters(deal, criteria, filters.match)) return false;
+    if (sortMode === "past_golive") {
+      if (!deal.expectedGoLiveDate || deal.boardingStatus === "live" || deal.boardingStatus === "approved") return false;
+      if (new Date(deal.expectedGoLiveDate).getTime() >= Date.now()) return false;
     }
-    return filtered;
-  };
+    if (!query) return true;
+    const words = [deal.companyName, deal.linkedCompanyName, deal.contactName, deal.name, deal.contactEmail, dealSummary(deal).owner.name].filter(Boolean).join(" ").toLowerCase();
+    return words.includes(query) || (phoneDigits.length >= 4 && (deal.contactPhone ?? "").replace(/\D/g, "").includes(phoneDigits));
+  }), [deals, showArchived, filters, sortMode, query]);
+  const narrowed = !!query || criteria.length > 0;
+
+  const orderedDeals = useMemo(() => {
+    if (savedSort) return visibleDeals;
+    const rows = [...visibleDeals];
+    if (sortMode === "urgency") {
+      const score = (deal: DealRow) => (monthlyVolumeAmount(deal.totalVolume) ?? 0) / 10000
+        + (deal.expectedGoLiveDate ? Math.max(0, 90 - Math.floor((new Date(deal.expectedGoLiveDate).getTime() - Date.now()) / 86400000)) : 0);
+      rows.sort((a, b) => score(b) - score(a));
+    } else if (sortMode === "volume_desc") {
+      rows.sort((a, b) => (midSummaries[String(b.id)]?.totalVolume ?? -1) - (midSummaries[String(a.id)]?.totalVolume ?? -1));
+    } else if (sortMode === "trending_down") {
+      rows.sort((a, b) => (midSummaries[String(a.id)]?.trendPct ?? 0) - (midSummaries[String(b.id)]?.trendPct ?? 0));
+    }
+    return rows;
+  }, [visibleDeals, savedSort, sortMode, midSummaries]);
+  const dealsByStage = useMemo(() => {
+    const groups = new Map<string, DealRow[]>();
+    for (const deal of orderedDeals) groups.set(deal.stage, [...(groups.get(deal.stage) ?? []), deal]);
+    return groups;
+  }, [orderedDeals]);
+  const getDealsByStage = (stage: string) => dealsByStage.get(stage) ?? [];
+  // While later pages are still loading, the server's own count is the only complete one.
+  const stageCount = (stage: string) => hasCompleteDealSnapshot || narrowed ? getDealsByStage(stage).length : dealsResult?.stageDistribution[stage] ?? 0;
 
   // Closed and parked stages are counted but held back until asked for; an exactly selected deal keeps its own stage visible.
   const stagePin = pipelineStageSelection(search, displayStages);
-  const clearStagePin = () => { const params = new URLSearchParams(search); params.delete("stage"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
+  const clearUrlSelection = (key: string) => { const params = new URLSearchParams(search); params.delete(key); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
   // Registered cohort selector from the Reports "Active Pipeline" count: only the open sales stages, the counted population.
   const pipelineCohort = pipelineCohortState(search);
   const activeCohort = pipelineCohort.cohort === "active";
-  const clearActiveCohort = () => { const params = new URLSearchParams(search); params.delete("cohort"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
-  const activeCohortCount = dealsResult && !hasLoadedSignalFilter
-    ? OPEN_SALES_LEAD_STAGES.reduce((total, stage) => total + (dealsResult.stageDistribution[stage] ?? 0), 0) : null;
-  const boardStages = focusedBoardStages({
-    onlyStages: wonLast30Days ? ["Closed Won"] : activeCohort ? OPEN_SALES_LEAD_STAGES : null,
+  const activeCohortCount = dealsResult ? OPEN_SALES_LEAD_STAGES.reduce((total, stage) => total + stageCount(stage), 0) : null;
+  const onlyStages: readonly string[] | null = wonLast30Days ? ["Closed Won"] : activeCohort ? OPEN_SALES_LEAD_STAGES : null;
+  const focusedStages = focusedBoardStages({
+    onlyStages,
     stages: displayStages,
     showAll: showSecondaryStages,
     pinnedStage: stagePin.stage,
     selectedStage: selectedDeal?.stage ?? selectedRecord.data?.stage ?? null,
-    countFor: (stage) => getDealsByStage(stage).length,
+    countFor: stageCount,
   });
+  // A search or filter must never report a match and leave its column closed.
+  const opened = new Set(narrowed ? focusedStages.hidden.filter(entry => entry.count > 0).map(entry => entry.stage) : []);
+  const boardStages = {
+    total: focusedStages.total,
+    hidden: focusedStages.hidden.filter(entry => !opened.has(entry.stage)),
+    visible: displayStages.filter(stage => opened.has(stage) || focusedStages.visible.includes(stage))
+      .filter(stage => !(hideEmptyStages || query || filters.missingRecord) || getDealsByStage(stage).length > 0),
+  };
+  const listStages = stagePin.stage ? [stagePin.stage] : onlyStages;
+  const listRows = listStages ? orderedDeals.filter(deal => listStages.includes(deal.stage)) : orderedDeals;
+  const listSortLocked = !!savedPipelineLayout.sorts.length || sortMode !== "default";
+  const sortedListRows = listSortLocked ? listRows : [...listRows].sort((a, b) => {
+    const value = (deal: DealRow): string | number | null => {
+      switch (listSort.column) {
+        case "name": return dealNames(deal).title.toLowerCase();
+        case "stage": return displayStages.indexOf(deal.stage);
+        case "owner": return deal.owner ? dealSummary(deal).owner.name.toLowerCase() : null;
+        case "volume": return monthlyVolumeAmount(deal.totalVolume);
+        case "follow-up": return deal.nextFollowUp ? new Date(deal.nextFollowUp).getTime() : null;
+        default: return deal.updatedAt ? new Date(deal.updatedAt).getTime() : null;
+      }
+    };
+    const x = value(a), y = value(b);
+    if (x === null || y === null) return x === y ? b.id - a.id : x === null ? 1 : -1; // unknown values last, whichever way it is sorted
+    const order = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return (listSort.direction === "asc" ? order : -order) || b.id - a.id;
+  });
+  const wonMissing = (deals ?? []).filter(deal => !deal.archivedAt && wonDealGaps(deal).length > 0).length;
+  const clearFilters = () => { setFilters(NO_DEAL_FILTERS); setSearchText(""); setRepEmailFilter(""); if (groupFilterContactId) setGroupFilterContactId(null); if (sortMode !== "default") setSortMode("default"); };
+  const activeFilterCount = criteria.length + (groupFilterContactId ? 1 : 0) + (sortMode !== "default" ? 1 : 0) + (isMobile && repEmailFilter ? 1 : 0);
 
-  if (dealsLoading) {
-    return (
-      <CrmPage className="space-y-6">
-        <CrmPageHeader title="Pipeline" description="A stage-by-stage view of authorized sales opportunities." />
-        <div className="flex gap-4 overflow-x-auto pb-4">
-          {Array.from({ length: 5 }).map((_, colIdx) => (
-            <div key={colIdx} className="flex-shrink-0 w-72 space-y-3">
-              <Skeleton className="h-6 w-32" />
-              {Array.from({ length: 3 }).map((_, cardIdx) => (
-                <div key={cardIdx} className="border rounded-md p-3 space-y-2 bg-muted/20">
-                  <Skeleton className="h-4 w-40" />
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="h-3 w-16" />
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </CrmPage>
-    );
-  }
+  const dealActions: DealActions = {
+    open: openDealDetail,
+    edit: setQuickEditDeal,
+    archive: id => archiveDealMutation.mutate(id),
+    restore: id => isManagerOrAdmin ? void trashReview.review("restore",[id]) : restoreDealMutation.mutate(id),
+    trash: isManagerOrAdmin ? id => void trashReview.review("trash",[id]) : undefined,
+  };
+  const cardContext: DealCardContext = {
+    selectedIds: selectedDealIds, toggleSelection: toggleDealSelection, actions: dealActions, retention: retentionStates as Record<string,string>,
+    proposals: proposalsByDeal, proposalsFailed: proposalsFailedByDeal, proposalsRetrying: proposalsRetryingByDeal, retryProposals: id => void retryDealProposals(id),
+    confirmationFailed: confirmationFailedMap,
+  };
+  const ownerNames = new Map<string, string>([
+    ...(agentsList ?? []).filter(agent => agent.email).map(agent => [agent.email.toLowerCase(), `${agent.firstName} ${agent.lastName}`.trim()] as const),
+    ...(deals ?? []).filter(deal => deal.owner && deal.ownerName).map(deal => [deal.owner!.trim().toLowerCase(), deal.ownerName!] as const),
+  ]);
+  const ownerFilterOptions = (ownerOptions.data ?? []).map(email => ({ value: email, label: ownerNames.get(email.toLowerCase()) || email }));
+  const ownerChoices = [...new Set([...(agentsList ?? []).filter(agent => agent.status === "active" && agent.email).map(agent => agent.email.toLowerCase()), ...(draft.owner ? [draft.owner] : [])])]
+    .map(email => ({ value: email, label: ownerNames.get(email) || email }));
 
-  if (dealsError) {
-    return <CrmPage className="space-y-5"><CrmPageHeader title="Pipeline" description="Sales opportunities in your authorized scope." />
-      <DashboardErrorState title="Pipeline unavailable" message="The deal list could not be refreshed; counts and stages are not assumed to be empty." onRetry={() => void refetchDeals()} />
-    </CrmPage>;
-  }
+  const totals = dealVolumeTotals(listStages ? listRows : visibleDeals);
+  const scopeTotal = dealsResult?.total ?? null;
+  const newDealButton = <Button onClick={() => { setCreateError(""); setCreateOpen(true); }} data-testid="button-new-deal" className="order-1 shrink-0 xl:order-none"><Plus className="h-4 w-4" aria-hidden="true" />New Deal</Button>;
+  const ownerFilter = isManagerOrAdmin && (ownerOptions.isError
+    ? <Button variant="outline" onClick={() => void ownerOptions.refetch()}>Owners did not load. Try again</Button>
+    : <Select value={repEmailFilter || "__all__"} onValueChange={value => { changeFilters({ unassigned: false }); setRepEmailFilter(value === "__all__" ? "" : value); }}>
+        <SelectTrigger aria-label="Filter pipeline by representative" className={isMobile ? "" : "order-3 w-[150px] shrink-0 xl:order-none"} data-testid="select-pipeline-rep-filter"><SelectValue placeholder="All owners" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__all__">All owners</SelectItem>
+          {ownerFilterOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        </SelectContent>
+      </Select>);
+  const exportDeals = () => exportToCSV(listRows.map(deal => ({
+    // Each column states its own fact, so a file never repeats an email or phone number as a name.
+    contact: deal.contactName?.trim() || "", company: deal.linkedCompanyName || deal.companyName || "", deal: deal.name || "",
+    stage: deal.stage, owner: deal.owner ? dealSummary(deal).owner.name : "", monthlyVolume: monthlyVolumeAmount(deal.totalVolume) ?? "",
+    statedVolume: dealVolume({ totalVolume: null, statedVolumeBand: deal.statedVolumeBand }).kind === "stated" ? dealVolume({ totalVolume: null, statedVolumeBand: deal.statedVolumeBand }).text : "",
+    nextStep: deal.nextAction || "", priorityScore: deal.priorityScore ?? "", estProfit: deal.estimatedGrossProfitMonthly || "",
+    followUp: deal.nextFollowUp ? formatBusinessDateTime(deal.nextFollowUp) : "", createdAt: deal.createdAt ? formatBusinessDateTime(deal.createdAt) : "",
+  })), "deals", [
+    { key: "contact", label: "Contact" }, { key: "company", label: "Company" }, { key: "deal", label: "Deal" }, { key: "stage", label: "Stage" }, { key: "owner", label: "Owner" },
+    { key: "monthlyVolume", label: "Monthly Volume" }, { key: "statedVolume", label: "Stated Volume" }, { key: "nextStep", label: "Next Step" },
+    { key: "priorityScore", label: "Priority Score" }, { key: "estProfit", label: "Est. Profit" }, { key: "followUp", label: "Follow-up" }, { key: "createdAt", label: "Created At" },
+  ]);
+  const switchRow = (id: string, label: string, control: React.ReactNode) => <div className="flex min-h-11 items-center justify-between gap-3 text-sm sm:min-h-9"><Label htmlFor={id} className="font-normal">{label}</Label>{control}</div>;
 
   return (
-    <CrmPage className={"space-y-6 liberty-sales crm-domain-design"+(showBoardTools?" show-tools":"")}>
+    <CrmPage className="liberty-sales crm-domain-design show-tools">
       {archiveReview.dialog}{trashReview.dialog}
-      {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert">Requested record unavailable.
-        {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
+      {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        That deal cannot be opened. It may have been removed, or it may belong to someone else.
+        {!selectedRecord.invalid && <Button size="sm" variant="outline" onClick={()=>void selectedRecord.refetch()}>Try again</Button>}
       </div>}
-      {/* Keep controls in normal flow so they cannot cover the board in short viewports. */}
-      <div className="crm-pipeline-controls z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
-        <div className="crm-pipeline-header-layout flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-          <PageTitle className="text-2xl font-semibold" data-testid="text-pipeline-title">
-            Sales Pipeline
-            {dealsResult?.total != null && (
-              <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
-            )}
-          </PageTitle>
-          <div className="crm-pipeline-header-actions"><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="deal" ids={[]} allowFilterSelection/>}<ProductionScopeNote className="max-w-xl hidden md:block" /></div>
-          <div className="mt-2 flex gap-2 md:hidden">
-            <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
-            <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>
-          </div>
-          </div>
-        <div className="liberty-board-tools flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2" data-testid="toggle-show-archived-deals">
-            <Switch
-              checked={showArchived}
-              onCheckedChange={setShowArchived}
-              aria-label="Include archived opportunities and Trash"
-              data-testid="switch-show-archived-deals"
-            />
-            <Label className="text-sm cursor-pointer" onClick={() => setShowArchived(!showArchived)}>
-              Include Archive / Trash
-            </Label>
-          </div>
-          {/* #480 — Hide empty stages */}
-          <div className="flex items-center gap-2" data-testid="toggle-hide-empty-stages">
-            <Switch
-              checked={hideEmptyStages}
-              onCheckedChange={setHideEmptyStages}
-              aria-label="Hide empty stages"
-              data-testid="switch-hide-empty-stages"
-            />
-            <Label className="text-sm cursor-pointer" onClick={() => setHideEmptyStages(v => !v)}>
-              Hide empty
-            </Label>
-          </div>
-          {/* #623 — Unassigned deals toggle */}
-          <div className="flex items-center gap-2" data-testid="toggle-unassigned-only">
-            <Switch
-              checked={showUnassignedOnly}
-              onCheckedChange={v=>{if(v)setRepEmailFilter("");setShowUnassignedOnly(v)}}
-              aria-label="Show unassigned deals only"
-              data-testid="switch-unassigned-only"
-            />
-            <Label className="text-sm cursor-pointer" onClick={() => {if(!showUnassignedOnly)setRepEmailFilter("");setShowUnassignedOnly(v => !v)}}>
-              Unassigned
-            </Label>
-          </div>
-          {/* #450 — Kanban / List view toggle */}
-          <div className="flex items-center gap-1 border rounded-md overflow-hidden" data-testid="toggle-view-mode">
-            <Button
-              variant={viewMode === "kanban" ? "secondary" : "ghost"}
-              size="sm" className="h-8 px-3 rounded-none text-xs"
-              onClick={() => setViewMode("kanban")}
-              aria-pressed={viewMode === "kanban"} data-testid="button-view-kanban"
-            >
-              Kanban
-            </Button>
-            <Button
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="sm" className="h-8 px-3 rounded-none text-xs"
-              onClick={() => setViewMode("list")}
-              aria-pressed={viewMode === "list"} data-testid="button-view-list"
-            >
-              List
-            </Button>
-          </div>
-          {wonLast30Days && <Button size="sm" variant="secondary" onClick={()=>{const params=new URLSearchParams(search);params.delete("won");navigatePipeline("/dashboard/pipeline"+(params.size?"?"+params:""));}}>Won in last 30 days ✕</Button>}
-          {createdLast7Days && (
-            <Button type="button" size="sm" variant="secondary" onClick={clearCreatedCohort} data-testid="pipeline-created-cohort" aria-label="Showing sales deals created in the last 7 days. Clear this filter.">
-              Created in last 7 days ✕
-            </Button>
-          )}
-          <Select value={sortMode} onValueChange={(v) => setSortMode(v as any)}>
-            <SelectTrigger aria-label="Sort pipeline deals" className="h-9 w-[180px]" data-testid="select-pipeline-sort">
-              <ArrowUpDown className="w-3.5 h-3.5 mr-1.5 opacity-70" />
-              <SelectValue placeholder="Sort / Filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default" data-testid="sort-default">Default order</SelectItem>
-              <SelectItem value="past_golive" data-testid="sort-past-golive">Past expected go-live</SelectItem>
-              <SelectItem value="urgency" data-testid="sort-urgency">By urgency (size + timeline)</SelectItem>
-              <SelectItem value="volume_desc" data-testid="sort-volume-desc">Highest 30d volume</SelectItem>
-              <SelectItem value="trending_down" data-testid="sort-trending-down">Trending down only</SelectItem>
-              <SelectItem value="no_activity" data-testid="sort-no-activity">No activity (MID idle)</SelectItem>
-            </SelectContent>
-          </Select>
-          {ownerOptions.isError&&<Button variant="outline" onClick={()=>ownerOptions.refetch()}>Owners unavailable · Retry</Button>}
-          {/* #739 — Rep filter */}
-          {isManagerOrAdmin && (
-            <Select value={repEmailFilter || "__all__"} onValueChange={v => {setShowUnassignedOnly(false);setRepEmailFilter(v === "__all__" ? "" : v)}}>
-              <SelectTrigger aria-label="Filter pipeline by representative" className="h-9 w-[160px]" data-testid="select-pipeline-rep-filter">
-                <SelectValue placeholder="All reps" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">All reps</SelectItem>
-                {ownerOptions.data?.map(owner=>{
-                  const person=agentsList?.find(a=>a.email.toLowerCase()===owner);
-                  return <SelectItem key={owner} value={owner}>{person?`${person.firstName} ${person.lastName} · ${owner}`:owner}</SelectItem>
-                })}
-              </SelectContent>
-            </Select>
-          )}
-          {/* #361 — Vertical filter on pipeline board */}
-          <Select value={verticalFilter || "__all__"} onValueChange={v => setVerticalFilter(v === "__all__" ? "" : v)}>
-            <SelectTrigger aria-label="Filter pipeline by vertical" className="h-9 w-[150px]" data-testid="select-pipeline-vertical-filter">
-              <SelectValue placeholder="All verticals" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All verticals</SelectItem>
-              {VERTICALS.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {/* #405 — Offer path filter on pipeline board */}
-          <Select value={offerPathFilter || "__all__"} onValueChange={v => setOfferPathFilter(v === "__all__" ? "" : v)}>
-            <SelectTrigger aria-label="Filter pipeline by offer path" className="h-9 w-[150px]" data-testid="select-pipeline-offerpath-filter">
-              <SelectValue placeholder="All paths" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All paths</SelectItem>
-              {OFFER_PATHS.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {/* #475 — No follow-up filter chip */}
-          <button
-            onClick={() => setShowNoFollowUpOnly(v => !v)}
-            data-testid="chip-no-followup"
-            className={`h-9 px-3 rounded-md text-sm border flex items-center gap-1.5 transition-colors ${
-              showNoFollowUpOnly
-                ? "bg-orange-50 border-orange-300 text-orange-700"
-                : "bg-background border-border text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            No follow-up
-          </button>
-          <Dialog open={groupPickerOpen} onOpenChange={setGroupPickerOpen}>
-            <DialogTrigger asChild><Button type="button" variant="outline" data-testid="select-pipeline-group-filter">
-              {groupFilterContactId?`Account group ${groupFilterContactId}`:"All groups"}
-            </Button></DialogTrigger>
-            <DialogContent><DialogHeader><DialogTitle>Filter by authorized account group</DialogTitle></DialogHeader>
-              <AuthorizedContactPicker parentOnly label="account groups" value={null} testId="pipeline-group"
-                onSelect={choice=>{setGroupFilterContactId(choice?.id??null);setGroupPickerOpen(false);}}/>
-              <Button type="button" variant="outline" onClick={()=>{setGroupFilterContactId(null);setGroupPickerOpen(false);}} data-testid="group-filter-all">All groups</Button>
-            </DialogContent>
-          </Dialog>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const exportData = (deals || []).map(d => {
-                const c = d.contactId ? contactsMap.get(d.contactId) : undefined;
-                // Contact column: best available identifier (same fallback chain as visual display, written separately — no-duplicate rule does not apply to CSV columns)
-                const fullName = c ? [c.firstName, c.lastName].filter(Boolean).join(" ").trim() : "";
-                const contactCol = fullName || c?.companyName || c?.email || c?.phone || `Deal #${d.id}`;
-                // Company column: explicit fallback; may equal contactCol when companyName is the only identifier
-                const companyCol = c?.companyName || "N/A";
-                return {
-                  contact: contactCol,
-                  company: companyCol,
-                  pipeline: d.pipeline,
-                  stage: d.stage,
-                  priorityScore: d.priorityScore,
-                  estVolume: d.totalVolume || "",
-                  estProfit: d.estimatedGrossProfitMonthly || "",
-                  followUp: d.nextFollowUp ? formatBusinessDateTime(d.nextFollowUp) : "",
-                  createdAt: d.createdAt ? formatBusinessDateTime(d.createdAt) : "",
-                };
-              });
-              exportToCSV(exportData, "deals", [
-                { key: "contact", label: "Contact" },
-                { key: "company", label: "Company" },
-                { key: "pipeline", label: "Pipeline" },
-                { key: "stage", label: "Stage" },
-                { key: "priorityScore", label: "Priority Score" },
-                { key: "estVolume", label: "Est. Volume" },
-                { key: "estProfit", label: "Est. Profit" },
-                { key: "followUp", label: "Follow-up" },
-                { key: "createdAt", label: "Created At" },
-              ]);
-            }}
-            data-testid="button-export-deals"
-          >
-            <Download className="w-4 h-4 mr-1" /> Export Deals
-          </Button>
-          <Button
-            variant="outline"
-            data-testid="button-ai-auto-progress"
-            className="gap-2"
-            onClick={() => autoProgressMutation.mutate()}
-            disabled={autoProgressMutation.isPending}
-          >
-            {autoProgressMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            AI Auto-Progress
-          </Button>
-          <Button
-            variant="outline"
-            data-testid="button-configure-stages"
-            className="gap-2"
-            onClick={() => setConfigOpen(true)}
-          >
-            <Settings className="w-4 h-4" />
-            Configure Stages
-          </Button>
-          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-            <DialogTrigger asChild>
-              <Button data-testid="button-new-deal" className="gap-2">
-                <Plus className="w-4 h-4" />
-                New Deal
-              </Button>
-            </DialogTrigger>
-            <DialogContent data-testid="dialog-create-deal">
-            <DialogHeader>
-              <DialogTitle>Create New Deal</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 pt-2">
-              <div className="space-y-2">
-                <Label>Contact</Label>
-                <AuthorizedContactPicker value={newDeal.contactId?newDealContactChoice:null} testId="new-deal-contact"
-                  onSelect={choice=>{setNewDealContactChoice(choice);setNewDeal({...newDeal,contactId:choice?String(choice.id):""});}}/>
-              </div>
-              <div className="space-y-2">
-                <Label>Pipeline</Label>
-                <Input value={newDeal.pipeline} disabled data-testid="input-pipeline" />
-              </div>
-              <div className="space-y-2">
-                <Label>Stage</Label>
-                <Input value="New Lead" readOnly data-testid="select-stage"/>
-                <p className="text-xs text-muted-foreground">Change the stage after the deal is created.</p>
-              </div>
-              <div className="space-y-2">
-                <Label>Offer Path</Label>
-                <Select value={newDeal.offerPath} onValueChange={(v) => setNewDeal({ ...newDeal, offerPath: v })}>
-                  <SelectTrigger data-testid="select-offer-path">
-                    <SelectValue placeholder="Select offer path" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {OFFER_PATHS.map((p) => (
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Vertical</Label>
-                <Select value={newDeal.vertical} onValueChange={(v) => setNewDeal({ ...newDeal, vertical: v })}>
-                  <SelectTrigger data-testid="select-deal-vertical">
-                    <SelectValue placeholder="Select vertical (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {VERTICALS.map((v) => (
-                      <SelectItem key={v} value={v}>{v}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Notes</Label>
-                <Textarea
-                  value={newDeal.notes}
-                  onChange={(e) => setNewDeal({ ...newDeal, notes: e.target.value })}
-                  placeholder="Deal notes..."
-                  data-testid="input-notes"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setCreateOpen(false)} data-testid="button-cancel-create">
-                  Cancel
-                </Button>
-                <Button onClick={handleCreateDeal} disabled={createDealMutation.isPending} data-testid="button-submit-deal">
-                  {createDealMutation.isPending ? "Creating..." : "Create Deal"}
-                </Button>
+      <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap" data-testid="pipeline-toolbar">
+        <PageTitle className="shrink-0 whitespace-nowrap text-xl font-semibold" data-testid="text-pipeline-title">
+          Sales Pipeline
+          {scopeTotal !== null && <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({narrowed || sortMode === "past_golive" ? `${visibleDeals.length} of ${scopeTotal}` : scopeTotal})</span>}
+        </PageTitle>
+        <span className="mr-auto"><Popover>
+            <PopoverTrigger asChild><Button size="icon" variant="ghost" className="relative md:!h-8 md:!min-h-8 md:!w-8" aria-label="About this page" data-testid="button-pipeline-help"><Info className="h-4 w-4" aria-hidden="true" /></Button></PopoverTrigger>
+            <PopoverContent align="start" className="w-[min(360px,calc(100vw-2rem))] space-y-2 text-sm">
+              <p>Drag a deal to another stage, or open it to change the stage, next step and volume.</p>
+              <p>Volume is card sales in a typical month. "Stated volume" is the answer the merchant gave on the website; it is replaced when you record a monthly volume. Totals add recorded amounts only.</p>
+              <ProductionScopeNote />
+            </PopoverContent>
+          </Popover></span>
+        <span aria-hidden="true" className="order-2 h-0 basis-full xl:hidden" />
+        <div className="relative order-3 min-w-0 flex-1 xl:order-none xl:max-w-[260px]">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" value={searchText} onChange={event => setSearchText(event.target.value)} className="pl-9" placeholder="Search deals" aria-label="Search deals by company, contact, email, phone or owner" data-testid="input-search-pipeline" />
+        </div>
+        {!isMobile && ownerFilter}
+        {!isMobile && <div className="order-1 flex h-11 shrink-0 items-stretch overflow-hidden rounded-md border xl:order-none" role="group" aria-label="View" data-testid="toggle-view-mode">
+          <Button variant={listView ? "ghost" : "secondary"} className="!h-full !min-h-0 rounded-none px-3" onClick={() => setViewMode("kanban")} aria-pressed={!listView} data-testid="button-view-kanban">Kanban</Button>
+          <Button variant={listView ? "secondary" : "ghost"} className="!h-full !min-h-0 rounded-none px-3" onClick={() => setViewMode("list")} aria-pressed={listView} data-testid="button-view-list">List</Button>
+        </div>}
+        <div className="order-3 flex shrink-0 gap-2 xl:order-none">
+          <FiltersButton activeCount={activeFilterCount} onClear={clearFilters} compact={isMobile}>
+            <SelectField label="Show deals that match" value={filters.match} onChange={value => changeFilters({ match: value === "any" ? "any" : "all" })} testId="select-pipeline-match"
+              options={[{ value: "all", label: "All of these filters" }, { value: "any", label: "Any of these filters" }]} />
+            <div>
+              {switchRow("filter-unassigned", "No owner", <Switch id="filter-unassigned" checked={filters.unassigned} onCheckedChange={unassigned => changeFilters({ unassigned })} aria-label="Show unassigned deals only" data-testid="switch-unassigned-only" />)}
+              {switchRow("filter-no-follow-up", "No follow-up date", <Switch id="filter-no-follow-up" checked={filters.noFollowUp} onCheckedChange={noFollowUp => changeFilters({ noFollowUp })} data-testid="chip-no-followup" />)}
+              {switchRow("filter-won-missing", "Won, missing an owner or company", <Switch id="filter-won-missing" checked={filters.missingRecord} onCheckedChange={missingRecord => changeFilters({ missingRecord })} data-testid="switch-won-missing" />)}
+            </div>
+            <SelectField label="Monthly volume" value={filters.volume === "all" ? "" : filters.volume} onChange={value => changeFilters({ volume: value === "recorded" || value === "missing" ? value : "all" })}
+              empty="Any" options={[{ value: "recorded", label: "Recorded" }, { value: "missing", label: "Not recorded" }]} testId="select-pipeline-volume-filter" />
+            <SelectField label="Business type" ariaLabel="Filter pipeline by vertical" value={filters.vertical} onChange={vertical => changeFilters({ vertical })} empty="All business types" options={asOptions(VERTICALS)} testId="select-pipeline-vertical-filter" />
+            <SelectField label="Offer path" ariaLabel="Filter pipeline by offer path" value={filters.offerPath} onChange={offerPath => changeFilters({ offerPath })} empty="All offer paths" options={asOptions(OFFER_PATHS)} testId="select-pipeline-offerpath-filter" />
+            <div className="space-y-4 border-t pt-4">
+              <p className="text-xs text-muted-foreground">These always apply, whichever match you chose above.</p>
+              {isMobile && ownerFilter && <div className="space-y-1.5"><p className="text-sm font-medium">Owner</p>{ownerFilter}</div>}
+              <SelectField label="Order and processing activity" ariaLabel="Sort pipeline deals" value={sortMode === "default" ? "" : sortMode} onChange={value => setSortMode((value || "default") as SortMode)} empty="Default order" options={SORTS} testId="select-pipeline-sort" />
+              {(sortMode === "trending_down" || sortMode === "no_activity") && <p className="text-xs text-muted-foreground">Only merchants with 30 full days of processing data are included. A merchant with gaps in that data is left out.</p>}
+              <div className="space-y-1.5"><p className="text-sm font-medium">Account group</p>
+                {groupPickerOpen ? <div className="space-y-2 rounded-md border p-2">
+                  <AuthorizedContactPicker parentOnly label="account groups" value={null} testId="pipeline-group" onSelect={choice => { setGroupFilterContactId(choice?.id ?? null); setGroupPickerOpen(false); }} />
+                  <Button type="button" size="sm" variant="outline" onClick={() => { setGroupFilterContactId(null); setGroupPickerOpen(false); }} data-testid="group-filter-all">All groups</Button>
+                </div> : <Button type="button" variant="outline" className="w-full justify-start" onClick={() => setGroupPickerOpen(true)} data-testid="select-pipeline-group-filter">{groupFilterContactId ? "One account group chosen. Change" : "All groups"}</Button>}
               </div>
             </div>
-          </DialogContent>
-        </Dialog>
+          </FiltersButton>
+          <Popover>
+            <PopoverTrigger asChild><Button variant="outline" className={isMobile ? "shrink-0 px-3" : "shrink-0"} aria-label="More pipeline actions" data-testid="button-pipeline-more"><MoreHorizontal className="h-4 w-4" aria-hidden="true" />{!isMobile && "More"}</Button></PopoverTrigger>
+            <PopoverContent align="end" className="max-h-[70dvh] w-[min(320px,calc(100vw-2rem))] space-y-1 overflow-y-auto p-2" data-testid="pipeline-more">
+              <Button variant="ghost" className="w-full justify-start" disabled={!hasCompleteDealSnapshot || !listRows.length} onClick={exportDeals} data-testid="button-export-deals"><Download className="h-4 w-4" aria-hidden="true" />Export {plural(listRows.length, "deal")}</Button>
+              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => autoProgressMutation.mutate()} disabled={autoProgressMutation.isPending} data-testid="button-ai-auto-progress">
+                {autoProgressMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}AI Auto-Progress</Button>}
+              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => setConfigOpen(true)} data-testid="button-configure-stages"><Settings className="h-4 w-4" aria-hidden="true" />Configure Stages</Button>}
+              {isManagerOrAdmin && <div className="px-1 py-1"><RecordChangeActions kind="deal" ids={[]} allowFilterSelection /></div>}
+              <div className="border-t px-3 pt-1">
+                <div data-testid="toggle-show-archived-deals">{switchRow("show-archived-deals", "Include archive and Trash", <Switch id="show-archived-deals" checked={showArchived} onCheckedChange={setShowArchived} aria-label="Include archived opportunities and Trash" data-testid="switch-show-archived-deals" />)}</div>
+                <div data-testid="toggle-hide-empty-stages">{switchRow("hide-empty-stages", "Hide empty stages", <Switch id="hide-empty-stages" checked={hideEmptyStages} onCheckedChange={setHideEmptyStages} aria-label="Hide empty stages" data-testid="switch-hide-empty-stages" />)}</div>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
+        {newDealButton}
       </div>
-      </div>{/* end pipeline controls */}
+
+      <div className="!mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" data-testid="pipeline-summary-line">
+        <SavedFilterBar
+          compact
+          entityType="deal"
+          currentFilters={{showArchived:String(showArchived),verticalFilter:filters.vertical,offerPathFilter:filters.offerPath,repEmailFilter,hideEmptyStages,showUnassignedOnly:filters.unassigned,viewMode,
+            match:filters.match,noFollowUpOnly:filters.noFollowUp,missingRecordOnly:filters.missingRecord,volumeFilter:filters.volume}}
+          onApplyFilter={(saved) => {
+            setSelectedDealIds(new Set());setShowArchived(saved.showArchived==="true");setSearchText("");
+            setRepEmailFilter(user?.role==="agent"||saved.showUnassignedOnly===true?"":String(saved.repEmailFilter??""));
+            setHideEmptyStages(saved.hideEmptyStages===true);
+            // A view saved before a filter existed opens with that filter off.
+            setFilters({match:saved.match==="any"?"any":"all",vertical:String(saved.verticalFilter??""),offerPath:String(saved.offerPathFilter??""),unassigned:saved.showUnassignedOnly===true,
+              noFollowUp:saved.noFollowUpOnly===true,missingRecord:saved.missingRecordOnly===true,volume:saved.volumeFilter==="recorded"||saved.volumeFilter==="missing"?saved.volumeFilter:"all"});
+            setViewMode(saved.viewMode==="list"?"list":"kanban");
+          }}
+        />
+        {dealsResult && (hasCompleteDealSnapshot
+          ? <Popover open={countsOpen} onOpenChange={setCountsOpen}>
+            <PopoverTrigger asChild><button type="button" className="relative inline-flex items-center gap-1 rounded text-foreground after:absolute after:-inset-2 hover:underline" title="Stage counts, upcoming dates and new deals by owner" data-testid="button-stage-counts">
+              <span data-testid="text-pipeline-volume-total">{totals.label}{totals.total !== null && `, ${compactMoney(totals.total)} a month`}</span><ChevronDown className="h-3 w-3" aria-hidden="true" /></button></PopoverTrigger>
+            <PopoverContent align="start" className="max-h-[60dvh] w-[min(360px,calc(100vw-2rem))] space-y-3 overflow-y-auto text-sm">
+              <dl data-testid="pipeline-stage-summary">
+                {displayStages.map(stage => <div key={stage} className="flex items-center gap-2 py-0.5">
+                  <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[stage] || "bg-gray-500"}`} />
+                  <dt className="min-w-0 flex-1 truncate">{stage}</dt>
+                  <dd className="tabular-nums">{dealsResult ? stageCount(stage) : "—"}{hasCompleteDealSnapshot && dealVolumeTotals(getDealsByStage(stage)).total !== null && <span className="ml-2 text-muted-foreground">{compactMoney(dealVolumeTotals(getDealsByStage(stage)).total)} from {dealVolumeTotals(getDealsByStage(stage)).withVolume}</span>}</dd>
+                </div>)}
+              </dl>
+              {hasCompleteDealSnapshot && (() => {
+                const now = Date.now(), day = 86_400_000;
+                const within = (value: Date | string | null | undefined, days: number) => { const at = value ? new Date(value).getTime() : NaN; return at >= now && at <= now + days * day; };
+                const goingLive = visibleDeals.filter(deal => !deal.archivedAt && !["Closed Won", "Closed Lost"].includes(deal.stage) && within(deal.expectedGoLiveDate, 30)).length;
+                const due = visibleDeals.filter(deal => !deal.archivedAt && within(deal.nextFollowUp, 7)).length;
+                const perOwner = new Map<string, number>();
+                for (const deal of visibleDeals) if (deal.createdAt && new Date(deal.createdAt).getTime() >= now - repPeriod * day) { const name = dealSummary(deal).owner.name; perOwner.set(name, (perOwner.get(name) ?? 0) + 1); }
+                return <>
+                  <dl className="border-t pt-2">
+                    <div className="flex justify-between py-0.5" data-testid="badge-follow-ups-due"><dt>Follow-ups due in the next 7 days</dt><dd className="tabular-nums">{due}</dd></div>
+                    <div className="flex justify-between py-0.5" data-testid="badge-go-live-soon"><dt>Expected to go live in 30 days</dt><dd className="tabular-nums">{goingLive}</dd></div>
+                    {pipelineMetrics && <div className="flex justify-between py-0.5" data-testid="badge-won-this-month"><dt>Won in the last 30 days, all owners</dt><dd className="tabular-nums">{pipelineMetrics.sales.wonLast30Days}</dd></div>}
+                  </dl>
+                  <div className="border-t pt-2" data-testid="pipeline-rep-summary">
+                    <div className="mb-1 flex items-center gap-1"><span className="mr-auto font-medium">New deals by owner</span>
+                      {([30, 60, 90] as const).map(days => <Button key={days} size="sm" variant={repPeriod === days ? "secondary" : "ghost"} aria-pressed={repPeriod === days} aria-label={`Last ${days} days`} onClick={() => setRepPeriod(days)} data-testid={`rep-period-${days}d`}>{days}d</Button>)}
+                    </div>
+                    {perOwner.size === 0 ? <p className="text-muted-foreground">No deals were created in the last {repPeriod} days.</p>
+                      : <dl>{[...perOwner].sort((a, b) => b[1] - a[1]).map(([name, count]) => <div key={name} className="flex justify-between gap-2 py-0.5"><dt className="min-w-0 truncate">{name}</dt><dd className="tabular-nums">{count}</dd></div>)}</dl>}
+                  </div>
+                </>;
+              })()}
+            </PopoverContent>
+          </Popover>
+          : isFetchNextPageError
+            ? <span role="alert">Showing {deals?.length} of {dealsResult.total} deals. <button type="button" className="font-medium text-foreground underline" onClick={() => void fetchNextPage()}>Load the rest</button></span>
+            : <span role="status">Loading {deals?.length} of {dealsResult.total} deals</span>)}
+        {!listView && !stagePin.stage && !onlyStages && boardStages.hidden.length > 0 && (
+          <span className="flex flex-wrap items-center gap-x-2" data-testid="pipeline-secondary-stages">
+            <span>{boardStages.hidden.some(entry => entry.count > 0) ? "Not shown:" : `${plural(boardStages.hidden.length, "empty stage")} not shown.`}</span>
+            {boardStages.hidden.filter(entry => entry.count > 0).map((entry) => (
+              <span key={entry.stage} data-testid={`pipeline-hidden-stage-${entry.stage.replace(/\s+/g, "-").toLowerCase()}`}>{entry.stage} <span className="font-medium tabular-nums text-foreground">{entry.count}</span></span>
+            ))}
+            <button type="button" className="relative rounded font-medium text-foreground underline underline-offset-2 after:absolute after:-inset-2" aria-label={`Show all ${boardStages.total} stages`} onClick={() => setShowSecondaryStages(true)} data-testid="button-show-all-stages">Show all {boardStages.total}</button>
+          </span>
+        )}
+        {!listView && !stagePin.stage && !onlyStages && showSecondaryStages && (
+          <span data-testid="pipeline-all-stages-note">Showing all {boardStages.total} stages. <button type="button" className="relative rounded font-medium text-foreground underline underline-offset-2 after:absolute after:-inset-2" onClick={() => setShowSecondaryStages(false)} data-testid="button-focus-active-stages">Focus on active stages</button></span>
+        )}
+        {wonMissing > 0 && !filters.missingRecord && (
+          <button type="button" className="relative inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-medium text-amber-900 !min-h-0 after:absolute after:-inset-y-2.5 after:inset-x-0 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            onClick={() => changeFilters({ ...NO_DEAL_FILTERS, missingRecord: true })} data-testid="button-won-missing">
+            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />{wonMissing} won missing owner or company
+          </button>
+        )}
+      </div>
+
+      {(wonLast30Days || createdLast7Days || activeCohort || pipelineCohort.issues.length > 0 || stagePin.stage || stagePin.issues.length > 0) && <div className="!mt-2 flex flex-wrap items-center gap-2 text-sm">
+        {wonLast30Days && <Button size="sm" variant="secondary" onClick={()=>clearUrlSelection("won")} aria-label="Won in last 30 days. Clear this filter.">Won in last 30 days<X className="h-3 w-3" aria-hidden="true"/></Button>}
+        {createdLast7Days && (
+          <Button type="button" size="sm" variant="secondary" onClick={()=>clearUrlSelection("created")} data-testid="pipeline-created-cohort" aria-label="Showing sales deals created in the last 7 days. Clear this filter.">
+            Created in last 7 days<X className="h-3 w-3" aria-hidden="true"/>
+          </Button>
+        )}
+        {(activeCohort || pipelineCohort.issues.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2" role="status" data-testid="pipeline-active-cohort">
+            <span data-testid="text-pipeline-active-cohort">
+              {activeCohort ? `Open pipeline: ${activeCohortCount ?? "—"} deals in open stages, the same stages Reports counts. Closed and parked deals are not shown.` : pipelineCohort.issues[0].reason}
+            </span>
+            {activeCohort && <Button type="button" size="sm" variant="outline" onClick={()=>clearUrlSelection("cohort")} data-testid="button-clear-active-cohort">Show the full board</Button>}
+          </div>
+        )}
+        {(stagePin.stage || stagePin.issues.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2" role="status" data-testid="pipeline-stage-pin">
+            <span data-testid="text-pipeline-stage-pin">
+              {stagePin.stage ? `Showing only ${stagePin.stage}: ${plural(getDealsByStage(stagePin.stage).length, "deal")}.` : stagePin.issues[0].reason.replace("Showing .", "Showing the focused board.")}
+            </span>
+            {stagePin.stage && <Button type="button" size="sm" variant="outline" onClick={()=>clearUrlSelection("stage")} data-testid="button-clear-stage-pin">Show all stages</Button>}
+          </div>
+        )}
+      </div>}
+      {agentsError&&<CrmDataState state="unavailable" message="The team list did not load, so owner names and owner changes may be missing." onRetry={()=>void refetchAgents()}/>}
 
       {selectedDealIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="pipeline-bulk-bar">
           {!isManagerOrAdmin && <p className="text-sm text-muted-foreground">
-            Bulk stage movement requires an admin or manager. Open a deal for its authorized individual stage editor.
+            Only a manager can move several deals at once. Open a deal to change its stage.
           </p>}
           <span className="text-sm text-muted-foreground" data-testid="text-selected-count">
-            {selectedDealIds.size} deal{selectedDealIds.size > 1 ? "s" : ""} selected
+            {plural(selectedDealIds.size, "deal")} selected
           </span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -2599,7 +1798,7 @@ function PipelineWorkspace() {
             <DropdownMenuContent align="start">
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={!isManagerOrAdmin || hasUncertainStageSelection}
-                  title={!isManagerOrAdmin ? "Bulk movement requires an admin or manager. Open a deal to use its authorized individual editor." : undefined}
+                  title={!isManagerOrAdmin ? "Only a manager can move several deals at once." : undefined}
                   data-testid="button-bulk-move-stage">
                   Move to Stage
                 </DropdownMenuSubTrigger>
@@ -2629,20 +1828,20 @@ function PipelineWorkspace() {
                         data-testid={`button-bulk-assign-${agent.id}`}
                         onClick={async () => {
                            if (!agent.email) {
-                             toast({ title: "Cannot assign agent", description: "This agent has no ownership email.", variant: "destructive" });
+                             toast({ title: "This rep cannot own deals yet", description: "Their team record has no email address. Add one on the Team page first.", variant: "destructive" });
                              return;
                            }
                           const chosen=(deals??[]).filter(r=>selectedDealIds.has(r.id));
                           if(chosen.length!==selectedDealIds.size||chosen.length>500||chosen.some(r=>r.archivedAt)){
                             toast({title:"Select up to 500 visible active deals.",variant:"destructive"});return;
                           }
-                          if(!window.confirm("Assign "+chosen.length+" deals to "+agent.email+"? Existing deal shares end when ownership changes. Contact and task owners stay the same."))return;
+                          if(!window.confirm("Assign "+plural(chosen.length,"deal")+" to "+agent.firstName+" "+agent.lastName+"? Existing deal shares end when ownership changes. Contact and task owners stay the same."))return;
                           try{
                             const items=chosen.map(r=>({id:r.id,owner:r.owner??null,updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null}));
                             const result=await(await apiRequest("POST","/api/records/deal-owners",{commandId:crypto.randomUUID(),expectedActorId:user?.id,expectedAccountVersion:user?.accountVersion,owner:agent.email,items})).json();
                             setSelectedDealIds(new Set());
-                            toast({title:result.changed+" deals reassigned",description:result.unchanged+" already assigned"});
-                          }catch(error){toast({title:"Review deal ownership",description:error instanceof Error?error.message:"Could not confirm changes.",variant:"destructive"});}
+                            toast({title:plural(result.changed,"deal")+" reassigned",description:result.unchanged?result.unchanged+" already belonged to them":undefined});
+                          }catch(error){toast({title:"Owner not changed",description:getApiErrorMessage(error,"Check the owners on the board, then try again."),variant:"destructive"});}
                           finally{await queryClient.invalidateQueries({predicate:q=>/^\/api\/(deals|home|collaborations|pipeline-owner-options|search)/.test(String(q.queryKey[0]))})}
                         }}
                       >
@@ -2663,7 +1862,7 @@ function PipelineWorkspace() {
           </DropdownMenu>
           <RecordChangeActions kind="deal" ids={Array.from(selectedDealIds)} onChanged={()=>setSelectedDealIds(new Set())}/>
           {isManagerOrAdmin && <RecoveryActions kind="deal" ids={Array.from(selectedDealIds)}
-            onChanged={n=>{setSelectedDealIds(new Set());toast({title:"Updated "+n+" deals locally"});}}/>}
+            onChanged={n=>{setSelectedDealIds(new Set());toast({title:plural(n,"deal")+" updated"});}}/>}
           <Button
             variant="ghost"
             size="sm"
@@ -2672,8 +1871,8 @@ function PipelineWorkspace() {
           >
             Clear Selection
           </Button>
-          {hasUncertainStageSelection && <span className="basis-full text-xs text-amber-700" role="status">
-            Stage moves are paused for unknown or unattempted deals. Read back the complete board before another move.
+          {hasUncertainStageSelection && <span className="basis-full text-xs text-amber-800 dark:text-amber-300" role="status">
+            Some selected deals may already have moved. Check their current stages before moving them again.
           </span>}
         </div>
       )}
@@ -2682,15 +1881,16 @@ function PipelineWorkspace() {
         <Card className="border-amber-300" data-testid="pipeline-bulk-stage-results">
           <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2">
             <div>
-              <CardTitle className="text-sm">Bulk stage results</CardTitle>
+              <CardTitle className="text-sm">Results of your move</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
-                Only server-confirmed moves were removed from selection. Other outcomes remain selected.
+                Deals that moved are no longer selected. The others are still selected.
               </p>
             </div>
+            {bulkUnresolvedIds.size === 0 && <Button size="sm" variant="ghost" onClick={() => setBulkStageResults(null)} data-testid="button-dismiss-bulk-results">Dismiss</Button>}
             {bulkUnresolvedIds.size > 0 && (
               <Button size="sm" variant="outline" disabled={firstPageLoading || isFetchingNextPage}
                 onClick={() => void reconcileUnresolvedBulkMoves()} data-testid="button-reconcile-bulk-stage">
-                {firstPageLoading || isFetchingNextPage ? "Reading…" : "Read back current stages"}
+                {firstPageLoading || isFetchingNextPage ? "Checking" : "Check current stages"}
               </Button>
             )}
           </CardHeader>
@@ -2698,571 +1898,252 @@ function PipelineWorkspace() {
             {bulkStageResults.map(row => (
               <div key={row.id} className="flex flex-wrap items-start justify-between gap-2 border-t pt-2 text-xs" data-testid={`bulk-stage-result-${row.id}`}>
                 <div>
-                  <span className="font-semibold">Deal #{row.id}</span>
-                  <Badge variant={row.outcome === "confirmed" ? "secondary" : row.outcome === "blocked" ? "outline" : "destructive"} className="ml-2 capitalize">
-                    {row.outcome}
+                  <span className="font-semibold">{(()=>{const found=deals?.find(deal=>deal.id===row.id);return found?dealNames(found).title:"Deal no longer in this list"})()}</span>
+                  <Badge variant={row.outcome === "confirmed" ? "secondary" : row.outcome === "blocked" ? "outline" : "destructive"} className="ml-2">
+                    {OUTCOME_LABELS[row.outcome]}
                   </Badge>
                   {row.currentStage && <span className="ml-2 text-muted-foreground">Current stage: {row.currentStage}</span>}
-                  {row.reason && <p className="mt-1 text-muted-foreground">{row.reason}</p>}
+                  {row.reason && <p className="mt-1 text-muted-foreground">{bulkStageReason(row.reason)}</p>}
                 </div>
-                {bulkUnresolvedIds.has(row.id) && <span className="text-amber-700">Reconcile before retry</span>}
+                {bulkUnresolvedIds.has(row.id) && <span className="text-amber-800 dark:text-amber-300">Check its stage before moving it again</span>}
               </div>
             ))}
           </CardContent>
         </Card>
       )}
 
-      <SavedFilterBar
-        entityType="deal"
-        currentFilters={{showArchived:String(showArchived),verticalFilter,offerPathFilter,repEmailFilter,hideEmptyStages,showUnassignedOnly,viewMode}}
-        onApplyFilter={(filters) => {
-          setSelectedDealIds(new Set());setShowArchived(filters.showArchived==="true");
-          setVerticalFilter(String(filters.verticalFilter??""));setOfferPathFilter(String(filters.offerPathFilter??""));
-          setRepEmailFilter(user?.role==="agent"||filters.showUnassignedOnly===true?"":String(filters.repEmailFilter??""));
-          setHideEmptyStages(filters.hideEmptyStages===true);setShowUnassignedOnly(filters.showUnassignedOnly===true);
-          setViewMode(filters.viewMode==="list"?"list":"kanban");
-        }}
-      />
-      {["trending_down","no_activity"].includes(sortMode)&&<p className="text-xs text-muted-foreground">Complete authorized population. Signal cohorts require all 30 completed UTC days of finite registered-MID observations. Missing or sparse evidence is unknown and excluded.</p>}
-      {agentsError&&<CrmDataState state="unavailable" message="Rep choices unavailable. The current Pipeline scope remains in effect; this is not an empty team." onRetry={()=>void refetchAgents()}/>}
+      <NewRequestsLane variant="pipeline"/>
 
-      <details className="rounded-lg border bg-card px-3"><summary className="py-3 text-sm font-medium cursor-pointer">Stage counts, upcoming dates and rep activity</summary>
-      {/* #228 — Stage count summary bar above the kanban board */}
-      {displayStages.length > 0 && deals && (
-        <div className="flex flex-wrap gap-2 text-xs" data-testid="pipeline-stage-summary">
-          {displayStages.map(stage => {
-            const stageDealsArr = getDealsByStage(stage);
-            const count = dealsResult && !hasLoadedSignalFilter ? dealsResult.stageDistribution[stage] ?? 0 : undefined;
-            const stageRevenue = stageDealsArr.reduce((s, d) => s + ((d as any).totalVolume || (d as any).estMonthlyRevenue || 0), 0);
-            return (
-              <span key={stage} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 bg-muted/50">
-                <span className={`w-2 h-2 rounded-full ${STAGE_COLORS[stage] || "bg-gray-500"}`} />
-                <span className="text-muted-foreground">{stage}:</span>
-                <span className="font-semibold">{count ?? "Unavailable"}</span>
-                {hasCompleteDealSnapshot && stageRevenue > 0 && <span className="text-muted-foreground/70 ml-0.5">~${Math.round(stageRevenue / 1000)}k</span>}
-              </span>
-            );
-          })}
-          {/* #951 — Deals due to go live in next 30 days */}
-          {hasCompleteDealSnapshot && deals && (() => {
-            const now = Date.now();
-            const in30days = now + 30 * 24 * 60 * 60 * 1000;
-            const soonCount = (deals || []).filter((d: any) => {
-              if (!d.expectedGoLiveDate || d.archivedAt || d.stage === "Closed Won" || d.stage === "Closed Lost") return false;
-              const t = new Date(d.expectedGoLiveDate).getTime();
-              return t >= now && t <= in30days;
-            }).length;
-            if (soonCount === 0) return null;
-            return (
-              <span className="inline-flex items-center gap-1 rounded-full border border-blue-300 px-2 py-0.5 bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 font-medium" data-testid="badge-go-live-soon">
-                📆 {soonCount} going live in 30d
-              </span>
-            );
-          })()}
-          {/* #645 — Won this month */}
-          {pipelineMetrics && !showArchived && !repEmailFilter && !verticalFilter && !offerPathFilter &&
-            !groupFilterContactId && !showNoFollowUpOnly && !showUnassignedOnly && sortMode==="default" && (() => {
-            const wonCount = pipelineMetrics.sales.wonLast30Days;
-            const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-            const wonVolume = (deals || []).filter((d: any) => d.stage === "Closed Won" && d.updatedAt && new Date(d.updatedAt) >= thirtyDaysAgo)
-              .reduce((s: number, d: any) => s + (Number(d.totalVolume) || 0), 0);
-            if (wonCount === 0) return null;
-            return (
-              <span className="inline-flex items-center gap-1 rounded-full border border-green-300 px-2 py-0.5 bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-300 font-medium" data-testid="badge-won-this-month">
-                🏆 {wonCount} won in 30d{hasCompleteDealSnapshot && wonVolume > 0 ? ` · ~$${Math.round(wonVolume / 1000)}k` : ""}
-              </span>
-            );
-          })()}
-          {/* #530 — Upcoming follow-ups this week */}
-          {hasCompleteDealSnapshot && deals && (() => {
-            const now = Date.now();
-            const weekAhead = now + 7 * 24 * 60 * 60 * 1000;
-            const dueCount = deals.filter((d: any) => {
-              if (!d.nextFollowUp || d.archivedAt) return false;
-              const t = new Date(d.nextFollowUp).getTime();
-              return t >= now && t <= weekAhead;
-            }).length;
-            return dueCount > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 px-2 py-0.5 bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 font-medium" data-testid="badge-follow-ups-due">
-                📅 {dueCount} follow-up{dueCount !== 1 ? "s" : ""} due this week
-              </span>
-            ) : null;
-          })()}
-          <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 px-2 py-0.5 bg-primary/5 text-primary font-medium ml-auto">
-            Total: {hasLoadedSignalFilter?"Unavailable (loaded signal filter)":dealsResult?.total ?? "Unavailable"}
-            {hasCompleteDealSnapshot && deals && (() => {
-              const totalRev = deals.reduce((s: number, d: any) => s + ((d.totalVolume || d.estMonthlyRevenue || 0) as number), 0);
-              return totalRev > 0 ? <span className="ml-1 text-primary/70">~${Math.round(totalRev / 1000)}k</span> : null;
-            })()}
-          </span>
-          {/* #695 — Closed-won volume total */}
-          {hasCompleteDealSnapshot && deals && (() => {
-            const closedWonDeals = (deals || []).filter((d: any) => d.stage === "Closed Won" && !d.archivedAt);
-            const closedVol = closedWonDeals.reduce((s: number, d: any) => s + (Number(d.totalVolume) || 0), 0);
-            if (closedVol === 0 || closedWonDeals.length === 0) return null;
-            return (
-              <span className="inline-flex items-center gap-1 rounded-full border border-green-300 px-2 py-0.5 bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-200 text-xs font-medium" data-testid="badge-closed-volume">
-                Closed: ~${Math.round(closedVol / 1000)}k across {closedWonDeals.length} won
-              </span>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* #1157 / #1443 — Deals per rep summary bar with 30/60/90-day period toggle */}
-      {hasCompleteDealSnapshot && deals && (() => {
-        const now = Date.now();
-        const cutoff = now - repPeriod * 24 * 60 * 60 * 1000;
-        const allFiltered = displayStages.flatMap(s => getDealsByStage(s));
-        // Snapshot (current): all deals; Period: only deals created within the period
-        const periodDeals = allFiltered.filter((d: any) => d.createdAt && new Date(d.createdAt).getTime() >= cutoff);
-        const repCounts: Record<string, number> = {};
-        for (const d of periodDeals) {
-          const owner = (d as any).owner || (d as any).assignedTo || "Unassigned";
-          repCounts[owner] = (repCounts[owner] || 0) + 1;
-        }
-        const repEntries = Object.entries(repCounts).sort((a, b) => b[1] - a[1]);
-        if (allFiltered.length === 0) return null;
-        return (
-          <div className="space-y-1.5" data-testid="pipeline-rep-summary">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">New deals per rep:</span>
-              {([30, 60, 90] as const).map(p => (
-                <button
-                  key={p}
-                  onClick={() => setRepPeriod(p)}
-                  className={`text-xs px-2 py-0.5 rounded border transition-colors ${repPeriod === p ? "bg-secondary border-primary text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}
-                  data-testid={`rep-period-${p}d`}
-                >
-                  {p}d
-                </button>
-              ))}
+      {dealsError ? (
+        <DashboardErrorState title="Pipeline unavailable" message="Your deals could not be loaded. Nothing has changed. Check your connection, then try again." onRetry={() => void refetchDeals()} />
+      ) : firstPageLoading ? (
+        <div className="!mt-2 flex gap-3 overflow-hidden" role="status" aria-label="Loading deals">
+          {Array.from({ length: isMobile ? 1 : 5 }).map((_, column) => (
+            <div key={column} className="w-full shrink-0 space-y-2 md:w-[272px]">
+              <Skeleton className="h-11 w-full" />
+              {Array.from({ length: 3 }).map((_, card) => <Skeleton key={card} className="h-32 w-full" />)}
             </div>
-            {repEntries.length === 0 ? (
-              <span className="text-xs text-muted-foreground">No new deals in the last {repPeriod} days</span>
-            ) : (
-              <div className="flex flex-wrap gap-2 text-xs">
-                {repEntries.map(([rep, count]) => (
-                  <span key={rep} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 bg-muted/50">
-                    <span className="text-muted-foreground truncate max-w-[120px]">{rep.includes("@") ? rep.split("@")[0] : rep}:</span>
-                    <span className="font-semibold">{count}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      </details>
-      {/* #450 — Flat list view of deals */}
-      {viewMode === "list" && (() => {
-        const allVisibleDeals = (stagePin.stage ? [stagePin.stage] : displayStages).flatMap(s => getDealsByStage(s));
-        const legacySorted = [...allVisibleDeals].sort((a, b) => {
-          if (listSortField === "volume") return ((b as any).totalVolume || 0) - ((a as any).totalVolume || 0);
-          if (listSortField === "stage") return (a.stage || "").localeCompare(b.stage || "");
-          if (listSortField === "owner") return ((a as any).owner || "").localeCompare((b as any).owner || "");
-          return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
-        });
-        const visibleIds=new Set(allVisibleDeals.map(d=>d.id));
-        const sorted=savedSort?(deals??[]).filter(d=>visibleIds.has(d.id)):legacySorted;
-        return (
-          <div className="space-y-2" data-testid="pipeline-list-view">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1">
-              <span>{savedPipelineLayout.sorts.length?"Saved-view order active — edit or reset it to use these controls":"Sort"}</span>
-              {([["updatedAt","Recent"], ["stage","Stage"], ["volume","Volume"], ["owner","Owner"]] as const).map(([k, label]) => (
-                <button key={k} disabled={!!savedPipelineLayout.sorts.length} title={savedPipelineLayout.sorts.length?"Edit or reset the saved-view sort first":undefined} onClick={() => setListSortField(k as any)}
-                  className={`px-2 py-0.5 rounded border ${listSortField === k ? "bg-secondary border-primary text-primary" : "border-border"}`}
-                  data-testid={`sort-list-${k}`}
-                >{label}</button>
-              ))}
-            </div>
-            <SavedDealsTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
-              className="crm-pipeline-record-table" testId="pipeline-deals" onRowClick={openDealDetail}
-              columns={[
-                {id:"name",label:"Deal",render:deal=><div><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"
-                  title={getDealCardIdentity(deal,deal.contactId).primary} data-testid={`list-row-deal-${deal.id}`}
-                  onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div></div>},
-                {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
-                {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</span>},
-                {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
-                {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"},
-                {id:"updated",label:"Updated",render:deal=>deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"},
-              ]}
-              mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
-                <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
-                  data-testid={`mobile-open-deal-${deal.id}`} title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
-                <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
-                  <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Volume</dt><dd>{(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"}</dd></div>
-                </dl>
-                <div className="mt-3 flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<Button variant="outline" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore {retentionLabel(retentionStates[deal.id])}</Button>:<><Button variant="outline" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" data-testid={`mobile-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>
-              </div>}
-            />
-          </div>
-        );
-      })()}
-
-      {(activeCohort || pipelineCohort.issues.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="pipeline-active-cohort">
-          <span data-testid="text-pipeline-active-cohort">
-            {activeCohort
-              ? `Open pipeline: ${activeCohortCount ?? "?"} sales deals in open stages under the current filters. Reports counts Active Pipeline from the same open stages; closed, parked and unrecognized stages are not shown here.`
-              : pipelineCohort.issues[0].reason}
-          </span>
-          {activeCohort && <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={clearActiveCohort} data-testid="button-clear-active-cohort">Show the full board</Button>}
-        </div>
-      )}
-      {(stagePin.stage || stagePin.issues.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="pipeline-stage-pin">
-          <span data-testid="text-pipeline-stage-pin">
-            {stagePin.stage
-              ? `Showing only ${stagePin.stage}: ${getDealsByStage(stagePin.stage).length} deals under the current filters.`
-              : `${stagePin.issues[0].reason.replace("Showing .", "Showing the focused board.")}`}
-          </span>
-          {stagePin.stage && <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={clearStagePin} data-testid="button-clear-stage-pin">Show all stages</Button>}
-        </div>
-      )}
-      {!stagePin.stage && !activeCohort && boardStages.hidden.length > 0 && (
-        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm ${viewMode === "list" ? "hidden" : ""}`} data-testid="pipeline-secondary-stages">
-          <span className="text-muted-foreground">Not shown on the board:</span>
-          {boardStages.hidden.map((entry) => (
-            <span key={entry.stage} data-testid={`pipeline-hidden-stage-${entry.stage.replace(/\s+/g, "-").toLowerCase()}`}>
-              <span className="font-medium">{entry.stage}</span> <span className="tabular-nums text-muted-foreground">{entry.count}</span>
-            </span>
           ))}
-          <Button type="button" variant="outline" size="sm" className="ml-auto min-h-11 sm:min-h-8" onClick={() => setShowSecondaryStages(true)} data-testid="button-show-all-stages">
-            Show all {boardStages.total} stages
-          </Button>
         </div>
-      )}
-      {!stagePin.stage && !activeCohort && showSecondaryStages && viewMode !== "list" && (
-        <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="pipeline-all-stages-note">
-          <span className="text-muted-foreground">Showing all {boardStages.total} stages.</span>
-          <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setShowSecondaryStages(false)} data-testid="button-focus-active-stages">Focus on active stages</Button>
+      ) : listView ? (
+        <div className="!mt-2" data-testid="pipeline-list-view">
+          {sortedListRows.length === 0 ? (
+            <div className="rounded-md border border-dashed p-6 text-center text-sm" data-testid="pipeline-list-empty">
+              <p>{narrowed || repEmailFilter || listStages ? "No deals match what you chose." : "There are no deals yet. Create one, or wait for a website request to be made into a deal."}</p>
+              {(narrowed || repEmailFilter) && <Button className="mt-3" variant="outline" onClick={clearFilters}>Clear search and filters</Button>}
+            </div>
+          ) : (
+            <SavedDealsTable caption="Deals in this view" rows={sortedListRows} density="standard" pinIdentity
+              className="xl:[&>.crm-table-scroll-cue]:!hidden max-md:!max-h-none max-md:!overflow-visible max-md:!border-0 max-md:[&>div]:!p-0" testId="pipeline-deals" onRowClick={openDealDetail}
+              sortedColumn={listSortLocked ? undefined : listSort.column} sortDirection={listSort.direction}
+              onSortChange={listSortLocked ? undefined : (column, direction) => setListSort({ column, direction })}
+              columns={[
+                {id:"name",label:"Deal",sortable:!listSortLocked,render:deal=>{const {title,subtitle}=dealNames(deal);return <div className="w-[220px]"><button className="block !min-h-0 max-w-full truncate text-left font-medium leading-5 underline-offset-4 hover:underline"
+                  title={title} data-testid={`list-row-deal-${deal.id}`} onClick={()=>openDealDetail(deal)}>{title}</button>
+                  <span className="block truncate text-xs leading-4 text-muted-foreground" title={subtitle??undefined}>{deal.archivedAt?`${retentionLabel(retentionStates[deal.id])}${subtitle?`. ${subtitle}`:""}`:subtitle}</span></div>}},
+                {id:"stage",label:"Stage",sortable:!listSortLocked,render:deal=><span className="inline-flex max-w-[170px] items-center gap-1.5 whitespace-nowrap"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
+                {id:"owner",label:"Owner",sortable:!listSortLocked,render:deal=><span className={`block max-w-[140px] truncate ${deal.owner?"":"text-muted-foreground"}`} title={deal.owner??undefined}>{dealSummary(deal).owner.name}</span>},
+                {id:"volume",label:"Volume",sortable:!listSortLocked,render:deal=>{const volume=dealVolume(deal);return <span className={`block whitespace-nowrap leading-5 ${volume.kind==="none"?"text-muted-foreground":"tabular-nums"}`}>{volume.text}{volume.kind==="stated"&&<span className="block text-xs leading-4 text-muted-foreground">Stated volume</span>}</span>}},
+                {id:"follow-up",label:"Next step",sortable:!listSortLocked,render:deal=>{const {next}=dealSummary(deal);return next.state==="closed"?<span className="text-muted-foreground" title="Closed deals have no next step">—</span>:<NextStepText next={next} dealId={deal.id} className="w-[180px] text-sm leading-5"/>}},
+                {id:"updated",label:"Updated",sortable:!listSortLocked,render:deal=><span className="whitespace-nowrap" title={deal.updatedAt?formatBusinessDateTime(deal.updatedAt):undefined}>{deal.updatedAt?formatBusinessDate(deal.updatedAt):"Not recorded"}</span>},
+                {id:"actions",label:"Actions",render:deal=><DealActionsMenu deal={deal} actions={dealActions} trashTestId={`list-trash-deal-${deal.id}`}/>},
+              ]}
+              mobileCard={deal=>{const {title,subtitle}=dealNames(deal),summary=dealSummary(deal);return <div className="crm-pipeline-mobile-record cursor-pointer rounded-lg border bg-card p-3" onClick={()=>openDealDetail(deal)}>
+                <div className="flex items-start gap-2">
+                  <button className="crm-record-name min-h-11 min-w-0 flex-1 text-left" onClick={event=>{event.stopPropagation();openDealDetail(deal)}} data-testid={`mobile-open-deal-${deal.id}`}>
+                    <span className="block break-words font-semibold">{title}</span>{subtitle&&<span className="block truncate text-xs font-normal text-muted-foreground">{subtitle}</span>}</button>
+                  <DealActionsMenu deal={deal} actions={dealActions} trashTestId={`mobile-trash-deal-${deal.id}`}/>
+                </div>
+                <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                  <dt className="text-muted-foreground">Stage</dt><dd>{deal.stage}</dd>
+                  <dt className="text-muted-foreground">{summary.volume.label}</dt><dd className={summary.volume.kind==="none"?"text-muted-foreground":"tabular-nums"}>{summary.volume.text}</dd>
+                  <dt className="text-muted-foreground">Owner</dt><dd className="truncate">{summary.owner.name}</dd>
+                  <dt className="text-muted-foreground">{summary.next.state==="closed"?"Status":"Next step"}</dt><dd className="min-w-0"><NextStepText next={summary.next} dealId={deal.id}/></dd>
+                </dl>
+                {(deal.archivedAt||summary.warning)&&<p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">{deal.archivedAt?retentionLabel(retentionStates[deal.id]):summary.warning}</p>}
+              </div>}}
+            />
+          )}
         </div>
-      )}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCorners}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-      >
-        <ScrollArea className={`w-full ${viewMode === "list" ? "hidden" : ""}`} data-testid="pipeline-board">
-          <div className="flex gap-4 pb-4" style={{ minWidth: `${boardStages.visible.length * 280}px` }}>
-            {boardStages.visible.filter(stage => !hideEmptyStages || getDealsByStage(stage).length > 0).map((stage) => {
-              const stageDeals = getDealsByStage(stage);
-              const colorClass = STAGE_COLORS[stage] || "bg-gray-500";
-              return (
-                <DroppableColumn
-                  key={stage}
-                  stage={stage}
-                  colorClass={colorClass}
-                  stageDeals={stageDeals}
-                  selectedDealIds={selectedDealIds}
-                  toggleDealSelection={toggleDealSelection}
-                  openDealDetail={openDealDetail}
-                  archiveDealMutation={archiveDealMutation}
-                  restoreDealMutation={restoreDealMutation}
-                  onTrash={isManagerOrAdmin?id=>trashReview.review("trash",[id]):undefined}
-                  onRestore={isManagerOrAdmin?id=>trashReview.review("restore",[id]):undefined}
-                  retentionStates={retentionStates}
-                  getDealCardIdentity={getDealCardIdentity}
-                  getContactVertical={getContactVertical}
-                  getContactEmployeeCount={getContactEmployeeCount}
-                  getContactLeadSource={getContactLeadSource}
-                  setCreateOpen={setCreateOpen}
-                  midSummaries={midSummaries}
-                  proposalsByDeal={proposalsByDeal}
-                  proposalsFailedByDeal={proposalsFailedByDeal}
-                  onRetryProposals={retryDealProposals}
-                  proposalsRetryingByDeal={proposalsRetryingByDeal}
-                  confirmationFailedMap={confirmationFailedMap}
-                  onQuickEdit={(deal) => setQuickEditDeal(deal)}
-                />
-              );
-            })}
-          </div>
+      ) : (
+      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+        <ScrollArea className="!mt-2 w-full" data-testid="pipeline-board">
+          {boardStages.visible.length === 0 ? (
+            <div className="rounded-md border border-dashed p-6 text-center text-sm">
+              <p>No deals match what you chose.</p>
+              <Button className="mt-3" variant="outline" onClick={() => { clearFilters(); setHideEmptyStages(false); }}>Clear search and filters</Button>
+            </div>
+          ) : <div className="flex gap-3 pb-4">
+            {boardStages.visible.map((stage) => (
+              <DealColumn key={stage} stage={stage} colorClass={STAGE_COLORS[stage] || "bg-gray-500"} deals={getDealsByStage(stage)} context={cardContext} filtered={narrowed || !!repEmailFilter}
+                onAddDeal={stage === "New Lead" ? () => { setCreateError(""); setCreateOpen(true); } : undefined} />
+            ))}
+          </div>}
           <ScrollBar orientation="horizontal" />
         </ScrollArea>
         <DragOverlay>
-          {activeDeal && (() => {
-            const overlayIdentity = getDealCardIdentity(activeDeal, activeDeal.contactId);
-            return (
-              <div className="w-[270px] opacity-90 shadow-xl">
-                <Card className="cursor-grabbing">
-                  <CardContent className="p-3">
-                    <div className="font-medium text-sm">{overlayIdentity.primary}</div>
-                    {overlayIdentity.secondary && (
-                      <div className="text-xs text-muted-foreground">{overlayIdentity.secondary}</div>
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-            );
-          })()}
+          {activeDeal && <div className="w-[272px] cursor-grabbing rounded-md border bg-card p-3 text-sm font-semibold shadow-lg">{dealNames(activeDeal).title}</div>}
         </DragOverlay>
       </DndContext>
+      )}
 
-      {/* ── Deal Quick-Edit Sheet ─────────────────────────────────── */}
-      <DealQuickEditSheet
-        deal={quickEditDeal}
-        open={quickEditDeal !== null}
-        onClose={() => setQuickEditDeal(null)}
-      />
+      <DealQuickEditSheet deal={quickEditDeal} open={quickEditDeal !== null} onClose={() => setQuickEditDeal(null)} />
 
-      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="dialog-deal-detail">
-          <DialogHeader>
-            <DialogTitle>Deal Details</DialogTitle>
+      <Dialog open={createOpen} onOpenChange={open => { if (!createDealMutation.isPending) setCreateOpen(open); }}>
+        <DialogContent className="flex flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-create-deal">
+          <DialogHeader className="shrink-0 border-b px-5 py-4 pr-16">
+            <DialogTitle>Create New Deal</DialogTitle>
+            <DialogDescription>The deal starts in New Lead. Change the stage after it is created.</DialogDescription>
           </DialogHeader>
-          {selectedDeal && (
-            <div className="space-y-4 pt-2">
-              <ShareRecord key={selectedDeal.id} kind="deal" recordId={selectedDeal.id}/>
-              <OpportunityHandoffReview key={`handoff:${selectedDeal.id}`} dealId={selectedDeal.id}/>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                {(() => {
-                  const detailPrimary = getDealCardIdentity(selectedDeal, selectedDeal.contactId).primary;
-                  const detailContact = selectedDeal.contactId ? contactsMap.get(selectedDeal.contactId) : undefined;
-                  return (
-                    <>
-                      <div>
-                        <span className="text-muted-foreground">Contact</span>
-                        {/* #503 — Clickable link to contact profile */}
-                        {selectedDeal.contactId ? (
-                          <DashboardLink
-                            href={`/dashboard/contacts/${selectedDeal.contactId}`}
-                            className="font-medium text-primary hover:underline"
-                            data-testid="text-detail-contact"
-                            onClick={e => { e.preventDefault(); navigatePipeline(`/dashboard/contacts/${selectedDeal.contactId}`); }}
-                          >
-                            {detailContact?.firstName?.trim() || detailPrimary}
-                          </DashboardLink>
-                        ) : (
-                          <div className="font-medium" data-testid="text-detail-contact">{detailPrimary}</div>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Company</span>
-                        {/* Company always resolves independently to the raw company name — never email or phone */}
-                        <div className="font-medium" data-testid="text-detail-company">{detailContact?.companyName || "N/A"}</div>
-                      </div>
-                    </>
-                  );
-                })()}
-                <div>
-                  <span className="text-muted-foreground">Pipeline</span>
-                  <div className="font-medium" data-testid="text-detail-pipeline">{selectedDeal.pipeline}</div>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="space-y-1.5">
+              <Label>Contact</Label>
+              <AuthorizedContactPicker value={newDeal.contactId?newDealContactChoice:null} testId="new-deal-contact"
+                onSelect={choice=>{setNewDealContactChoice(choice);setNewDeal(current=>({...current,contactId:choice?String(choice.id):""}));}}/>
+            </div>
+            <div className="space-y-1.5"><p className="text-sm font-medium">Company</p>
+              {user?.role==="agent"
+                ? <p className="text-sm text-muted-foreground">You can link a company once the deal is created.</p>
+                : <DealCompanyPicker value={newDeal.company} onChange={company=>setNewDeal(current=>({...current,company}))} testId="new-deal-company"/>}</div>
+            <MonthlyVolumeField value={newDeal.totalVolume} onChange={totalVolume=>setNewDeal(current=>({...current,totalVolume}))} testId="input-new-deal-volume"/>
+            <div className="space-y-1.5"><Label htmlFor="new-deal-next-step">Next step</Label>
+              <Input id="new-deal-next-step" value={newDeal.nextAction} onChange={event=>setNewDeal(current=>({...current,nextAction:event.target.value}))} placeholder="Call to ask for a processing statement" data-testid="input-new-deal-next-step"/></div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField label="Offer path" value={newDeal.offerPath} onChange={offerPath=>setNewDeal(current=>({...current,offerPath}))} empty="Not chosen" options={asOptions(OFFER_PATHS)} testId="select-offer-path"/>
+              <SelectField label="Business type" value={newDeal.vertical} onChange={vertical=>setNewDeal(current=>({...current,vertical}))} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-deal-vertical"/>
+            </div>
+            <div className="space-y-1.5"><Label htmlFor="new-deal-notes">Notes</Label>
+              <Textarea id="new-deal-notes" value={newDeal.notes} onChange={event=>setNewDeal(current=>({...current,notes:event.target.value}))} data-testid="input-notes"/></div>
+          </div>
+          <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {createError && <p role="alert" className="mb-2 text-sm text-destructive">{createError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" disabled={createDealMutation.isPending} onClick={() => setCreateOpen(false)} data-testid="button-cancel-create">Cancel</Button>
+              <Button onClick={handleCreateDeal} disabled={createDealMutation.isPending} data-testid="button-submit-deal">{createDealMutation.isPending ? "Creating" : "Create deal"}</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detailOpen} onOpenChange={open => { if (open || (!saving && mayDiscard(dealDirty))) { setDetailOpen(open); setSharingDealId(null); } }}>
+        <DialogContent size="workspace" style={{ maxWidth: 880 }} className="flex max-h-[min(92dvh,900px)] flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-deal-detail">
+          <DialogHeader className="shrink-0 border-b px-5 py-3 pr-16 text-left">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <div className="min-w-0 flex-1 basis-60">
+                <p className="text-xs text-muted-foreground">Deal Details</p>
+                <DialogTitle className="break-words text-lg leading-6">{selectedDeal ? dealNames(selectedDeal).title : "Deal"}</DialogTitle>
+                <DialogDescription className="sr-only">Next step, contact and volume come first. Changes are saved when you choose Save changes.</DialogDescription>
+              </div>
+              {selectedDeal && !closeReasonOpen && <Button variant="outline" aria-expanded={sharingDealId === selectedDeal.id} onClick={() => setSharingDealId(sharingDealId === selectedDeal.id ? null : selectedDeal.id)} data-testid="share-record">{sharingDealId === selectedDeal.id ? "Back to deal" : "Share deal"}</Button>}
+            </div>
+          </DialogHeader>
+          {selectedDeal && closeReasonOpen && (
+            <section className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-labelledby="close-reason-title" data-testid="dialog-close-reason">
+              <h3 id="close-reason-title" className="text-base font-semibold">{draft.stage === "Closed Won" ? "Mark as won" : "Mark as lost"}</h3>
+              {draft.stage === "Closed Won" && wonGapMessage({ owner: draft.owner || selectedDeal.owner, companyId: draft.company?.id ?? null }) && (
+                <p role="status" className={NOTICE} data-testid="notice-won-gaps">{wonGapMessage({ owner: draft.owner || selectedDeal.owner, companyId: draft.company?.id ?? null })!.replace(" here, then save.", " before you save, or come back to it on this deal.")}</p>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="close-reason">{draft.stage === "Closed Won" ? "What won the deal?" : "Why was the deal lost?"}</Label>
+                <Textarea id="close-reason" autoFocus rows={3} value={closeReasonDraft} onChange={event => setCloseReasonDraft(event.target.value)}
+                  placeholder={draft.stage === "Closed Won" ? "Rate match, fast approval, referral" : "Pricing, chose a competitor, no budget"} data-testid="textarea-close-reason" />
+                <p className="text-xs text-muted-foreground">Optional. It is added under the notes on this deal.</p>
+              </div>
+              {draft.stage === "Closed Won" && selectedDeal.pipeline === "sales" && selectedDeal.contactId && isManagerOrAdmin && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="payarc-approval-reference">Verified Payarc approval ticket (optional)</Label>
+                  <Input id="payarc-approval-reference" inputMode="numeric" maxLength={12} value={payarcApprovalReference} onChange={event => setPayarcApprovalReference(event.target.value)} />
+                  <p className="text-xs text-muted-foreground">Enter the Payarc ticket number if you verified this merchant was already approved. The CRM skips the application email.</p>
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Offer Path</span>
-                  <div className="font-medium" data-testid="text-detail-offer">{selectedDeal.offerPath || "N/A"}</div>
+              )}
+            </section>
+          )}
+          {selectedDeal && !closeReasonOpen && sharingDealId === selectedDeal.id && (
+            <section className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4" aria-labelledby="share-deal-title">
+              <h3 id="share-deal-title" className="text-base font-semibold">Share this deal</h3>
+              <p className="text-sm text-muted-foreground">Give a teammate access for a limited time, or remove it.</p>
+              <ShareRecordPanel kind="deal" recordId={selectedDeal.id}/>
+            </section>
+          )}
+          {selectedDeal && !closeReasonOpen && sharingDealId !== selectedDeal.id && (
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+              {selectedDeal.archivedAt && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 text-sm">
+                  <Archive className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex-1 text-muted-foreground">{retentionLabel(retentionStates[selectedDeal.id])}. This deal is not on the board.</span>
+                  <Button size="sm" variant="outline" onClick={() => { setDetailOpen(false); dealActions.restore(selectedDeal.id); }} data-testid="button-restore-deal-detail"><RotateCcw className="h-4 w-4" aria-hidden="true" />Restore</Button>
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Created</span>
-                  <div className="font-medium" data-testid="text-detail-created">
-                    {selectedDeal.createdAt ? formatBusinessDateTime(selectedDeal.createdAt) : "N/A"}
+              )}
+              {wonDealGaps(selectedDeal).length > 0 && <p role="status" className={NOTICE} data-testid="notice-won-gaps">{wonGapMessage(selectedDeal)}</p>}
+              <OriginalRequestCard dealId={selectedDeal.id}/>
+
+              <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+                <section className="space-y-3" aria-labelledby="deal-next-step">
+                  <h3 id="deal-next-step" className="text-sm font-semibold">Next step</h3>
+                  <Input aria-label="Next step" value={draft.nextAction} onChange={event => edit({ nextAction: event.target.value })} placeholder="What happens next?" data-testid="input-edit-next-action" />
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="deal-follow-up">Due</Label>
+                      <span className="flex gap-1">
+                        {!draft.nextFollowUp && STAGE_FOLLOWUP_DAYS[draft.stage] && <Button type="button" size="sm" variant="ghost" data-testid="button-suggest-followup"
+                          onClick={() => edit({ nextFollowUp: instantToBusinessInput(new Date(Date.now() + STAGE_FOLLOWUP_DAYS[draft.stage] * 86_400_000)) })}>In {plural(STAGE_FOLLOWUP_DAYS[draft.stage], "day")}</Button>}
+                        {draft.nextFollowUp && <Button type="button" size="sm" variant="ghost" onClick={() => edit({ nextFollowUp: "" })} data-testid="button-clear-followup">Clear</Button>}
+                      </span>
+                    </div>
+                    <Input id="deal-follow-up" type="datetime-local" aria-label="Next follow-up" value={draft.nextFollowUp} onChange={event => edit({ nextFollowUp: event.target.value })} data-testid="input-edit-followup" />
+                    {dealSummary(selectedDeal).next.due && <p className={`text-xs ${dealSummary(selectedDeal).next.state === "overdue" ? "text-destructive" : "text-muted-foreground"}`} data-testid="text-detail-followup">Saved as {dealSummary(selectedDeal).next.due!.toLowerCase()}. Times are Eastern.</p>}
                   </div>
+                </section>
+
+                <section className="space-y-3" aria-labelledby="deal-contact">
+                  <h3 id="deal-contact" className="text-sm font-semibold">Contact and company</h3>
+                  <dl className="space-y-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Contact</dt>
+                      <dd>
+                        {selectedDeal.contactId
+                          ? <DashboardLink href={`/dashboard/contacts/${selectedDeal.contactId}`} className="font-medium underline underline-offset-4" data-testid="text-detail-contact">{contactFacts.name || (contactLoading ? "Loading" : "Name not recorded")}</DashboardLink>
+                          : <span className="text-muted-foreground" data-testid="text-detail-contact">No contact is linked</span>}
+                        {(contactFacts.phone || contactFacts.email) && <span className="block break-words text-muted-foreground">{[contactFacts.phone && formatPhone(contactFacts.phone), contactFacts.email].filter(Boolean).join(", ")}</span>}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Company</dt>
+                      <dd className="space-y-1.5">
+                        {selectedDeal.companyId && draft.company?.id === selectedDeal.companyId
+                          ? <DashboardLink state={companyOrigin()} href={`/dashboard/companies/${selectedDeal.companyId}`} className="font-medium underline underline-offset-4" data-testid="text-detail-company">{draft.company.name}</DashboardLink>
+                          : <span className={draft.company || contactFacts.company ? "font-medium" : "text-muted-foreground"} data-testid="text-detail-company">{draft.company?.name || contactFacts.company || "Not recorded"}</span>}
+                        {!draft.company && <span className="block text-xs text-muted-foreground">{contactFacts.company ? "From the contact. No company record is linked to this deal yet." : "No company record is linked to this deal yet."}</span>}
+                        {draft.company?.id !== (selectedDeal.companyId ?? undefined) && <span className="block text-xs text-muted-foreground">Not saved yet.</span>}
+                        <DealCompanyPicker key={selectedDeal.id} showName={false} value={draft.company} onChange={company => edit({ company })} disabled={saving} />
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <section aria-label="Volume" data-testid="deal-volume">
+                  <MonthlyVolumeField key={selectedDeal.id} value={draft.volume} onChange={volume => edit({ volume })} disabled={saving} statedVolumeBand={selectedDeal.statedVolumeBand} testId="input-edit-volume" />
+                </section>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <SelectField label="Stage" ariaLabel="Deal stage" value={draft.stage} onChange={stage => edit({ stage })} testId="select-edit-stage"
+                    options={asOptions((SALES_STAGES as readonly string[]).includes(selectedDeal.stage) ? SALES_STAGES : [selectedDeal.stage, ...SALES_STAGES])} />
+                  {isManagerOrAdmin
+                    ? <SelectField label="Owner" ariaLabel="Deal owner" value={draft.owner} onChange={owner => edit({ owner })} options={ownerChoices} testId="select-edit-owner" />
+                    : <div className="space-y-1.5"><p className="text-sm font-medium">Owner</p><p className="text-sm" data-testid="text-detail-owner">{dealSummary(selectedDeal).owner.name}</p></div>}
                 </div>
-                <div>
-                  <span className="text-muted-foreground">Owner</span>
-                  <div className="font-medium" data-testid="text-detail-owner">{selectedDeal.owner || "Unassigned"}</div>
-                </div>
-                {/* #610 — Follow-up date readonly display */}
-                {selectedDeal.nextFollowUp && (
-                  <div>
-                    <span className="text-muted-foreground">Follow-up</span>
-                    <div className="font-medium" data-testid="text-detail-followup">{new Date(selectedDeal.nextFollowUp).toLocaleString()}</div>
-                  </div>
-                )}
               </div>
 
-              <div className="space-y-2">
-                <Label>Stage</Label>
-                <Select value={editStage} onValueChange={setEditStage}>
-                  <SelectTrigger aria-label="Deal stage" data-testid="select-edit-stage">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SALES_STAGES.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <div className="space-y-1.5"><Label htmlFor="deal-notes">Notes</Label>
+                <Textarea id="deal-notes" value={draft.notes} onChange={event => edit({ notes: event.target.value })} data-testid="input-edit-notes" /></div>
 
-              <div className="space-y-2">
-                <Label>Vertical</Label>
-                <Select
-                  value={editVertical || "none"}
-                  onValueChange={(v) => setEditVertical(v === "none" ? "" : v)}
-                >
-                  <SelectTrigger aria-label="Deal vertical" data-testid="select-edit-vertical">
-                    <SelectValue placeholder="Select vertical (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">— None —</SelectItem>
-                    {VERTICALS.map((v) => (
-                      <SelectItem key={v} value={v}>{v}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Notes</Label>
-                <Textarea
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Add notes..."
-                  aria-label="Notes"
-                  data-testid="input-edit-notes"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label>Next Follow-Up</Label>
-                  {/* #576 — Stage-based follow-up suggestion */}
-                  {editStage && !editFollowUp && (() => {
-                    const STAGE_FOLLOWUP_DAYS: Record<string, number> = {
-                      "Call Booked": 2,
-                      "Proposal Sent": 7,
-                      "Negotiation / Follow-Up": 3,
-                      "Verbal Commit": 1,
-                      "Statement Received": 2,
-                      "Review In Progress": 5,
-                    };
-                    const days = STAGE_FOLLOWUP_DAYS[editStage];
-                    if (!days) return null;
-                    const suggested = new Date(Date.now() + days * 86400000);
-                    const iso = suggested.toISOString().slice(0, 16);
-                    return (
-                      <button
-                        type="button"
-                        className="text-xs text-primary hover:underline"
-                        data-testid="button-suggest-followup"
-                        onClick={() => setEditFollowUp(iso)}
-                      >
-                        Suggest +{days}d
-                      </button>
-                    );
-                  })()}
-                </div>
-                <Input
-                  type="datetime-local"
-                  value={editFollowUp}
-                  onChange={(e) => setEditFollowUp(e.target.value)}
-                  aria-label="Next follow-up"
-                  data-testid="input-edit-followup"
-                />
-              </div>
-
-              {/* #393 — Expected go-live date */}
-              <div className="space-y-2">
-                <Label>Expected Go-Live Date</Label>
-                <Input
-                  type="date"
-                  value={editExpectedGoLiveDate}
-                  onChange={(e) => setEditExpectedGoLiveDate(e.target.value)}
-                  aria-label="Expected go-live date"
-                  data-testid="input-edit-expected-go-live"
-                />
-                <p className="text-xs text-muted-foreground">When you expect this merchant to start processing.</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Merchant ID (MID)</Label>
-                <Input
-                  value={editMid}
-                  onChange={(e) => setEditMid(e.target.value)}
-                  placeholder="e.g. 5491234567890"
-                  className="font-mono"
-                  aria-label="Merchant ID (MID)"
-                  data-testid="input-edit-mid"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Used to match incoming residual reports back to this deal.
-                </p>
-              </div>
-
-              {selectedDeal && (
-                <div className="space-y-2">
-                  <Label className="flex items-center gap-1.5">
-                    <Monitor className="w-3.5 h-3.5" />
-                    Terminal Economics
-                  </Label>
-                  <TerminalEconomicsCard
-                    dealId={selectedDeal.id}
-                    terminalRecommendation={(selectedDeal as any).terminalRecommendation}
-                    monthlyVolume={(selectedDeal as any).totalVolume}
-                    isManagerOrAdmin={isManagerOrAdmin}
-                  />
-                </div>
-              )}
-
-              {isManagerOrAdmin && (
-                <div className="space-y-2">
-                  <Label className="flex items-center gap-1.5">
-                    <UserRound className="w-3.5 h-3.5" />
-                    Assigned Agent
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Select
-                      value={editAgentId !== "none" ? editAgentId : (dealAssignment ? String(dealAssignment.agentId) : "none")}
-                      onValueChange={(val) => {
-                        setEditAgentId(val);
-                        if (!selectedDeal) return;
-                        assignAgentMutation.mutate({
-                          dealId: selectedDeal.id,
-                          agentId: val === "none" ? null : Number(val),
-                        });
-                      }}
-                    >
-                      <SelectTrigger aria-label="Assigned agent" data-testid="select-assign-agent" className="flex-1">
-                        <SelectValue placeholder="Unassigned" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Unassigned</SelectItem>
-                        {(agentsList || []).filter(a => a.status === "active").map((agent) => (
-                          <SelectItem key={agent.id} value={String(agent.id)}>
-                            {agent.firstName} {agent.lastName}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {assignAgentMutation.isPending && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-                  </div>
-                </div>
-              )}
-
-              {(selectedDeal as any).archivedAt && (
-                <div className="flex items-center gap-2 p-2 rounded-md bg-muted">
-                  <Archive className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground flex-1">{retentionLabel(retentionStates[selectedDeal.id])} · local opportunity</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {setDetailOpen(false);isManagerOrAdmin?trashReview.review("restore",[selectedDeal.id]):restoreDealMutation.mutate(selectedDeal.id)}}
-                    data-testid="button-restore-deal-detail"
-                  >
-                    <RotateCcw className="w-4 h-4 mr-1" /> Restore
-                  </Button>
-                </div>
-              )}
-
-              {/* #1005 — Deal age metric */}
-              {selectedDeal?.createdAt && (
-                <div className="text-xs text-muted-foreground flex items-center gap-1" data-testid="text-deal-age">
-                  <span>Deal age:</span>
-                  <span className="font-medium text-foreground">
-                    {Math.floor((Date.now() - new Date(selectedDeal.createdAt).getTime()) / 86400000)} days
-                  </span>
-                </div>
-              )}
+              {showsManagerReview(selectedDeal) && !selectedDeal.archivedAt && (selectedDeal.boardingStatus === "pending_review"
+                ? <p className="text-sm text-muted-foreground" data-testid="text-review-pending">Sent for manager review.</p>
+                : <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3" data-testid="section-manager-review">
+                    <p className="min-w-0 flex-1 basis-60 text-sm">When the merchant is ready to board, send the deal to a manager for review first.</p>
+                    <Button variant="outline" disabled={updateDealMutation.isPending || saving} onClick={() => updateDealMutation.mutate({ id: selectedDeal.id, boardingStatus: "pending_review", keepOpen: true })} data-testid="button-submit-for-review">Submit for Manager Review</Button>
+                  </div>)}
+              {showsHandoffReview(selectedDeal) && <OpportunityHandoffReview key={`handoff:${selectedDeal.id}`} dealId={selectedDeal.id}/>}
 
               {/* #1445 — Underwriting Checklist: auto-created when deal enters an underwriting stage */}
               {selectedDeal?.stage?.toLowerCase().includes("underwriting") && (
@@ -3278,12 +2159,12 @@ function PipelineWorkspace() {
                   </p>
                   {uwTasksError ? (
                     <div role="alert" className="text-sm">
-                      Underwriting work unavailable; no empty checklist is assumed.
-                      <Button variant="outline" onClick={() => void refetchUwTasks()}>Retry</Button>
+                      The underwriting checklist did not load.
+                      <Button size="sm" variant="outline" className="ml-2" onClick={() => void refetchUwTasks()}>Try again</Button>
                     </div>
-                  ) : uwTasksLoading ? <p role="status">Loading underwriting work…</p> : uwTasks.length === 0 ? (
+                  ) : uwTasksLoading ? <p role="status">Loading the underwriting checklist</p> : uwTasks.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No checklist items are visible for this opportunity.
+                      This deal has no underwriting checklist items yet.
                     </p>
                   ) : (
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -3320,99 +2201,39 @@ function PipelineWorkspace() {
                 </div>
               )}
 
-              {/* #527 — Submit deal for manager review */}
-              {!(selectedDeal as any).archivedAt && (selectedDeal as any).boardingStatus !== "pending_review" && (
-                <div className="border rounded-md p-3 bg-amber-50 dark:bg-amber-900/10">
-                  <p className="text-xs text-muted-foreground mb-2">
-                    Ready for boarding? Submit this deal for manager review before boarding.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs border-amber-400 text-amber-800 hover:bg-amber-100 dark:text-amber-300 dark:border-amber-700"
-                    disabled={updateDealMutation.isPending}
-                    onClick={() => {
-                      updateDealMutation.mutate({
-                        id: selectedDeal.id,
-                        boardingStatus: "pending_review",
-                      });
-                    }}
-                    data-testid="button-submit-for-review"
-                  >
-                    📋 Submit for Manager Review
-                  </Button>
+              <section className="space-y-3 border-t pt-4" aria-labelledby="deal-more">
+                <h3 id="deal-more" className="text-sm font-semibold">Other details</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <SelectField label="Business type" ariaLabel="Deal vertical" value={draft.vertical} onChange={vertical => edit({ vertical })} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-edit-vertical" />
+                  <SelectField label="Offer path" value={draft.offerPath} onChange={offerPath => edit({ offerPath })} empty="Not chosen" options={asOptions(OFFER_PATHS)} testId="text-detail-offer" />
+                  <div className="space-y-1.5"><Label htmlFor="deal-go-live">Expected go-live date</Label>
+                    <Input id="deal-go-live" type="date" value={draft.expectedGoLiveDate} onChange={event => edit({ expectedGoLiveDate: event.target.value })} data-testid="input-edit-expected-go-live" /></div>
+                  {isManagerOrAdmin
+                    ? <div className="space-y-1.5"><Label htmlFor="deal-mid">Merchant ID (MID)</Label>
+                        <Input id="deal-mid" value={draft.mid} onChange={event => edit({ mid: event.target.value })} className="font-mono" autoComplete="off" data-testid="input-edit-mid" />
+                        <p className="text-xs text-muted-foreground">Matches residual reports to this deal.</p></div>
+                    : <div className="space-y-1.5"><p className="text-sm font-medium">Merchant ID (MID)</p><p className="text-sm text-muted-foreground">{selectedDeal.mid || "Not assigned"}</p></div>}
+                  {isManagerOrAdmin && <div>
+                    <SelectField label="Residual agent" ariaLabel="Assigned agent" empty="Not assigned" testId="select-assign-agent" disabled={assignAgentMutation.isPending}
+                      value={editAgentId !== "none" ? editAgentId : dealAssignment ? String(dealAssignment.agentId) : ""}
+                      options={(agentsList ?? []).filter(agent => agent.status === "active").map(agent => ({ value: String(agent.id), label: `${agent.firstName} ${agent.lastName}`.trim() }))}
+                      onChange={value => { setEditAgentId(value || "none"); assignAgentMutation.mutate({ dealId: selectedDeal.id, agentId: value ? Number(value) : null }); }} />
+                    <p className="mt-1 text-xs text-muted-foreground">Who is paid residuals for this merchant. This saves as soon as you choose, and does not change the deal owner.</p>
+                  </div>}
                 </div>
-              )}
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+                  <div><dt className="text-xs text-muted-foreground">Created</dt><dd title={selectedDeal.createdAt ? formatBusinessDateTime(selectedDeal.createdAt) : undefined} data-testid="text-detail-created">{selectedDeal.createdAt ? formatBusinessDate(selectedDeal.createdAt) : "Not recorded"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Deal age</dt><dd data-testid="text-deal-age">{selectedDeal.createdAt ? plural(Math.max(0, Math.floor((Date.now() - new Date(selectedDeal.createdAt).getTime()) / 86400000)), "day") : "—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Lead source</dt><dd className="break-words">{contactFacts.leadSource || "Not recorded"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Employees</dt><dd>{contactFacts.employees ?? "Not recorded"}</dd></div>
+                </dl>
+                {midSummaries[String(selectedDeal.id)] && <div><p className="mb-1 text-xs text-muted-foreground">Processing, last 30 days</p><DealMidBadge summary={midSummaries[String(selectedDeal.id)]} /></div>}
+              </section>
 
-              <div className="flex flex-wrap justify-end gap-2 pt-2">
-                {isManagerOrAdmin&&!(selectedDeal as any).archivedAt&&<Button variant="outline" data-testid="button-trash-deal-detail" onClick={()=>{setDetailOpen(false);trashReview.review("trash",[selectedDeal.id])}}>Delete to Trash</Button>}
-                {!(selectedDeal as any).archivedAt && (
-                  <Button
-                    variant="outline"
-                    onClick={() => { archiveDealMutation.mutate(selectedDeal.id); setDetailOpen(false); }}
-                    data-testid="button-archive-deal-detail"
-                  >
-                    <Archive className="w-4 h-4 mr-1" /> Archive
-                  </Button>
-                )}
-                <Button variant="outline" onClick={() => setDetailOpen(false)} data-testid="button-cancel-edit">
-                  Cancel
-                </Button>
-                <Button onClick={handleUpdateDeal} disabled={updateDealMutation.isPending} data-testid="button-save-deal">
-                  {updateDealMutation.isPending ? "Saving..." : "Save Changes"}
-                </Button>
+              <div className="empty:hidden">
+                <TerminalEconomicsCard dealId={selectedDeal.id} terminalRecommendation={(selectedDeal as any).terminalRecommendation}
+                  monthlyVolume={(selectedDeal as any).totalVolume} isManagerOrAdmin={isManagerOrAdmin} />
               </div>
-
-              {/* #537 — Won/Lost reason dialog */}
-              <Dialog open={closeReasonOpen} onOpenChange={setCloseReasonOpen}>
-                <DialogContent data-testid="dialog-close-reason">
-                  <DialogHeader>
-                    <DialogTitle>{editStage === "Closed Won" ? "🎉 Mark as Won" : "Mark as Lost"}</DialogTitle>
-                  </DialogHeader>
-                  <div className="space-y-3 py-2">
-                    <p className="text-sm text-muted-foreground">
-                      {editStage === "Closed Won"
-                        ? "What clinched the deal? This helps track what's working."
-                        : "What caused this deal to be lost? This helps improve future pitches."}
-                    </p>
-                    <Textarea
-                      placeholder={editStage === "Closed Won" ? "e.g. Rate match, fast approval, referral…" : "e.g. Pricing, went with competitor, no budget…"}
-                      value={closeReasonDraft}
-                      onChange={e => setCloseReasonDraft(e.target.value)}
-                      rows={3}
-                      data-testid="textarea-close-reason"
-                    />
-                    {editStage === "Closed Won" && selectedDeal.pipeline === "sales" && selectedDeal.contactId &&
-                      (user?.role === "admin" || user?.role === "manager") && (
-                      <div className="space-y-1.5">
-                        <Label htmlFor="payarc-approval-reference">Verified Payarc approval ticket (optional)</Label>
-                        <Input
-                          id="payarc-approval-reference"
-                          inputMode="numeric"
-                          maxLength={12}
-                          value={payarcApprovalReference}
-                          onChange={event => setPayarcApprovalReference(event.target.value)}
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          Enter the Payarc ticket number if you verified this merchant was already approved. The CRM skips the application email.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={() => { setCloseReasonOpen(false); setCloseReasonDraft(""); }} data-testid="button-close-reason-cancel">
-                      Cancel
-                    </Button>
-                    <Button
-                      onClick={() => submitDealUpdateWithReason(closeReasonDraft || undefined)}
-                      disabled={updateDealMutation.isPending || (!!payarcApprovalReference.trim() && !/^\d{4,12}$/.test(payarcApprovalReference.trim()))}
-                      data-testid="button-close-reason-save"
-                    >
-                      {updateDealMutation.isPending ? "Saving…" : `Save as ${editStage}`}
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
 
               {/* Co-branded proposal section — only shows when deal has a partner org */}
               {(selectedDeal as any).partnerOrgId && (
@@ -3462,7 +2283,7 @@ function PipelineWorkspace() {
                       className="flex items-center justify-between gap-2 p-2.5 border border-dashed rounded-md bg-muted/30"
                       data-testid="badge-proposal-detail-unavailable"
                     >
-                      <span className="text-xs text-muted-foreground">Details unavailable — could not load proposal status for this deal.</span>
+                      <span className="text-xs text-muted-foreground">The proposals for this deal did not load.</span>
                       <Button
                         variant="outline"
                         size="sm"
@@ -3475,7 +2296,7 @@ function PipelineWorkspace() {
                       </Button>
                     </div>
                   ) : dealProposals.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No proposals yet. Click "Generate" to create one.</p>
+                    <p className="text-xs text-muted-foreground">No proposals yet. Choose a plan, then Generate.</p>
                   ) : (
                     <div className="space-y-2">
                       {dealProposals.map(p => (
@@ -3543,7 +2364,7 @@ function PipelineWorkspace() {
                                 title="Mark as viewed"
                                 data-testid={`button-mark-viewed-proposal-${p.id}`}
                                 onClick={() => {
-                                  updateDealMutation.mutate({ id: selectedDeal.id, proposalStatus: "viewed" });
+                                  updateDealMutation.mutate({ id: selectedDeal.id, proposalStatus: "viewed", keepOpen: true });
                                   toast({ title: "Marked as viewed" });
                                 }}
                               >
@@ -3681,7 +2502,6 @@ function PipelineWorkspace() {
                 </div>
               )}
 
-              {/* #1281 — Deal competitors section */}
               <DealCompetitorsSection dealId={selectedDeal.id} />
 
               <div className="border-t pt-4">
@@ -3689,11 +2509,34 @@ function PipelineWorkspace() {
               </div>
 
               <div className="border-t pt-4" data-testid="deal-history-section">
-                <p className="text-sm font-medium mb-3 flex items-center gap-2">
-                  <History className="h-4 w-4" /> Change History
-                </p>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><History className="h-4 w-4" aria-hidden="true" />Change history</h3>
                 <DealChangeHistory dealId={selectedDeal.id} />
               </div>
+            </div>
+          )}
+          {selectedDeal && (
+            <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              {saveError && <p role="alert" className="mb-2 text-sm text-destructive" data-testid="text-deal-save-error">{saveError}</p>}
+              {closeReasonOpen ? (
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" disabled={saving} onClick={() => { setCloseReasonOpen(false); setCloseReasonDraft(""); }} data-testid="button-close-reason-cancel">Back</Button>
+                  <Button onClick={() => void saveDeal(closeReasonDraft)} disabled={saving || (!!payarcApprovalReference.trim() && !/^\d{4,12}$/.test(payarcApprovalReference.trim()))} data-testid="button-close-reason-save">
+                    {saving ? "Saving" : `Save as ${draft.stage}`}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {!selectedDeal.archivedAt && <DropdownMenu>
+                    <DropdownMenuTrigger asChild><Button variant="ghost" className="mr-auto" disabled={saving} data-testid="button-deal-detail-more"><MoreHorizontal className="h-4 w-4" aria-hidden="true" />More</Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem onSelect={() => { setDetailOpen(false); dealActions.archive(selectedDeal.id); }} data-testid="button-archive-deal-detail"><Archive className="mr-2 h-4 w-4" aria-hidden="true" />Archive</DropdownMenuItem>
+                      {dealActions.trash && <DropdownMenuItem className="text-destructive" onSelect={() => { setDetailOpen(false); dealActions.trash!(selectedDeal.id); }} data-testid="button-trash-deal-detail"><Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />Delete to Trash</DropdownMenuItem>}
+                    </DropdownMenuContent>
+                  </DropdownMenu>}
+                  <Button variant="outline" className="ml-auto" disabled={saving} onClick={() => setDetailOpen(false)} data-testid="button-cancel-edit">Cancel</Button>
+                  <Button onClick={handleUpdateDeal} disabled={saving || updateDealMutation.isPending} data-testid="button-save-deal">{saving ? "Saving" : "Save changes"}</Button>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>

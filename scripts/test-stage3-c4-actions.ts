@@ -437,8 +437,12 @@ try {
     assert.equal(observed.signedMerchants,1);
     const leadTotal=report.cplBySource.reduce((total,row)=>total+row.leads,0);
     assert.ok(Math.abs(observed.cpl!-10.01/leadTotal)<1e-12,"model precision is not integer-dollar rounded");
-    assert.equal(report.meta.period.timezone,"UTC");
-    assert.equal(new Date(report.meta.period.endExclusive).getTime()-new Date(report.meta.period.startInclusive).getTime(),30*86400000);
+    assert.equal(report.meta.period.timezone,"America/New_York");
+    // Thirty calendar days including today, so it starts at Eastern midnight and ends now.
+    const start=new Date(report.meta.period.startInclusive);
+    assert.equal(start.toLocaleTimeString("en-GB",{timeZone:"America/New_York"}),"00:00:00");
+    const spanDays=(new Date(report.meta.period.endExclusive).getTime()-start.getTime())/86400000;
+    assert.ok(spanDays>28.9&&spanDays<30.1,`Operations covers 30 calendar days including today (${spanDays})`);
     assert.equal(report.meta.snapshotConsistency,"unavailable");
     assert.equal(report.meta.spendAllocation.authoritativeSpendSource,false);
     assert.ok(report.overdueTasks.some(task=>task.id===pendingTask.id),"canonical authority state overrides legacy completed");
@@ -640,6 +644,19 @@ try {
       rows.push({role,method:"GET",path:"/api/merchant-documents/serve/[redacted-capability]",
         status:200,note:"Actual signed document bytes, persisted metadata and current authorization; attachment serving, not inline-preview UI",
         documentId:previewDocument.id,bytes:documentBytes.length,contentHash:createHash("sha256").update(documentBytes).digest("hex")});
+    }
+    // The on-page viewer: a PDF may be shown, and a page, a drawing or plain text still only downloads.
+    for(const [mimeType,viewable] of [["application/pdf","application/pdf"],["image/png","image/png"],["text/html",null],["image/svg+xml",null],["text/plain",null]] as const){
+      await h.pool.query("UPDATE documents SET mime_type=$1 WHERE id=$2",[mimeType,previewDocument.id]);
+      const link=await h.request("admin","GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
+      assert.equal(link.body.viewable,viewable,`${mimeType} viewable`);
+      const headers={cookie:h.sessions.get("admin")!.cookie};
+      const shown=await h.originalFetch(`${h.base}${link.body.url}?view=1`,{headers});
+      assert.match(shown.headers.get("content-disposition")!,viewable?/^inline;/:/^attachment;/,`${mimeType} view`);
+      assert.equal(shown.headers.get("x-content-type-options"),"nosniff");
+      assert.match((await h.originalFetch(`${h.base}${link.body.url}`,{headers})).headers.get("content-disposition")!,/^attachment;/,`${mimeType} download`);
+      const foreignView=await h.originalFetch(`${h.base}${link.body.url}?view=1`,{headers:{cookie:h.sessions.get("manager")!.cookie}});
+      assert.equal(foreignView.status,403,"The view link belongs to the person it was issued to");
     }
     for(const role of ["other","partner","anonymous"])
       await check(role,"GET",`/api/merchant-documents/${previewDocument.id}/access-token`,undefined,

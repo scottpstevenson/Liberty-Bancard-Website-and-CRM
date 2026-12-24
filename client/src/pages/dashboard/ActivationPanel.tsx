@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import {WorkerRuntimeSummary} from "@/components/WorkerRuntimeSummary";
 import {isUsableSenderIdentity,remainingDailyCapacity,effectiveSenderDailyLimit} from "@shared/sender-identity-state";
@@ -1104,7 +1105,7 @@ export default function ActivationPanel() {
 
       <section aria-label="Outbound and worker observations" className="rounded-lg border p-3 space-y-2">
         <WorkerRuntimeSummary />
-        <p className="text-xs text-muted-foreground">The SDR sweep control only pauses or resumes this orchestrator. Canonical outbound permission remains independently enforced.</p>
+        <p className="text-xs text-muted-foreground">This only pauses or resumes the SDR sweep. The outreach pause still applies.</p>
       </section>
       {health?.globalPaused && (
         <Card className="border-destructive bg-destructive/10">
@@ -3432,7 +3433,7 @@ function ChannelSafetyMatrix({ query }: { query: ReturnType<typeof useQuery<Chan
           <div className="rounded-md border border-amber-200 dark:border-amber-700 bg-amber-50/60 dark:bg-amber-950/20 px-4 py-3 flex gap-3 items-start">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="text-xs text-amber-800 dark:text-amber-300">
-              Summary counts are operational visibility based on Wave 1A canonical fields. Every actual send or workflow enrollment is still evaluated by <span className="font-mono font-semibold">evaluateContactability()</span> at execution time.
+              These counts are a guide. Every contact is checked again right before anything is sent.
             </p>
           </div>
         </CardContent>
@@ -4214,7 +4215,7 @@ function SalesRepOpsCard() {
               {provisionMutation.isPending ? "Provisioning…" : "Provision Rep"}
             </Button>
             {provisionMutation.isError && (
-              <div className="text-xs text-destructive">{(provisionMutation.error as any)?.message ?? "Provision failed — see server logs."}</div>
+              <div className="text-xs text-destructive">{humanErrorMessage(provisionMutation.error, "The account was not created. Try again.")}</div>
             )}
           </div>
         )}
@@ -4243,7 +4244,7 @@ function SalesRepOpsCard() {
               {resendInviteMutation.isPending ? "Sending…" : "Send New Invite"}
             </Button>
             {resendInviteMutation.isError && (
-              <div className="text-xs text-destructive">{(resendInviteMutation.error as any)?.message ?? "Resend failed — see server logs."}</div>
+              <div className="text-xs text-destructive">{humanErrorMessage(resendInviteMutation.error, "The invite was not sent again. Try again.")}</div>
             )}
           </div>
         )}
@@ -4292,7 +4293,7 @@ function SalesRepOpsCard() {
               {assignCohortMutation.isPending ? "Assigning…" : "Assign Cohort"}
             </Button>
             {assignCohortMutation.isError && (
-              <div className="text-xs text-destructive">{(assignCohortMutation.error as any)?.message ?? "Assignment failed — see server logs."}</div>
+              <div className="text-xs text-destructive">{humanErrorMessage(assignCohortMutation.error, "The group was not assigned. Try again.")}</div>
             )}
             {assignCohortMutation.isSuccess && (assignCohortMutation.data as any)?.blocked?.length > 0 && (
               <details className="text-xs">

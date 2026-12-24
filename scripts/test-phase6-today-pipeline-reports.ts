@@ -120,8 +120,11 @@ eq(dealCardFacts({ stage: "Closed Won" }, now).blockers, [], "a closed deal has 
 eq(dealCardFacts({ stage: "Proposal", assignedTo: "legacy@x.test", nextFollowUp: "2026-11-20T12:00:00Z", updatedAt: now }, now).owner.text, "legacy@x.test", "the legacy assignee is used when no owner is recorded");
 eq(dealCardFacts({ stage: "Proposal", updatedAt: "garbage" }, now).lastUpdated.state, "unknown", "an invalid update time is unknown");
 const pipeline = read("client/src/pages/dashboard/Pipeline.tsx");
-ok(!/toLocaleDateString|toLocaleString\(\)/.test(pipeline.slice(pipeline.indexOf("badge-followup-") - 400, pipeline.indexOf("badge-overdue-followup-") + 600)), "the deal card follow-up badges no longer format dates in the device zone");
-for (const id of ["pipeline-secondary-stages", "button-show-all-stages", "pipeline-all-stages-note", "button-focus-active-stages", "deal-card-facts-", "pipeline-stage-pin", "button-clear-stage-pin"]) ok(pipeline.includes(id), `Pipeline renders ${id}`);
+const dealBoard = read("client/src/components/pipeline/DealBoard.tsx"), dealSummarySource = read("shared/deal-summary.ts");
+ok(dealBoard.includes("deal-fact-next-") && dealBoard.includes("data-due-at={next.dueAt") && !/toLocaleDateString|toLocaleTimeString|toLocaleString\(|new Date\([^)]*nextFollowUp/.test(dealBoard), "the deal card never formats a follow-up in the device zone");
+ok(/dueAt: formatBusinessDateTime\(/.test(dealSummarySource) && /businessDayKey\(date\)/.test(dealSummarySource), "the shared deal summary dates and counts follow-ups in the business zone");
+ok(dealBoard.includes("deal-card-facts-"), "each card renders its facts");
+for (const id of ["pipeline-secondary-stages", "button-show-all-stages", "pipeline-all-stages-note", "button-focus-active-stages", "pipeline-stage-pin", "button-clear-stage-pin"]) ok(pipeline.includes(id), `Pipeline renders ${id}`);
 
 // ── CRM-22 Reports drilldowns ───────────────────────────────────────────────────────────────────────────────────────
 eq(reportDrilldowns.overdueTasks, "/dashboard/tasks-appointments?tab=tasks&due=overdue", "overdue tasks open the overdue cohort Today also uses");

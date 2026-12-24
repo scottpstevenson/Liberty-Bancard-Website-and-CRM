@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 export interface GhlCommandStatus {
   accepted?: boolean;
   runId: string;
@@ -50,7 +51,7 @@ export function parseStructuredApiError(message: string): {
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : String(error ?? "");
   const parsed = parseStructuredApiError(raw);
-  return parsed.message || parsed.code || raw.replace(/^\d{3}:\s*/, "") || fallback;
+  return parsed.message || humanErrorMessage(error, fallback);
 }
 
 export function isGhlCommandActive(command: GhlCommandStatus | null | undefined): boolean {

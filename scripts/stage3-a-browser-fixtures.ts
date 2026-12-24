@@ -143,7 +143,7 @@ export async function certifyStage3Browser(ctx: {
     failEnrollmentRead = true;
     await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await call("Page.navigate", { url: `${ctx.base}/dashboard/sequences` });
-    await waitFor(/Enrollment counts unavailable; no zero-result assertion/);
+    await waitFor(/Member counts could not be loaded\./);
     assert.deepEqual(errors, [], "no uncaught browser exceptions on changed real signed-in pages");
     console.log("PASS Chromium public website desktop/phone preservation; signed-in SequenceReport/cold/finance desktop and phone desktop-view mode; manager read-error is unavailable, not zero; external requests denied; no native mobile-workqueue claim");
   } finally {

@@ -1,4 +1,5 @@
 import { pool } from "../db";
+import { sanitizeAuditPayload } from "./audit-sanitizer";
 import { STAFF_TEST_LABEL_PATTERN } from "../../shared/staff-test-label";
 import { REVIEW_FALLBACK_OWNER_EMAIL as scott } from "./inbound-review-policy";
 import { communicationContactLockKey } from "./communication-contact-lock";
@@ -319,7 +320,7 @@ export async function reconcileMetaLead(
           [
             row.cid,
             id,
-            {
+            JSON.stringify(sanitizeAuditPayload({
               volume,
               terminal,
               contactOwner,
@@ -329,7 +330,7 @@ export async function reconcileMetaLead(
               imported,
               refreshed,
               reviewUpdated,
-            },
+            })),
           ],
         );
     }

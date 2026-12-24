@@ -27,6 +27,10 @@ interface AutomationRow {
   updatedAt: string | null;
 }
 
+/** Plain words for the stored status. An unknown value is shown as written rather than guessed. */
+const STATUS_WORDS: Record<string, string> = { active: "On", control_disabled: "Off", disabled: "Off", not_selected: "Not used here", paused: "Paused", error: "Failing" };
+const statusWord = (status: string) => STATUS_WORDS[status] ?? status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return "—";
   try {
@@ -72,8 +76,8 @@ export default function AutomationRegistry() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/automations"] });
       toast({
-        title: variables.killSwitchEnabled ? "Automation killed" : "Automation re-enabled",
-        description: `${variables.key} kill switch is now ${variables.killSwitchEnabled ? "ON" : "OFF"}.`,
+        title: variables.killSwitchEnabled ? "Automation stopped" : "Automation allowed to run",
+        description: "This takes effect within 30 seconds.",
         variant: variables.killSwitchEnabled ? "destructive" : "default",
       });
     },
@@ -89,11 +93,10 @@ export default function AutomationRegistry() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Zap className="h-5 w-5" />
-            Automation Registry
+            Automations
           </CardTitle>
           <CardDescription>
-            All BullMQ queues and scheduled workers. Use the Kill Switch to immediately stop any automation.
-            Changes take effect within 30 seconds (cache TTL). Registry switches are not live worker-owner evidence; the GHL sync row is retained here as registry metadata.
+            Everything that runs on its own. Turn on Stop to halt one; it takes up to 30 seconds. GoHighLevel sync is controlled in the card above, not by its row here.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -120,7 +123,7 @@ export default function AutomationRegistry() {
                   <TableHead>Last Run</TableHead>
                   <TableHead className="text-right">Records</TableHead>
                   <TableHead className="text-right">Errors</TableHead>
-                  <TableHead className="text-center">Registry Kill Switch</TableHead>
+                  <TableHead className="text-center">Stop</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -145,7 +148,7 @@ export default function AutomationRegistry() {
                     <TableCell>
                       {isGhlSync ? (
                         <Badge variant="outline" data-testid="badge-ghl-sync-registry-status">
-                          Historical registry switch {row.killSwitchEnabled ? "on" : "off"} · not live owner evidence
+                          See the card above
                         </Badge>
                       ) : (
                         <Badge
@@ -157,7 +160,7 @@ export default function AutomationRegistry() {
                               : "secondary"
                           }
                         >
-                          {row.killSwitchEnabled ? "killed" : row.status}
+                          {row.killSwitchEnabled ? "Stopped" : statusWord(row.status)}
                         </Badge>
                       )}
                     </TableCell>
@@ -197,8 +200,8 @@ export default function AutomationRegistry() {
                         }
                         disabled={toggleMutation.isPending}
                         aria-label={isGhlSync
-                          ? "Legacy registry kill switch for GHL sync; does not report live runtime owner"
-                          : `Kill switch for ${row.title ?? row.key}`}
+                          ? "Stop GoHighLevel sync (older switch)"
+                          : `Stop ${row.title ?? row.key}`}
                         className="data-[state=checked]:bg-destructive"
                       />
                     </TableCell>

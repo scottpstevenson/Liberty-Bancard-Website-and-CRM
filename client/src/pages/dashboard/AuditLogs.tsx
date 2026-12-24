@@ -340,14 +340,14 @@ export default function AuditLogs() {
                   value={filters.startDate}
                   onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
                   className="flex-1"
-                  data-testid="filter-start-date"
+                  aria-label="From date" data-testid="filter-start-date"
                 />
                 <Input
                   type="date"
                   value={filters.endDate}
                   onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
                   className="flex-1"
-                  data-testid="filter-end-date"
+                  aria-label="To date" data-testid="filter-end-date"
                 />
               </div>
             </div>

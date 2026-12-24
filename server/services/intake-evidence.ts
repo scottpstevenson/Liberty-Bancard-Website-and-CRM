@@ -1,4 +1,5 @@
 import { discoverySource } from "../../shared/discovery-source";
+import { FORM_SIGNAL_HEADER, readFormSignals } from "../../shared/form-spam";
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
@@ -113,7 +114,10 @@ export function requestEvidence(req:Peer) {
       ? "Source evidence received" : attribution.storageMissing ? "Landing unavailable or storage restricted" : "Visit received without source";
   const networkToken=token("network",network.address);
   const reportedSource = discoverySource(req.headers["x-liberty-reported-source"]);
-  const facts={reportedSource, ...device(req.headers["user-agent"]), ...attribution, collection, via:networkToken ? network.via : "unverified"};
+  // Only a well-formed signal is kept, as sent. It can flag a request for review; it can never refuse one.
+  const rawForm = req.headers[FORM_SIGNAL_HEADER.toLowerCase()];
+  const form = readFormSignals(rawForm) ? String(rawForm) : undefined;
+  const facts={reportedSource, ...(form ? {form} : {}), ...device(req.headers["user-agent"]), ...attribution, collection, via:networkToken ? network.via : "unverified"};
   return {session,networkToken,facts};
 }
 export async function capture(db:Pool,req:Peer,receipt:string) {

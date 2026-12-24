@@ -26,10 +26,10 @@ assert.doesNotMatch(knowledge, /execute\(\{\s*sql:/);
 assert.match(knowledge, /AND status = \$\{opts.status\}/);
 assert.match(knowledge, /AND audience = \$\{opts.audience\}/);
 const ui = readFileSync("client/src/pages/dashboard/contact-detail-tabs/RelationshipsTab.tsx", "utf8");
-assert.match(ui, /throw new Error\("Relationship graph unavailable"\)/);
+// The picture of links is gone; the list reads once, and a failed read is said out loud with a way to retry.
 assert.match(ui, /throw new Error\("Relationships unavailable"\)/);
-assert.match(ui, /Retry graph/);
-assert.match(ui, /Retry relationships/);
+assert.match(ui, /read\.isError \? <LoadProblem what="Linked records" onRetry=\{\(\) => void read\.refetch\(\)\}/);
+assert.doesNotMatch(ui, /ForceGraph/);
 const facts = { tasksDueToday: 0, overdueTaskCount: 7, overdueSlaCount: null,
   inboundEventCount: null, outreachReadyCount: 0, closedWonYesterday: null };
 for (const fakeModel of [null, "", "All caught up; no tasks overdue", "100 unread messages"]) {
@@ -39,4 +39,4 @@ for (const fakeModel of [null, "", "All caught up; no tasks overdue", "100 unrea
   assert.match(summary, /SLA breaches: unavailable/);
   assert.doesNotMatch(summary, /All caught up|100 unread/);
 }
-console.log("Stage 3 B source contracts PASS: neutral consent labels; all product erasure denied without DB import; Knowledge parameter composition; both relationship errors explicit. This is static/pure proof, not HTTP/browser proof.");
+console.log("Stage 3 B source contracts PASS: neutral consent labels; all product erasure denied without DB import; Knowledge parameter composition; the relationship error explicit. This is static/pure proof, not HTTP/browser proof.");

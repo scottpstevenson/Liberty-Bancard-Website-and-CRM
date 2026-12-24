@@ -6,6 +6,7 @@ import {commandAccount} from "./account-lifecycle";
 import {operationsPrincipal,type OperationsTx} from "./operations-authority";
 import {commandWorkItems,resolveWorkAssignee,WorkCommandError,type WorkActor} from "./work-item-command";
 import {auditChange} from "./audit-change";
+import {ownerEmailSql} from "./owner-email";
 type HandoffReceipt={userId:string;replacementId:string;sessionsInvalidated:number;ids:{contacts:number[];deals:number[];tasks:number[];tickets:number[];companies:number[];inbox:number[]};providerEffects:boolean;replayed:boolean};
 // Legacy ownership fields hold email addresses, while work can also reference
 // an exact login ID. Never turn an empty address into an unassigned-row filter.
@@ -47,6 +48,42 @@ export async function previewAccountImpact(actor:WorkActor,userId:string){
   return {...state,replacements,inTrash,permanentDeletionAllowed:inTrash,policy:"Deactivate login; transfer current owned work to an active replacement. Historical attribution and commissions are retained. Provider originals are unchanged."};
  });
 }
+/** Everything this login currently owns, by email in any capitals or by login ID. Counts only, so it also answers for a
+ * login whose address clashes with another account, which the full handoff refuses. */
+async function ownedWorkCounts(tx:OperationsTx,user:{id:string;email:string|null}){
+ const byEmail=(column:SQL)=>ownerEmailSql(column,user.email);
+ const byWork=(column:SQL)=>sql`(${column}=${user.id} OR ${byEmail(column)})`;
+ const row=(await tx.execute(sql`SELECT
+  (SELECT count(*)::int FROM contacts WHERE archived_at IS NULL AND ${byEmail(sql`assigned_to`)}) AS contacts,
+  (SELECT count(*)::int FROM deals WHERE archived_at IS NULL AND ${byEmail(sql`owner`)}) AS deals,
+  (SELECT count(*)::int FROM tasks WHERE deleted_at IS NULL AND authority_state IN ('open','in_progress') AND ${byWork(sql`coalesce(canonical_assignee,assigned_to)`)}) AS tasks,
+  (SELECT count(*)::int FROM tickets WHERE authority_state IN ('open','in_progress') AND crm_work_is_active('ticket',tickets.id) AND ${byWork(sql`coalesce(canonical_assignee,assigned_to)`)}) AS tickets,
+  (SELECT count(*)::int FROM companies WHERE steward_user_id=${user.id}) AS companies,
+  (SELECT count(*)::int FROM inbox_items WHERE owner_id=${user.id}) AS inbox`)).rows[0] as Record<"contacts"|"deals"|"tasks"|"tickets"|"companies"|"inbox",number>;
+ return {...row,total:Object.values(row).reduce((sum,n)=>sum+Number(n),0)};
+}
+/** Turning a login off always answers "who takes over the work". With nothing owned it simply turns off. With owned work it
+ * is refused and the caller must hand the work over (transferAndDeactivate). `leaveWork` is the explicit exception for when
+ * the handoff itself is refused and access still has to stop now: it is audited with the counts left behind, and the same
+ * handoff can be finished later while the login stays off. */
+export async function deactivateLogin(actor:WorkActor,input:{userId:string;expectedVersion:number;leaveWork?:boolean}){
+ return db.transaction(async tx=>{
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('liberty-effective-admin-membership',0))`);
+  const rows=await tx.select({id:users.id,email:users.email,version:users.accountVersion,state:users.accountState}).from(users)
+   .where(inArray(users.id,[...new Set([actor.id,input.userId])])).orderBy(asc(users.id)).for("update");
+  await operationsPrincipal(tx,actor,["admin"]);
+  const user=rows.find(row=>row.id===input.userId);
+  if(!user)throw new WorkCommandError("Account unavailable",404);
+  const command={actorId:actor.id,userId:input.userId,expectedVersion:input.expectedVersion,action:"deactivate" as const};
+  // Stale versions, your own login, the last administrator and an already inactive login keep their own answers.
+  if(user.version!==input.expectedVersion||user.id===actor.id||user.state!=="active")return commandAccount(command,tx);
+  const owned=await ownedWorkCounts(tx,user);
+  if(owned.total&&!input.leaveWork)throw new WorkCommandError("This person still owns work. Choose who takes it over before turning off the login. Nothing changed.",409);
+  const result=await commandAccount(command,tx);
+  if(owned.total)await auditChange({userId:actor.id,action:"user_deactivated_work_retained",entityType:"user",entityKey:user.id,details:{owned,providerEffects:false}},tx);
+  return {...result,retained:owned};
+ });
+}
 export async function transferAndDeactivate(actor:WorkActor,input:{userId:string;replacementId:string;expectedVersion:number;fingerprint:string;commandId:string}):Promise<HandoffReceipt>{
  return db.transaction(async tx=>{
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('liberty-effective-admin-membership',0))`);
@@ -63,7 +100,7 @@ export async function transferAndDeactivate(actor:WorkActor,input:{userId:string
   await ownerIdentity(tx,replacement);
   const before=await snapshot(tx,input.userId);
   if(before.fingerprint!==input.fingerprint||before.user.version!==input.expectedVersion)throw new WorkCommandError("Owned work changed. Refresh the impact preview before confirming.",409);
-  if(before.contacts.some(c=>c.recordClass!=="production")||before.deals.some(d=>d.recordClass!=="production"))throw new WorkCommandError("Non-production work needs a separate review. Nothing changed.",409);
+  if(before.contacts.some(c=>c.recordClass!=="production")||before.deals.some(d=>d.recordClass!=="production"))throw new WorkCommandError("Some of this work is on test or unclassified records, which cannot be handed over here. Nothing was changed. Reassign those records first, or turn off the login and leave the work in this name.",409);
   const people=before.contacts.map(c=>c.id),opps=before.deals.map(d=>d.id);
   if(people.length)await tx.update(contacts).set({assignedTo:replacement.email,lifecycleVersion:sql`${contacts.lifecycleVersion}+1`,updatedAt:new Date()}).where(inArray(contacts.id,people));
   if(opps.length)await tx.update(deals).set({owner:replacement.email,updatedAt:new Date()}).where(inArray(deals.id,opps));

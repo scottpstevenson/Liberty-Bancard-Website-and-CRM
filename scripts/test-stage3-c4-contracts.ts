@@ -131,15 +131,17 @@ assert.equal(financialUrl("tab=financial&financialTab=revenue&revenueView=histor
   "/dashboard/reporting?contactId=17&tab=financial&financialTab=revenue&revenueView=history#evidence");
 const portfolio=readFileSync("client/src/pages/dashboard/MerchantPortfolio.tsx","utf8");
 assert.ok(/useState(?:<25 \| 50 \| 100>)?\(50\)/.test(portfolio),"Portfolio default page size must remain 50");
-assert.match(portfolio,/loaded page only/);
+assert.match(portfolio,/params\.set\("q", search\)/,"Portfolio search must run on the server");
+assert.match(portfolio,/params\.set\("risk", risk\)/,"Portfolio risk filter must run on the server");
+assert.doesNotMatch(portfolio,/rows\.(?:filter|sort)\(/,"Portfolio must not filter or sort only the loaded page");
 assert.match(portfolio,/offset/);
 const health=readFileSync("client/src/pages/dashboard/MerchantHealth.tsx","utf8");
 assert.doesNotMatch(health,/100\s*-\s*alerts\.length/);
 const kickoff=readFileSync("client/src/pages/dashboard/OnboardingKickoff.tsx","utf8");
 assert.doesNotMatch(kickoff,/apiRequest\("POST", "\/api\/(?:deals|tasks)"/);
-assert.match(kickoff,/Closed Won Sales → linked Onboarding preparation/);
+assert.match(kickoff,/The won deal stays as it is, and nothing is sent to the merchant/);
 assert.match(kickoff,/Idempotency-Key/);
-assert.match(kickoff,/Read accepted intent/);
+assert.match(kickoff,/Check whether it saved/);
 assert.doesNotMatch(kickoff,/triggerClosedWonOnboarding/);
 for(const file of ["client/src/pages/dashboard/Chargebacks.tsx","client/src/pages/dashboard/contact-detail-tabs/ChargebacksTab.tsx"]) {
   const source=readFileSync(file,"utf8");
@@ -200,7 +202,7 @@ const operationFixture=operationsReportSchema.parse({
   incidentSummary:{queueFailures7d:0,ghlSyncFailures7d:0,mostRecentQueueIncident:null,mostRecentGhlIncident:null},
   meta:{exact:true,asOf:"2026-10-08T12:00:01.000Z",scope:"production",
     snapshotConsistency:"unavailable",sourceCapture:{acquisition:{requestedAt:"2026-10-08T12:00:00.000Z",completedBy:"2026-10-08T12:00:01.000Z",consistency:"independent"}},
-    period:{startInclusive:"2026-09-08T12:00:00.000Z",endExclusive:"2026-10-08T12:00:00.000Z",timezone:"UTC",basis:"lead creation cohort"},
+    period:{startInclusive:"2026-09-08T12:00:00.000Z",endExclusive:"2026-10-08T12:00:00.000Z",timezone:"America/New_York",basis:"lead creation cohort"},
     operationalPeriods:{incidentsStartInclusive:"2026-10-01T12:00:00.000Z",incidentsEndExclusive:"2026-10-08T12:00:00.000Z",tasksAsOf:"2026-10-08T12:00:00.000Z"},
     units:{leads:"contacts",booked:"deals"},completeness:{sequenceReplies:"unavailable"},
     spendAllocation:{kind:"estimate",assumption:"proportional lead volume",authoritativeSpendSource:false,currency:"USD"},
@@ -210,9 +212,10 @@ const csv=operationsReportCsv(["Source","Ratio","Unavailable ratio"],[[' =unsafe
 assert.ok(csv.includes(`"' =unsafe,""quoted"""`),"formula-like quoted source is escaped");
 assert.ok(csv.includes(`"${10.01/3}"`),"unrounded model ratio survives");
 assert.ok(csv.includes('"Unavailable"'));
-assert.ok(csv.includes('"2026-09-08T12:00:00.000Z"'));
-assert.ok(csv.includes('"estimate"'));
-assert.ok(operationsReportCsv(["Source"],[],operationFixture).includes('"Metadata only"'),"loaded-empty exports retain metadata, not fabricated rows");
+assert.match(csv,/"Report period","Sep 8, 2026, 8:00 AM EDT to Oct 8, 2026, 8:00 AM EDT"/,"exports state the period in business time");
+assert.ok(csv.includes('"Ad spend entered by the user","$10.01"'));
+assert.doesNotMatch(csv,/\dT\d\d:\d\d|UTC/,"no machine timestamps in the file");
+assert.ok(operationsReportCsv(["Source"],[],operationFixture).includes('"No rows in this period"'),"an empty export still says what it covers, without a made-up row");
 assert.equal(operationsReportSchema.safeParse({...operationFixture,overdueTasks:null}).success,false);
 assert.equal(operationsReportSchema.safeParse({...operationFixture,incidentSummary:{}}).success,false);
 assert.equal(operationsReportSchema.safeParse({...operationFixture,cplBySource:[{source:"missing counts"}]}).success,false);

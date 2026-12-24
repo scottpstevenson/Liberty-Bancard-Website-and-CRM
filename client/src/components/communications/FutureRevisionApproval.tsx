@@ -6,7 +6,7 @@ import {useCrmQuery} from '@/hooks/use-crm-query';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
-import {getApiErrorMessage} from '@/lib/ghlTruth';
+import {humanErrorMessage} from '@/lib/api-error';
 interface Revision {releaseStatus?:{state:string;recipients:number};adoptionState?:string;adoptionVersion?:number;adoptionExpiresAt?:string;id:string;campaignId:number;sequenceId:number;campaignRevision:number;contentHash:string;contentCurrent:boolean;reviewCurrent:boolean;audienceSize?:number;audienceCurrent?:boolean;setup:{goal:string;offer:string}|null;}
 function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promise<unknown>}){
  const [showResults,setShowResults]=useState(false);
@@ -20,18 +20,18 @@ function RevisionReview({revision,onSaved}:{revision:Revision;onSaved:()=>Promis
   return(await apiRequest('POST','/api/communications/future-revisions/review',{...payload,commandId:intent.current.id})).json();
  },onSuccess:async()=>{setConfirm(false);await onSaved();}});
  return <article className="space-y-2 rounded-md border p-3 text-sm">
-  <h4 className="font-semibold">Future campaign #{revision.campaignId} · sequence #{revision.sequenceId}</h4>
-  <p>{revision.setup?.goal??'Setup missing'} · {revision.setup?.offer??'Create a new revision with explicit setup'}</p>
-  <p>Content: {revision.contentCurrent?'Matches saved revision':'Drift detected'} · Review: {revision.reviewCurrent?'Approved and held':'Not current'}</p>
-  <p>Exact frozen audience: {revision.audienceSize??"Not reviewed"} · {revision.audienceCurrent?"Current":"Requires review"}</p>
-  <p className="text-xs text-muted-foreground">Content approval is stored against the immutable pair and audience snapshot. It grants no launch permission.</p>
-  <Button variant="outline" className="min-h-11" disabled={preview.isPending} onClick={()=>preview.mutate()}>Refresh this revision’s audience</Button>
-  {!audience.isError&&audience.data?.status==='done'&&<p>{audience.data.result?.eligibleCount??'Unknown'} eligible at preview · {audience.data.result?.blockedCount??'Unknown'} excluded</p>}
-  <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Approve this content and setup only; retain the release hold</label>
+  <h4 className="font-semibold">{revision.setup?.goal??"Saved revision"}</h4>
+  <p>{revision.setup?.offer??'This revision has no goal or offer. Save a new revision with both.'}</p>
+  <p>Content: {revision.contentCurrent?'unchanged since it was saved':'changed since it was saved'}. Review: {revision.reviewCurrent?'approved, on hold':'needs approval'}</p>
+  <p>Reviewed audience: {revision.audienceSize==null?"not reviewed yet":`${revision.audienceSize.toLocaleString("en-US")} ${revision.audienceSize===1?"contact":"contacts"}`}{revision.audienceSize!=null&&!revision.audienceCurrent?", needs another review":""}</p>
+  <p className="text-xs text-muted-foreground">Approval covers this content and this audience only. It does not start sending.</p>
+  <Button variant="outline" className="min-h-11" disabled={preview.isPending} onClick={()=>preview.mutate()}>Refresh the audience</Button>
+  {!audience.isError&&audience.data?.status==='done'&&<p>{audience.data.result?.eligibleCount??'—'} eligible, {audience.data.result?.blockedCount??'—'} excluded</p>}
+  <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Approve the content and setup. Keep it on hold.</label>
   <Button className="min-h-11" disabled={!confirm||!revision.setup||!revision.contentCurrent||audience.isError||preview.isPending||audience.data?.status!=='done'||approve.isPending} onClick={()=>approve.mutate()}>Record content approval</Button>
-  {(approve.isError||preview.isError||audience.isError)&&<p role="alert" className="text-destructive">{getApiErrorMessage(approve.error??preview.error??audience.error,'Review unavailable. Refresh and retain the release hold.')}</p>}
+  {(approve.isError||preview.isError||audience.isError)&&<p role="alert" className="text-destructive">{humanErrorMessage(approve.error??preview.error??audience.error)}</p>}
   <FutureAudienceAdoption revision={revision} onSaved={onSaved}/>
-  <Button variant="outline" className="min-h-11" aria-expanded={showResults} onClick={()=>setShowResults(value=>!value)}>{showResults?"Hide":"Show"} this revision’s messages & results</Button>
+  <Button variant="outline" className="min-h-11" aria-expanded={showResults} onClick={()=>setShowResults(value=>!value)}>{showResults?"Hide":"Show"} messages and results</Button>
   {showResults&&<SentPopulationReport campaignId={revision.campaignId} sequenceId={revision.sequenceId}/>}
  </article>;
 }
@@ -39,7 +39,7 @@ export function FutureRevisionApproval({packageKey}:{packageKey:string}){
  const query=useCrmQuery<{items:Revision[]}>({queryKey:['/api/communications/future-revisions',packageKey],queryFn:async({signal})=>(await apiRequest('GET','/api/communications/future-revisions?'+new URLSearchParams({packageKey}),undefined,undefined,signal)).json()});
  if(query.isLoading)return <CrmDataState state="loading"/>;
  if(query.isError)return <CrmDataState state="unavailable" onRetry={()=>void query.refetch()}/>;
- return <section className="space-y-3" aria-label="Future revision content approvals"><h3 className="font-semibold">Future revisions & durable content review</h3>
+ return <section className="space-y-3" aria-label="Saved revisions"><h3 className="font-semibold">Saved revisions</h3>
   {!query.data?.items.length&&<CrmDataState state="empty" message="Save a future revision in Content to review it here."/>}
   {query.data?.items.map(revision=><RevisionReview key={revision.id} revision={revision} onSaved={()=>query.refetch()}/>)}
  </section>;

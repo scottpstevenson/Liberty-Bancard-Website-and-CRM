@@ -15,7 +15,7 @@
   .liberty-top .liberty-mobile-logo + div:focus-within { clip-path:none; width:auto; height:auto; background:hsl(var(--card)); z-index:2; padding:8px }
   [data-workspace=true] .liberty-top .liberty-create summary { background:#1856cc; color:white; border-radius:12px; font-size:24px; font-weight:400; width:44px; padding:0 }
   .liberty-create summary span { display:none }
-  .liberty-top [data-testid=button-topbar-notifications] span { top:0; right:0; font-size:10px }
+  .liberty-top [data-testid=button-topbar-notifications] span { top:0; right:0; font-size:12px }
   .liberty-top [data-testid=button-data-agent-fab] { height:44px; width:44px }
   .liberty-top [data-testid=button-data-agent-fab] svg { width:19px; height:19px }
   [data-workspace=true] .liberty-search input { background:var(--mobile-paper); border-radius:12px; padding-left:36px; box-shadow:none }
@@ -83,7 +83,6 @@
 @media(max-width:1023px) {
   [data-workspace=true] > div, [data-workspace=true] > div > div:has(>main) { overflow:clip }
   [data-workspace=true] .liberty-top { position:relative }
-  [data-workspace=true] .liberty-alerts:not(:empty) { padding:8px 12px; margin-bottom:0!important }
   .liberty-mobile-panel [data-assistant-panel] button.text-left { font-size:14px; text-align:left; line-height:20px; padding:12px; background:hsl(var(--muted)/.48); border-radius:12px }
   .liberty-mobile-panel [data-assistant-panel] textarea:focus-visible { box-shadow:none; outline:2px solid #3476df; outline-offset:0 }
   .liberty-mobile-panel [data-assistant-panel] [data-radix-scroll-area-viewport] { overscroll-behavior:contain }
@@ -108,7 +107,7 @@
   .dark [data-workspace=true] .crm-page { --card:219 43% 14%; --border:217 28% 23% }
   [data-workspace=true] main .shadcn-card { border-color:hsl(var(--border)); border-radius:14px }
   [data-workspace=true] main :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range]),select,[role=combobox]) { min-height:44px; min-width:0; max-width:100%; font-size:16px }
-  [data-workspace=true] main :is(button,a).border:not([aria-pressed=true],[aria-current],[data-state=active],.bg-primary) { border-color:hsl(var(--crm-control-border)/.64) }
+  [data-workspace=true] main :is(button,a).border:not([aria-pressed=true],[aria-current],.border-transparent,[data-state=active],.bg-primary) { border-color:hsl(var(--crm-control-border)/.64) }
   [data-workspace=true] .liberty-top ~ .liberty-tabs { padding-inline:14px; scroll-padding-inline:14px; background:hsl(var(--card)); margin-bottom:4px }
   [data-workspace=true] .liberty-home .liberty-tabs { scroll-padding-inline:0 }
   .liberty-ticket-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:12px; background:hsl(var(--card)); border-radius:14px; border:1px solid hsl(var(--border)); gap:10px }
@@ -124,9 +123,137 @@
   [data-testid=page-knowledge-base] div:has(>input[data-testid=input-search-articles]) { flex:1; min-width:154px }
   [data-testid=input-search-articles] { width:100% }
 }
-/* The dock is absent on tablets and short landscape screens. */
+/* Tablets and short landscape screens carry the labelled side rail, so the header needs no logo or menu button. */
 @media(min-width:768px) and (max-width:1023px), (max-height:500px) and (orientation:landscape) and (max-width:1023px) {
-  [data-workspace=true] .liberty-top [data-testid=button-sidebar-toggle] { display:inline-flex; min-width:44px; height:44px }
   [data-workspace=true] .liberty-top>div:first-child { max-width:25%; gap:4px }
-  .liberty-top .liberty-mobile-logo { width:min(15vw,128px) }
+  .liberty-top .liberty-mobile-logo { width:min(18vw,140px) }
+}
+
+/* ---- Shared phone and tablet layout ----
+   Fixes that belong to every CRM page live here once: one-row header, full-width notices, tab rows that show what is cut
+   off, one page gutter instead of two, readable rows instead of sideways tables, and dialogs that fit. */
+
+/* The open menu button in a tab row is a tab like its neighbours, not a boxed button. */
+.crm-theme .liberty-tabs > button { border-width:0 0 3px; border-radius:0; padding-inline:0; background:transparent; box-shadow:none }
+
+@media(max-width:1023px) {
+  /* Tab rows: a faded edge means there is more in that direction. */
+  .crm-theme :is([role=tablist],.liberty-tabs,.liberty-subtabs,nav.overflow-x-auto,[data-tab-rail]) { scrollbar-width:none; scroll-snap-type:none }
+  .crm-theme :is([role=tablist],.liberty-tabs,.liberty-subtabs,nav.overflow-x-auto,[data-tab-rail])::-webkit-scrollbar { display:none }
+  .crm-theme [data-more-before] { --fade-before:36px }
+  .crm-theme [data-more-after] { --fade-after:36px }
+  .crm-theme :is([data-more-before],[data-more-after]) {
+    -webkit-mask-image:linear-gradient(to right,transparent 0,#000 var(--fade-before,0px),#000 calc(100% - var(--fade-after,0px)),transparent 100%);
+    mask-image:linear-gradient(to right,transparent 0,#000 var(--fade-before,0px),#000 calc(100% - var(--fade-after,0px)),transparent 100%);
+  }
+  .crm-theme main [role=tablist]:not([aria-orientation=vertical]) { background:hsl(218 34% 90% / .75); border-radius:10px }
+  .dark .crm-theme main [role=tablist]:not([aria-orientation=vertical]) { background:hsl(217 32% 20% / .75) }
+  .crm-theme main [role=tablist]:not([aria-orientation=vertical]) > [role=tab] { min-height:40px; border-radius:8px }
+  .crm-theme main [role=tablist]:not([aria-orientation=vertical]) > [role=tab][data-state=active] { background:hsl(var(--card)); color:hsl(var(--foreground)); box-shadow:0 1px 3px hsl(220 45% 15% / .16) }
+  /* A chosen button must look chosen: the page behind it is the same pale grey as the secondary button. */
+  [data-workspace=true] main button.bg-secondary { background:hsl(218 78% 92%); border-color:hsl(218 60% 72%); color:hsl(221 70% 28%) }
+  .dark [data-workspace=true] main button.bg-secondary { background:hsl(217 44% 27%); border-color:hsl(216 40% 42%); color:hsl(213 100% 90%) }
+
+  /* A table wider than its card becomes one labelled block per row (see use-touch-layout.ts). */
+  .crm-theme div:has(> table[data-phone-rows]) { overflow:visible }
+  table[data-phone-rows], table[data-phone-rows] > tbody { display:block; width:100%; min-width:0!important }
+  table[data-phone-rows] > thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  table[data-phone-rows] > colgroup { display:none }
+  table[data-phone-rows] > tbody > tr { position:relative; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr)); gap:10px 14px; padding:14px 0; height:auto }
+  table[data-phone-rows] > tbody > tr > td { display:block; position:static!important; width:auto!important; min-width:0!important; max-width:none!important; height:auto; padding:0!important; border:0; text-align:left!important; white-space:normal!important; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; font-size:14px; line-height:20px; background:transparent; box-shadow:none }
+  table[data-phone-rows] > tbody > tr > td::before { content:attr(data-label); display:block; margin-bottom:1px; color:hsl(var(--muted-foreground)); font-family:var(--font-body); font-size:12px; font-weight:400; line-height:16px }
+  table[data-phone-rows] > tbody > tr > td .truncate { overflow:visible; white-space:normal; text-overflow:clip; max-width:none }
+  table[data-phone-rows] > tbody > tr > :is([data-cell=title],[data-cell=wide],[data-cell=note],[data-cell=actions]) { grid-column:1/-1 }
+  table[data-phone-rows] > tbody > tr > [data-cell=title] { font-size:15px; font-weight:600; line-height:21px }
+  table[data-phone-rows] > tbody > tr > :is([data-cell=title],[data-cell=note],[data-cell=actions],[data-cell=select])::before, table[data-phone-rows] > tbody > tr > [data-label=""]::before { display:none }
+  table[data-phone-rows] > tbody > tr > [data-cell=empty] { display:none }
+  table[data-phone-rows] > tbody > tr:has(> [data-cell=select]) { padding-left:36px }
+  table[data-phone-rows] > tbody > tr > [data-cell=select] { position:absolute!important; left:-10px; top:3px }
+  table[data-phone-rows] > tbody > tr > [data-cell=note] { text-align:center!important }
+  table[data-phone-rows] > tbody > tr > [data-cell=actions] > div { justify-content:flex-start; flex-wrap:wrap }
+  table[data-phone-rows][data-flush] > tbody > tr { padding-inline:14px }
+  table[data-phone-rows][data-flush] > tbody > tr:has(> [data-cell=select]) { padding-left:46px }
+  table[data-phone-rows][data-flush] > tbody > tr > [data-cell=select] { left:0 }
+}
+
+@media(max-width:767px) {
+  /* Header: brand mark, search, notifications, more and new on one row. Search takes the whole row while it is in use. */
+  .liberty-top { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px }
+  [data-workspace=true] .liberty-top { padding:calc(6px + env(safe-area-inset-top)) 12px 6px; gap:8px; min-height:56px }
+  .liberty-top .liberty-mobile-logo { width:28px; max-width:none; flex:none }
+  .liberty-mobile-logo img { width:28px; height:30px; object-fit:cover; object-position:46.4% 50% }
+  .liberty-top .liberty-search { grid-column:2; grid-row:1; min-width:0; max-width:none }
+  .liberty-top>div:nth-child(2)>div:last-child { grid-column:3; grid-row:1; gap:0 }
+  .liberty-top .liberty-create { margin-left:4px }
+  .liberty-top .liberty-search:not(:focus-within,:has([aria-expanded=true])) [data-testid=button-advanced-search] { position:absolute; right:-3px; bottom:0; width:1px; height:1px; min-width:0; min-height:0; padding:0; overflow:hidden; border:0; opacity:0 }
+  .liberty-top:has(.liberty-search:is(:focus-within,:has([aria-expanded=true]))) > div:first-child,
+  .liberty-top:has(.liberty-search:is(:focus-within,:has([aria-expanded=true]))) > div:nth-child(2) > div:last-child { display:none }
+  .liberty-top .liberty-search:is(:focus-within,:has([aria-expanded=true])) { grid-column:1/-1 }
+  .liberty-search>div>div.absolute, .liberty-search [role=listbox] { max-height:calc(var(--workspace-height,100dvh) - 76px)!important }
+  .liberty-top [data-testid=button-data-agent-fab]:not([data-resume=true]) { position:absolute; width:1px; height:1px; min-width:0; min-height:0; padding:0; overflow:hidden; opacity:0; pointer-events:none }
+
+  /* Notices: the first one in full, the rest on request. */
+  .liberty-alerts { flex-wrap:wrap }
+  .liberty-notice { flex:1 1 100%; padding-left:12px; font-size:14px }
+  .liberty-notice > svg { display:block }
+
+  #liberty-main .shadcn-card > :is(.p-6,.p-5) { padding:16px }
+  #liberty-main .shadcn-card > :is(.p-6,.p-5).pt-0 { padding-top:0 }
+  #liberty-main :is(.shadcn-card,.border.rounded-lg,.border.rounded-xl):is(.p-6,.p-5) { padding:16px }
+  #liberty-main .shadcn-card .shadcn-card > :is(.p-6,.p-5,.p-4) { padding-inline:12px }
+  #liberty-main :is(.space-y-6,.space-y-8) > :not([hidden]) ~ :not([hidden]) { margin-top:16px }
+  #liberty-main :is(.gap-6,.gap-8):is(.grid,.flex-col) { gap:16px }
+
+  /* Filters share the row evenly instead of stopping short of the edge. */
+  #liberty-main .flex.flex-wrap > button[role=combobox] { flex:1 1 calc(50% - 8px); width:auto; min-width:0 }
+  #liberty-main .flex.flex-wrap:has(> button[role=combobox]) > :is(input,div:has(> input)) { flex:1 1 100%; max-width:none }
+
+  /* How fresh the numbers are: one quiet line with an icon to refresh. */
+  [data-workspace=true] main [data-read-state] button { width:44px; padding:0; font-size:0; gap:0; border-color:transparent; background:transparent; box-shadow:none }
+  .crm-theme [data-read-state] button svg { margin:0; width:16px; height:16px }
+  .crm-theme [data-read-state] { min-height:36px }
+  [data-workspace=true] main [data-read-state] button { margin-block:-4px }
+}
+
+@media(max-width:1023px) {
+  /* One gutter. A page's own outer padding would indent it a second time. */
+  #liberty-main :is(div,section):is(.p-4,.p-5,.p-6,.p-8):not(.crm-page,.border,.shadcn-card,[class*="rounded"],[class*="bg-"],.shadcn-card *,.border *,[role=dialog] *) { padding-inline:0; padding-top:4px }
+  #liberty-main[data-page-width]:not(:has(.crm-page)) { padding-top:8px }
+  #liberty-main > .crm-page:is(.p-4,.p-5,.p-6,.p-8) { padding:8px var(--crm-gutter) 0 }
+
+  /* Home priorities: title first, urgency under it, so neither is squeezed. */
+  .liberty-overview .home-priorities td:first-child a { display:grid; grid-template-columns:16px minmax(0,1fr); gap:0 10px; align-items:start }
+  .liberty-overview .home-priorities td:first-child a > svg { margin-top:2px }
+  .liberty-overview .home-priorities td:first-child a > small { grid-column:2; margin:0; padding:0; font-weight:400; color:hsl(var(--muted-foreground)) }
+
+  /* The label sits beside the box, with the full 44px still tappable. */
+  .crm-theme main [role=checkbox] { flex:none; width:44px; margin:-8px -12px -8px -14px }
+
+  /* More actions: a list with words, not a strip of icons. */
+  .liberty-utility-items { flex-direction:column; align-items:stretch; right:-4px; width:max-content; min-width:236px; padding:6px; gap:0 }
+  .liberty-top .liberty-utility-items > button { width:100%; height:auto; min-height:44px; justify-content:flex-start; gap:12px; padding:0 12px; font-size:15px; font-weight:500 }
+  .liberty-top .liberty-utility-items > button::after { content:attr(aria-label) }
+}
+@media(min-width:768px) { .liberty-top .liberty-menu-only { display:none } }
+
+/* A card that starts with its content still needs space above it. */
+.crm-theme .shadcn-card > .p-6.pt-0:first-child { padding-top:24px }
+@media(max-width:767px) { #liberty-main .shadcn-card > .p-6.pt-0:first-child { padding-top:16px } }
+/* A link drawn as a button is as easy to tap as a button. */
+@media(max-width:1023px) { .crm-theme main a:is(.min-h-8,.min-h-9,.min-h-10) { min-height:44px } .crm-theme main a.h-9.w-9 { width:44px; height:44px } }
+/* Buttons already space their icon from their label. */
+@media(max-width:1023px) { .crm-theme main button.gap-2 > svg:is(.mr-1,.mr-2):first-child { margin-right:0 } }
+
+/* Date and time boxes in a two-column form: the picker icon stays inside the box. */
+@media(max-width:767px) {
+  :is(.crm-theme,.crm-portal) input:is([type=date],[type=time],[type=month],[type=datetime-local]) { min-width:0; padding-inline:8px }
+  :is(.crm-theme,.crm-portal) input:is([type=date],[type=time],[type=month],[type=datetime-local])::-webkit-calendar-picker-indicator { margin-inline-start:0; padding:0 }
+}
+/* A chosen filter reads from the left even when it is shortened. */
+:is(.crm-theme,.crm-portal) button[role=combobox] { text-align:left }
+@media(max-width:374px) { #liberty-main .crm-page h1 { font-size:20px } .liberty-search input { text-overflow:ellipsis } }
+/* Three or more page actions share full-width rows, with the main one last and on its own. */
+@media(max-width:767px) {
+  .crm-theme .crm-header-actions:has(> :nth-child(3)) { width:100% }
+  .crm-theme .crm-header-actions:has(> :nth-child(3)) > * { flex:1 1 auto }
 }

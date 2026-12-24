@@ -51,8 +51,11 @@ try{
  await check('TR04',async()=>{
   const native=await one("INSERT INTO tasks(title,contact_id,assigned_to,canonical_assignee,ghl_task_id) VALUES('Native linked work',$1,$2,$2,'never-call-native') RETURNING *",[c.id,h.email('agent')]);
   const body={expectedActorId:h.userId('admin'),expectedAccountVersion:1,expectedFence:native.authority_fence,recordClass:'production',commandId:randomUUID()};
-  const r=await request('admin','DELETE','/api/tasks/'+native.id,body);assert.equal(r.status,409,JSON.stringify(r.body));assert.equal((await one('SELECT deleted_at FROM tasks WHERE id=$1',[native.id])).deleted_at,null);assert.equal(nativeDeletes,0);
-  return 'Registered DELETE rejects native-linked Task without local deletion or native transport dispatch. Local Trash for this object remains a new-scope gap.';
+  const r=await request('admin','DELETE','/api/tasks/'+native.id,body);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.changed,1);assert.equal(r.body.providerEffects,false);
+  // Local Trash now covers a task that also exists in the outside system: only the CRM copy moves, and nothing is sent.
+  const after=await one('SELECT * FROM tasks WHERE id=$1',[native.id]);assert.ok(after.deleted_at);assert.equal(after.ghl_task_id,'never-call-native');assert.equal(after.title,native.title);assert.equal(after.assigned_to,native.assigned_to);
+  assert.equal((await one("SELECT count(*)::int n FROM crm_work_trash WHERE object_kind='task' AND object_id=$1",[native.id])).n,1);assert.equal(nativeDeletes,0);
+  return 'Registered DELETE moves only the local copy of a native-linked Task to Trash; the native link is kept and no native transport is dispatched.';
  });
  await check('TR05',async()=>{
   for(const kind of ['task','ticket','company','location'])assert.equal((await request('admin','POST','/api/operations/recovery/preview',{kind,operation:'trash',ids:[c.id],filterSnapshot:{}})).status,400,kind);

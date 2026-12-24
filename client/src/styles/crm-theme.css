@@ -104,6 +104,16 @@
   --crm-danger-surface: var(--brand-red);
   /* Text-only danger colour (6.95:1 on white, 6.35:1 on muted). Separate from the button/surface tokens. */
   --crm-danger-text: 0 72% 40%;
+  /* Border names the shared card, badge and button classes already read. Without a value each one fell back to the text colour. */
+  --card-border: var(--border);
+  --popover-border: var(--border);
+  --button-outline: hsl(var(--crm-control-border) / .5);
+  --badge-outline: hsl(var(--crm-control-border) / .4);
+  --primary-border: transparent;
+  --secondary-border: transparent;
+  --muted-border: transparent;
+  --accent-border: transparent;
+  --destructive-border: transparent;
   color-scheme: light;
   font-family: var(--font-body);
   color: hsl(var(--foreground));
@@ -123,7 +133,7 @@
   --secondary: 217.2 32.6% 17.5%;
   --secondary-foreground: 210 40% 98%;
   --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
+  --muted-foreground: 215 20.2% 74%;
   --accent: 217.2 32.6% 17.5%;
   --accent-foreground: 210 40% 98%;
   --destructive: 0 62.8% 30.6%;
@@ -161,7 +171,8 @@
   container-type: inline-size;
   container-name: crm-page;
   width: 100%;
-  max-width: 1280px;
+  /* One readable width for every page. The shell widens it for table workspaces ([data-page-width="wide"]). */
+  max-width: var(--crm-page-width, 1280px);
   margin-inline: auto;
   padding-inline: 12px;
   padding-top: 12px;
@@ -196,11 +207,8 @@
 .crm-workspace-eyebrow,.crm-state-kicker {
   display: block;
   color: hsl(var(--muted-foreground));
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
-  letter-spacing: .075em;
-  text-transform: uppercase;
 }
 .crm-state-panel {
   border: 1px solid hsl(var(--border));
@@ -337,8 +345,8 @@
 .crm-portal :is(button, [role="button"], input, select, [role="combobox"], [role="tab"]):not([role="switch"]) {
   min-height: var(--crm-target-height);
 }
-.crm-page :is(input, select, textarea),
-.crm-portal :is(input, select, textarea) {
+.crm-page :is(input, select, textarea, button[role="combobox"]),
+.crm-portal :is(input, select, textarea, button[role="combobox"]) {
   border-color: hsl(var(--crm-control-border));
   border-radius: var(--crm-control-radius);
 }
@@ -347,6 +355,15 @@
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
+/* One focus ring: the outline above. The utility ring some controls also draw would double it. */
+.crm-theme :is(button, a, input, select, textarea, [tabindex]):focus,
+.crm-portal :is(button, a, input, select, textarea, [tabindex]):focus {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+/* On a bordered field the ring sits on the border, so it reads as one line and not a line inside a line. */
+:is(.crm-theme,.crm-portal) :is(input:not([type="checkbox"],[type="radio"]),select,textarea,[role="combobox"]):focus-visible { outline-offset: -1px; }
+.crm-theme .liberty-find input:focus-visible { outline: none; }
 .crm-page :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]),
 .crm-portal :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
   min-height: 44px;
@@ -355,7 +372,7 @@
   font-family: var(--font-body);
 }
 @media (min-width: 640px) {
-  .crm-page { padding-inline: 24px; padding-top: 24px; }
+  .crm-page { padding-inline: 24px; padding-top: 16px; }
 }
 @media (max-width: 767px) {
   .crm-page textarea { min-height: 96px; padding: 12px; line-height: 20px; }
@@ -524,7 +541,7 @@
 .liberty-rail [data-sidebar="footer"] { gap:4px; font-size:14px; }
 .liberty-rail [data-sidebar="footer"] .mb-3 { margin-bottom:4px; }
 .liberty-nav { padding:12px; font:500 14px/20px var(--font-body,'IBM Plex Sans',sans-serif); background:hsl(222 47% 11%); color:white; flex:1; }
-.liberty-nav h2 { color:hsl(215 26% 73%); font:600 11px/16px var(--font-body,'IBM Plex Sans',sans-serif); letter-spacing:.11em; text-transform:uppercase; margin:18px 10px 5px; }
+.liberty-nav h2 { color:hsl(215 26% 73%); font:600 12px/16px var(--font-body,'IBM Plex Sans',sans-serif); letter-spacing:.05em; text-transform:uppercase; margin:18px 10px 5px; }
 .liberty-area,.liberty-find,.liberty-area a,.liberty-area button,.liberty-tools a { display:flex; align-items:center; gap:10px; min-height:44px; }
 .liberty-area,.liberty-find { border-radius:6px; }
 .liberty-find { border:1px solid hsl(217 24% 33%); padding-inline:10px; }
@@ -543,6 +560,8 @@
 .crm-theme main :is(th,td) { font-size:14px; line-height:20px; padding-block:8px; }
 .crm-theme main th { font-weight:600; background:hsl(var(--muted)); }
 .crm-theme main td { height:48px; font-variant-numeric:tabular-nums; }
+/* A 44px control sets the height of its row; padding on top of it would push the row past two lines of text. */
+.crm-theme main :is(th,td):has(:is(button,[role=combobox],[role=checkbox])) { padding-block:3px; }
 .crm-theme main h1 { font:600 var(--crm-title-size)/var(--crm-title-line) var(--font-display); letter-spacing:-.02em; }
 .crm-theme main button[role="checkbox"] { min-width:20px; min-height:20px; width:20px; height:20px; position:relative; }
 .crm-theme main button[role="checkbox"]::after { content:""; position:absolute; inset:-12px; }
@@ -550,13 +569,7 @@
 .crm-theme .liberty-journey [role="tab"][data-state=active] { border-color:hsl(var(--accent)); color:hsl(var(--foreground)); font-weight:600; }
 .liberty-journey [role="tabpanel"][hidden] { display:none; }
 .liberty-nav a:focus-visible { scroll-margin-block:20px; }
-.liberty-alerts { display:flex; flex-wrap:wrap; flex-shrink:0; }
-.liberty-alerts > div { flex:1 1 480px; min-height:44px; padding:0 12px; align-items:center; gap:8px; background:hsl(var(--card)); color:hsl(var(--foreground)); border-bottom:1px solid hsl(var(--border)); border-left:3px solid hsl(var(--brand-red)); font-size:13px; }
-.liberty-alerts > div a { display:flex; align-items:center; color:hsl(var(--foreground)); min-height:44px; }
-.liberty-alerts > div svg { color:hsl(var(--foreground)); }
-.liberty-alerts > div button { display:grid; place-items:center; min-height:44px; }
 .liberty-rail [data-sidebar="content"] { scrollbar-width:thin; }
-@media(max-width:640px) { .liberty-alerts { max-height:25dvh; overflow:auto; } .liberty-alerts > div { padding:4px 8px; } }
 
 /* Liberty employee shell. The same color tokens also cover the mobile sheet. */
 .liberty-rail [data-sidebar="sidebar"], .liberty-nav {
@@ -566,7 +579,7 @@
 }
 .dark :is(.liberty-rail [data-sidebar="sidebar"],.liberty-nav) { --muted-foreground:215 21% 75%; --border:215 22% 28%; }
 .liberty-nav { padding:4px 12px 12px; }
-.liberty-nav h2 {margin:13px 11px 4px;color:hsl(var(--muted-foreground));font-size:11px}
+.liberty-nav h2 {margin:13px 11px 4px;color:hsl(var(--muted-foreground));font-size:12px}
 .liberty-nav .liberty-area {gap:0}
 .liberty-nav .liberty-area :is(a,button), .liberty-nav .liberty-area {min-height:38px}
 .liberty-area a {font-weight:500}
@@ -611,6 +624,10 @@
 .dark .liberty-overview .late {color:hsl(350 88% 80%)}
 .liberty-step {font-size:14px;font-weight:600;padding-block:11px}
 .liberty-step span {flex:1}
+:is(.crm-theme,.crm-portal) small {font-size:max(12px,.85em)}
+[data-testid=home-attention] .liberty-step > span:first-child {flex:none;min-width:36px;text-align:right}
+.liberty-unmeasured {display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;padding:12px 18px;border-bottom:1px solid hsl(var(--border));font-size:14px;line-height:20px}
+.liberty-unmeasured a {font-weight:600}
 .liberty-step small {display:block;color:hsl(var(--muted-foreground));font-size:12px;font-weight:400}
 .liberty-step:hover,.liberty-overview tbody tr:hover {background:hsl(var(--muted))}
 .liberty-overview section>p {padding:20px;font-size:14px;color:hsl(var(--muted-foreground))}
@@ -654,11 +671,6 @@
 .liberty-top .liberty-create summary{display:flex;justify-content:center;align-items:center;min-height:44px}
 .liberty-top summary:focus-visible,.liberty-dock :focus-visible{outline:3px solid hsl(var(--ring));outline-offset:-3px}
 #liberty-main:focus{outline:none}
-#liberty-main .liberty-alerts:not(:empty){gap:8px;margin:0 0 16px;max-height:none;overflow:visible}
-#liberty-main .liberty-alerts>div{border-radius:8px;background:hsl(40 95% 55% / .09);border:1px solid hsl(35 85% 45% / .32);color:hsl(var(--foreground));font-size:13px;font-weight:500}
-#liberty-main .liberty-alerts>div svg{color:currentColor;margin-top:0}
-#liberty-main .liberty-alerts>div button{width:44px;flex:none}
-#liberty-main .liberty-alerts>div a{color:inherit}
 .liberty-top [data-testid=button-topbar-notifications]{width:44px;height:44px}
 .liberty-top .liberty-search>div{max-width:100%}
 .liberty-top .liberty-search{flex:1;max-width:480px}
@@ -694,11 +706,9 @@
   .dark .liberty-dock [aria-current]{color:hsl(214 100% 79%)}
   .crm-theme :is(input,textarea,select,[role=combobox]),[role=dialog] :is(input,textarea,select){font-size:16px;min-height:44px}
   .crm-theme [role=tab],.crm-theme button:not([role=checkbox],[role=switch],[role=radio]),.liberty-tabs a{min-height:44px}
-  .liberty-tabs{max-width:100%;gap:14px;scrollbar-width:thin;scroll-snap-type:x proximity}
+  .liberty-tabs{max-width:100%;gap:14px;scrollbar-width:thin;scroll-snap-type:x proximity;scroll-padding-inline:14px}
   .liberty-tabs a{scroll-snap-align:start;flex-shrink:0}
   .liberty-tabs a{font-size:14px}
-  #liberty-main .liberty-alerts>div{padding:0 2px 0 10px;gap:6px;font-size:12px;line-height:16px}
-  #liberty-main .liberty-alerts:not(:empty){margin-bottom:12px;gap:4px}
   .liberty-home-heading h1{font-size:22px!important;line-height:28px!important}
   .liberty-home-heading>div:first-child{gap:8px}
   .liberty-home-heading .liberty-tabs{margin-top:4px}
@@ -712,10 +722,14 @@
   .liberty-overview table tbody tr td{height:auto;padding:0;overflow-wrap:anywhere}
   .liberty-overview td:nth-child(2){grid-column:1;padding-left:22px}
   .liberty-overview td:nth-child(3){grid-row:1/3;grid-column:2}
+  .liberty-overview .home-priorities td:nth-child(4){grid-row:1;grid-column:2}
+  .liberty-overview .home-priorities :is(td:nth-child(2),td:nth-child(3)){grid-row:auto;grid-column:1/-1;padding-left:26px}
+  .liberty-overview .home-priorities td:nth-child(2){display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+  .liberty-overview .home-priorities td:nth-child(3) span{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
   .liberty-overview td a{min-height:36px}
   .liberty-overview td a svg{flex:none}
   .liberty-overview section>header{padding-inline:14px}
-  [role=dialog]:not([data-sidebar]){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+  [role=dialog]:not([data-sidebar],.inset-y-0,.max-sm\:inset-0){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
   .crm-theme main [role=tablist]{max-width:100%;overflow:auto;justify-content:flex-start;min-height:48px}
 }
 @media(max-height:500px) and (orientation:landscape){
@@ -729,7 +743,6 @@
 
 /* Dense views keep their actions on demand on small screens. */
 .crm-theme:not(.dark *) {--muted-foreground:215 18% 40%}
-.liberty-alerts:empty{display:none}
 .liberty-inbox-sources[open]{padding-bottom:10px}
 .liberty-inbox-sources[open] p{max-width:70ch}
 .crm-theme main:has(.crm-inbox-workspace) [aria-label="Communications"]{width:100%;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;flex-shrink:0}
@@ -805,21 +818,26 @@
   .liberty-top [data-testid=shell-breadcrumb] li:not(:last-child){display:none}
 }
 @media(max-width:639px){
-  [data-testid=tasks-page][data-filter-panel=closed] :is([data-testid^=select-filter-],.work-saved-views,[data-testid=button-ai-generate-tasks],[data-testid=work-ai-capability-reason]){display:none}
-  [data-testid=tasks-page]>:not([hidden])~:not([hidden]){margin-top:12px}
-  [data-testid=text-tasks-title]>div:first-child{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
-  [data-testid=text-tasks-title]>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  [data-testid=text-tasks-title] button{width:100%;min-width:0;padding-inline:6px;font-size:14px}
+  [data-testid=tasks-page][data-filter-panel=closed] .work-primary-filters{display:none}
+  [data-testid=text-tasks-title]>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+  [data-testid=text-tasks-title] .work-primary-filters{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr)}
+  [data-testid=text-tasks-title] button{width:100%;min-width:0}
+  /* One card per task: title and facts, then priority, status and the row menu on one line. */
   [data-testid=tasks-table] :is(table,thead,tbody){display:block;width:100%;min-width:0}
-  [data-testid=tasks-table] thead tr{display:flex;align-items:center}
+  [data-testid=tasks-table] thead tr{display:flex;align-items:center;gap:8px}
   [data-testid=tasks-table] thead th:nth-child(n+3){position:absolute;width:1px;clip-path:inset(50%);overflow:hidden}
-  [data-testid=tasks-table] tr[data-testid^=row-task-]{display:grid;grid-template-columns:32px auto 1fr;gap:8px;padding:14px 10px}
-  [data-testid=tasks-table] tr[data-testid^=row-task-] td{min-width:0;white-space:normal;overflow-wrap:anywhere;padding:0;height:auto}
-  [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(1){grid-row:1;grid-column:1}
+  [data-testid=tasks-table] tr[data-testid^=row-task-]:not([data-testid*=comments]){display:grid;grid-template-columns:32px auto auto 1fr;align-items:center;gap:4px 8px;padding:12px 10px}
+  [data-testid=tasks-table] tr[data-testid^=row-task-] td{min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;padding:0;height:auto;border:0}
+  [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(1){grid-row:1;grid-column:1;align-self:start}
   [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(2){grid-row:1;grid-column:2/-1}
   [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(5){grid-column:2}
   [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(6){grid-column:3}
-  [data-testid=tasks-table] tr[data-testid^=row-task-] td:last-child{grid-column:2/-1}
+  [data-testid=tasks-table] tr[data-testid^=row-task-] td:last-child{grid-column:4;justify-self:end}
+  [data-testid=tasks-table] tr[data-testid^=row-task-] td::before{display:none}
+  [data-testid=tasks-table] tr[data-testid^=row-task-] td:nth-child(1) [role=checkbox]{margin:-10px 0 0 -10px}
+  [data-testid=tasks-table] .work-task-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  [data-testid=tasks-table] .work-task-cell{font-size:14px;line-height:20px}
+  [data-testid=tasks-table] .work-task-cell :is(p,div){font-size:13px;line-height:18px}
 }
 
 
@@ -920,25 +938,45 @@
 .crm-pipeline-header-actions > [data-testid="production-scope-note"] { flex: 1 0 100%; max-width: 100%; }
 
 /* Staff lists keep existing commands while exposing every labelled field as a phone card. */
-.crm-table-scroll-cue { margin: 0; padding: 6px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
-.crm-staff-table { min-width: 0; }
-.crm-staff-table .crm-record-table { min-width: max-content; }
-.crm-staff-table thead { position: sticky; top: 0; z-index: 4; background: hsl(var(--card)); }
-.crm-staff-table :is(td,th)[data-column="actions"] { position: sticky; right: 0; z-index: 2; min-width: 112px; background: hsl(var(--card)); box-shadow: -1px 0 hsl(var(--border)); }
+.crm-table-scroll-cue { position: sticky; left: 0; margin: 0; padding: 6px 12px; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
+.crm-staff-table { background: hsl(var(--card)); min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+.crm-staff-table > .relative { overflow: visible; }
+/* The table takes its container's width. A long description wraps inside its cell and never sets the column's width. */
+.crm-staff-table .crm-record-table { min-width: 0; width: 100%; }
+.crm-staff-table :is(td,th) { padding-inline: 10px; }
+.crm-staff-table td { max-width: 26rem; overflow-wrap: break-word; }
+.crm-staff-table th { white-space: nowrap; }
+/* The column that names the record takes the space the others leave, so its text shortens before anything scrolls. */
+.crm-staff-table :is(td,th)[data-column="task"] { width: 100%; }
+.crm-staff-table td[data-column="task"] { max-width: 0; min-width: 12rem; }
+.crm-cell-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.crm-staff-table :is([data-column="title"],[data-column="subject"],[data-column="company-/-contact"],[data-column="organization"]) { min-width: 13rem; }
+.crm-staff-table :is(td,th)[data-column="actions"] { position: sticky; right: 0; z-index: 2; width: 1%; min-width: 0; text-align: right; white-space: nowrap; }
+.crm-staff-table td[data-column="actions"] { background: hsl(var(--card)); }
+.crm-staff-table[data-overflow] :is(td,th)[data-column="actions"] { box-shadow: -1px 0 hsl(var(--border)); }
 .crm-staff-table thead [data-column="actions"] { z-index: 5; }
+/* Every header cell shares one surface, pinned or not, in both themes. */
+.crm-theme main .crm-table-scroll thead th,
+.crm-theme main .crm-staff-table thead th { background: hsl(var(--muted)); }
+.crm-staff-table tbody tr:hover > td[data-column="actions"],
+.crm-table-scroll .crm-data-table tbody tr:hover > td { background: hsl(var(--muted)); }
 .crm-staff-table :is([data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[data-label="Status"],[data-label="Priority"]),
 .crm-table-scroll :is(time,[data-column="updated"],[data-column="follow-up"],[data-column="created-at"],[data-column="due-date"],[data-testid^="badge-"]) { white-space: nowrap; overflow-wrap: normal; }
 @media(max-width:767px) {
  .crm-staff-table .crm-record-table { min-width: 0; display: block; }
  .crm-staff-table thead { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
- .crm-staff-table tbody { display: grid; gap: 12px; padding: 12px; }
- .crm-staff-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; border: 1px solid hsl(var(--border)); border-radius: var(--crm-surface-radius); padding: 12px; }
+ .crm-staff-table tbody { display: grid; gap: 12px; padding: 0; }
+ .crm-staff-table tbody tr { background: hsl(var(--card)); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; border: 1px solid hsl(var(--border)); border-radius: var(--crm-surface-radius); padding: 12px; }
  .crm-staff-table > .crm-table-scroll-cue, .crm-table-scroll:has(> .md\:hidden) > .crm-table-scroll-cue { display: none; }
  .crm-staff-table tbody td:not(.hidden) { display: block; }
- .crm-staff-table tbody td { min-width: 0; height: auto; padding: 0; text-align: left; overflow-wrap: anywhere; }
+ div:has(> .crm-staff-table) { border: 0; }
+ .crm-staff-table { background: transparent; }
+ .crm-staff-table tbody td { min-width: 0; max-width: none; height: auto; padding: 0; text-align: left; overflow-wrap: anywhere; }
  .crm-staff-table tbody td::before { content: attr(data-label); display: block; color: hsl(var(--muted-foreground)); font-size: 12px; margin-bottom: 3px; }
  .crm-staff-table tbody td:is([data-label="Title"],[data-label="Company / Contact"],[data-label="Commission"],[data-label="Email"],[data-label="Affiliate Code"],[data-label="Subject"],[data-label="Organization"],[data-label="Actions"],[data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[colspan]) { grid-column: 1 / -1; }
- .crm-staff-table tbody td[data-column="actions"] { position: static; box-shadow: none; border: none; }
+ .crm-staff-table tbody td[data-column="actions"] { position: static; width: auto; text-align: left; background: transparent; box-shadow: none; border: none; }
+ .crm-staff-table tbody td[data-column] { min-width: 0; }
+ .crm-cell-text { -webkit-line-clamp: 4; }
 
  .crm-staff-table thead tr { display: grid; }
  .crm-staff-table thead th[data-column] { position: static; min-width: 0; }
@@ -948,7 +986,8 @@
 .liberty-stat > a:first-child > span:first-child { margin-bottom: 0; line-height: 20px; }
 .portal-tab-strip { padding: 4px; scroll-padding-inline: 8px; scrollbar-width: thin; }
 .portal-tab-strip > [role="tab"] { flex-shrink: 0; min-height: 44px; padding-inline: 14px; white-space: nowrap; }
-.crm-user-management > [data-testid="card-user-management"] > div:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.crm-user-management > [data-testid="card-user-management"] > div:first-child { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.crm-user-management > [data-testid="card-user-management"] > div:first-child > * { margin: 0; }
 .crm-user-management [aria-invalid="true"] { border-color: hsl(var(--destructive)); }
 
 /* Phone and tablet toolbars keep record content above the fold; controls remain keyboard-scrollable. */
@@ -961,4 +1000,210 @@
  .crm-theme nav[aria-label="Ticket pages"] > button:first-child { grid-column: 1; grid-row: 1; }
  .crm-theme nav[aria-label="Ticket pages"] > button:last-child { grid-column: 3; grid-row: 1; }
  .crm-theme nav[aria-label="Ticket pages"] > span { grid-column: 1 / -1; grid-row: 2; font-size: 12px; }
+}
+
+/* Shared floor: no CRM label below 12px, whichever page or component wrote it. */
+:is(.crm-theme,.crm-portal) :is([class*="text-[8px]"],[class*="text-[9px]"],[class*="text-[10px]"],[class*="text-[11px]"],[class*="text-[0.6"]) { font-size: 12px; line-height: 16px; }
+:is(.crm-theme,.crm-portal) .recharts-text { font-size: 12px; }
+
+/* Dialogs and sheets: the body scrolls, the title and Close stay at the top, the buttons stay at the bottom. */
+.crm-portal:is([role="dialog"],[role="alertdialog"]) { --dialog-pad: 24px; --dialog-gap: 16px; }
+.crm-portal:is([role="dialog"],[role="alertdialog"]):is(.p-0,.\!p-0) { --dialog-pad: 0px; }
+.crm-portal:is([role="dialog"],[role="alertdialog"]).p-4 { --dialog-pad: 16px; }
+.crm-portal:is([role="dialog"],[role="alertdialog"]):is(.gap-0,.crm-sheet) { --dialog-gap: 0px; }
+/* Wide content wraps or scrolls inside the dialog; it never pushes the buttons past its edge. */
+.crm-portal[role="dialog"].grid { grid-template-columns: minmax(0, 1fr); }
+.crm-portal.crm-sheet { display: flex; flex-direction: column; gap: 0; }
+.crm-portal.crm-sheet > :not(.min-h-0,.flex-1) { flex-shrink: 0; }
+.crm-portal.crm-sheet.inset-x-0 { width: auto; max-height: 92dvh; overflow-y: auto; }
+.crm-dialog-close { position: sticky; order: -1; top: calc(8px - var(--dialog-pad)); z-index: 7; width: 44px; height: 0; justify-self: end; align-self: flex-end; margin: 0 calc(8px - var(--dialog-pad)) calc(-1 * var(--dialog-gap)) 0; }
+.crm-dialog-close > button { display: grid; place-items: center; width: 44px; height: 44px; margin-top: calc(8px - var(--dialog-pad)); border-radius: var(--crm-control-radius); background: hsl(var(--popover)); color: hsl(var(--muted-foreground)); }
+.crm-dialog-close > button:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.crm-portal .crm-dialog-header:not(.sr-only) { padding-right: 36px; text-align: left; }
+.crm-portal:is([role="dialog"],[role="alertdialog"]) > :is(h2,h3):first-child { padding-right: 44px; }
+.crm-portal.p-0 > .crm-dialog-header:not(.sr-only) { padding-right: 64px; }
+/* A dialog that ends in a plain button row, without the shared footer part, gets the same fixed footer. */
+.crm-portal:is([role="dialog"],[role="alertdialog"]) > .crm-dialog-footer,
+.crm-portal:is([role="dialog"],[role="alertdialog"]) form .crm-dialog-footer,
+.crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) :is(form,form > div:last-child) > .flex.justify-end:last-child:has(> button),
+.crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header,.border-t) > .flex.justify-end:last-child:has(> button) {
+  position: sticky; bottom: calc(-1 * var(--dialog-pad)); z-index: 6;
+  gap: 8px; margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+  padding: 12px max(16px,var(--dialog-pad)) max(12px,env(safe-area-inset-bottom));
+  border-top: 1px solid hsl(var(--border)); background: hsl(var(--popover));
+}
+.crm-portal .crm-dialog-footer > * { margin: 0; }
+/* A popover never runs past the bottom of the screen; its own content scrolls. */
+[data-radix-popper-content-wrapper] > .crm-portal[role="dialog"] { max-height: min(var(--radix-popover-content-available-height, 80dvh), 80dvh); overflow-y: auto; }
+@media (min-height: 560px) {
+  .crm-portal:is([role="dialog"],[role="alertdialog"]):not(.p-0,.\!p-0) > .crm-dialog-header:not(.sr-only) {
+    position: sticky; top: calc(-1 * var(--dialog-pad)); z-index: 5; background: hsl(var(--popover));
+    margin: calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)) 0; padding: 20px 64px 8px var(--dialog-pad);
+  }
+}
+/* One dialog at a time: a dialog opened from another one takes its place, and the first returns when it closes. */
+body > .crm-portal:is([role="dialog"],[role="alertdialog"])[data-state="open"]:has(~ :is([role="dialog"],[role="alertdialog"])[data-state="open"]) { visibility: hidden; }
+body > .crm-backdrop:has(~ .crm-backdrop[data-state="open"]) { visibility: hidden; }
+@media (max-width: 767px) {
+  .crm-portal.crm-sheet { width: 100vw; }
+  .crm-portal .crm-dialog-footer { flex-direction: row; flex-wrap: wrap; justify-content: stretch; }
+  .crm-portal .crm-dialog-footer > :is(button,a),
+  .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) :is(form,form > div:last-child) > .flex.justify-end:last-child:has(> button) > button,
+  .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header) > .flex.justify-end:last-child:has(> button) > button,
+  .crm-portal:is([role="dialog"],[role="alertdialog"]) .flex.justify-end.border-t > button { flex: 1 1 auto; }
+}
+
+/* Account notices: one slim line however many notices are open. */
+.liberty-alerts { display: flex; align-items: stretch; gap: 0; min-width: 0; overflow: hidden; border: 1px solid hsl(35 85% 45% / .32); border-radius: 8px; background: hsl(40 95% 55% / .09); margin: 0 0 12px; }
+.liberty-alerts:not(:has(.liberty-notice)) { display: none; }
+.crm-theme main:has(> .crm-page) > .liberty-alerts { width: calc(100% - 2 * var(--crm-gutter)); margin: 8px auto 0; }
+.liberty-notice { display: flex; flex: 1 1 auto; min-width: 0; min-height: 36px; align-items: center; gap: 8px; padding-left: 12px; color: hsl(var(--foreground)); font-size: 13px; line-height: 18px; }
+.liberty-notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.liberty-notice-short { display: none; }
+.liberty-notice > a { display: inline-flex; flex: none; align-items: center; min-height: 36px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.crm-theme .liberty-notice > button { display: grid; flex: none; place-items: center; width: 36px; min-width: 36px; min-height: 36px; margin-left: auto; border-radius: 0; }
+.crm-theme .liberty-notice > button:hover { background: hsl(35 85% 45% / .14); }
+
+/* Page width: the shell decides from the address, so a page never changes width while it loads. */
+.crm-theme #liberty-main { --crm-page-width: 1280px; }
+.crm-theme #liberty-main[data-page-width="wide"] { --crm-page-width: none; }
+#liberty-main[data-page-width]:not(:has(.crm-page)) { padding-top: 16px; }
+#liberty-main[data-page-width="standard"] > :not(.crm-page) { max-width: 1232px; margin-inline: auto; }
+
+/* Sidebar: every area fits at 1366x768, and a cue shows when an opened area pushes the list past the edge. */
+.liberty-tools h3 { margin: 8px 8px 2px 18px; font-size: 12px; line-height: 16px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.liberty-more-below { position: sticky; bottom: 0; z-index: 2; display: flex; width: 100%; align-items: center; justify-content: center; gap: 6px; border-top: 1px solid hsl(var(--border)); background: hsl(var(--card)); color: hsl(var(--foreground)); font-size: 12px; font-weight: 600; line-height: 16px; }
+.crm-theme .liberty-nav .liberty-more-below { min-height: 32px; margin: 0; }
+.crm-theme .liberty-more-below[data-more="false"] { visibility: hidden; min-height: 0; height: 0; border: 0; }
+@media (min-width: 1024px) and (max-height: 820px) {
+  .crm-theme .liberty-nav .liberty-area, .crm-theme .liberty-nav .liberty-area :is(a,button) { min-height: 34px; }
+  .crm-theme .liberty-nav .liberty-tools a { min-height: 34px; }
+  .liberty-nav h2 { margin-block: 9px 2px; }
+  .liberty-nav { padding-bottom: 0; }
+  .liberty-nav .liberty-find { min-height: 36px; margin-top: 2px; }
+  .crm-theme .liberty-nav .liberty-find input { min-height: 34px; }
+  .liberty-rail [data-sidebar="header"] { padding-block: 12px; }
+  .crm-theme .liberty-rail [data-sidebar="footer"] { padding-block: 2px; }
+}
+
+/* Settings: a row of sections, then the pages of the open section. */
+.liberty-settings-tabs { flex: none; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--background)); }
+.liberty-settings-tabs .liberty-tabs { border-bottom: 1px solid hsl(var(--border)); }
+.liberty-tabs a[aria-current="true"] { border-color: hsl(219 78% 47%); color: hsl(219 77% 39%); }
+.dark .liberty-tabs a[aria-current="true"] { color: hsl(213 100% 76%); }
+.liberty-subtabs { display: flex; gap: 4px; padding: 6px 20px; overflow-x: auto; scrollbar-width: thin; }
+.liberty-subtabs a { display: inline-flex; flex: none; align-items: center; min-height: 36px; padding-inline: 12px; border-radius: 6px; color: hsl(var(--muted-foreground)); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.liberty-subtabs a:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.liberty-subtabs a[aria-current="page"] { background: hsl(var(--muted)); color: hsl(var(--foreground)); font-weight: 600; box-shadow: inset 0 0 0 1px hsl(var(--border)); }
+.liberty-subtabs a:focus-visible { outline-offset: -2px; }
+
+/* Tablet and landscape: labelled navigation that is always on screen. */
+.liberty-rail-nav { display: flex; flex: none; flex-direction: column; gap: 2px; width: 88px; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 8px 6px max(8px,env(safe-area-inset-bottom)); border-right: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
+.liberty-rail-nav > :is(a,button) { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 54px; border-radius: 8px; color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 600; line-height: 16px; }
+.liberty-rail-nav > button { position: sticky; bottom: -8px; z-index: 1; border-radius: 0; background: hsl(var(--card)); }
+.liberty-rail-nav [aria-current] { color: hsl(219 80% 36%); background: hsl(218 85% 55% / .1); }
+.dark .liberty-rail-nav [aria-current] { color: hsl(214 100% 79%); }
+.liberty-rail-nav > button[aria-current] { background: color-mix(in srgb, hsl(218 85% 55%) 10%, hsl(var(--card))); }
+.liberty-rail-nav :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+@media (max-width: 1023px) {
+  .liberty-notice, .liberty-notice > a { min-height: 44px; }
+  .crm-theme .liberty-notice > button { width: 44px; min-width: 44px; min-height: 44px; }
+  .liberty-subtabs { padding-inline: 8px; }
+  .crm-theme .liberty-settings-tabs .liberty-tabs { margin-bottom: 0; padding-inline: 14px; }
+  .liberty-subtabs a { min-height: 44px; }
+}
+@media (max-width: 1023px) {
+  .liberty-notice-more { display: none; }
+  .liberty-notice-short { display: inline; }
+}
+@media (max-width: 767px) {
+  .liberty-notice { gap: 6px; padding-left: 8px; }
+}
+
+/* A single quiet line for a standing condition on a list (unassigned work), never a card of its own. */
+.crm-inline-notice { border: 1px solid hsl(var(--border)); border-radius: 8px; padding: 6px 12px; font-size: 14px; background: hsl(var(--card)); }
+.crm-inline-notice[data-active] { border-inline-start: 3px solid #d97706; }
+.crm-notice-help { font-size: 12px; color: hsl(var(--muted-foreground)); }
+.crm-notice-help > summary { cursor: pointer; padding-block: 6px; }
+.crm-notice-help[open] { flex-basis: 100%; order: 3; padding-bottom: 6px; }
+.work-task-cell { min-width: 0; }
+.work-task-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media(min-width:640px) and (max-width:1023px) {
+  /* Tablet: title, Filters and New task share the first row; the three filters take the second. */
+  [data-testid=text-tasks-title] > div:last-child { display: contents; }
+  [data-testid=text-tasks-title] > h2 { margin-right: auto; }
+  [data-testid=text-tasks-title] .work-primary-filters { order: 3; flex-basis: 100%; }
+}
+
+/* Readable colour in both themes.
+   Pages use the pale and mid Tailwind shades directly. They are lifted to 4.5:1 here once, instead of page by page.
+   In the dark theme a class that names its own dark: shade is left alone. Icons keep their colour. */
+:is(.crm-theme,.crm-portal) [class*="text-muted-foreground/"]:not(svg) { color: hsl(var(--muted-foreground)); }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-green-400"],[class~="text-green-500"],[class~="text-green-600"]):not(svg) { color: #15803d; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-emerald-400"],[class~="text-emerald-500"],[class~="text-emerald-600"]):not(svg) { color: #047857; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-amber-400"],[class~="text-amber-500"],[class~="text-amber-600"]):not(svg) { color: #b45309; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-yellow-400"],[class~="text-yellow-500"],[class~="text-yellow-600"]):not(svg) { color: #a16207; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-orange-400"],[class~="text-orange-500"],[class~="text-orange-600"]):not(svg) { color: #c2410c; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-red-400"],[class~="text-red-500"]):not(svg) { color: #dc2626; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-slate-400"],[class~="text-slate-500"]):not(svg) { color: #475569; }
+html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-gray-400"],[class~="text-gray-500"]):not(svg) { color: #4b5563; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-red-50"],[class~="bg-red-100"],[class^="bg-red-50/"],[class*=" bg-red-50/"],[class^="bg-red-100/"],[class*=" bg-red-100/"]):not([class*="dark:bg-"]) { background-color: rgb(239 68 68 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-red-500"],[class~="text-red-600"],[class~="text-red-700"],[class~="text-red-800"],[class~="text-red-900"]):not([class*="dark:text-"]) { color: #fca5a5; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-red-100"],[class~="border-red-200"],[class~="border-red-300"]):not([class*="dark:border-"]) { border-color: rgb(239 68 68 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-orange-50"],[class~="bg-orange-100"],[class^="bg-orange-50/"],[class*=" bg-orange-50/"],[class^="bg-orange-100/"],[class*=" bg-orange-100/"]):not([class*="dark:bg-"]) { background-color: rgb(249 115 22 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-orange-500"],[class~="text-orange-600"],[class~="text-orange-700"],[class~="text-orange-800"],[class~="text-orange-900"]):not([class*="dark:text-"]) { color: #fdba74; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-orange-100"],[class~="border-orange-200"],[class~="border-orange-300"]):not([class*="dark:border-"]) { border-color: rgb(249 115 22 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-amber-50"],[class~="bg-amber-100"],[class^="bg-amber-50/"],[class*=" bg-amber-50/"],[class^="bg-amber-100/"],[class*=" bg-amber-100/"]):not([class*="dark:bg-"]) { background-color: rgb(245 158 11 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-amber-500"],[class~="text-amber-600"],[class~="text-amber-700"],[class~="text-amber-800"],[class~="text-amber-900"]):not([class*="dark:text-"]) { color: #fcd34d; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-amber-100"],[class~="border-amber-200"],[class~="border-amber-300"]):not([class*="dark:border-"]) { border-color: rgb(245 158 11 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-yellow-50"],[class~="bg-yellow-100"],[class^="bg-yellow-50/"],[class*=" bg-yellow-50/"],[class^="bg-yellow-100/"],[class*=" bg-yellow-100/"]):not([class*="dark:bg-"]) { background-color: rgb(234 179 8 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-yellow-500"],[class~="text-yellow-600"],[class~="text-yellow-700"],[class~="text-yellow-800"],[class~="text-yellow-900"]):not([class*="dark:text-"]) { color: #fde047; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-yellow-100"],[class~="border-yellow-200"],[class~="border-yellow-300"]):not([class*="dark:border-"]) { border-color: rgb(234 179 8 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-green-50"],[class~="bg-green-100"],[class^="bg-green-50/"],[class*=" bg-green-50/"],[class^="bg-green-100/"],[class*=" bg-green-100/"]):not([class*="dark:bg-"]) { background-color: rgb(34 197 94 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-green-500"],[class~="text-green-600"],[class~="text-green-700"],[class~="text-green-800"],[class~="text-green-900"]):not([class*="dark:text-"]) { color: #86efac; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-green-100"],[class~="border-green-200"],[class~="border-green-300"]):not([class*="dark:border-"]) { border-color: rgb(34 197 94 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-emerald-50"],[class~="bg-emerald-100"],[class^="bg-emerald-50/"],[class*=" bg-emerald-50/"],[class^="bg-emerald-100/"],[class*=" bg-emerald-100/"]):not([class*="dark:bg-"]) { background-color: rgb(16 185 129 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-emerald-500"],[class~="text-emerald-600"],[class~="text-emerald-700"],[class~="text-emerald-800"],[class~="text-emerald-900"]):not([class*="dark:text-"]) { color: #6ee7b7; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-emerald-100"],[class~="border-emerald-200"],[class~="border-emerald-300"]):not([class*="dark:border-"]) { border-color: rgb(16 185 129 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-teal-50"],[class~="bg-teal-100"],[class^="bg-teal-50/"],[class*=" bg-teal-50/"],[class^="bg-teal-100/"],[class*=" bg-teal-100/"]):not([class*="dark:bg-"]) { background-color: rgb(20 184 166 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-teal-500"],[class~="text-teal-600"],[class~="text-teal-700"],[class~="text-teal-800"],[class~="text-teal-900"]):not([class*="dark:text-"]) { color: #5eead4; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-teal-100"],[class~="border-teal-200"],[class~="border-teal-300"]):not([class*="dark:border-"]) { border-color: rgb(20 184 166 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-cyan-50"],[class~="bg-cyan-100"],[class^="bg-cyan-50/"],[class*=" bg-cyan-50/"],[class^="bg-cyan-100/"],[class*=" bg-cyan-100/"]):not([class*="dark:bg-"]) { background-color: rgb(6 182 212 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-cyan-500"],[class~="text-cyan-600"],[class~="text-cyan-700"],[class~="text-cyan-800"],[class~="text-cyan-900"]):not([class*="dark:text-"]) { color: #67e8f9; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-cyan-100"],[class~="border-cyan-200"],[class~="border-cyan-300"]):not([class*="dark:border-"]) { border-color: rgb(6 182 212 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-sky-50"],[class~="bg-sky-100"],[class^="bg-sky-50/"],[class*=" bg-sky-50/"],[class^="bg-sky-100/"],[class*=" bg-sky-100/"]):not([class*="dark:bg-"]) { background-color: rgb(14 165 233 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-sky-500"],[class~="text-sky-600"],[class~="text-sky-700"],[class~="text-sky-800"],[class~="text-sky-900"]):not([class*="dark:text-"]) { color: #7dd3fc; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-sky-100"],[class~="border-sky-200"],[class~="border-sky-300"]):not([class*="dark:border-"]) { border-color: rgb(14 165 233 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-blue-50"],[class~="bg-blue-100"],[class^="bg-blue-50/"],[class*=" bg-blue-50/"],[class^="bg-blue-100/"],[class*=" bg-blue-100/"]):not([class*="dark:bg-"]) { background-color: rgb(59 130 246 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-blue-500"],[class~="text-blue-600"],[class~="text-blue-700"],[class~="text-blue-800"],[class~="text-blue-900"]):not([class*="dark:text-"]) { color: #93c5fd; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-blue-100"],[class~="border-blue-200"],[class~="border-blue-300"]):not([class*="dark:border-"]) { border-color: rgb(59 130 246 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-indigo-50"],[class~="bg-indigo-100"],[class^="bg-indigo-50/"],[class*=" bg-indigo-50/"],[class^="bg-indigo-100/"],[class*=" bg-indigo-100/"]):not([class*="dark:bg-"]) { background-color: rgb(99 102 241 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-indigo-500"],[class~="text-indigo-600"],[class~="text-indigo-700"],[class~="text-indigo-800"],[class~="text-indigo-900"]):not([class*="dark:text-"]) { color: #a5b4fc; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-indigo-100"],[class~="border-indigo-200"],[class~="border-indigo-300"]):not([class*="dark:border-"]) { border-color: rgb(99 102 241 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-violet-50"],[class~="bg-violet-100"],[class^="bg-violet-50/"],[class*=" bg-violet-50/"],[class^="bg-violet-100/"],[class*=" bg-violet-100/"]):not([class*="dark:bg-"]) { background-color: rgb(139 92 246 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-violet-500"],[class~="text-violet-600"],[class~="text-violet-700"],[class~="text-violet-800"],[class~="text-violet-900"]):not([class*="dark:text-"]) { color: #c4b5fd; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-violet-100"],[class~="border-violet-200"],[class~="border-violet-300"]):not([class*="dark:border-"]) { border-color: rgb(139 92 246 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-purple-50"],[class~="bg-purple-100"],[class^="bg-purple-50/"],[class*=" bg-purple-50/"],[class^="bg-purple-100/"],[class*=" bg-purple-100/"]):not([class*="dark:bg-"]) { background-color: rgb(168 85 247 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-purple-500"],[class~="text-purple-600"],[class~="text-purple-700"],[class~="text-purple-800"],[class~="text-purple-900"]):not([class*="dark:text-"]) { color: #d8b4fe; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-purple-100"],[class~="border-purple-200"],[class~="border-purple-300"]):not([class*="dark:border-"]) { border-color: rgb(168 85 247 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-pink-50"],[class~="bg-pink-100"],[class^="bg-pink-50/"],[class*=" bg-pink-50/"],[class^="bg-pink-100/"],[class*=" bg-pink-100/"]):not([class*="dark:bg-"]) { background-color: rgb(236 72 153 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-pink-500"],[class~="text-pink-600"],[class~="text-pink-700"],[class~="text-pink-800"],[class~="text-pink-900"]):not([class*="dark:text-"]) { color: #f9a8d4; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-pink-100"],[class~="border-pink-200"],[class~="border-pink-300"]):not([class*="dark:border-"]) { border-color: rgb(236 72 153 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-slate-50"],[class~="bg-slate-100"],[class^="bg-slate-50/"],[class*=" bg-slate-50/"],[class^="bg-slate-100/"],[class*=" bg-slate-100/"]):not([class*="dark:bg-"]) { background-color: rgb(148 163 184 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-slate-500"],[class~="text-slate-600"],[class~="text-slate-700"],[class~="text-slate-800"],[class~="text-slate-900"]):not([class*="dark:text-"]) { color: #cbd5e1; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-slate-100"],[class~="border-slate-200"],[class~="border-slate-300"]):not([class*="dark:border-"]) { border-color: rgb(148 163 184 / .38); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="bg-gray-50"],[class~="bg-gray-100"],[class^="bg-gray-50/"],[class*=" bg-gray-50/"],[class^="bg-gray-100/"],[class*=" bg-gray-100/"]):not([class*="dark:bg-"]) { background-color: rgb(148 163 184 / .16); }
+.dark :is(.crm-theme,.crm-portal) :is([class~="text-gray-500"],[class~="text-gray-600"],[class~="text-gray-700"],[class~="text-gray-800"],[class~="text-gray-900"]):not([class*="dark:text-"]) { color: #d1d5db; }
+.dark :is(.crm-theme,.crm-portal) :is([class~="border-gray-100"],[class~="border-gray-200"],[class~="border-gray-300"]):not([class*="dark:border-"]) { border-color: rgb(148 163 184 / .38); }
+.dark :is(.crm-theme,.crm-portal) code[class~="bg-white"] { background-color: hsl(var(--muted)); }
+/* Board columns: one heading colour, as on the sales pipeline, instead of white text on eleven different shades. */
+:is(.crm-theme,.crm-portal) [data-testid^="stage-column-"] > .text-white:first-child { background: hsl(var(--crm-navy)); color: #fff; }
+.dark :is(.crm-theme,.crm-portal) [data-testid^="stage-column-"] > .text-white:first-child { background: hsl(215 45% 26%); }
+/* The dark theme's primary is white. That suits a button. A full-width heading or panel in it is a white slab. */
+.dark :is(.crm-theme,.crm-portal) :is(div,header,section,th,tr,summary:not(.liberty-create > summary))[class~="bg-primary"][class~="text-primary-foreground"] { --primary: 215 45% 26%; --primary-foreground: 210 40% 98%; }
+/* Wide screens have room for the whole page trail; the search box gives way first. */
+@media(min-width:1280px){
+ .liberty-top>div:first-child{max-width:44%;flex-shrink:0}
+ .liberty-top>div:nth-child(2){flex:1 1 0;min-width:0}
 }

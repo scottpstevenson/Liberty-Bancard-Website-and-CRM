@@ -26,7 +26,7 @@ import {
   Target, ArrowUpRight, ArrowDownRight, Loader2, Brain, Sparkles,
   RefreshCw, DollarSign, Banknote, CalendarDays, BarChart3, Globe,
   Mail, Flame, Thermometer, Snowflake, Ban, PauseCircle, Activity,
-  MessageSquare, Upload, Wifi, WifiOff, Sunrise, Inbox, Star, Trophy,
+  MessageSquare, Upload, Wifi, WifiOff, Sunrise, Inbox, Star, Trophy, X,
 } from "lucide-react";
 import type { Contact, Deal } from "@shared/schema";
 
@@ -123,7 +123,7 @@ function DailyBriefing({ userId }: { userId: string }) {
             className="text-foreground hover:bg-muted p-2 rounded"
             aria-label="Dismiss briefing"
           >
-            <span className="text-xs">✕</span>
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -132,7 +132,7 @@ function DailyBriefing({ userId }: { userId: string }) {
           Some briefing sections are temporarily unavailable. No zero or all-clear conclusion is implied.
         </p>
       )}
-      <p className="mb-3 text-xs text-muted-foreground">Daily snapshot generated {new Date(data.generatedAt).toLocaleString()}; refresh for current facts. Due-today and overdue use different windows.</p>
+      <p className="mb-3 text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleString()}. Refresh for the latest.</p>
 
       {/* Quick-stat chips */}
       <div className="flex flex-wrap gap-2 mb-3">
@@ -411,7 +411,7 @@ export default function Overview() {
         <DepartmentHome role={user?.role??""} />
         <TodayWorkQueue role={user?.role} />
         <div className="crm-state-panel" role="alert"><span className="crm-state-kicker">Today unavailable</span>
-          <p>The summary could not be refreshed. No zero values are being substituted.</p>
+          <p>The summary could not be refreshed.</p>
           <Button className="mt-3" variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/kpi/summary"] })}>Retry summary</Button>
         </div>
       </CrmPage>
@@ -461,12 +461,12 @@ export default function Overview() {
   };
   const keys=Object.hasOwn(preset,department)?preset[department]:preset.Sales;
   const icons={pending:ListChecks,overdue:AlarmClock,pipeline:ChartNoAxesCombined,leads:UserRoundPlus,tickets:Headphones,breached:AlarmClock,contacts:UsersRound,blocked:Ban,won:Trophy,volume:Wallet,profit:TrendingUp};
-  const hints={pending:"View work",overdue:"Past due",pipeline:"Sales pipeline",leads:"Last seven days",tickets:"Service queue",breached:"SLA breaches",contacts:"People directory",blocked:"Review consent",won:"Closed deals",volume:"Monthly estimate",profit:"Monthly estimate"};
+  const hints={pending:"View work",overdue:"Past due",pipeline:"Sales pipeline",leads:"Last seven days",tickets:"Service queue",breached:"Past their deadline",contacts:"People directory",blocked:"Review consent",won:"Closed deals",volume:"Monthly estimate",profit:"Monthly estimate"};
   return (
     <CrmPage className="liberty-home space-y-5">
       <DepartmentHome role={user?.role??""} />
       <ScopedMetricStrip className="crm-today-metrics" availability={kpi?keys.every(key=>Number.isFinite(metrics[key].value))?"available":"partial":"unknown"}
-        sourceLabel="CRM" asOf={kpiUpdated?new Date(kpiUpdated).toLocaleTimeString():undefined}>
+        sourceLabel="CRM" asOf={kpiUpdated?new Date(kpiUpdated).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZoneName:"short",timeZone:"America/New_York"}):undefined}>
         {keys.filter(key=>key!=="overdue"||!keys.includes("pending")).map(key=>{
           const metric=metrics[key];
           const Icon=icons[key];
@@ -708,7 +708,7 @@ export default function Overview() {
                   </CardHeader>
                   <CardContent>
                      <FactualStat value={stale} data-testid="text-stale-deals" />
-                     <p className="text-xs text-muted-foreground mt-1">Loaded active deals with no update · not a population total</p>
+                     <p className="text-xs text-muted-foreground mt-1">Open deals with no recent update</p>
                   </CardContent>
                 </Card>
               );
@@ -730,7 +730,7 @@ export default function Overview() {
                   </CardHeader>
                   <CardContent>
                      <FactualStat value={dueToday} data-testid="text-follow-ups-today" />
-                     <p className="text-xs text-muted-foreground mt-1">Loaded deals due for follow-up · browser timezone · not a total</p>
+                     <p className="text-xs text-muted-foreground mt-1">Due today among the deals loaded on this page</p>
                   </CardContent>
                 </Card>
               );
@@ -741,10 +741,10 @@ export default function Overview() {
           {comparative && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="section-comparative">
               {[
-                { label: "New Deals", data: comparative.newDeals, icon: TrendingUp },
-                { label: "New Contacts", data: comparative.newContacts, icon: Users },
-                { label: "Closed Won", data: comparative.closedWon, icon: CheckCircle },
-                { label: "Support Tickets", data: comparative.tickets, icon: Ticket },
+                { label: "New deals", data: comparative.newDeals, icon: TrendingUp },
+                { label: "New contacts", data: comparative.newContacts, icon: Users },
+                { label: "Closed won", data: comparative.closedWon, icon: CheckCircle },
+                { label: "Support tickets", data: comparative.tickets, icon: Ticket },
               ].map((item) => (
                 <Card key={item.label} data-testid={`card-compare-${item.label.toLowerCase().replace(/\s/g, "-")}`}>
                   <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
@@ -760,9 +760,9 @@ export default function Overview() {
                         <ArrowDownRight className="w-3 h-3 text-red-600" />
                       )}
                       <span className={item.data.change==null?"text-muted-foreground":item.data.change >= 0 ? "text-green-600" : "text-red-600"}>
-                        {item.data.change==null?"Unavailable (no prior sample)":`${item.data.change>0?"+":""}${item.data.change}%`}
+                        {item.data.change==null?"Nothing to compare yet":`${item.data.change>0?"+":""}${item.data.change}%`}
                       </span>
-                      <span className="text-muted-foreground">vs equal elapsed UTC time last month ({item.data.previous})</span>
+                      <span className="text-muted-foreground">{item.data.previous} at this point last month</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -817,11 +817,11 @@ export default function Overview() {
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Total Contacts</span>
-                  <span className="text-lg font-bold" data-testid="text-total-contacts">{kpi?.contacts.total || 0}</span>
+                  <span className="text-lg font-bold" data-testid="text-total-contacts">{kpi?.contacts.total ?? "—"}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">New (30d)</span>
-                  <span className="text-lg font-medium">{kpi?.contacts.new30d || 0}</span>
+                  <span className="text-lg font-medium">{kpi?.contacts.new30d ?? "—"}</span>
                 </div>
                 {/* #1063 — New leads in last 24h with no outreach (server-side full-table aggregate) */}
                 {kpi?.contacts && kpi.contacts.noOutreach24h > 0 && (
@@ -857,11 +857,11 @@ export default function Overview() {
                 )}
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Onboarding Active</span>
-                  <span className="text-lg font-medium" data-testid="text-onboarding-active">{kpi?.onboarding.active || 0}</span>
+                  <span className="text-lg font-medium" data-testid="text-onboarding-active">{kpi?.onboarding.active ?? "—"}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">Live Merchants</span>
-                  <span className="text-lg font-medium text-green-600">{kpi?.onboarding.live || 0}</span>
+                  <span className="text-lg font-medium text-green-600">{kpi?.onboarding.live ?? "—"}</span>
                 </div>
               </CardContent>
             </Card>
@@ -1024,7 +1024,7 @@ export default function Overview() {
                 <DollarSign className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold" data-testid="text-est-volume">${(kpi?.revenue.totalEstVolume || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold" data-testid="text-est-volume">{kpi?.revenue.totalEstVolume == null ? "Unavailable" : "$" + kpi.revenue.totalEstVolume.toLocaleString()}</div>
                 <p className="text-xs text-muted-foreground mt-1">Est. if pipeline converts</p>
               </CardContent>
             </Card>
@@ -1046,7 +1046,7 @@ export default function Overview() {
                 <TrendingUp className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold" data-testid="text-est-profit">${(kpi?.revenue.totalEstProfit || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold" data-testid="text-est-profit">{kpi?.revenue.totalEstProfit == null ? "Unavailable" : "$" + kpi.revenue.totalEstProfit.toLocaleString()}</div>
                 <p className="text-xs text-muted-foreground mt-1">Est. across all pipeline deals</p>
               </CardContent>
             </Card>
@@ -1057,7 +1057,7 @@ export default function Overview() {
                 <Target className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold" data-testid="text-avg-deal-profit">${(kpi?.revenue.avgDealProfit || 0).toLocaleString()}</div>
+                <div className="text-2xl font-bold" data-testid="text-avg-deal-profit">{kpi?.revenue.avgDealProfit == null ? "Unavailable" : "$" + kpi.revenue.avgDealProfit.toLocaleString()}</div>
                 <p className="text-xs text-muted-foreground mt-1">Per deal average</p>
               </CardContent>
             </Card>
@@ -1228,8 +1228,8 @@ export default function Overview() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events; no joined conversion cohort. <DashboardLink className="underline" href="/dashboard/reporting?tab=growth&growthView=conversion-funnel">Open the business journey funnel</DashboardLink>.</p>
-                {funnelLoading?<p role="status">Loading activity observations…</p>:funnelError?<p role="status">Activity source unavailable; no zero counts are inferred.</p>:funnelData?.funnel && funnelData.funnel.length > 0 ? (
+                <p className="text-xs text-muted-foreground mb-3">Counts of each kind of activity, not one group followed from start to finish. <DashboardLink className="underline" href="/dashboard/reporting?tab=growth&growthView=conversion-funnel">Open the business journey funnel</DashboardLink>.</p>
+                {funnelLoading?<p role="status">Loading activity…</p>:funnelError?<p role="status">Activity could not be loaded.</p>:funnelData?.funnel && funnelData.funnel.length > 0 ? (
                   <div className="space-y-2">
                     {funnelData.funnel.map((step) => (
                       <div key={step.stage} className="space-y-1" data-testid={`funnel-step-${step.stage.toLowerCase().replace(/\s+/g, "-")}`}>
@@ -1246,7 +1246,7 @@ export default function Overview() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground">No activity observations available</p>
+                  <p className="text-sm text-muted-foreground">No activity recorded yet</p>
                 )}
               </CardContent>
             </Card>
@@ -1340,7 +1340,7 @@ export default function Overview() {
             <Card data-testid="card-recent-wins">
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <span className="text-green-500">🏆</span>
+                  <Trophy className="h-4 w-4 text-green-600" aria-hidden="true" />
                   Recent Wins
                 </CardTitle>
               </CardHeader>

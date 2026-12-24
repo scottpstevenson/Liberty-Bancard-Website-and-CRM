@@ -230,7 +230,7 @@ try {
   await section("validation-history", async () => {
     const openRecord = async (id: number) => {
       await asAgent.navigate(recordUrl(id));
-      // The history sits inside the record's closed "Validation, readiness & record diagnostics" disclosure.
+      // The history sits inside the record's closed "Data checks and record details" disclosure.
       await until(asAgent, "!!document.querySelector('[data-testid=\"contact-context-details-toggle\"]')", `diagnostics disclosure for contact ${id}`, 300);
       await asAgent.click('[data-testid="contact-context-details-toggle"]');
       await until(asAgent, "!!document.querySelector('[data-testid=\"section-zerobounce-history\"]')", `validation history for contact ${id}`, 300);
@@ -314,13 +314,13 @@ try {
     await asAgent.screenshot("pipeline-deal-drawer-proposal");
     await escape();
     const alertText = await text(asAgent, `[data-testid="badge-proposal-alert-${dealAlert}"]`);
-    check(/Viewed .*ago!/.test(alertText) && /2 hours/.test(alertText), `a proposal opened within a day shows an alert with its age ("${alertText}")`);
+    check(/^Proposal viewed .*ago$/.test(alertText.trim()) && /2 hours/.test(alertText), `a proposal opened within a day shows an alert with its age ("${alertText}")`);
     const alertTitle = String(await asAgent.evaluate(`document.querySelector('[data-testid="badge-proposal-alert-${dealAlert}"]')?.getAttribute('title')`));
     check(/viewed 3 times/.test(alertTitle), `the open count is attached to that deal's badge ("${alertTitle}")`);
 
     await openDeal(dealViewed); await escape();
     const viewedText = await text(asAgent, `[data-testid="badge-proposal-viewed-${dealViewed}"]`);
-    check(/Viewed .*3 days ago/.test(viewedText) && !/!/.test(viewedText), `a proposal opened three days ago shows a plain viewed badge, not an alert ("${viewedText}")`);
+    check(/^Proposal viewed .*3 days ago$/.test(viewedText.trim()), `a proposal opened three days ago shows a plain viewed badge, not an alert ("${viewedText}")`);
     await openDeal(dealAccepted); await escape();
     check(await exists(asAgent, `[data-testid="badge-proposal-accepted-${dealAccepted}"]`), "an accepted proposal shows Proposal Accepted");
     await openDeal(dealOld); await escape();
@@ -374,14 +374,30 @@ try {
     const facts = await asAgent.evaluate(`(()=>({
       rows: [...document.querySelectorAll('a[href^="/dashboard/contacts/"]')].length,
       calls: document.querySelectorAll('a[href^="tel:"]').length, emails: document.querySelectorAll('a[href^="mailto:"]').length,
-      skips: [...document.querySelectorAll('button')].filter(b=>/Skip/.test(b.textContent||'')).length,
-      starts: [...document.querySelectorAll('button')].filter(b=>/^\\s*Start/.test(b.textContent||'')).length,
     }))()`) as any;
     check(facts.rows >= 3 && facts.calls >= 3 && facts.emails >= 3, `each queue row offers its contact link, call link and email link (${JSON.stringify(facts)})`);
-    check(facts.skips >= 3 && facts.starts >= 3, "each queue row offers named Start and Skip actions (Start is never pressed in this suite)");
+    // Row actions sit in each row's own menu. Outreach is paused: the old Start button was always disabled, so
+    // the queue now offers no way to start or enroll at all, and this suite holds it to that.
+    const openRowMenu = (contactId: number) => asAgent.evaluate(`(async()=>{
+      const link=[...document.querySelectorAll('a[href="/dashboard/contacts/${contactId}"]')].find(a=>a.getClientRects().length);
+      const trigger=link&&link.closest('tr,li').querySelector('button[aria-label^="Actions for "]');
+      if(!trigger)return [];
+      trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,ctrlKey:false}));
+      for(let i=0;i<40&&!document.querySelector('[role="menuitem"]');i++)await new Promise(r=>setTimeout(r,50));
+      return [...document.querySelectorAll('[role="menuitem"]')].map(i=>(i.textContent||'').trim());
+    })()`) as Promise<string[]>;
+    const closeRowMenu = async () => {
+      await asAgent.evaluate(`(()=>{document.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true})()`);
+      await until(asAgent, `!document.querySelector('[role="menu"]')`, "row menu closes", 100);
+    };
+    const menus: string[][] = [];
+    for (const contactId of [qa, qb, qc]) { menus.push(await openRowMenu(contactId)); await closeRowMenu(); }
+    check(menus.every(items => items.some(i => /^Skip/.test(i)) && !items.some(i => /start|enrol|send/i.test(i))), `each queue row names its Skip action and offers no start, enroll or send action (${JSON.stringify(menus)})`);
+    check(await asAgent.evaluate(`![...document.querySelectorAll('main button')].some(b=>/^\\s*(Start|Enrol|Send)/i.test(b.textContent||''))`) === true, "the queue has no start, enroll or send button outside the row menus");
     await asAgent.screenshot("outreach-queue-populated");
     const alphaHref = `/dashboard/contacts/${qa}`;
-    await asAgent.evaluate(`(()=>{const row=document.querySelector('a[href="${alphaHref}"]').closest('tr');[...row.querySelectorAll('button')].find(b=>/Skip/.test(b.textContent||'')).click();return true})()`);
+    await openRowMenu(qa);
+    await asAgent.evaluate(`(()=>{[...document.querySelectorAll('[role="menuitem"]')].find(i=>/^Skip/.test((i.textContent||'').trim())).click();return true})()`);
     await until(asAgent, `!document.querySelector('a[href="${alphaHref}"]')`, "skipped row leaves the queue", 200);
     const skipped = (await h.pool.query("SELECT outreach_queue_skipped_at FROM contacts WHERE id=$1", [qa])).rows[0].outreach_queue_skipped_at;
     const skipAudit = Number((await h.pool.query("SELECT count(*) n FROM audit_logs WHERE action='outreach_queue_skip' AND entity_id=$1", [qa])).rows[0].n);
@@ -410,9 +426,9 @@ try {
     const admin = await open(h.sessions.get("admin")!.cookie);
     await setWidth(admin, 1280);
     await admin.navigate("/dashboard/comms-hub");
-    await until(admin,`document.querySelectorAll('[aria-label="Authorized loaded messages"] article').length>=4`,"All conversations queue contains the retained fixtures",300);
-    await until(admin,`(()=>{const status=document.querySelector('[data-testid="mailbox-read-status"]');return !!status&&!/Loading|Read failed|unavailable/.test(status.textContent??'');})()`,"Synthetic mailbox reads settled without failure",300);
-    await until(admin,`document.querySelector('[aria-label="Authorized loaded messages"]')?.textContent?.includes('Synthetic mailbox observation')`,"Real Sales reader supplies the native fake-transport observation",300);
+    await until(admin,`document.querySelectorAll('[aria-label="Messages"] > li').length>=4`,"All conversations queue contains the retained fixtures",300);
+    await until(admin,`(()=>{const status=document.querySelector('[data-testid="mailbox-read-status"]');return !!status&&!/Loading|Checking|Read failed|not available|unavailable/.test(status.textContent??'');})()`,"Synthetic mailbox reads settled without failure",300);
+    await until(admin,`document.querySelector('[aria-label="Messages"]')?.textContent?.includes('Synthetic mailbox observation')`,"Real Sales reader supplies the native fake-transport observation",300);
     check(true,"All conversations loads its synthetic retained and native mailbox messages without source errors");
     await admin.click('nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]');
     await until(admin, `!!document.querySelector('${rowSel(rUnread)}')`, "Inbox populated for administrator", 300);
@@ -421,9 +437,9 @@ try {
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}')?.getAttribute('data-open-state')`)) === "openable"
       && /No CRM contact/.test(await text(admin, rowSel(rUnmapped))), "an unlinked email is openable and identifies the missing contact");
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnread)}')?.getAttribute('data-open-state')`)) === "openable", "a mapped message is openable");
-    check(/retained CRM messages/i.test(await text(admin,'[data-testid="inbox-stored-scope"]')) && !(await exists(admin,'[data-testid="inbox-failed-sources"]')),
-      "a complete stored page visibly limits its scope to retained CRM messages without claiming complete provider history or inventing a source failure");
-    check(/\d+ on page/.test(await text(admin, '[data-testid="badge-unread-count"]')), "the unread badge says how many are on the loaded page, not a total");
+    check(/messages saved in the CRM/i.test(await text(admin,'[data-testid="inbox-stored-scope"]')) && !(await exists(admin,'[data-testid="inbox-failed-sources"]')),
+      "a complete stored page visibly limits its scope to messages saved in the CRM without claiming complete provider history or inventing a source failure");
+    check(/\d+ unread on page/.test(await text(admin, '[data-testid="badge-unread-count"]')), "the unread badge says how many are on the loaded page, not a total");
     await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}').click()`);
     await until(admin, `decodeURIComponent(location.search).includes(${JSON.stringify(inboxId(rUnmapped))})`, "unlinked email selected", 100);
     await until(admin, `document.querySelector('[data-testid="selected-source-message"]')?.textContent?.includes("Inbound message with no linked contact")`, "unlinked email body loads", 200);

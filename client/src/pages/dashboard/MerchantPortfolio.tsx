@@ -1,750 +1,209 @@
-import {PortfolioEligibility} from '@/components/crm/PortfolioEligibility';
-import {ReadStatus} from "@/components/ui/data-state";
 import "@/styles/crm-domain-design.css";
-import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
-import { useState, useMemo, useEffect } from "react";
-import {portfolioFollowupDay,portfolioFollowupDays,portfolioFollowupCarrier} from "@/lib/portfolio-followup-date";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Link } from "wouter";
-import { useAuth } from "@/hooks/use-auth";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation } from "wouter";
+import { easternDate } from "@shared/conversion-funnel";
+import { shiftDay } from "@shared/business-periods";
+import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { MerchantHandoffReview } from "@/components/crm/MerchantHandoffReview";
+import { PortfolioEligibility } from "@/components/crm/PortfolioEligibility";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import {
-  AlertTriangle,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Briefcase,
-  CalendarClock,
-  CalendarDays,
-  ChevronRight,
-  Search,
-  Ticket,
-  CheckSquare,
-  Users,
-  X,
-} from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { portfolioFollowupCarrier, portfolioFollowupDay } from "@/lib/portfolio-followup-date";
+import { apiRequest } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { ArrowDown, ArrowUp, CalendarDays, Search } from "lucide-react";
 
 interface PortfolioRow {
-  id: number;
-  dealId: number | null;
-  editableDealId: number | null;
-  firstName: string;
-  lastName: string;
-  companyName: string | null;
-  email: string | null;
-  phone: string | null;
-  lastContactedAt: string | null;
-  riskTier: string;
-  churnScore: number;
-  ownerEmail: string | null;
-  nextFollowUp: string | null;
-  dealStage: string | null;
-  dealPipeline: string | null;
-  openTickets: number;
-  openTasks: number;
+  id: number; editableDealId: number | null;
+  firstName: string | null; lastName: string | null; companyName: string | null; email: string | null;
+  lastContactedAt: string | null; riskTier: string; churnScore: number | null; scoreSavedAt: string | null;
+  ownerEmail: string | null; ownerName: string | null; nextFollowUp: string | null;
+  openTickets: number; openTasks: number;
 }
-
-interface PortfolioSummary {
-  total: number;
-  critical: number;
-  high: number;
-  totalOpenTickets: number;
-  totalOpenTasks: number;
-}
-
 interface PortfolioResponse {
-  data: PortfolioRow[];
-  total: number;
-  summary: PortfolioSummary;
+  data: PortfolioRow[]; total: number;
+  summary: { total: number; critical: number; high: number; totalOpenTickets: number; totalOpenTasks: number };
 }
 
-type SortKey = "risk" | "lastContact" | "nextFollowUp" | "churnScore" | "openTasks" | "openTickets";
-type SortDir = "asc" | "desc";
+const SORTS = [["risk", "Risk"], ["name", "Merchant"], ["openTickets", "Open tickets"], ["openTasks", "Open tasks"], ["lastContact", "Last contact"], ["nextFollowUp", "Next follow-up"]] as const;
+type SortKey = typeof SORTS[number][0];
+const RISKS = [["Critical", "Critical"], ["High", "High"], ["Medium", "Medium"], ["Low", "Low"], ["Unknown", "Not scored"]] as const;
+const selectClass = "min-h-11 w-full rounded-md border bg-background px-3 text-base md:w-auto";
 
-const RISK_ORDER: Record<string, number> = {
-  Critical: 1,
-  High: 2,
-  Medium: 3,
-  Low: 4,
-  Unknown: 5,
-};
+const person = (row: PortfolioRow) => [row.firstName, row.lastName].filter(Boolean).join(" ");
+const merchantName = (row: PortfolioRow) => row.companyName || person(row) || row.email || "Unnamed merchant";
 
-function riskBadgeVariant(tier: string): "destructive" | "secondary" | "outline" | "default" {
-  if (tier === "Critical") return "destructive";
-  if (tier === "High") return "secondary";
-  if (tier === "Medium") return "outline";
-  return "default";
+/** A follow-up is a calendar day; it is compared with today's date in Eastern time. */
+function followUpText(value: string | null): { text: string; late: boolean } {
+  const day = value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  if (!day) return { text: "Not set", late: false };
+  const today = easternDate(), days = (Date.parse(day) - Date.parse(today)) / 86_400_000;
+  if (days < 0) return { text: `${plural(-days, "day")} late`, late: true };
+  if (days === 0) return { text: "Today", late: false };
+  if (day === shiftDay(today, 1)) return { text: "Tomorrow", late: false };
+  return { text: formatBusinessDate(`${day}T17:00:00Z`), late: false };
 }
 
-function riskBadgeClass(tier: string): string {
-  if (tier === "Critical") return "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-400";
-  if (tier === "High") return "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400";
-  if (tier === "Medium") return "bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400";
-  if (tier === "Low") return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/30 dark:text-green-400";
-  return "bg-muted text-muted-foreground";
+function Risk({ row }: { row: PortfolioRow }) {
+  if (row.churnScore === null || row.riskTier === "Unknown") return <span className="text-muted-foreground">Not scored</span>;
+  return (
+    <span className="inline-flex items-center gap-2" title={`Risk score saved ${formatBusinessDate(row.scoreSavedAt)}`}>
+      <Badge variant={row.riskTier === "Critical" ? "destructive" : row.riskTier === "High" ? "secondary" : "outline"}>{row.riskTier}</Badge>
+      <span className="text-xs tabular-nums text-muted-foreground">{Math.round(row.churnScore)} of 100</span>
+    </span>
+  );
 }
 
-function fmtDate(val: string | null): string {
-  if (!val) return "—";
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return "—";
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86_400_000);
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-function fmtFollowUp(val: string | null): string {
-  if (!val) return "—";
-  const d = portfolioFollowupDay(val);
-  const diffDays=portfolioFollowupDays(val);
-  if(!d || diffDays===null)return "Unavailable";
-  if (diffDays < 0) return `${Math.abs(diffDays)}d overdue`;
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Tomorrow";
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-function followUpClass(val: string | null): string {
-  if (!val) return "";
-  const diffDays=portfolioFollowupDays(val);
-  if(diffDays===null)return "";
-  if (diffDays < 0) return "text-red-600 dark:text-red-400 font-medium";
-  if (diffDays <= 1) return "text-orange-600 dark:text-orange-400";
-  return "";
-}
-
-function displayName(row: PortfolioRow): string {
-  const full = `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim();
-  return row.companyName ? `${row.companyName}` : full || "—";
-}
-
-function subName(row: PortfolioRow): string {
-  const full = `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim();
-  if (row.companyName && full) return full;
-  return row.email ?? "";
-}
-
-/**
- * Converts the local date selected by the user into a UTC-noon ISO string.
- * UTC noon is only a compatibility carrier. All calendar-day display/due
- * comparisons parse the explicit YYYY-MM-DD, never its shifted local instant.
- */
-function toUtcNoonIso(d: Date): string {
-  return portfolioFollowupCarrier(d);
-}
-
-/**
- * Parse a stored follow-up value back into a JS Date for Calendar selection.
- * Extracts the YYYY-MM-DD portion and constructs a LOCAL midnight date so the
- * calendar always highlights the correct day regardless of stored UTC offset.
- */
-function parseFollowUpForCalendar(val: string | null): Date | undefined {
-  return portfolioFollowupDay(val);
-}
-
-// ── Inline Follow-Up Date Picker ─────────────────────────────────────────────
-
-interface FollowUpCellProps {
-  row: PortfolioRow;
-  /** Optimistic override from the mutation layer */
-  overrideDate: string | null | undefined;
-  onSave: (editableDealId: number, isoDate: string | null) => void;
-  saving: boolean;
-}
-
-function FollowUpCell({ row, overrideDate, onSave, saving }: FollowUpCellProps) {
+function FollowUp({ row, onSave, saving }: { row: PortfolioRow; onSave: (dealId: number, day: string | null) => void; saving: boolean }) {
   const [open, setOpen] = useState(false);
-
-  // Displayed value: prefer optimistic override when present
-  const displayVal = overrideDate !== undefined ? overrideDate : row.nextFollowUp;
-
-  // Can only edit if this user owns a deal they can PATCH
-  const canEdit = !!row.editableDealId;
-
-  // Parse current value for the Calendar — local date from YYYY-MM-DD portion
-  const selectedDay = parseFollowUpForCalendar(displayVal);
-
-  function handleSelect(day: Date | undefined) {
-    if (!row.editableDealId) return;
-    // Compatibility carrier for the explicitly parsed calendar day.
-    const iso = day ? toUtcNoonIso(day) : null;
-    setOpen(false);
-    onSave(row.editableDealId, iso);
-  }
-
-  function handleClear(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!row.editableDealId) return;
-    onSave(row.editableDealId, null);
-  }
-
-  if (!canEdit) {
-    return (
-      <span className={`text-xs ${followUpClass(displayVal)}`}>
-        {fmtFollowUp(displayVal)}
-      </span>
-    );
-  }
-
+  const { text, late } = followUpText(row.nextFollowUp);
+  if (!row.editableDealId) return <span className={late ? "text-destructive" : "text-muted-foreground"}>{text}</span>;
+  const dealId = row.editableDealId;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          className={`group/cell flex items-center gap-1.5 text-xs rounded px-1.5 py-0.5 -mx-1.5 hover:bg-muted transition-colors ${followUpClass(displayVal)} ${saving ? "opacity-50 pointer-events-none" : ""}`}
-          title="Click to reschedule follow-up"
-        >
-          <CalendarDays className="w-3 h-3 shrink-0 opacity-50 group-hover/cell:opacity-100 transition-opacity" />
-          <span>{fmtFollowUp(displayVal)}</span>
-        </button>
+        <Button variant="ghost" disabled={saving} aria-label={`Next follow-up for ${merchantName(row)}: ${text}. Change date`} className={`min-h-11 justify-start gap-1.5 px-2 font-normal ${late ? "text-destructive" : ""}`}>
+          <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />{saving ? "Saving…" : text}
+        </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start" side="bottom">
-        <div className="px-3 pt-3 pb-1 border-b flex items-center justify-between gap-4">
-          <span className="text-xs font-medium text-muted-foreground">Set follow-up date</span>
-          {displayVal && (
-            <button
-              onClick={handleClear}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors"
-            >
-              <X className="w-3 h-3" /> Clear
-            </button>
-          )}
-        </div>
-        <Calendar
-          mode="single"
-          selected={selectedDay}
-          onSelect={handleSelect}
-          initialFocus
-        />
+      <PopoverContent className="w-auto p-0" align="end">
+        <Calendar mode="single" selected={portfolioFollowupDay(row.nextFollowUp)} initialFocus
+          onSelect={day => { if (day) { setOpen(false); onSave(dealId, portfolioFollowupCarrier(day)); } }} />
+        {row.nextFollowUp && <div className="border-t p-2"><Button variant="ghost" className="min-h-11 w-full" onClick={() => { setOpen(false); onSave(dealId, null); }}>Clear date</Button></div>}
       </PopoverContent>
     </Popover>
   );
 }
 
-// ── Main Component ────────────────────────────────────────────────────────────
-
 export default function MerchantPortfolio() {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const role = (user as any)?.role ?? "agent";
+  const [, navigate] = useLocation();
+  const seesTeam = user?.role === "admin" || user?.role === "manager";
 
-  const [sortKey, setSortKey] = useState<SortKey>("risk");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
-  const [search, setSearch] = useState("");
-  const [riskFilter, setRiskFilter] = useState("all");
-  const [ownerFilter, setOwnerFilter] = useState("all");
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<25 | 50 | 100>(50);
+  const [draft, setDraft] = useState(""), [search, setSearch] = useState("");
+  const [risk, setRisk] = useState(""), [owner, setOwner] = useState("");
+  const [sort, setSort] = useState<SortKey>("risk"), [reversed, setReversed] = useState(false);
+  const [offset, setOffset] = useState(0), [pageSize, setPageSize] = useState<25 | 50 | 100>(50);
+  const [saving, setSaving] = useState<number | null>(null);
 
-  // Optimistic follow-up overrides keyed by dealId
-  const [optimisticDates, setOptimisticDates] = useState<Record<number, string | null>>({});
-  // Which dealId is currently saving
-  const [savingDealId, setSavingDealId] = useState<number | null>(null);
-  useEffect(()=>{
-    setOffset(0);setOwnerFilter("all");setRiskFilter("all");setSearch("");
-    setOptimisticDates({});setSavingDealId(null);
-  },[user?.id,user?.accountVersion,user?.role]);
+  useEffect(() => { const timer = setTimeout(() => { setSearch(draft.trim()); setOffset(0); }, 300); return () => clearTimeout(timer); }, [draft]);
+  useEffect(() => { setDraft(""); setSearch(""); setRisk(""); setOwner(""); setOffset(0); setSaving(null); }, [user?.id, user?.accountVersion, user?.role]);
 
-  // Server-side sort for the primary sort key used in the API
-  const apiSort = sortKey === "risk" ? "risk" : sortKey === "lastContact" ? "lastContact" : sortKey === "nextFollowUp" ? "nextFollowUp" : "risk";
+  // Search, risk, owner and sort all run on the server, over every merchant this person can see.
+  const params = new URLSearchParams({ sort, limit: String(pageSize), offset: String(offset) });
+  if (reversed) params.set("dir", "desc");
+  if (search) params.set("q", search);
+  if (risk) params.set("risk", risk);
+  if (seesTeam && owner) params.set("owner", owner);
 
-  const ownerParam = role === "agent" ? "" : ownerFilter !== "all" ? `&owner=${encodeURIComponent(ownerFilter)}` : "";
-
-  const { data, isPending:isLoading, isError, refetch,dataUpdatedAt,isFetching } = useQuery<PortfolioResponse>({
-    queryKey: ["/api/portfolio", apiSort, ownerFilter, pageSize, offset],
+  const portfolio = useCrmQuery<PortfolioResponse>({
+    queryKey: ["/api/portfolio", params.toString(), user?.id],
     queryFn: async ({ signal }) => {
-      const res = await fetch(`/api/portfolio?sort=${apiSort}${ownerParam}&limit=${pageSize}&offset=${offset}`, { credentials: "include", signal });
-      if (!res.ok) throw new Error(await res.text());
-      const value=await res.json();
-      if(!Array.isArray(value.data) || !Number.isSafeInteger(value.total) || value.total<0 ||
-        typeof value.summary!=="object" || value.summary.total!==value.total)
-        throw new Error("Portfolio population/completeness unavailable");
+      const value = await (await apiRequest("GET", `/api/portfolio?${params}`, undefined, undefined, signal)).json();
+      if (!Array.isArray(value.data) || !Number.isSafeInteger(value.total) || value.summary?.total !== value.total) throw new Error("Incomplete merchant list");
       return value;
     },
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
+  const owners = useCrmQuery<Array<{ email: string; name: string | null }>>({ queryKey: ["/api/portfolio/owners?names=1"], enabled: seesTeam, staleTime: 5 * 60_000 });
+  const { data } = portfolio;
+  const rows = data?.data ?? [], filtered = !!(search || risk || owner);
 
-  const { data: owners } = useQuery<string[]>({
-    queryKey: ["/api/portfolio/owners"],
-    enabled: role === "admin" || role === "manager",
-    staleTime: 5 * 60_000,
-  });
-
-  const rows = useMemo(() => {
-    let list = data?.data ?? [];
-
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter(
-        (r) =>
-          displayName(r).toLowerCase().includes(q) ||
-          (r.email ?? "").toLowerCase().includes(q) ||
-          (r.ownerEmail ?? "").toLowerCase().includes(q)
-      );
-    }
-
-    if (riskFilter !== "all") {
-      list = list.filter((r) => r.riskTier === riskFilter);
-    }
-
-    // Client-side secondary sorting
-    list = [...list].sort((a, b) => {
-      let cmp = 0;
-      if (sortKey === "risk") {
-        cmp = (RISK_ORDER[a.riskTier] ?? 5) - (RISK_ORDER[b.riskTier] ?? 5);
-      } else if (sortKey === "churnScore") {
-        cmp = (b.churnScore ?? 0) - (a.churnScore ?? 0);
-      } else if (sortKey === "openTasks") {
-        cmp = (b.openTasks ?? 0) - (a.openTasks ?? 0);
-      } else if (sortKey === "openTickets") {
-        cmp = (b.openTickets ?? 0) - (a.openTickets ?? 0);
-      } else if (sortKey === "lastContact") {
-        const aT = a.lastContactedAt ? new Date(a.lastContactedAt).getTime() : 0;
-        const bT = b.lastContactedAt ? new Date(b.lastContactedAt).getTime() : 0;
-        cmp = bT - aT;
-      } else if (sortKey === "nextFollowUp") {
-        const aT = a.nextFollowUp ? new Date(a.nextFollowUp).getTime() : Infinity;
-        const bT = b.nextFollowUp ? new Date(b.nextFollowUp).getTime() : Infinity;
-        cmp = aT - bT;
-      }
-      return sortDir === "asc" ? cmp : -cmp;
-    });
-
-    return list;
-  }, [data, search, riskFilter, sortKey, sortDir]);
-
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir("asc");
-    }
-  }
-
-  function SortIcon({ col }: { col: SortKey }) {
-    if (sortKey !== col) return <ArrowUpDown className="w-3 h-3 text-muted-foreground ml-1" />;
-    return sortDir === "asc"
-      ? <ArrowUp className="w-3 h-3 ml-1 text-primary" />
-      : <ArrowDown className="w-3 h-3 ml-1 text-primary" />;
-  }
-
-  async function handleSaveFollowUp(editableDealId: number, isoDate: string | null) {
-    // Optimistic update
-    setOptimisticDates((prev) => ({ ...prev, [editableDealId]: isoDate }));
-    setSavingDealId(editableDealId);
+  function sortBy(key: SortKey) { setReversed(sort === key ? !reversed : false); setSort(key); setOffset(0); }
+  async function saveFollowUp(dealId: number, day: string | null) {
+    setSaving(dealId);
     try {
-      await apiRequest("PUT", `/api/deals/${editableDealId}`, { nextFollowUp: isoDate });
-      // Build a human-readable date from the YYYY-MM-DD portion (local, no UTC drift)
-      let description = "Follow-up date cleared";
-      if (isoDate) {
-        const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (m) {
-          const localDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-          description = `Rescheduled to ${localDate.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
-        }
-      }
-      toast({ title: "Follow-up updated", description });
-      // Invalidate so the table refreshes server values on next stale
-      queryClient.invalidateQueries({ queryKey: ["/api/portfolio"] });
-    } catch (err: any) {
-      toast({
-        title: "Failed to update follow-up",
-        description: (err as any)?.message ?? "Please try again.",
-        variant: "destructive",
-      });
-      // Revert optimistic update
-      setOptimisticDates((prev) => {
-        const next = { ...prev };
-        delete next[editableDealId];
-        return next;
-      });
-    } finally {
-      setSavingDealId(null);
-    }
+      await apiRequest("PUT", `/api/deals/${dealId}`, { nextFollowUp: day });
+      await queryClient.invalidateQueries({ queryKey: ["/api/portfolio"] });
+      toast({ title: day ? `Follow-up set for ${formatBusinessDate(`${day.slice(0, 10)}T17:00:00Z`)}` : "Follow-up date cleared" });
+    } catch (error) {
+      toast({ title: "Follow-up not saved", description: plainError(error), variant: "destructive" });
+    } finally { setSaving(null); }
   }
 
-  const summary = data?.summary;
+  const heading = (key: SortKey) => (
+    <th scope="col" key={key} className="text-left font-medium" aria-sort={sort === key ? (reversed ? "descending" : "ascending") : "none"}>
+      <button type="button" className="inline-flex min-h-11 items-center gap-1 hover:underline" onClick={() => sortBy(key)}>
+        {SORTS.find(([k]) => k === key)![1]}{sort === key && (reversed ? <ArrowUp className="h-3 w-3" aria-hidden="true" /> : <ArrowDown className="h-3 w-3" aria-hidden="true" />)}
+      </button>
+    </th>
+  );
+  const s = data?.summary;
 
   return (
     <CrmPage className="space-y-4 crm-domain-design crm-account-workspace">
-      {/* Header */}
-      <div className="min-w-0">
-        <CrmPageHeader title="My Portfolio" icon={<Briefcase className="w-5 h-5" />}
-          description={role === "agent"
-            ? "Your assigned merchants — health signals and open actions at a glance"
-            : "All merchants — health signals and open actions across your team"} />
+      <CrmPageHeader title="My Portfolio" description={!s ? "Active merchants" : `${plural(s.total, filtered ? "matching merchant" : "active merchant")}: ${s.critical + s.high} at high risk, ${plural(s.totalOpenTickets, "open ticket")}, ${plural(s.totalOpenTasks, "open task")}`} />
+
+      <div className="grid grid-cols-2 gap-3 md:flex md:flex-wrap">
+        <div className="relative col-span-2 min-w-0 md:min-w-64 md:flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="min-h-11 pl-9 text-base" aria-label="Search all merchants" placeholder="Search by merchant, contact, phone or rep" maxLength={100} value={draft} onChange={e => setDraft(e.target.value)} />
+        </div>
+        <select className={selectClass} aria-label="Risk" value={risk} onChange={e => { setRisk(e.target.value); setOffset(0); }}><option value="">All risk levels</option>{RISKS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        {seesTeam && <select className={selectClass} aria-label="Rep" value={owner} onChange={e => { setOwner(e.target.value); setOffset(0); }}><option value="">All reps</option>{owners.data?.map(o => <option key={o.email} value={o.email}>{o.name ?? o.email}</option>)}</select>}
+        <select className={`${selectClass} ${seesTeam ? "col-span-2" : ""} md:hidden`} aria-label="Sort by" value={sort} onChange={e => { setSort(e.target.value as SortKey); setReversed(false); setOffset(0); }}>{SORTS.map(([key, label]) => <option key={key} value={key}>Sort by {label.toLowerCase()}</option>)}</select>
       </div>
 
-      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Merchant portfolio" scope="Current authorized merchant population"/>
-      <PortfolioEligibility/>
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2 mb-1">
-              <Users className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Total</span>
-            </div>
-            {isLoading ? (
-              <Skeleton className="h-8 w-12" />
-            ) : (
-              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.total}</p>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2 mb-1">
-              <AlertTriangle className="w-4 h-4 text-red-500" />
-              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Critical / High</span>
-            </div>
-            {isLoading ? (
-              <Skeleton className="h-8 w-16" />
-            ) : (
-              isError||!summary?<p className="text-sm font-medium text-muted-foreground">Unavailable</p>:<p className="text-3xl font-bold">
-                <span className="text-red-600 dark:text-red-400">{summary?.critical ?? 0}</span>
-                <span className="text-muted-foreground text-xl"> / </span>
-                <span className="text-orange-600 dark:text-orange-400">{summary?.high ?? 0}</span>
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2 mb-1">
-              <Ticket className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Open Tickets</span>
-            </div>
-            {isLoading ? (
-              <Skeleton className="h-8 w-12" />
-            ) : (
-              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTickets}</p>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2 mb-1">
-              <CheckSquare className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Open Tasks</span>
-            </div>
-            {isLoading ? (
-              <Skeleton className="h-8 w-12" />
-            ) : (
-              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTasks}</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filters */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Merchant Table</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
-            <div className="relative min-w-0 sm:min-w-56 flex-1">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                className="pl-9"
-                aria-label="Search merchants on this loaded page"
-                placeholder="Search by name, company, or rep email…"
-                value={search}
-                    onChange={(e) => {setSearch(e.target.value);setOffset(0);}}
-              />
-            </div>
-            <Select value={riskFilter} onValueChange={value=>{setRiskFilter(value);setOffset(0);}}>
-              <SelectTrigger className="w-full sm:w-44">
-                <SelectValue placeholder="All risk tiers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All risk tiers</SelectItem>
-                <SelectItem value="Critical">Critical</SelectItem>
-                <SelectItem value="High">High</SelectItem>
-                <SelectItem value="Medium">Medium</SelectItem>
-                <SelectItem value="Low">Low</SelectItem>
-                <SelectItem value="Unknown">Unknown</SelectItem>
-              </SelectContent>
-            </Select>
-            {(role === "admin" || role === "manager") && (
-              <Select value={ownerFilter} onValueChange={value=>{setOwnerFilter(value);setOffset(0);}}>
-                <SelectTrigger className="w-full sm:w-56">
-                  <SelectValue placeholder="All reps" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All reps</SelectItem>
-                  {(owners ?? []).map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+      {portfolio.isError ? <CrmDataState state="unavailable" message="Merchants could not be loaded." onRetry={() => void portfolio.refetch()} />
+        : !data ? <CrmDataState state="loading" message="Loading merchants…" />
+        : rows.length === 0 ? (
+          <div className="rounded-lg border bg-card p-4 text-sm" data-testid="portfolio-empty">
+            <p className="font-medium">{filtered ? "No merchants match" : "No merchants in the portfolio yet"}</p>
+            <p className="mt-1 text-muted-foreground">{filtered ? "Change the search or filters to see more." : "A merchant appears here when one of its accounts is active and has an activation date."}</p>
+            {filtered && <Button variant="outline" className="mt-3 min-h-11" onClick={() => { setDraft(""); setSearch(""); setRisk(""); setOwner(""); setOffset(0); }}>Clear filters</Button>}
           </div>
-
-          {/* Table */}
-          <div className="crm-portfolio-cards gap-3" aria-label="Merchant cards">
-            {isLoading ? <p role="status">Loading authorized merchant page…</p> :
-              isError ? <p role="alert">Merchant page unavailable. No empty Portfolio is inferred.</p> :
-              rows.length===0 ? <p>{search || riskFilter!=="all" ? "No merchants match the loaded-page filters." : "No merchants returned on this authorized page."}</p> :
-              rows.map(row=><article key={row.id} className="rounded-lg border bg-card p-4 space-y-3" data-contact-id={row.id}>
-                <Link href={`/dashboard/contacts/${row.id}`}><a className="min-h-11 flex flex-col justify-center font-medium">
-                  <span>{row.companyName || `${row.firstName} ${row.lastName}`}</span>
-                  {row.companyName && <span className="text-xs text-muted-foreground">{row.firstName} {row.lastName}</span>}
-                </a></Link>
-                <dl className="grid grid-cols-2 gap-3 text-sm">
-                  <div><dt className="text-muted-foreground">Risk</dt><dd>{row.riskTier || "Unknown"}</dd></div>
-                  <div><dt className="text-muted-foreground">Score</dt><dd className="tabular-nums">{row.riskTier==="unknown" || !Number.isFinite(row.churnScore) ? "Unassessed" : Math.round(row.churnScore)}</dd></div>
-                  <div><dt className="text-muted-foreground">Open tasks</dt><dd className="tabular-nums">{Number.isFinite(row.openTasks)?row.openTasks:"Unavailable"}</dd></div>
-                  <div><dt className="text-muted-foreground">Open tickets</dt><dd className="tabular-nums">{Number.isFinite(row.openTickets)?row.openTickets:"Unavailable"}</dd></div>
-                  <div><dt className="text-muted-foreground">Last contact</dt><dd>{fmtDate(row.lastContactedAt)}</dd></div>
-                  <div><dt className="text-muted-foreground">Sales stage</dt><dd>{row.dealStage ?? "No linked eligible sales deal"}</dd></div>
-                  {(role==="admin"||role==="manager") && <div className="col-span-2"><dt className="text-muted-foreground">Assigned rep</dt><dd className="break-words">{row.ownerEmail ?? "No assignment returned"}</dd></div>}
+        ) : <>
+          <ul className="space-y-3 md:hidden" aria-label="Merchants" aria-busy={portfolio.isPlaceholderData}>
+            {rows.map(row => (
+              <li key={row.id} className="rounded-lg border bg-card p-4" data-contact-id={row.id}>
+                <Link href={`/dashboard/contacts/${row.id}`} className="flex min-h-11 flex-col justify-center font-medium"><span>{merchantName(row)}</span>{row.companyName && person(row) && <span className="text-sm font-normal text-muted-foreground">{person(row)}</span>}</Link>
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <div><dt className="text-muted-foreground">Risk</dt><dd><Risk row={row} /></dd></div>
+                  <div><dt className="text-muted-foreground">Last contact</dt><dd>{formatAge(row.lastContactedAt)}</dd></div>
+                  <div><dt className="text-muted-foreground">Open tickets</dt><dd className="tabular-nums">{row.openTickets}</dd></div>
+                  <div><dt className="text-muted-foreground">Open tasks</dt><dd className="tabular-nums">{row.openTasks}</dd></div>
+                  {seesTeam && <div><dt className="text-muted-foreground">Rep</dt><dd>{row.ownerName ?? row.ownerEmail ?? "Not assigned"}</dd></div>}
+                  <div><dt className="text-muted-foreground">Next follow-up</dt><dd className="-ml-2"><FollowUp row={row} onSave={saveFollowUp} saving={saving !== null && saving === row.editableDealId} /></dd></div>
                 </dl>
-                <div><p className="text-sm text-muted-foreground">Next follow-up</p><FollowUpCell row={row}
-                  overrideDate={row.editableDealId!==null?optimisticDates[row.editableDealId]:undefined}
-                  onSave={handleSaveFollowUp} saving={row.editableDealId!==null&&savingDealId===row.editableDealId}/></div>
-              </article>)}
-          </div>
-          <div className="crm-portfolio-table overflow-x-auto rounded-lg border" role="region" aria-label="Merchant account worklist" tabIndex={0}>
-            <table className="w-full text-sm crm-data-table"><caption className="sr-only">Merchant health, assigned work and follow-up dates</caption>
-              <thead>
-                <tr className="bg-muted/50 border-b">
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground w-[220px]">Merchant</th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("risk")}
-                    >
-                      Health Tier <SortIcon col="risk" />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("churnScore")}
-                    >
-                      Churn Score <SortIcon col="churnScore" />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("openTickets")}
-                    >
-                      Tickets <SortIcon col="openTickets" />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("openTasks")}
-                    >
-                      Tasks <SortIcon col="openTasks" />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("lastContact")}
-                    >
-                      Last Contact <SortIcon col="lastContact" />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">
-                    <button
-                      className="flex items-center hover:text-foreground transition-colors"
-                      onClick={() => toggleSort("nextFollowUp")}
-                    >
-                      Next Follow-Up <SortIcon col="nextFollowUp" />
-                    </button>
-                  </th>
-                  {(role === "admin" || role === "manager") && (
-                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Rep</th>
-                  )}
-                  <th className="w-8" />
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  Array.from({ length: 6 }).map((_, i) => (
-                    <tr key={i} className="border-b last:border-0">
-                      {Array.from({ length: role === "agent" ? 7 : 8 }).map((_, j) => (
-                        <td key={j} className="px-4 py-3">
-                          <Skeleton className="h-4 w-full" />
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                ) : isError ? (
-                  <tr>
-                    <td
-                      colSpan={role === "agent" ? 8 : 9}
-                      className="px-4 py-10 text-center text-muted-foreground"
-                    >
-                      Failed to load portfolio data.
-                    </td>
-                  </tr>
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={role === "agent" ? 8 : 9}
-                      className="px-4 py-10 text-center text-muted-foreground"
-                    >
-                      {search || riskFilter !== "all"
-                        ? "No merchants match your filters."
-                        : "No merchants found in your portfolio yet."}
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="border-b last:border-0 hover:bg-muted/30 transition-colors group"
-                    >
-                      {/* Merchant name */}
-                      <td className="px-4 py-3">
-                        <Link href={`/dashboard/contacts/${row.id}`}>
-                          <a className="block">
-                            <p className="font-medium text-foreground group-hover:text-primary transition-colors leading-tight">
-                              {displayName(row)}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[180px]">
-                              {subName(row)}
-                            </p>
-                          </a>
-                        </Link>
-                      </td>
-
-                      {/* Health tier */}
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${riskBadgeClass(row.riskTier)}`}
-                        >
-                          {row.riskTier}
-                        </span>
-                      </td>
-
-                      {/* Churn score */}
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="w-16 bg-muted rounded-full h-1.5 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                row.churnScore >= 80
-                                  ? "bg-red-500"
-                                  : row.churnScore >= 60
-                                  ? "bg-orange-500"
-                                  : row.churnScore >= 40
-                                  ? "bg-yellow-500"
-                                  : "bg-green-500"
-                              }`}
-                              style={{ width: `${Math.min(100, Math.max(0, row.churnScore))}%` }}
-                            />
-                          </div>
-                          <span className="text-xs tabular-nums text-muted-foreground">
-                            {Math.round(row.churnScore)}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Open tickets */}
-                      <td className="px-4 py-3">
-                        {row.openTickets > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-full px-2 py-0.5">
-                            <Ticket className="w-3 h-3" /> {row.openTickets}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">—</span>
-                        )}
-                      </td>
-
-                      {/* Open tasks */}
-                      <td className="px-4 py-3">
-                        {row.openTasks > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-full px-2 py-0.5">
-                            <CheckSquare className="w-3 h-3" /> {row.openTasks}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">—</span>
-                        )}
-                      </td>
-
-                      {/* Last contact */}
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <CalendarClock className="w-3 h-3 shrink-0" />
-                          {fmtDate(row.lastContactedAt)}
-                        </div>
-                      </td>
-
-                      {/* Next follow-up — inline date picker */}
-                      <td className="px-4 py-3">
-                        <FollowUpCell
-                          row={row}
-                          overrideDate={row.editableDealId !== null ? optimisticDates[row.editableDealId!] : undefined}
-                          onSave={handleSaveFollowUp}
-                          saving={row.editableDealId !== null && savingDealId === row.editableDealId}
-                        />
-                      </td>
-
-                      {/* Rep email (admin/manager only) */}
-                      {(role === "admin" || role === "manager") && (
-                        <td className="px-4 py-3">
-                          <span className="text-xs text-muted-foreground truncate max-w-[140px] block">
-                            {row.ownerEmail ?? "—"}
-                          </span>
-                        </td>
-                      )}
-
-                      {/* Arrow */}
-                      <td className="px-2 py-3">
-                        <Link href={`/dashboard/contacts/${row.id}`}>
-                          <a>
-                            <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                          </a>
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
+              </li>))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-lg border bg-card md:block" role="region" aria-label="Merchants" aria-busy={portfolio.isPlaceholderData} tabIndex={0}>
+            <table className="w-full text-sm [&_td]:px-3 [&_td]:!py-0 [&_th]:px-3">
+              <thead className="border-b bg-muted/50"><tr>{(["name", "risk", "openTickets", "openTasks", "lastContact", "nextFollowUp"] as const).map(heading)}{seesTeam && <th scope="col" className="text-left font-medium">Rep</th>}</tr></thead>
+              <tbody className="divide-y">{rows.map(row => (
+                <tr key={row.id} data-contact-id={row.id} className="h-14 cursor-pointer hover:bg-muted/40" onClick={e => { if (!(e.target as HTMLElement).closest("a,button,[role=dialog]")) navigate(`/dashboard/contacts/${row.id}`); }}>
+                  <td className="max-w-72"><Link href={`/dashboard/contacts/${row.id}`} className="block truncate font-medium hover:underline" title={merchantName(row)}>{merchantName(row)}</Link>{row.companyName && <span className="block truncate text-xs text-muted-foreground">{person(row)}</span>}</td>
+                  <td className="whitespace-nowrap"><Risk row={row} /></td>
+                  <td className="tabular-nums">{row.openTickets}</td>
+                  <td className="tabular-nums">{row.openTasks}</td>
+                  <td className="whitespace-nowrap">{formatAge(row.lastContactedAt)}</td>
+                  <td className="whitespace-nowrap"><FollowUp row={row} onSave={saveFollowUp} saving={saving !== null && saving === row.editableDealId} /></td>
+                  {seesTeam && <td className="max-w-40 truncate" title={row.ownerEmail ?? undefined}>{row.ownerName ?? row.ownerEmail ?? "Not assigned"}</td>}
+                </tr>))}</tbody>
             </table>
           </div>
-
-          <p className="text-xs text-muted-foreground" role="note">
-            Search, risk and secondary sorting apply to this loaded page only. Summary metrics cover the authorized owner scope.
-          </p>
-          <nav aria-label="Portfolio pages" className="flex flex-wrap items-center gap-3">
-            <label className="text-sm">Page size{" "}
-              <select className="min-h-11 rounded border bg-background px-3" value={pageSize}
-                onChange={event=>{setPageSize(Number(event.target.value) as 25 | 50 | 100);setOffset(0);}}>
-                {[25,50,100].map(size=><option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
-            <span className="text-sm">{data ? `${rows.length} displayed on page ${Math.floor(offset/pageSize)+1} · ${data.total} merchants in owner scope` : "Total unavailable"}</span>
-            <Button variant="outline" disabled={isLoading || offset===0} onClick={()=>setOffset(Math.max(0,offset-pageSize))}>Previous</Button>
-            <Button variant="outline" disabled={isLoading || isError || !data || offset+pageSize>=data.total} onClick={()=>setOffset(offset+pageSize)}>Next</Button>
-            {isError && <Button variant="outline" onClick={()=>void refetch()}>Retry page</Button>}
+          <nav aria-label="Merchant pages" className="flex flex-wrap items-center gap-3 text-sm">
+            <span>{offset + 1} to {offset + rows.length} of {data.total}</span>
+            {data.total > 25 && <select className="min-h-11 rounded-md border bg-background px-3 text-base" aria-label="Merchants per page" value={pageSize} onChange={e => { setPageSize(Number(e.target.value) as 25 | 50 | 100); setOffset(0); }}>{[25, 50, 100].map(size => <option key={size} value={size}>{size} per page</option>)}</select>}
+            {data.total > pageSize && <><Button variant="outline" className="min-h-11" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</Button>
+              <Button variant="outline" className="min-h-11" disabled={offset + pageSize >= data.total} onClick={() => setOffset(offset + pageSize)}>Next</Button></>}
           </nav>
-        </CardContent>
-      </Card>
+        </>}
+
+      <MerchantHandoffReview />
+      <PortfolioEligibility />
+      <p className="text-xs text-muted-foreground">Risk scores run from 0 to 100; higher means more likely to leave. They use processing volume, chargebacks, support tickets, survey answers, portal use and replies to outreach, and stay as they were on the day they were saved.</p>
     </CrmPage>
   );
 }

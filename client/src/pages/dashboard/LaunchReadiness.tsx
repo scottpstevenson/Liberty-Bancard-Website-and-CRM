@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -551,7 +552,7 @@ export default function LaunchReadiness() {
           ) : (
             <Card data-testid="readiness-unavailable">
               <CardContent className="space-y-3 py-12 text-center text-muted-foreground" role="alert">
-                <p>{fullError ? `Readiness report unavailable: ${fullErrorValue instanceof Error ? fullErrorValue.message : "request failed"}.` : "Readiness report unavailable."} This is not a passing or empty result.</p>
+                <p>{fullError ? `Readiness report unavailable: ${humanErrorMessage(fullErrorValue)}.` : "Readiness report unavailable."} This is not a passing or empty result.</p>
                 <Button variant="outline" size="sm" onClick={() => refetchFull()} disabled={fullFetching}>Retry</Button>
               </CardContent>
             </Card>

@@ -1,6 +1,7 @@
+import { contactReach } from "@shared/contact-reach";
 import {previewPartnerOrgRetention,changePartnerOrgRetention} from "../services/partner-org-retention";
 import {bindWorkActor} from "../services/work-item-command";
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { isAuthenticated, isDashboardUser } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
@@ -39,7 +40,7 @@ import {
   generateCoBrandedProposalPdf,
 } from "../services/co-branded-proposal";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
-import { authorizeDealAccess } from "../services/crm-object-access";
+import { authorizeContactAccess, authorizeDealAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import {
   isValidUUIDv4,
@@ -59,6 +60,14 @@ function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Pragma", "no-cache"); res.setHeader("Referrer-Policy", "no-referrer");
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
+
+/** A proposal is addressed by its own id, so the path guard cannot see whose deal or contact it is. Returns false once refused. */
+async function authorizeProposal(req: Request, res: Response, proposal: { dealId: number | null; contactId: number | null }) {
+  if (proposal.dealId && !await authorizeDealAccess(req, res, proposal.dealId, { includeArchived: true })) return false;
+  if (proposal.contactId) return authorizeContactAccess(req, res, proposal.contactId);
+  if (!proposal.dealId && !canAccessOwner(req.user as any, null, true)) return denyCrmObject(res);
+  return null;
+}
 
 export function registerPartnerOrgsRoutes(app: Express) {
   // Cookie data is only a locator. A DB-backed credential version invalidates
@@ -583,19 +592,7 @@ export function registerPartnerOrgsRoutes(app: Express) {
       const closedDeals = orgDeals.filter(d => d.stage === "Closed Won");
       const pipelineDeals = orgDeals.filter(d => d.stage !== "Closed Won" && d.stage !== "Closed Lost");
 
-      const totalCommission = closedDeals.reduce((sum, d) => {
-        const rev = parseFloat(d.estMonthlyRevenue || "0");
-        return sum + rev * (org.commissionRate || 10) / 100;
-      }, 0);
-
-      const now = new Date();
-      const mtdStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const mtdDeals = closedDeals.filter(d => d.closedAt && new Date(d.closedAt) >= mtdStart);
-      const mtdCommission = mtdDeals.reduce((sum, d) => {
-        const rev = parseFloat(d.estMonthlyRevenue || "0");
-        return sum + rev * (org.commissionRate || 10) / 100;
-      }, 0);
-
+      // No commission figures: nothing here records what was paid, so none are estimated for the partner.
       res.json({
         org: {
           id: org.id,
@@ -609,8 +606,6 @@ export function registerPartnerOrgsRoutes(app: Express) {
           totalLeads: orgContacts.length,
           pipelineDeals: pipelineDeals.length,
           closedDeals: closedDeals.length,
-          commissionMTD: Math.round(mtdCommission * 100) / 100,
-          totalCommissionEarned: Math.round(totalCommission * 100) / 100,
         },
         deals: orgDeals.slice(0, 100).map(d => ({
           id: d.id,
@@ -620,10 +615,6 @@ export function registerPartnerOrgsRoutes(app: Express) {
           estMonthlyRevenue: d.estMonthlyRevenue,
           closedAt: d.closedAt,
           createdAt: d.createdAt,
-          estimatedCommission: (() => {
-            const rev = parseFloat(d.estMonthlyRevenue || "0");
-            return Math.round(rev * (org.commissionRate || 10) / 100 * 100) / 100;
-          })(),
         })),
         contacts: orgContacts.slice(0, 100).map(c => ({
           id: c.id,
@@ -1023,15 +1014,11 @@ ${getEmailSignatureHtml("partners")}
             storage.getContactsByPartnerOrg(org.id),
           ]);
           const closedDeals = deals.filter(d => d.stage === "Closed Won");
-          const totalCommission = closedDeals.reduce((sum, d) => {
-            return sum + parseFloat(d.estMonthlyRevenue || "0") * (org.commissionRate || 10) / 100;
-          }, 0);
           return {
             ...org,
             dealCount: deals.length,
             closedDealCount: closedDeals.length,
             leadCount: contacts.length,
-            totalCommissionEarned: Math.round(totalCommission * 100) / 100,
           };
         })
       );
@@ -1364,6 +1351,10 @@ ${getEmailSignatureHtml("partners")}
     try {
       const proposal = await storage.getCoBrandedProposal(Number(req.params.id));
       if (!proposal) return res.status(404).json({ message: "Proposal not found." });
+      const contact = await authorizeProposal(req, res, proposal);
+      if (contact === false) return;
+      const stop = contact ? contactReach(contact).email : null;
+      if (stop) return res.status(409).json({ code: "CONTACT_EMAIL_STOPPED", message: `This contact cannot be emailed. ${stop.reason}.` });
       const baseUrl = getBaseUrl(req);
       const sent = await sendCoBrandedProposalEmail(proposal.id, baseUrl);
       if (!sent) {
@@ -1386,7 +1377,8 @@ ${getEmailSignatureHtml("partners")}
         return res.status(400).json({ message: "workflowKey is required." });
       }
 
-      const contact = proposal.contactId ? await storage.getContact(proposal.contactId) : null;
+      const contact = await authorizeProposal(req, res, proposal);
+      if (contact === false) return;
       if (!contact || !contact!.ghlContactId) {
         return res.status(400).json({ message: "Associated contact not found or not synced to GHL." });
       }

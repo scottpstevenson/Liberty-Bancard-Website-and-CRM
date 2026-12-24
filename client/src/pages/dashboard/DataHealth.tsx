@@ -271,14 +271,14 @@ export default function DataHealth() {
 
       <div className="p-6 max-w-4xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <PageTitle className="text-2xl font-bold flex items-center gap-2">
               <Database className="h-6 w-6 text-primary" />
               Data Health
             </PageTitle>
             <p className="text-sm text-muted-foreground mt-1">
-              Detect orphaned records, missing lifecycle states, and enrollment gaps.
+              Finds records that lost a link or are missing something they need.
               {data && (
                 <span className="ml-2 text-xs">
                   Last checked {new Date(data.generatedAt).toLocaleTimeString()}
@@ -313,9 +313,9 @@ export default function DataHealth() {
               <p className={`font-semibold ${overallColor}`}>{overallLabel}</p>
               <p className="text-sm text-muted-foreground">
                 {totalIssues === 0
-                  ? "No integrity issues in the five headline metrics."
-                  : `${totalIssues.toLocaleString()} issue(s) across the five headline metrics.`}
-                {" "}The GHL opportunity diagnostic below is a separate historical count and is not included in this total.
+                  ? "No problems found in the five checks below."
+                  : `${totalIssues.toLocaleString()} ${totalIssues === 1 ? "problem" : "problems"} across the five checks below.`}
+                {" "}The count of deals missing a GHL ID is separate and not included.
               </p>
             </div>
           </div>
@@ -324,7 +324,7 @@ export default function DataHealth() {
         {/* Metrics grid */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Integrity Metrics</CardTitle>
+            <CardTitle className="text-base">Checks</CardTitle>
             <CardDescription>
               Counts are read directly from the database{data?.populations ? ` at ${new Date(data.populations.readAt).toLocaleTimeString()}` : ""}.
               Each row states the population it counts; rows are not expected to match other pages.

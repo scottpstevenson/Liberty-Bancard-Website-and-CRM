@@ -192,7 +192,8 @@ export function registerInformationFlowRoutes(app: Express) {
         return "ok";
       }
 
-      const isPaused = outboundPaused === true || outboundPaused === "true";
+      const { getPauseState } = await import("../services/outbound-pause-authority");
+      const isPaused = (await getPauseState()).state !== "unpaused" || outboundPaused === true || outboundPaused === "true";
       const ghlSyncHealth = ghlStatus.configured
         ? (ghlStatus.unsyncedToGhl > 50 ? "warn" : "ok")
         : "error";

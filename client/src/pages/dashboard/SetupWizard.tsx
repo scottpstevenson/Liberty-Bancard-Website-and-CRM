@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -342,7 +343,7 @@ function ChannelTestCard({
       });
     },
     onError: (err: any) => {
-      setResult({ ok: false, detail: err.message });
+      setResult({ ok: false, detail: humanErrorMessage(err) });
       onResult?.(channel, false);
       toast({ title: "Send error", description: err.message, variant: "destructive" });
     },

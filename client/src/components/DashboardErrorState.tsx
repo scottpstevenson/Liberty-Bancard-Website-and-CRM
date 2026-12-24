@@ -1,4 +1,5 @@
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
+import { toReadableText } from "@/lib/api-error";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,8 +17,8 @@ export default function DashboardErrorState({
   onRetry,
   details,
 }: DashboardErrorStateProps) {
-  const raw=/Unexpected (?:end|token)|JSON(?:\.parse| input)|TRANSPORT[ _]OUTCOME[ _]UNKNOWN|^\d{3}:|ECONN|SQLSTATE|TypeError|Failed to fetch/i.test(message);
-  const readable=raw?"We couldn’t load this information. Please try again.":message;
+  const readable=toReadableText(message,{fallback:"We couldn’t load this information. Try again."});
+  const raw=readable!==message;
   return (
     <Alert variant="destructive" data-testid="dashboard-error-state" className="my-4">
       <AlertTriangle className="h-4 w-4" />

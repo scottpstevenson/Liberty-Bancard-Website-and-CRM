@@ -1,3 +1,6 @@
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { countText } from "@/lib/plain-label";
+import { PageReads } from "@/components/crm/ReadAge";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -198,11 +201,11 @@ export function PipelineReviewTab() {
   const [promotingPipelineId, setPromotingPipelineId] = useState<string | null>(null);
   const PIPELINE_PAGE_SIZE = 50;
 
-  const { data: pipelineStats, refetch: refetchPipelineStats } = useQuery<PipelineStats>({
+  const pipelineStatsRead = useQuery<PipelineStats>({
     queryKey: ["/api/master-leads/pipeline-stats"],
     queryFn: async () => {
       const r = await fetch("/api/master-leads/pipeline-stats", { credentials: "include" });
-      if (!r.ok) throw new Error("Failed to load pipeline stats");
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
   });
@@ -214,16 +217,19 @@ export function PipelineReviewTab() {
     limit: String(PIPELINE_PAGE_SIZE),
   });
 
-  const { data: pipelineLeads, isLoading: pipelineLoading, refetch: refetchPipeline } = useQuery<{
+  const pipelineRead = useQuery<{
     leads: PipelineLead[]; total: number;
   }>({
     queryKey: ["/api/master-leads/pipeline", pipelineStatusFilter, pipelineFitTier, pipelinePage],
     queryFn: async () => {
       const r = await fetch(`/api/master-leads/pipeline?${pipelineParams}`, { credentials: "include" });
-      if (!r.ok) throw new Error("Failed to load pipeline leads");
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
   });
+
+  const { data: pipelineStats, refetch: refetchPipelineStats } = pipelineStatsRead;
+  const { data: pipelineLeads, isLoading: pipelineLoading, refetch: refetchPipeline } = pipelineRead;
 
   const promotePipelineMutation = useMutation({
     mutationFn: async (masterLeadId: string) => {
@@ -236,18 +242,18 @@ export function PipelineReviewTab() {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ message: "Failed" }));
-        throw new Error(`${err.code ?? ""}: ${err.message ?? "Promotion failed"}`);
+        throw new ApiRequestError(r.status, JSON.stringify(err));
       }
       return r.json();
     },
     onSuccess: () => {
-      toast({ title: "Lead promoted to contact (local_only mode)" });
+      toast({ title: "Lead promoted to a contact" });
       setPromotingPipelineId(null);
       refetchPipeline();
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Promotion failed", description: err.message, variant: "destructive" });
+      toast({ title: "Promotion failed", description: humanErrorMessage(err), variant: "destructive" });
       setPromotingPipelineId(null);
     },
   });
@@ -273,7 +279,7 @@ export function PipelineReviewTab() {
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Suppress failed", description: err.message, variant: "destructive" });
+      toast({ title: "Suppress failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -288,7 +294,7 @@ export function PipelineReviewTab() {
       setShowBulkPreviewDialog(true);
     },
     onError: (err: Error) => {
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
+      toast({ title: "Preview failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -311,7 +317,7 @@ export function PipelineReviewTab() {
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Bulk promote failed", description: err.message, variant: "destructive" });
+      toast({ title: "Bulk promote failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -319,18 +325,19 @@ export function PipelineReviewTab() {
 
   return (
     <div className="space-y-4">
+      <PageReads reads={[["The pipeline counts", pipelineStatsRead], ["The pipeline list", pipelineRead]]} testId="lead-pipeline" />
       {/* Pipeline stats counter */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { label: "Staged", value: pipelineStats?.staged ?? 0, color: "text-blue-700" },
-          { label: "Ready", value: pipelineStats?.readyToPromote ?? 0, color: "text-green-700" },
-          { label: "Promoted", value: pipelineStats?.promoted ?? 0, color: "text-emerald-700" },
-          { label: "Suppressed", value: pipelineStats?.suppressed ?? 0, color: "text-red-700" },
-          { label: "Duplicates", value: pipelineStats?.duplicates ?? 0, color: "text-amber-700" },
+          { label: "Staged", value: pipelineStats?.staged, color: "text-blue-700" },
+          { label: "Ready", value: pipelineStats?.readyToPromote, color: "text-green-700" },
+          { label: "Promoted", value: pipelineStats?.promoted, color: "text-emerald-700" },
+          { label: "Suppressed", value: pipelineStats?.suppressed, color: "text-red-700" },
+          { label: "Duplicates", value: pipelineStats?.duplicates, color: "text-amber-700" },
         ].map(({ label, value, color }) => (
           <Card key={label}>
             <CardContent className="pt-3 pb-3">
-              <p className={`text-xl font-bold ${color}`}>{value.toLocaleString()}</p>
+              <p className={`text-xl font-bold ${color}`}>{countText(value)}</p>
               <p className="text-xs text-muted-foreground">{label}</p>
             </CardContent>
           </Card>
@@ -435,7 +442,7 @@ export function PipelineReviewTab() {
                 ) : !pipelineLeads?.leads?.length ? (
                   <TableRow>
                     <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
-                      No pipeline leads found
+                      {pipelineRead.isError ? "The pipeline list could not be loaded." : "No leads match these filters."}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -648,11 +655,11 @@ export default function MasterLeadDatabase() {
   // Promotion dialog
 
   // Stats
-  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useQuery<MasterLeadStats>({
+  const statsRead = useQuery<MasterLeadStats>({
     queryKey: ["/api/master-leads/stats"],
     queryFn: async () => {
       const r = await fetch("/api/master-leads/stats", { credentials: "include" });
-      if (!r.ok) throw new Error("Failed to load stats");
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
   });
@@ -678,16 +685,19 @@ export default function MasterLeadDatabase() {
     offset: String(page * PAGE_SIZE),
   });
 
-  const { data: leadsData, isLoading: leadsLoading, refetch: refetchLeads } = useQuery<{
+  const leadsRead = useQuery<{
     rows: MasterLead[]; total: number;
   }>({
     queryKey: ["/api/master-leads/leads", statusFilter, verticalFilter, fitTierFilter, sourceFilter, search, page],
     queryFn: async () => {
       const r = await fetch(`/api/master-leads/leads?${leadsQueryParams}`, { credentials: "include" });
-      if (!r.ok) throw new Error("Failed to load leads");
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
   });
+
+  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = statsRead;
+  const { data: leadsData, isLoading: leadsLoading, refetch: refetchLeads } = leadsRead;
 
   // Backfill progress
   const { data: backfillProgress, refetch: refetchBackfill } = useQuery<any>({
@@ -713,20 +723,21 @@ export default function MasterLeadDatabase() {
       return r.json();
     },
     onSuccess: () => {
-      toast({ title: "Backfill started", description: "Existing contacts are being copied to master_leads…" });
+      toast({ title: "Backfill started", description: "Existing contacts are being copied into the lead database." });
       setTimeout(() => refetchBackfill(), 2000);
     },
     onError: (err: Error) => {
-      toast({ title: "Backfill failed", description: err.message, variant: "destructive" });
+      toast({ title: "Backfill failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
-  const totalLeads = stats?.total ?? 0;
-  const stagedCount = stats?.byStatus.find(s => s.status === "staged")?.count ?? 0;
-  const readyCount = (stats?.byStatus.find(s => s.status === "ready_for_internal_test")?.count ?? 0)
-    + (stats?.byStatus.find(s => s.status === "ready_for_controlled_cohort")?.count ?? 0);
-  const suppressedCount = stats?.byStatus.find(s => s.status === "suppressed")?.count ?? 0;
-  const duplicateCount = stats?.byStatus.find(s => s.status === "duplicate")?.count ?? 0;
+  /** Unknown until the totals are read; a status that is absent from a finished read is zero. */
+  const statusCount = (...names: string[]) => stats && names.reduce((sum, name) => sum + (stats.byStatus.find((row) => row.status === name)?.count ?? 0), 0);
+  const totalLeads = stats?.total;
+  const stagedCount = statusCount("staged");
+  const readyCount = statusCount("ready_for_internal_test", "ready_for_controlled_cohort");
+  const suppressedCount = statusCount("suppressed");
+  const duplicateCount = statusCount("duplicate");
 
   const totalPages = Math.ceil((leadsData?.total ?? 0) / PAGE_SIZE);
 
@@ -740,18 +751,10 @@ export default function MasterLeadDatabase() {
             Master Lead Database
           </PageTitle>
           <p className="text-sm text-muted-foreground mt-1">
-            Manual-import &amp; CRO-03 pipeline staging pool — deduped, suppressed, and status-tracked.
+            Imported leads, checked for duplicates and suppressions, before they become contacts.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => { refetchStats(); refetchLeads(); }}
-          >
-            <RefreshCw className="h-4 w-4 mr-1" />
-            Refresh
-          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -789,6 +792,8 @@ export default function MasterLeadDatabase() {
         </div>
       </div>
 
+      <PageReads reads={[["The lead totals", statsRead], ["The lead list", leadsRead]]} testId="lead-database" />
+
       {/* Backfill progress bar */}
       {backfillProgress?.status === "running" && (
         <Card className="border-blue-200 bg-blue-50 dark:bg-blue-950/20">
@@ -820,12 +825,10 @@ export default function MasterLeadDatabase() {
               <MessageSquareOff className="h-5 w-5 text-amber-600 shrink-0" />
               <div>
                 <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                  SMS Channel Blocked on All Leads
+                  Text messages are off for these leads
                 </p>
                 <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                  {smsStatus.blockedReason} — SMS will remain blocked until both are set.
-                  {!smsStatus.ghlPhoneNumberIdSet && " Missing: GHL_PHONE_NUMBER_ID."}
-                  {!smsStatus.a2pRegistrationIdSet && " Missing: A2P_REGISTRATION_ID."}
+                  {[!smsStatus.ghlPhoneNumberIdSet && "a GoHighLevel phone number", !smsStatus.a2pRegistrationIdSet && "carrier registration"].filter(Boolean).join(" and ") || "Setup"} must be in place first.
                 </p>
               </div>
             </div>
@@ -840,7 +843,7 @@ export default function MasterLeadDatabase() {
             <div className="flex items-center gap-3">
               <Database className="h-8 w-8 text-blue-500" />
               <div>
-                <p className="text-2xl font-bold">{totalLeads.toLocaleString()}</p>
+                <p className="text-2xl font-bold">{countText(totalLeads)}</p>
                 <p className="text-xs text-muted-foreground">Total Leads</p>
               </div>
             </div>
@@ -851,7 +854,7 @@ export default function MasterLeadDatabase() {
             <div className="flex items-center gap-3">
               <CheckCircle2 className="h-8 w-8 text-green-500" />
               <div>
-                <p className="text-2xl font-bold">{readyCount.toLocaleString()}</p>
+                <p className="text-2xl font-bold">{countText(readyCount)}</p>
                 <p className="text-xs text-muted-foreground">Ready for Outreach</p>
               </div>
             </div>
@@ -862,7 +865,7 @@ export default function MasterLeadDatabase() {
             <div className="flex items-center gap-3">
               <Shield className="h-8 w-8 text-red-500" />
               <div>
-                <p className="text-2xl font-bold">{suppressedCount.toLocaleString()}</p>
+                <p className="text-2xl font-bold">{countText(suppressedCount)}</p>
                 <p className="text-xs text-muted-foreground">Suppressed</p>
               </div>
             </div>
@@ -873,7 +876,7 @@ export default function MasterLeadDatabase() {
             <div className="flex items-center gap-3">
               <AlertCircle className="h-8 w-8 text-amber-500" />
               <div>
-                <p className="text-2xl font-bold">{duplicateCount.toLocaleString()}</p>
+                <p className="text-2xl font-bold">{countText(duplicateCount)}</p>
                 <p className="text-xs text-muted-foreground">Duplicates</p>
               </div>
             </div>
@@ -898,7 +901,7 @@ export default function MasterLeadDatabase() {
             ) : (
               <div className="space-y-1.5">
                 {(stats?.byStatus ?? []).map(({ status, count }) => {
-                  const pct = totalLeads > 0 ? Math.round((count / totalLeads) * 100) : 0;
+                  const pct = totalLeads ? Math.round((count / totalLeads) * 100) : 0;
                   const cfg = STATUS_CONFIG[status] ?? { label: status, color: "text-gray-700", bg: "bg-gray-100" };
                   return (
                     <div key={status} className="space-y-0.5">
@@ -1112,7 +1115,7 @@ export default function MasterLeadDatabase() {
                 ) : (leadsData?.rows ?? []).length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
-                      No leads match the current filters.
+                      {leadsRead.isError ? "The lead list could not be loaded." : "No leads match the current filters."}
                     </TableCell>
                   </TableRow>
                 ) : (

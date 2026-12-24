@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import * as Sentry from "@sentry/node";
 import { installLandingCheck } from "./landing-check";
 import { registerRoutes } from "./routes";
+import { crmChangesBlocked, crmProtectionFence } from "./services/crm-protection";
 import { assertCro02PurposePolicies, assertCro02ShadowOnly } from "./services/commercial-resolution";
 import { runProductionSeedConvergence, convergeContactRecordClassBackfill, convergeSfpIdentityQuarantineBusiness9555, convergeSfpWrongSiteDerivedEvidence9555 } from "./services/production-seed-convergence";
 import { ensureSfpOutreachPolicyControlCheckConstraint } from "./services/cro03/sfp-outreach-policy";
@@ -344,15 +345,24 @@ app.use((req, _res, next) => {
     else console.log("[NativeObjects] Reconciliation disabled by NATIVE_OBJECT_RECONCILE=off.");
     // A competing replica may still be installing the guards. Confirm the
     // actual installed definitions before serving CRM writes or starting jobs.
-    const { preparePublishedCrm } = await import("./services/crm-publication");
-    const publishedClient = await (await import("./db")).pool.connect();
-    try { await preparePublishedCrm(publishedClient); }
-    finally { publishedClient.release(); }
+    // A mismatch closes CRM changes and background jobs (fail closed) and keeps the website, sign-in and reading up.
+    const { admitPublishedCrm, watchCrmProtection } = await import("./services/crm-protection");
+    const { pool: publishedPool } = await import("./db");
+    const publishedClient = await publishedPool.connect();
+    try {
+      const protection = await admitPublishedCrm(publishedClient);
+      if (protection.state !== "verified") {
+        watchCrmProtection(() => publishedPool.connect());
+        if (process.env.SENTRY_DSN) Sentry.captureMessage(`CRM protection ${protection.state}: ${protection.objects.join(",") || "check incomplete"}`, "error");
+      }
+    } finally { publishedClient.release(); }
   }
-  const { reconcileEnrichmentState, reconcileScoringState, seedAutomationRegistry } = await import("./services/startup-reconcile");
-  await reconcileEnrichmentState();
-  await reconcileScoringState();
-  await seedAutomationRegistry();
+  if (!crmChangesBlocked()) {
+    const { reconcileEnrichmentState, reconcileScoringState, seedAutomationRegistry } = await import("./services/startup-reconcile");
+    await reconcileEnrichmentState();
+    await reconcileScoringState();
+    await seedAutomationRegistry();
+  }
   try {
     const { ensureCro07TaxonomyRegistered } = await import("./services/cro07-taxonomy");
     const taxonomy = await ensureCro07TaxonomyRegistered();
@@ -377,7 +387,7 @@ app.use((req, _res, next) => {
   // migration runner, so a table can exist with zero of its seed rows. Every
   // target here is insert-only and fails closed (throws, blocking startup)
   // on any conflict with canonical content.
-  await runProductionSeedConvergence();
+  if (!crmChangesBlocked()) await runProductionSeedConvergence();
   const { convergeSfpRecipientPolicyV2, convergeSfpRecipientPolicyV3 } = await import("./services/cro03/sfp-recipient-policy-convergence");
   await convergeSfpRecipientPolicyV2();
   await convergeSfpRecipientPolicyV3();
@@ -387,13 +397,14 @@ app.use((req, _res, next) => {
   await ensureSfpOutreachPolicyControlCheckConstraint();
   // W13: Ceremony artifacts no longer run at startup — use scripts/cro03d-run-ceremony.ts offline.
   await assertCro02PurposePolicies();
+  app.use(crmProtectionFence);
   await registerRoutes(httpServer, app);
   // Resume only durable, expired CSV executions after routes are registered.
   // Fire-and-forget: recovery is heavy (can process hundreds of thousands of
   // rows) and must not block startup or hold pool connections during the
   // critical startup window.  Each recovered execution claims its own lease
   // so concurrent restarts are safe.
-  setImmediate(async () => {
+  if (!crmChangesBlocked()) setImmediate(async () => {
     try {
       const { resumeExpiredCsvImports } = await import("./services/csv-import-recovery");
       const { processPersistedCsvImport } = await import("./services/csv-import-processor");
@@ -482,7 +493,7 @@ app.use((req, _res, next) => {
       // Runs AFTER listen() so it never blocks port opening. Idempotent — no-op
       // once production contacts are classified. Not in SEED_TARGETS because the
       // full-table UPDATE can take >30s on a large DB and would time out startup.
-      setImmediate(() => {
+      if (!crmChangesBlocked()) setImmediate(() => {
         convergeContactRecordClassBackfill().then((result) => {
           console.log(`[ContactClassBackfill] ${result.outcome}: ${result.detail}`);
         }).catch((err: any) => {
@@ -495,7 +506,7 @@ app.use((req, _res, next) => {
       // that file's SEED_TARGETS comment). Run after listen() so a slow/contended
       // production DB cannot delay port-open past the deploy health-check window.
       // Sequential (quarantine must land before the derived-evidence guard reads it).
-      setImmediate(async () => {
+      if (!crmChangesBlocked()) setImmediate(async () => {
         try {
           const quarantineResult = await convergeSfpIdentityQuarantineBusiness9555();
           console.log(`[SfpBusiness9555] identity_quarantine ${quarantineResult.outcome}: ${quarantineResult.detail}`);
@@ -508,7 +519,7 @@ app.use((req, _res, next) => {
       // MI-06: Fire-and-forget reconciliation for pre-MI-06 businesses.mainEmail values.
       // For every businesses row where mainEmail IS NOT NULL and email_discovery_status IS NULL,
       // set email_discovery_status='discovered' and create a business_validation_intents row.
-      setImmediate(() => {
+      if (!crmChangesBlocked()) setImmediate(() => {
         import("./services/cro03/business-validation-service").then(({ reconcileExistingBusinessEmails }) =>
           reconcileExistingBusinessEmails()
         ).then((result) => {
@@ -522,7 +533,8 @@ app.use((req, _res, next) => {
       const certificationDenyMode = process.env.VG_PROVIDER_DENY_MODE === "1";
       // Read profile once, early — every gated block below references _bgProfile.
       // Fail-closed: absent/invalid → "off" (no workers, no seeds, no hydration).
-      const _bgProfile = getBackgroundProfile();
+      // Jobs write the same guarded records, so a failed database protection check holds every job until a clean restart.
+      const _bgProfile = crmChangesBlocked() ? "off" as const : getBackgroundProfile();
 
       // ── PAUSE AUTHORITY INITIALIZATION (must complete before any worker starts) ──
       // Read and validate the global outbound pause state before starting any
@@ -561,7 +573,7 @@ app.use((req, _res, next) => {
         pauseInitialized = false;
       }
 
-      if(process.env.GOOGLE_OFFLINE_UPLOAD_ENABLED === "true"){
+      if(process.env.GOOGLE_OFFLINE_UPLOAD_ENABLED === "true" && !crmChangesBlocked()){
         const {startGoogleOfflineWorker}=await import("./services/google-offline-conversions");
         startGoogleOfflineWorker();
       }
@@ -571,7 +583,7 @@ app.use((req, _res, next) => {
         const { startIntakeMaintenance } = await import("./services/intake-review");
         startIntakeMaintenance((await import("./db")).pool);
       }
-      if(process.env.PHASE7_MEASUREMENT_ENABLED === "true"){
+      if(process.env.PHASE7_MEASUREMENT_ENABLED === "true" && !crmChangesBlocked()){
         const {startPhase7MeasurementWorker}=await import("./services/ab-test-worker");
         startPhase7MeasurementWorker();
       }
@@ -625,6 +637,7 @@ app.use((req, _res, next) => {
       if (!certificationDenyMode && _bgProfileAllowsNonBullmqWork && process.env.NODE_ENV === "production") {
         const { pool } = await import("./db");
         const { saveDirectory } = await import("./services/crm-directory");
+        // The crm-directory-refresh job calls the same function; its advisory lock and 6-hour check keep one refresh.
         const checkInventory = () => void saveDirectory(pool,true).catch(error =>
           console.error("Merchant refresh failed",error.code));
         setInterval(checkInventory, 15*60_000).unref();

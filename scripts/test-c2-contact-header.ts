@@ -136,7 +136,14 @@ try {
   if(!before){
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"contact-more-actions\"]')?.getAttribute('aria-label')"),"More actions");
     assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid=\"contact-primary-action\"]').length"),1);
-    assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length"),2);
+    // A phone keeps Log call and New task; Edit, Add note, Activity and History sit in the menu, so the record starts on the first screen.
+    assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length"),1);
+    assert.equal(await b!.evaluate("(()=>{const e=document.querySelector('[data-testid=\"contact-primary-actions\"]');return new Set([...e.children].map(x=>Math.round(x.getBoundingClientRect().top))).size})()"),1,"the phone actions share one row");
+    await b!.click('[data-testid="contact-more-actions"]');
+    await until("!!document.querySelector('[role=\"menu\"]')");
+    for(const item of ["menu-edit-contact","menu-add-note","menu-activity","menu-history"])assert.equal(await b!.evaluate(`document.querySelectorAll('[role="menu"] [data-testid="${item}"]').length`),1,item);
+    await key("Escape");
+    await until("!document.querySelector('[role=\"menu\"]')");
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"contact-context-details\"]').open"),false);
     assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid=\"next-steps-widget\"],[data-testid=\"next-steps-widget-mobile\"]').length"),0);
     await b!.click('[data-testid="contact-context-details-toggle"]');
@@ -146,8 +153,9 @@ try {
     await key("Enter");
     await until("!!document.querySelector('[data-testid=\"section-sfp-readiness\"]')");
     await b!.click('[data-testid="contact-context-details-toggle"]');
-    checks.push("one primary/two secondaries; five areas above fold; diagnostic details keyboard-expandable");
+    checks.push("phone: one primary and one secondary in one row, the other four in the menu; five areas above fold; diagnostic details keyboard-expandable");
     await b!.call("Emulation.clearDeviceMetricsOverride");
+    await until("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length===2");
     // Real keyboard opens and closes the overflow, returning focus.
     await b!.click('[data-testid="contact-more-actions"]');
     await until("!!document.querySelector('[role=\"menu\"]')");

@@ -27,7 +27,7 @@ export async function runC4MatchedPerformance(
   };
   assert.deepEqual(readerHashes,{
     baseline:"e41ef1724f83d07354895326fb91df10b0d922b83068cb2d291b451575d2e259",
-    candidate:"d4850c50df549c696178d4f8e78f2e94b6f3a1fefc96a0292346f8c4299e3ae0",
+    candidate:"c26659fb1fa5c559dc8ecadbd8f7847ba5b2e34bc1af939d92efc69cac7114a3",
   },"Review changes to either Portfolio reader before comparing clients");
   const tableDefinition=(source:string,name:string)=>{
     const start=source.search(new RegExp(`^export const ${name} = pgTable\\(`,"m"));
@@ -69,7 +69,7 @@ export async function runC4MatchedPerformance(
       try{
         await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
         await b.navigate("/mobile");await b.waitFor(/Switch to desktop view/);
-        await b.waitFor(/Native appointments are unavailable/);
+        await b.waitFor(/Native appointments are unavailable|Appointments could not be loaded/);
         await b.click('[data-testid="button-switch-to-desktop"]');
         // The switch reloads to /dashboard. The reference client lists Portfolio in its flat sidebar, but the
         // candidate's grouped sidebar nests it under a collapsed group, so wait for the shell, not that label.
@@ -87,7 +87,7 @@ export async function runC4MatchedPerformance(
         // renderer. Node/CDP round trips are recorded separately, not charged
         // to the UI's retained 200ms response target.
         await b.evaluate(`(()=>{
-          const input=document.querySelector('main input[placeholder^="Search by name"]');
+          const input=document.querySelector('main input[placeholder^="Search by"]');
           window.__c4LocalFeedback=null;
           input.addEventListener("input",()=>{
             const started=performance.now();
@@ -97,7 +97,7 @@ export async function runC4MatchedPerformance(
           },{once:true});
         })()`);
         let inputStarted=0;
-        await b.set('main input[placeholder^="Search by name"]',"C4 Useful Business 1",()=>{inputStarted=performance.now();});
+        await b.set('main input[placeholder^="Search by"]',"C4 Useful Business 1",()=>{inputStarted=performance.now();});
         const feedback=await b.evaluate(`(async()=>{for(let n=0;n<120;n++){
           if(window.__c4LocalFeedback)return window.__c4LocalFeedback;
           await new Promise(resolve=>setTimeout(resolve,10));
@@ -126,7 +126,7 @@ export async function runC4MatchedPerformance(
       "docs/certification/stage3-c4/browser",{realInput:true,zoom:2,startupTimeoutMs:30000});
     try{
       await zoom.navigate("/mobile");await zoom.waitFor(/Switch to desktop view/);
-      await zoom.waitFor(/Native appointments are unavailable/);
+      await zoom.waitFor(/Native appointments are unavailable|Appointments could not be loaded/);
       await zoom.click('[data-testid="button-switch-to-desktop"]');
       await zoom.navigate("/dashboard/portfolio");await zoom.waitFor(/C4 Useful Business/);
       const geometry=await zoom.evaluate(`({dpr:devicePixelRatio,width:innerWidth,

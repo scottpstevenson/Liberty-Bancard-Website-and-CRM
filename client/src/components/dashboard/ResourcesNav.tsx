@@ -13,7 +13,8 @@ export function ResourcesNav({ current }: { current: string }) {
   const [path]=useLocation();
   const employee=["admin","manager","agent"].includes(user?.role??"")&&path.startsWith("/dashboard")&&!path.startsWith("/dashboard/mobile");
   if(!user)return null;
-  const canonical=new Set(libertyNavigation(user?.role??"").find(area=>area.name==="Resources")?.items.map(item=>item.href));
+  // The workspace navigation already lists these pages for staff, under Resources or another area. Repeating one here left a stray label.
+  const canonical=new Set(libertyNavigation(user?.role??"").flatMap(area=>area.items.map(item=>item.href)));
   const manager = user?.role === "admin" || user?.role === "manager";
   const destinations=resourcesDestinations.filter(d=>!employee||!canonical.has(d.href)&&(!d.managerOnly||manager));
   if(!destinations.length)return null;

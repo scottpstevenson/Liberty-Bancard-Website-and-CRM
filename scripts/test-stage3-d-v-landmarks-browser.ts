@@ -55,7 +55,7 @@ try {
     assert.ok(/could not be loaded/i.test(body) && /Try Again|Retry/i.test(body), `${route} shows the failure with Retry`);
     assert.ok(!/No partners in the program yet|No partners found/.test(body), `${route} does not claim the program is empty`);
     const metrics = await browser.evaluate(`[...document.querySelectorAll('[data-testid^="kpi-"] p.text-xl')].map(e=>e.textContent.trim())`) as string[];
-    assert.ok(metrics.length >= 3 && metrics.every(m => m === "Unavailable"), `${route} metrics read Unavailable, not zero: ${metrics}`);
+    assert.ok(metrics.length >= 3 && metrics.every(m => m === "Could not be loaded"), `${route} metrics say they could not be loaded, not zero: ${metrics}`);
     checks.push(`${route}: failed read shows unavailable + Retry, metrics Unavailable, no empty-program claim`);
     await browser.screenshot(route.split("/").pop()!);
   }

@@ -1,293 +1,171 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation, Link } from "wouter";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { nbaPriorityResponseSchema, type NbaPriorityFilter, type NbaPriorityItem, type NbaPriorityResponse } from "@shared/nba-priority";
+import { formatBusinessDateTime, formatDurationMinutes, formatMoney, plural } from "@shared/crm-format";
 import { apiRequest } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { humanErrorMessage } from "@/lib/api-error";
+import { plainLabel } from "@/lib/plain-label";
+import { CrmDataTable, CrmPage, CrmPageHeader, type CrmDataColumn } from "@/components/crm/CrmPresentation";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertTriangle, Phone, Mail, FileText, Shield, RefreshCw } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
-import { Link } from "wouter";
-import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
+import { useToast } from "@/hooks/use-toast";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+const PAGE_SIZE = 50;
+const VIEWS: Array<{ value: "all" | NbaPriorityFilter; label: string; empty: string }> = [
+  { value: "all", label: "All open actions", empty: "Nothing needs attention right now. New recommendations appear here as contacts move through the sales process." },
+  { value: "highest_value", label: "Highest value", empty: "No open action has a recorded monthly value." },
+  { value: "overdue", label: "Overdue", empty: "Nothing is overdue." },
+  { value: "human_required", label: "Needs a person", empty: "No open action is waiting for a person." },
+  { value: "at_risk", label: "At-risk merchants", empty: "No merchant is flagged at risk." },
+];
+const URGENCY: Record<string, { label: string; className: string }> = {
+  critical: { label: "Critical", className: "border-red-300 text-red-800 dark:border-red-800 dark:text-red-300" },
+  high: { label: "High", className: "border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300" },
+  normal: { label: "Normal", className: "" },
+  low: { label: "Low", className: "text-muted-foreground" },
+};
+const CHANNEL: Record<string, string> = { email: "email", sms: "text message", call: "phone", phone: "phone", voice: "phone", meeting: "meeting" };
 
-interface NbaRow {
-  id: number;
-  contact_id: number;
-  action_type: string;
-  channel: string | null;
-  owner_role: string | null;
-  due_at: string | null;
-  urgency: string;
-  reason_code: string;
-  explanation: string | null;
-  confidence: number | null;
-  opportunity_value_cents: number | null;
-  automation_eligible: boolean;
-  human_required: boolean;
-  status: string;
-  email?: string | null;
-  first_name?: string | null;
-  last_name?: string | null;
-  lifecycle_state?: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const URGENCY_COLORS: Record<string, string> = {
-  critical: "bg-red-100 text-red-800 border-red-200",
-  high: "bg-orange-100 text-orange-800 border-orange-200",
-  normal: "bg-blue-100 text-blue-800 border-blue-200",
-  low: "bg-gray-100 text-gray-600 border-gray-200",
+const personName = (item: NbaPriorityItem) => [item.firstName, item.lastName].filter(Boolean).join(" ") || item.companyName || item.email || "Name not recorded";
+const minutesUntil = (dueAt: string) => (new Date(dueAt).getTime() - Date.now()) / 60_000;
+const dueText = (dueAt: string | null) => {
+  if (!dueAt) return "No due date";
+  const minutes = minutesUntil(dueAt);
+  return minutes < 0 ? `${formatDurationMinutes(minutes)} overdue` : `Due in ${formatDurationMinutes(minutes).toLowerCase()}`;
 };
 
-const ACTION_ICONS: Record<string, typeof Phone> = {
-  CALL_PROSPECT: Phone,
-  RETENTION_CALL: Phone,
-  CONTACT_AT_RISK_MERCHANT: Phone,
-  WINBACK_OUTREACH: Phone,
-  SEND_EMAIL: Mail,
-  REQUEST_STATEMENT: FileText,
-  REVIEW_STATEMENT: FileText,
-  PREPARE_PROPOSAL: FileText,
-  SEND_PROPOSAL: Mail,
-  FOLLOW_UP_PROPOSAL: Mail,
-  REVIEW_APPROVAL: Shield,
-};
-
-function formatValue(cents: number | null): string {
-  if (!cents) return "—";
-  const dollars = cents / 100;
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(dollars);
+function Due({ item }: { item: NbaPriorityItem }) {
+  const overdue = item.dueAt !== null && minutesUntil(item.dueAt) < 0;
+  return <span className={overdue ? "font-medium text-destructive" : undefined} title={item.dueAt ? formatBusinessDateTime(item.dueAt) : undefined}>{dueText(item.dueAt)}</span>;
 }
-
-function formatDueAt(dueAt: string | null): string {
-  if (!dueAt) return "—";
-  const d = new Date(dueAt);
-  const now = new Date();
-  const diffMs = d.getTime() - now.getTime();
-  const diffH = Math.round(diffMs / 3600000);
-  if (diffH < 0) return `${Math.abs(diffH)}h overdue`;
-  if (diffH < 24) return `in ${diffH}h`;
-  const diffD = Math.round(diffH / 24);
-  return `in ${diffD}d`;
+function Urgency({ value }: { value: string }) {
+  const urgency = URGENCY[value] ?? { label: plainLabel(value), className: "" };
+  return <Badge variant="outline" className={urgency.className}>{urgency.label}</Badge>;
 }
-
-function contactName(row: NbaRow): string {
-  const name = [row.first_name, row.last_name].filter(Boolean).join(" ");
-  return name || row.email || `Contact #${row.contact_id}`;
-}
-
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
 
 export default function NbaPriorityPage() {
   const { toast } = useToast();
   const pause = useOutboundPauseObservation();
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<string>("none");
+  const [, navigate] = useLocation();
+  const [view, setView] = useState<(typeof VIEWS)[number]["value"]>("all");
+  const [page, setPage] = useState(0);
 
-  const safeFilter = filter === "none" ? undefined : filter;
-
-  const { data, isLoading, isError, error, refetch } = useCrmQuery<{items:NbaRow[]}>({
-    queryKey: ["/api/nba/priority", safeFilter],
-    queryFn: async ({signal}) => {
-      const data=await (await apiRequest("GET", `/api/nba/priority?limit=100${safeFilter ? `&filter=${safeFilter}` : ""}`,undefined,undefined,signal)).json();
-      if(!data || !Array.isArray(data.items) || !data.items.every((row:any)=>Number.isSafeInteger(row.contact_id)))
-        throw new Error("Invalid authorized recommendation queue");
-      return data;
+  const queue = useCrmQuery<NbaPriorityResponse>({
+    queryKey: ["/api/nba/priority", view, page],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE), ...(view === "all" ? {} : { filter: view }) });
+      return nbaPriorityResponseSchema.parse(await (await apiRequest("GET", `/api/nba/priority?${params}`, undefined, undefined, signal)).json());
     },
     refetchInterval: 60_000,
   });
+  const data = queue.data;
 
   const executeMutation = useMutation({
     mutationFn: (contactId: number) => {
-      if(pause.blocked) throw new Error(pause.reason);
+      if (pause.blocked) throw new Error(pause.reason);
       return apiRequest("POST", `/api/contacts/${contactId}/nba/execute`);
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/nba/priority"] });
-      toast({ title: "Action marked as completed" });
+      void qc.invalidateQueries({ queryKey: ["/api/nba/priority"] });
+      toast({ title: "Action marked as done" });
     },
-    onError: (err: Error) => toast({ title: "Action was not completed", description: err.message, variant: "destructive" }),
+    onError: (error) => toast({ title: "Action was not completed", description: humanErrorMessage(error), variant: "destructive" }),
   });
-
   const dismissMutation = useMutation({
-    mutationFn: (contactId: number) =>
-      apiRequest("POST", `/api/contacts/${contactId}/nba/dismiss`),
+    mutationFn: (contactId: number) => apiRequest("POST", `/api/contacts/${contactId}/nba/dismiss`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/nba/priority"] });
+      void qc.invalidateQueries({ queryKey: ["/api/nba/priority"] });
       toast({ title: "Recommendation dismissed" });
     },
-    onError: (err: Error) => toast({ title: "Recommendation was not dismissed", description: err.message, variant: "destructive" }),
+    onError: (error) => toast({ title: "Recommendation was not dismissed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
-  const items: NbaRow[] = data?.items ?? [];
+  const actions = (item: NbaPriorityItem) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-label={`Actions for ${personName(item)}`}>Actions</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-w-xs">
+        <DropdownMenuItem asChild><Link href={`/dashboard/contacts/${item.contactId}`}>Open contact</Link></DropdownMenuItem>
+        <DropdownMenuItem disabled={pause.blocked || executeMutation.isPending} onSelect={() => executeMutation.mutate(item.contactId)}>Mark as done</DropdownMenuItem>
+        <DropdownMenuItem disabled={dismissMutation.isPending} onSelect={() => dismissMutation.mutate(item.contactId)}>Dismiss</DropdownMenuItem>
+        {pause.blocked && <p className="px-2 py-1.5 text-xs text-muted-foreground">Marking as done is off while sending is paused.</p>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const details = (item: NbaPriorityItem) => [item.channel && `By ${CHANNEL[item.channel.toLowerCase()] ?? plainLabel(item.channel).toLowerCase()}`, item.humanRequired && "Needs a person"].filter(Boolean).join(". ");
 
-  // Summarize urgency counts
-  const counts = { critical: 0, high: 0, normal: 0, low: 0 };
-  for (const row of items) {
-    if (row.urgency in counts) counts[row.urgency as keyof typeof counts]++;
-  }
+  const columns: Array<CrmDataColumn<NbaPriorityItem>> = [
+    { id: "contact", label: "Contact", render: (item) => (
+      <div className="w-[190px] xl:w-[220px]"><Link href={`/dashboard/contacts/${item.contactId}`} className="block truncate font-medium hover:underline">{personName(item)}</Link>
+        <span className="block truncate text-xs text-muted-foreground">{item.companyName ?? plainLabel(item.lifecycleState)}</span></div>
+    ) },
+    { id: "action", label: "Recommended action", render: (item) => (
+      <div className="w-[300px] 2xl:w-[460px]"><span className="block truncate font-medium">{plainLabel(item.actionType)}{details(item) && <span className="font-normal text-muted-foreground"> · {details(item)}</span>}</span>
+        {item.explanation && <span className="block truncate text-xs text-muted-foreground" title={item.explanation}>{item.explanation}</span>}</div>
+    ) },
+    { id: "due", label: "Due", cellClassName: "whitespace-nowrap", render: (item) => <Due item={item} /> },
+    { id: "urgency", label: "Urgency", render: (item) => <Urgency value={item.urgency} /> },
+    { id: "value", label: "Monthly value", cellClassName: "whitespace-nowrap", render: (item) => formatMoney(item.opportunityValueCents === null ? null : item.opportunityValueCents / 100) },
+    { id: "actions", label: "Actions", render: actions },
+  ];
+  const current = VIEWS.find((option) => option.value === view)!;
+  const lastPage = data ? Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1) : 0;
 
   return (
-    <CrmPage className="space-y-6">
-        <p role="status" data-testid="nba-pause-reason">{pause.reason}</p>
-        <CrmPageHeader title="Next best action" description="Priority queue of recommended actions across active contacts."
-          primaryAction={<Button variant="outline" onClick={() => void refetch()}><RefreshCw className="h-4 w-4 mr-2" />Refresh</Button>} />
+    <CrmPage className="space-y-4">
+      <CrmPageHeader title="Next best action" description={data ? plural(data.total, "open action") : undefined}
+        primaryAction={<ReadAge asOf={data?.asOf} refreshing={queue.isFetching} failed={queue.isError} onRefresh={() => void queue.refetch()} />} />
 
-        {/* Urgency summary chips */}
-        <div className="flex gap-3 flex-wrap">
-          {(["critical", "high", "normal", "low"] as const).map(u => (
-            <div key={u} className={`px-3 py-1.5 rounded-full border text-sm font-medium ${URGENCY_COLORS[u]}`}>
-              {isLoading ? "Loading" : isError ? "Unavailable" : `${counts[u]} on page`} {u}
-            </div>
-          ))}
-        </div>
-
-        {/* Filter */}
-        <div className="flex gap-3 items-center">
-          <Select value={filter} onValueChange={setFilter}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="Filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">All Open</SelectItem>
-              <SelectItem value="highest_value">Highest Value</SelectItem>
-              <SelectItem value="overdue">Overdue</SelectItem>
-              <SelectItem value="human_required">Human Required</SelectItem>
-              <SelectItem value="at_risk">At Risk Merchants</SelectItem>
-            </SelectContent>
-          </Select>
-          <span className="text-sm text-muted-foreground">{items.length} actions</span>
-        </div>
-
-        {/* Table */}
-        {isLoading ? (
-          <div className="flex items-center justify-center h-32">
-            <div className="w-full space-y-3" aria-label="Loading recommendations">
-              <div className="h-12 animate-pulse rounded-md bg-muted" />
-              <div className="h-24 animate-pulse rounded-md bg-muted" />
-              <div className="h-24 animate-pulse rounded-md bg-muted" />
-            </div>
-          </div>
-        ) : isError ? (
-          <Card role="alert"><CardContent className="py-8 text-center">
-            <p className="font-medium">Recommendations are unavailable</p>
-            <p className="mt-1 text-sm text-muted-foreground">{(error as Error)?.message || "The authorized queue did not respond."}</p>
-            <Button className="mt-4" variant="outline" onClick={() => void refetch()}>Retry</Button>
-          </CardContent></Card>
-        ) : items.length === 0 ? (
-          <Card>
-            <CardContent className="py-12 text-center text-muted-foreground">
-              No open actions in this view.
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {items.map((row) => {
-              const Icon = ACTION_ICONS[row.action_type] ?? FileText;
-              const isOverdue = row.due_at ? new Date(row.due_at) < new Date() : false;
-
-              return (
-                <Card key={row.id} className={`border ${isOverdue ? "border-red-200 bg-red-50/30" : ""}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-start gap-4">
-                      {/* Icon */}
-                      <div className={`mt-0.5 p-2 rounded-lg ${URGENCY_COLORS[row.urgency]}`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-
-                      {/* Main content */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Link href={`/dashboard/contacts/${row.contact_id}`}>
-                            <span className="font-semibold hover:underline cursor-pointer">
-                              {contactName(row)}
-                            </span>
-                          </Link>
-                          <Badge variant="outline" className={URGENCY_COLORS[row.urgency]}>
-                            {row.urgency}
-                          </Badge>
-                          {row.human_required && (
-                            <Badge variant="outline" className="text-orange-700 border-orange-300">
-                              Human required
-                            </Badge>
-                          )}
-                          {isOverdue && (
-                            <Badge variant="outline" className="text-red-700 border-red-300">
-                              <AlertTriangle className="h-3 w-3 mr-1" />
-                              Overdue
-                            </Badge>
-                          )}
-                        </div>
-
-                        <div className="mt-1 flex items-center gap-3 text-sm text-muted-foreground flex-wrap">
-                          <span className="font-medium text-foreground">
-                            {row.action_type.replace(/_/g, " ")}
-                          </span>
-                          {row.channel && <span>via {row.channel}</span>}
-                          <span>Due {formatDueAt(row.due_at)}</span>
-                          {row.opportunity_value_cents && (
-                            <span className="text-emerald-700 font-medium">
-                              {formatValue(row.opportunity_value_cents)}/mo
-                            </span>
-                          )}
-                          {row.lifecycle_state && (
-                            <span className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                              {row.lifecycle_state.replace(/_/g, " ")}
-                            </span>
-                          )}
-                        </div>
-
-                        {row.explanation && (
-                          <p className="mt-1.5 text-sm text-muted-foreground italic">
-                            {row.explanation}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex gap-2 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => executeMutation.mutate(row.contact_id)}
-                          disabled={pause.blocked || executeMutation.isPending}
-                        >
-                          Done
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => dismissMutation.mutate(row.contact_id)}
-                          disabled={dismissMutation.isPending}
-                          className="text-muted-foreground"
-                        >
-                          Dismiss
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Select value={view} onValueChange={(value) => { setView(value as typeof view); setPage(0); }}>
+          <SelectTrigger className="min-h-11 w-56" aria-label="View" data-testid="select-nba-view"><SelectValue /></SelectTrigger>
+          <SelectContent>{VIEWS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+        </Select>
+        {data && data.total > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="nba-urgency-counts">
+            {data.urgency.critical} critical, {data.urgency.high} high, {data.urgency.normal} normal, {data.urgency.low} low
+          </p>
         )}
+        <p role="status" className="text-xs text-muted-foreground" data-testid="nba-pause-reason">{pause.blocked ? "Sending is paused, so actions cannot be marked as done here." : ""}</p>
+      </div>
+
+      {!data ? (
+        queue.isError
+          ? <ReadProblem error={queue.error} subject="Recommended actions" onRetry={() => void queue.refetch()} retrying={queue.isFetching} testId="nba-problem" />
+          : <div className="space-y-2" role="status" aria-label="Loading recommended actions">{[1, 2, 3, 4, 5].map((n) => <div key={n} className="h-14 animate-pulse rounded-md bg-muted" />)}</div>
+      ) : data.items.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="nba-empty">{current.empty}</div>
+      ) : (
+        <CrmDataTable<NbaPriorityItem> rows={data.items} columns={columns} caption="Recommended actions" testId="nba"
+          onRowClick={(item) => navigate(`/dashboard/contacts/${item.contactId}`)}
+          mobileCard={(item) => (
+            <div className="space-y-2 p-1" data-testid={`nba-card-${item.id}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0"><Link href={`/dashboard/contacts/${item.contactId}`} className="block truncate font-medium">{personName(item)}</Link>
+                  <p className="text-xs text-muted-foreground">{item.companyName ?? plainLabel(item.lifecycleState)}</p></div>
+                <Urgency value={item.urgency} />
+              </div>
+              <p className="text-sm font-medium">{plainLabel(item.actionType)}</p>
+              {item.explanation && <p className="text-sm text-muted-foreground">{item.explanation}</p>}
+              <div className="flex items-center justify-between gap-2 text-sm"><Due item={item} />{actions(item)}</div>
+            </div>
+          )} />
+      )}
+      {data && data.total > PAGE_SIZE && (
+        <nav className="flex items-center justify-between gap-2 text-sm" aria-label="Pages">
+          <Button variant="outline" className="min-h-11" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span className="text-muted-foreground">Page {page + 1} of {lastPage + 1}</span>
+          <Button variant="outline" className="min-h-11" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>Next</Button>
+        </nav>
+      )}
     </CrmPage>
   );
 }

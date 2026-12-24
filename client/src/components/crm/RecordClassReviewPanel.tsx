@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -46,9 +47,9 @@ export function RecordClassReviewPanel() {
   return (
     <Card data-testid="record-class-review-panel">
       <CardHeader>
-        <CardTitle className="text-base">Record class and website provenance review</CardTitle>
+        <CardTitle className="text-base">Records that may be tests</CardTitle>
         <CardDescription>
-          {data?.note ?? "Read-only lists of records whose class or website source needs a person to review them."}
+          Records a person should check. Looking at this list changes nothing.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
@@ -62,26 +63,26 @@ export function RecordClassReviewPanel() {
         {data && (
           <>
             <section aria-labelledby="rc-nonprod" className="space-y-2">
-              <h3 id="rc-nonprod" className="font-medium">Test, demo, synthetic and unreviewed records</h3>
+              <h3 id="rc-nonprod" className="font-medium">Test, demo and unreviewed records</h3>
               {!data.nonProductionRecords.available ? <Unavailable reason={data.nonProductionRecords.reason} /> : (
                 <>
-                  <p>Deals outside the production class: {data.nonProductionRecords.dealsByClass.length === 0 ? "none" :
+                  <p>Deals not counted as real: {data.nonProductionRecords.dealsByClass.length === 0 ? "none" :
                     data.nonProductionRecords.dealsByClass.map(r => `${classLabel(r.recordClass)} ${r.count}`).join(", ")}.</p>
-                  <p>Applications by linked contact class (production-linked applications are not listed): {data.nonProductionRecords.applicationsByLinkedContactClass.length === 0 ? "none" :
+                  <p>Applications not counted as real: {data.nonProductionRecords.applicationsByLinkedContactClass.length === 0 ? "none" :
                     data.nonProductionRecords.applicationsByLinkedContactClass.map(r => `${classLabel(r.recordClass)} ${r.count}`).join(", ")}.</p>
                   <p className="text-xs text-muted-foreground">Applications with no linked contact stay visible and are not treated as test records.</p>
                 </>
               )}
             </section>
             <section aria-labelledby="rc-likely-test" className="space-y-2">
-              <h3 id="rc-likely-test" className="font-medium">Possible test records · human review required</h3>
-              {!data.likelyTestRecords?.available?<Unavailable reason="The suggestion list could not be completed."/>:<><p>{data.likelyTestRecords.contactCount} suggested records. A name is a review signal, not proof. No record is reclassified or excluded automatically by this list.</p><ul>{data.likelyTestRecords.sample.map(r=><li key={r.contactId}><Link className="underline" href={`/dashboard/contacts/${r.contactId}`}>{r.name||'Recorded contact'}</Link> · {classLabel(r.recordClass)}<p>{r.reason}</p></li>)}</ul></>}
+              <h3 id="rc-likely-test" className="font-medium">Records with test-looking names</h3>
+              {!data.likelyTestRecords?.available?<Unavailable reason="The suggestion list could not be completed."/>:<><p>{data.likelyTestRecords.contactCount} suggested records. A name is only a hint, so nothing changes until someone decides.</p><ul>{data.likelyTestRecords.sample.map(r=><li key={r.contactId}><Link className="underline" href={`/dashboard/contacts/${r.contactId}`}>{r.name||'Recorded contact'}</Link> · {classLabel(r.recordClass)}<p>{r.reason}</p></li>)}</ul></>}
             </section>
             <section aria-labelledby="rc-qa" className="space-y-2">
-              <h3 id="rc-qa" className="font-medium">Production contacts that match the legacy QA signature</h3>
+              <h3 id="rc-qa" className="font-medium">Contacts that look like old staff tests</h3>
               {!data.legacyQaSignatureInProduction.available ? <Unavailable reason={data.legacyQaSignatureInProduction.reason} /> : (
                 <>
-                  <p>{data.legacyQaSignatureInProduction.contactCount} contacts. Their deals ({data.legacyQaSignatureInProduction.dealsExcludedFromProductionReads}) are excluded from production boards and KPIs. Their class is unchanged until a reviewed classification command is approved.</p>
+                  <p>{data.legacyQaSignatureInProduction.contactCount} contacts. Their deals ({data.legacyQaSignatureInProduction.dealsExcludedFromProductionReads}) are left out of boards and reports. The contacts stay as they are until someone marks them as tests.</p>
                   {data.legacyQaSignatureInProduction.sample.length > 0 && (
                     <ul className="flex flex-wrap gap-2">
                       {data.legacyQaSignatureInProduction.sample.map(r => (
@@ -93,10 +94,10 @@ export function RecordClassReviewPanel() {
               )}
             </section>
             <section aria-labelledby="rc-domain" className="space-y-2">
-              <h3 id="rc-domain" className="font-medium">Businesses whose website is a directory or government host</h3>
+              <h3 id="rc-domain" className="font-medium">Businesses whose website is a directory or government site</h3>
               {!data.directoryDomainBusinesses.available ? <Unavailable reason={data.directoryDomainBusinesses.reason} /> : (
                 <>
-                  <p>{data.directoryDomainBusinesses.businessCount} businesses have no independent ownership evidence. They stay in review and cannot become outreach recipients; a valid email address does not change that.</p>
+                  <p>{data.directoryDomainBusinesses.businessCount} businesses have nothing that shows the website is theirs. They stay in review and cannot be contacted, even with a valid email.</p>
                   {data.directoryDomainBusinesses.sample.length > 0 && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -118,7 +119,7 @@ export function RecordClassReviewPanel() {
                 </>
               )}
             </section>
-            <p className="text-xs text-muted-foreground">As of {new Date(data.asOf).toLocaleString()}. Showing up to {data.sampleLimit} records per list.</p>
+            <p className="text-xs text-muted-foreground">As of {formatBusinessDateTime(data.asOf)}. Showing up to {data.sampleLimit} records per list.</p>
           </>
         )}
       </CardContent>

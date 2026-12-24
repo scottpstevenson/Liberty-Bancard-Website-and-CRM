@@ -6,7 +6,7 @@ import { pool as evidencePool } from "../db";
 import type { Express } from "express";
 import { storage } from "../storage";
 import { z } from "zod";
-import { and, isNull, sql } from "drizzle-orm";
+import { and, desc, isNull, sql } from "drizzle-orm";
 import { verifyUnsubscribeToken, verifySeedUnsubscribeToken } from "../services/unsubscribe-token";
 import { sendGhlEmail, sendGhlSms } from "../services/ghl";
 import { generateDealBlueprint } from "../services/deal-blueprint";
@@ -15,7 +15,7 @@ import { writeContact, upsertContactSourceEvent } from "../services/contact-writ
 import { processExistingPublicFormSubmission } from "../services/public-form-submission";
 import { buildPublicContactPayload } from "../services/public-form-payload";
 import type { Contact } from "@shared/schema";
-import { contacts } from "@shared/schema";
+import { consentAuditLogs, contacts } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { normalizePhoneE164 } from "../services/sdr/dedupe";
@@ -1913,42 +1913,62 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
   });
 
   // ── CAN-SPAM unsubscribe endpoint ─────────────────────────────────────────
-  // Handles both the human GET link and the RFC 8058 one-click POST that mail
-  // providers send for List-Unsubscribe-Post. Both verify the same signed token
-  // and apply the same consent command, keyed by the token's occurrence, so a
-  // repeated or replayed request cannot double-apply or write a second event.
+  // Opening the link only shows a confirm button and changes nothing: mail
+  // security scanners and link previews open every link in a message, so an
+  // opt-out on open would be recorded for people who never asked. The button and
+  // the RFC 8058 one-click request that mail apps send for List-Unsubscribe-Post
+  // are both POSTs. They verify the same signed token and apply the same consent
+  // command, keyed by the token's occurrence, so a repeated or replayed request
+  // cannot double-apply or write a second event.
+  const confirmUnsubscribePage = (token: string) =>
+    "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><meta name='robots' content='noindex'><title>Stop marketing emails</title></head>" +
+    "<body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:0 16px;text-align:center;'>" +
+    "<h1 style='color:#333;font-size:24px;'>Stop marketing emails from Liberty Bancard?</h1>" +
+    "<p style='color:#555;'>Select the button and we will stop sending them to you.</p>" +
+    `<form method='post' action='/unsubscribe?t=${encodeURIComponent(token)}'><input type='hidden' name='confirm' value='yes'>` +
+    "<button type='submit' style='min-height:48px;padding:12px 28px;border:0;border-radius:6px;background:#0a1f5c;color:#fff;font-size:16px;cursor:pointer;'>Unsubscribe</button></form>" +
+    "</body></html>";
   const handleUnsubscribe = async (req: any, res: any) => {
     const token = typeof req.query.t === "string" ? req.query.t : "";
+    const confirmed = req.method === "POST";
+    // "same-origin" keeps the signed link from other sites. "no-referrer" would make the browser send
+    // "Origin: null" with the button, which the CORS check refuses.
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "same-origin" });
     // Operator seed-test links are a different token kind. They record a seed event only and never reach a contact.
     if (token.startsWith("seed.")) {
       const seed = verifySeedUnsubscribeToken(token);
       if (!seed.valid) {
-        return res.status(400).send("<!DOCTYPE html><html><head><title>Invalid Link</title></head><body><h2>This unsubscribe link is invalid or has expired.</h2></body></html>");
+        return res.status(400).send("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Invalid Link</title></head><body><h2>This unsubscribe link is invalid or has expired.</h2></body></html>");
       }
+      if (!confirmed) return res.send(confirmUnsubscribePage(token));
       try {
         const { applySeedUnsubscribe } = await import("../services/sfp-seed-authority");
         await applySeedUnsubscribe(seed.occurrenceId);
-        return res.send("<!DOCTYPE html><html><head><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;text-align:center;'><h2 style='color:#333;'>You have been unsubscribed.</h2><p style='color:#666;'>This was a seed test message. No prospect was affected.</p></body></html>");
+        return res.send("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:0 16px;text-align:center;'><h2 style='color:#333;'>You have been unsubscribed.</h2><p style='color:#666;'>This was a seed test message. No prospect was affected.</p></body></html>");
       } catch {
-        return res.status(500).send("<!DOCTYPE html><html><head><title>Error</title></head><body><h2>An error occurred.</h2></body></html>");
+        return res.status(500).send("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Error</title></head><body><h2>An error occurred.</h2></body></html>");
       }
     }
     const result = verifyUnsubscribeToken(token);
 
     if (!result.valid) {
       return res.status(400).send(
-        "<!DOCTYPE html><html><head><title>Invalid Link</title></head><body>" +
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Invalid Link</title></head><body>" +
         "<h2>This unsubscribe link is invalid or has expired.</h2>" +
         "<p>If you wish to unsubscribe, please reply directly to any email you received and ask to be removed.</p>" +
         "</body></html>"
       );
     }
 
+    if (!confirmed) return res.send(confirmUnsubscribePage(token));
+
       const { contactId, occurrenceId } = result;
+      // Only the page above sends confirm=yes; a mail app's own button may send its fields in any form, or none.
+      const method = req.body?.confirm === "yes" ? "confirmed_on_page" : "mail_app_button";
 
     try {
       const UNSUB_PAGE =
-        "<!DOCTYPE html><html><head><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;text-align:center;'>" +
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:0 16px;text-align:center;'>" +
         "<h2 style='color:#333;'>You have been unsubscribed.</h2>" +
         "<p style='color:#666;'>You will no longer receive marketing emails from Liberty Bancard.</p>" +
         "<p style='color:#999;font-size:12px;'>If you unsubscribed by mistake or have questions, reply to any email we sent you.</p>" +
@@ -1960,17 +1980,28 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       }
 
       {
-        const outcome = await applyConsentCommand({
+        const optOut = (eventKey: string) => applyConsentCommand({
           subject: { type: "contact", id: contactId },
           kind: "opt_out",
           channel: "email",
           purpose: "outreach",
           eventNamespace: "public_unsubscribe",
-          eventKey: `contact:${contactId}:occurrence:${occurrenceId}`,
+          eventKey,
           source: "campaign_unsubscribe",
-          evidence: { tokenVerified: true, source: "email_footer" },
-          details: { source: "email_footer", email: contact.email },
+          ipAddress: req.ip || req.socket?.remoteAddress || null,
+          userAgent: req.headers["user-agent"] || null,
+          evidence: { tokenVerified: true, source: "email_footer", method },
+          details: { source: "email_footer", email: contact.email, method },
         });
+        const occurrenceKey = `contact:${contactId}:occurrence:${occurrenceId}`;
+        let outcome = await optOut(occurrenceKey);
+        // The link was used before, but email has been allowed again since then. They are asking again, so record it again;
+        // otherwise the page would say "unsubscribed" while nothing changed. Keyed by the last record, so a repeat adds nothing.
+        if (outcome.duplicate && !(contact.optedOutEmail && contact.emailStatus === "opted_out")) {
+          const [last] = await db.select({ id: consentAuditLogs.id }).from(consentAuditLogs)
+            .where(eq(consentAuditLogs.contactId, contactId)).orderBy(desc(consentAuditLogs.id)).limit(1);
+          outcome = await optOut(`${occurrenceKey}:after:${last?.id ?? 0}`);
+        }
 
         if (outcome.applied) {
           // Write emailStatus + consentTier back to the contacts row so:
@@ -2004,7 +2035,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
     } catch (err: any) {
       console.error("[unsubscribe] error processing opt-out:", err?.message);
       return res.status(500).send(
-        "<!DOCTYPE html><html><head><title>Error</title></head><body>" +
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Error</title></head><body>" +
         "<h2>An error occurred.</h2>" +
         "<p>Please try again or reply directly to any email and ask to be removed.</p>" +
         "</body></html>"

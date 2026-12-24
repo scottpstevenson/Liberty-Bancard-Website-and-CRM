@@ -17,8 +17,8 @@ async function csv(role:string,path:string,ids:number[]){
  assert.match(result.headers.get('cache-control')??'',/no-store/);
  const [metadata,header,...rows]=(await result.text()).trim().split(/\r?\n/);
  assert.match(metadata,/^# /);
- assert.equal(header,'Deal ID');
- assert.deepEqual(rows.map(Number),ids);
+ assert.equal(header,'Deal number,Deal,Stage now,Owner now');
+ assert.deepEqual(rows.map(row=>Number(row.split(',')[0])),ids);
 }
 try{
  const {executeScheduledReportRequest:execute}=await import('../../server/services/report-summary-runs');

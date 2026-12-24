@@ -1,265 +1,97 @@
-/**
- * NextStepsWidget — sticky bottom bar on desktop / bottom-sheet trigger on mobile.
- * Lets reps quickly set the next action type, scheduled datetime, and a reminder note.
- * Saves directly to the Tasks table via POST /api/tasks.
- */
-import { useState, type ComponentPropsWithoutRef } from "react";
+/** Schedule a follow-up for a contact: how, when, and an optional reminder. It saves one task for the contact's owner. */
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { businessInputToInstant, businessZoneAbbreviation, formatBusinessDateTime, instantToBusinessInput } from "@shared/business-time";
 import { apiRequest } from "@/lib/queryClient";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { useRetainedLocalIntent } from "@/hooks/use-retained-local-intent";
 import { useToast } from "@/hooks/use-toast";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet, SheetContent, SheetHeader, SheetTitle,
-} from "@/components/ui/sheet";
-import { ChevronUp, Loader2, CalendarClock, CheckCircle2, X } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const ACTION_TYPES = ["Call", "Email", "Text", "Meeting"];
 
-interface NextStepsWidgetProps {
-  contactId: number;
-  dealId?: number | null;
-  /** The current next follow-up date from the deal (ISO string) */
-  nextFollowUp?: string | null;
-  /** Whether to show the widget */
-  visible?: boolean;
-  /** Control the scheduler sheet from an external action such as More actions. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof SheetContent>["onCloseAutoFocus"];
-  /** Render only the existing scheduler sheet, without sticky/mobile triggers. */
-  dialogOnly?: boolean;
+/** 9:00 AM business time, the given number of days from now; a weekend moves to Monday. */
+export function followUpAt(days: number, now = new Date()): string {
+  const day = new Date(`${instantToBusinessInput(now).slice(0, 10)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
+  return `${day.toISOString().slice(0, 10)}T09:00`;
+}
+const QUICK: Array<[string, number]> = [["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]];
+
+/**
+ * Save a task for this contact with its owner, so it shows up in that person's list. The server refuses an owner who is no
+ * longer active or who does not own the linked deal; nothing was saved then, so the task is saved without an owner instead.
+ */
+export async function saveContactTask(fields: Record<string, unknown>, owner: string | null | undefined, payload: (fields: Record<string, unknown>) => unknown) {
+  const send = async (body: Record<string, unknown>) => (await apiRequest("POST", "/api/tasks", payload(body))).json();
+  if (!owner?.trim()) return send(fields);
+  try { return await send({ ...fields, assignedTo: owner.trim() }); }
+  catch (error) {
+    if (error instanceof ApiRequestError && error.status === 409) return send(fields);
+    throw error;
+  }
 }
 
-interface WidgetFormProps {
+export function NextStepsWidget({ contactId, dealId, owner, ownerName, open, onOpenChange, onCloseAutoFocus }: {
   contactId: number;
   dealId?: number | null;
-  onSuccess: () => void;
-  onCancel: () => void;
-}
-
-function WidgetForm({ contactId, dealId, onSuccess, onCancel }: WidgetFormProps) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [actionType, setActionType] = useState("Call");
-  const [dueDate, setDueDate] = useState("");
-  const [note, setNote] = useState("");
-
-  const createMutation = useMutation({
+  owner?: string | null;
+  ownerName?: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const { toast } = useToast(), queryClient = useQueryClient(), intents = useRetainedLocalIntent();
+  const [action, setAction] = useState("Call"), [when, setWhen] = useState(""), [note, setNote] = useState("");
+  const save = useMutation({
     mutationFn: async () => {
-      if (!dueDate) throw new Error("Please set a date/time");
-      const res = await apiRequest("POST", "/api/tasks", {
-        contactId,
-        dealId: dealId ?? undefined,
-        title: `${actionType}${note ? `: ${note.slice(0, 80)}` : ""}`,
-        description: note || undefined,
-        dueDate: new Date(dueDate).toISOString(),
-        status: "pending",
-        priority: "normal",
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || "Failed to create task");
-      }
-      return res.json();
+      const due = businessInputToInstant(when);
+      if (!due) throw new Error("Choose a date and time.");
+      const text = note.trim();
+      return saveContactTask({
+        contactId, dealId: dealId ?? undefined, title: text ? `${action}: ${text.slice(0, 80)}` : `${action} follow-up`,
+        description: text || undefined, dueDate: due.toISOString(), status: "pending", priority: "normal",
+      }, owner, (fields) => intents.payload("follow-up", fields));
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
-      toast({ title: "Next step scheduled", description: `${actionType} scheduled` });
-      setActionType("Call");
-      setDueDate("");
-      setNote("");
-      onSuccess();
-    },
-    onError: (err: Error) => {
-      toast({ title: "Failed to schedule", description: err.message, variant: "destructive" });
+    onSuccess: (task: { assignedTo?: string | null; dueDate?: string }) => {
+      intents.accepted("follow-up");
+      void queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
+      toast({ title: "Follow-up scheduled", description: `${action}, ${formatBusinessDateTime(task.dueDate)}. ${task.assignedTo ? `Assigned to ${ownerName || "the owner"}.` : "It has no owner yet."}` });
+      setAction("Call"); setWhen(""); setNote("");
+      onOpenChange(false);
     },
   });
-
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-3">
-        {/* Action type */}
-        <div className="flex-1 min-w-[120px] space-y-1">
-          <Label className="text-xs">Action</Label>
-          <Select value={actionType} onValueChange={setActionType}>
-            <SelectTrigger className="h-8 text-sm" data-testid="select-next-action-type">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ACTION_TYPES.map((t) => (
-                <SelectItem key={t} value={t}>{t}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* DateTime */}
-        <div className="flex-1 min-w-[160px] space-y-1">
-          <Label className="text-xs">When</Label>
-          <Input
-            type="datetime-local"
-            className="h-8 text-sm"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            data-testid="input-next-step-datetime"
-          />
-        </div>
-
-        {/* Note */}
-        <div className="flex-[2] min-w-[160px] space-y-1">
-          <Label className="text-xs">Note (optional)</Label>
-          <Input
-            placeholder="Short reminder…"
-            className="h-8 text-sm"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            data-testid="input-next-step-note"
-          />
-        </div>
+    <RecordEditDrawer open={open} onOpenChange={(next) => { if (!next) save.reset(); onOpenChange(next); }} title="Schedule a follow-up" testId="next-steps-scheduler-dialog"
+      description={owner?.trim() ? `It goes on ${ownerName ? `${ownerName}’s` : "the owner’s"} task list.` : "This contact has no owner, so the task will need one."}
+      dirty={!!(when || note)} saving={save.isPending} onSubmit={() => save.mutate()} submitLabel="Schedule follow-up" submitDisabled={!when}
+      submitTestId="button-save-next-step" cancelTestId="button-cancel-next-step" onCloseAutoFocus={onCloseAutoFocus}>
+      {save.isError && <p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{humanErrorMessage(save.error)}</p>}
+      <div className="space-y-1.5">
+        <Label htmlFor="follow-up-action">How</Label>
+        <Select value={action} onValueChange={setAction}>
+          <SelectTrigger id="follow-up-action" className="min-h-11" data-testid="select-next-action-type"><SelectValue /></SelectTrigger>
+          <SelectContent>{ACTION_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}</SelectContent>
+        </Select>
       </div>
-
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          disabled={!dueDate || createMutation.isPending}
-          onClick={() => createMutation.mutate()}
-          className="flex-1"
-          data-testid="button-save-next-step"
-        >
-          {createMutation.isPending ? (
-            <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Saving…</>
-          ) : (
-            <><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Set Next Step</>
-          )}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} data-testid="button-cancel-next-step">
-          <X className="h-3.5 w-3.5" />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function NextStepsWidget({
-  contactId,
-  dealId,
-  nextFollowUp,
-  visible = true,
-  open,
-  onOpenChange,
-  onCloseAutoFocus,
-  dialogOnly = false,
-}: NextStepsWidgetProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [localSheetOpen, setLocalSheetOpen] = useState(false);
-  const sheetOpen = open ?? localSheetOpen;
-  const setSheetOpen = (next: boolean) => {
-    if (open === undefined) setLocalSheetOpen(next);
-    onOpenChange?.(next);
-  };
-
-  if (!visible) return null;
-
-  if (dialogOnly) {
-    return (
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="bottom" className="pb-safe" onCloseAutoFocus={onCloseAutoFocus} data-testid="next-steps-scheduler-dialog">
-          <SheetHeader className="pb-4">
-            <SheetTitle className="flex items-center gap-2" data-testid="next-steps-scheduler-title">
-              <CalendarClock className="h-4 w-4" /> Set Next Step
-            </SheetTitle>
-          </SheetHeader>
-          <WidgetForm
-            contactId={contactId}
-            dealId={dealId}
-            onSuccess={() => setSheetOpen(false)}
-            onCancel={() => setSheetOpen(false)}
-          />
-        </SheetContent>
-      </Sheet>
-    );
-  }
-
-  return (
-    <>
-      {/* Desktop: sticky bottom bar */}
-      <div
-        className="hidden sm:block fixed bottom-0 left-0 right-0 z-30 bg-background/95 backdrop-blur border-t border-border shadow-md"
-        data-testid="next-steps-widget"
-        style={{ paddingLeft: "var(--sidebar-width, 0px)" }}
-      >
-        <div className="max-w-5xl mx-auto px-4 py-2">
-          {nextFollowUp && !expanded && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-              <CalendarClock className="h-3.5 w-3.5 text-green-500" />
-              Next follow-up:{" "}
-              <span className="font-medium text-foreground">
-                {new Date(nextFollowUp).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </span>
-            </div>
-          )}
-
-          {expanded ? (
-            <WidgetForm
-              contactId={contactId}
-              dealId={dealId}
-              onSuccess={() => setExpanded(false)}
-              onCancel={() => setExpanded(false)}
-            />
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setExpanded(true)}
-              className="w-full sm:w-auto"
-              data-testid="button-open-next-steps"
-            >
-              <ChevronUp className="h-3.5 w-3.5 mr-1.5" />
-              Set Next Step
-            </Button>
-          )}
+      <div className="space-y-1.5">
+        <Label htmlFor="follow-up-when">When</Label>
+        <Input id="follow-up-when" type="datetime-local" className="min-h-11" value={when} onChange={(event) => setWhen(event.target.value)} aria-describedby="follow-up-zone" data-testid="input-next-step-datetime" />
+        <div className="flex flex-wrap gap-2 pt-1">
+          {QUICK.map(([label, days]) => <Button key={label} type="button" variant="outline" size="sm" className="min-h-11 lg:min-h-9" aria-pressed={when === followUpAt(days)} onClick={() => setWhen(followUpAt(days))}>{label}</Button>)}
         </div>
+        <p id="follow-up-zone" className="text-sm text-muted-foreground">Eastern time ({businessZoneAbbreviation()}).</p>
       </div>
-
-      {/* Mobile: bottom sheet */}
-      <div className="sm:hidden fixed bottom-16 right-4 z-30" data-testid="next-steps-widget-mobile">
-        <Button
-          size="sm"
-          onClick={() => setSheetOpen(true)}
-          className="rounded-full shadow-lg"
-          data-testid="button-open-next-steps-mobile"
-        >
-          <CalendarClock className="h-4 w-4 mr-1.5" />
-          Next Step
-        </Button>
+      <div className="space-y-1.5">
+        <Label htmlFor="follow-up-note">Reminder (optional)</Label>
+        <Input id="follow-up-note" className="min-h-11" placeholder="What to talk about" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} data-testid="input-next-step-note" />
       </div>
-
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="bottom" className="pb-safe" onCloseAutoFocus={onCloseAutoFocus}>
-          <SheetHeader className="pb-4">
-            <SheetTitle className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4" /> Set Next Step
-            </SheetTitle>
-          </SheetHeader>
-          <WidgetForm
-            contactId={contactId}
-            dealId={dealId}
-            onSuccess={() => setSheetOpen(false)}
-            onCancel={() => setSheetOpen(false)}
-          />
-        </SheetContent>
-      </Sheet>
-    </>
+    </RecordEditDrawer>
   );
 }

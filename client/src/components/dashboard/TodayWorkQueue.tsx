@@ -86,17 +86,17 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
 
   return (
     <section aria-labelledby="today-work-queue-heading" className="overflow-hidden rounded-xl border bg-card" data-testid="today-work-queue">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 bg-primary px-4 py-3 text-primary-foreground">
-        <h2 id="today-work-queue-heading" className="text-base font-semibold" style={{ color: "inherit" }}>Conversations, intake and appointments</h2>
-        <span className="text-xs text-primary-foreground/85" data-testid="today-work-queue-asof">
-          {asOf ? `Oldest read ${asOf.toLocaleTimeString()}` : "Reading…"}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
+        <h2 id="today-work-queue-heading" className="text-base font-semibold">Conversations, intake and appointments</h2>
+        <span className="text-xs text-muted-foreground" data-testid="today-work-queue-asof">
+          {asOf ? `Updated ${asOf.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Loading…"}
         </span>
       </div>
       <ul className="divide-y px-4">
         {rows.map((row) => (
           <li key={row.key} className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2" data-testid={`today-queue-row-${row.key}`} data-row-state={row.state}>
             <span className="min-w-0 text-sm">
-              <span className="font-semibold tabular-nums" data-testid={`today-queue-value-${row.key}`}>{cockpitRowText(row)}</span>{" "}{row.label}
+              {row.label}{" "}<span className="font-semibold tabular-nums" data-testid={`today-queue-value-${row.key}`}>{cockpitRowText(row)}</span>
               {row.note && <span className="block text-xs text-muted-foreground" data-testid={`today-queue-note-${row.key}`}>{row.note}</span>}
             </span>
             <Link href={row.href} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-2">{row.cta}</Link>

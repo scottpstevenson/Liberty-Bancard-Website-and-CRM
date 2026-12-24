@@ -4,12 +4,13 @@ import { fmtN } from "@/lib/format";
 
 export interface KpiRow {
   label: string;
-  value: number;
+  /** null means the count is not known yet. */
+  value: number | null;
 }
 
 export interface KpiBreakdownPopoverProps {
   label: string;
-  total: number;
+  total: number | null;
   rows: KpiRow[];
   explanation?: string;
   overlapWarning?: string;
@@ -45,7 +46,7 @@ export function KpiBreakdownPopover({
             {rows.map((row) => (
               <div key={row.label} className="flex justify-between gap-4">
                 <span>{row.label}</span>
-                <span className="font-medium">{fmtN(row.value)}</span>
+                <span className="font-medium">{row.value === null ? "—" : fmtN(row.value)}</span>
               </div>
             ))}
             {(explanation || overlapWarning) && (

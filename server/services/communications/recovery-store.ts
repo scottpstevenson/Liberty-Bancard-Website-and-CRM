@@ -48,9 +48,9 @@ export class CommunicationRecoveryStore {
   async health(actor:RecoveryActor):Promise<SourceHealth[]>{
     return this.transaction(async tx=>{
       const user=await this.actor(tx,actor);
-      const {rows}=await tx.query(`SELECT a.*,o.pending,o.failed,o.dead_letters,COALESCE(r.repairs,0)::int AS repairs
+      const {rows}=await tx.query(`SELECT a.*,o.pending,o.oldest_pending,o.failed,o.dead_letters,COALESCE(r.repairs,0)::int AS repairs
         FROM crm_communication_accounts a LEFT JOIN LATERAL (
-         SELECT count(*) FILTER(WHERE o.state='pending')::int AS pending,count(*) FILTER(WHERE o.state='failed')::int AS failed,
+         SELECT count(*) FILTER(WHERE o.state='pending')::int AS pending,min(r.received_at) FILTER(WHERE o.state='pending') AS oldest_pending,count(*) FILTER(WHERE o.state='failed')::int AS failed,
            count(*) FILTER(WHERE o.state='dead_letter')::int AS dead_letters
          FROM crm_communication_outbox o JOIN crm_communication_receipts r ON r.id=o.receipt_id
          WHERE r.source=a.source AND r.account_id=a.account_id) o ON true
@@ -59,7 +59,7 @@ export class CommunicationRecoveryStore {
       const iso=(value:Date|null)=>value ? new Date(value).toISOString() : null;
       return rows.map(row=>({source:row.source,accountId:row.account_id,direction:row.direction,permissions:row.permissions,
         state:row.state,cursorPresent:!!row.cursor,cursorExpiresAt:iso(row.cursor_expires_at),lastReadAt:iso(row.last_read_at),
-        lastWriteAt:iso(row.last_write_at),lastError:row.last_error,pending:row.pending,failed:row.failed,
+        lastWriteAt:iso(row.last_write_at),lastError:row.last_error,pending:row.pending,oldestPendingAt:iso(row.oldest_pending),failed:row.failed,
         deadLetters:row.dead_letters,excluded:row.excluded,repairs:row.repairs,version:row.version}));
     });
   }

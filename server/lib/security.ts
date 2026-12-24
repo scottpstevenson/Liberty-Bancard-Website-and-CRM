@@ -155,7 +155,11 @@ export function createSecurityMiddleware(
     const headers = publicTrackingContext(req.path) ? publicHeaders : protectedHeaders;
     headers(req, res, next);
   };
-  return { helmet: securityHeaders, cors: cors(getCorsOptions(allowedOrigins, environment)) };
+  const checkOrigin = cors(getCorsOptions(allowedOrigins, environment));
+  // Someone unsubscribing may press the button inside a mail app that sends "Origin: null" or its own host. The signed link is
+  // the authorization and the page reads no session, so a refused origin here would only stop a person from opting out.
+  const corsMiddleware: RequestHandler = (req, res, next) => (req.path === "/unsubscribe" ? next() : checkOrigin(req, res, next));
+  return { helmet: securityHeaders, cors: corsMiddleware };
 }
 
 export function isDeniedCorsOriginError(error: unknown): error is DeniedCorsOriginError {

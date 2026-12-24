@@ -1,3 +1,4 @@
+import { DocumentViewButton } from "@/components/crm/DocumentViewer";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState,useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -221,7 +222,7 @@ export default function DocumentVault() {
             )}
             {selectedIds.size>0&&<RecordChangeActions kind="document" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>}
             <div className="text-sm text-muted-foreground" data-testid="text-doc-count">
-              {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} returned document${docs.length!==1?"s":""} in category/status scope`}
+              {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} document${docs.length!==1?"s":""}`}
             </div>
           </div>
         }
@@ -259,7 +260,7 @@ export default function DocumentVault() {
       })()}
 
       {/* Category Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
         {DOCUMENT_CATEGORIES.slice(0, 8).map(cat => (
           <Card
             key={cat}
@@ -269,23 +270,23 @@ export default function DocumentVault() {
             onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setCategoryFilter(categoryFilter===cat?"all":cat);}}}
             data-testid={`card-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}
           >
-            <CardContent className="py-3 text-center">
-              <div className={`${docsLoading||docsError?"text-sm":"text-2xl"} font-bold break-words`} data-testid={`count-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>
+            <CardContent className="flex items-center justify-between gap-2 px-3 py-2.5 text-left sm:block sm:px-6 sm:py-3 sm:text-center">
+              <div className={`${docsLoading||docsError?"text-sm":"text-base sm:text-2xl"} order-last font-bold sm:break-words`} data-testid={`count-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>
                 {docsLoading?"Loading":docsError?"Unavailable":categoryCount[cat] || 0}
               </div>
-              <div className="text-xs text-muted-foreground mt-0.5 leading-tight">{cat}</div>
+              <div className="text-xs text-muted-foreground leading-tight sm:mt-0.5">{cat}</div>
             </CardContent>
           </Card>
         ))}
       </div>
 
       <ProvenanceNote testId="document-vault-provenance"
-        summary="Counts and search cover the document records returned for the selected category and status. Contact names are optional matches, not complete relationship coverage.">
-        <p>Contact names come from the loaded contact directory only.</p>
-        <p>No shared snapshot clock or contact-class completeness receipt is supplied, so counts are not guaranteed to share one point in time.</p>
+        summary="Counts and search cover the category and status you chose. Contact names are matched where possible, so this is not complete relationship coverage.">
+        <p>A document without a matching contact shows no name.</p>
+        <p>Counts are read one after another, so they can differ slightly while files are being added.</p>
       </ProvenanceNote>
-      {contactsError&&<CrmDataState state="unavailable" message="Contact-name directory unavailable; document records remain independently readable." onRetry={()=>void retryContactNames()}/>}
-      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Production identities only. Unreviewed, unlinked, test and archived contact documents are excluded.':'All authorized document history, including unreviewed and test identities.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
+      {contactsError&&<CrmDataState state="unavailable" message="Contact names could not be loaded. The documents below are complete." onRetry={()=>void retryContactNames()}/>}
+      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Real customers only. Documents from test, archived or unreviewed contacts are hidden.':'All documents, including those from test and unreviewed contacts.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[200px]">
@@ -335,7 +336,7 @@ export default function DocumentVault() {
       </div>
 
       {/* Documents Table */}
-      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message="Document records unavailable; this is not an empty vault." onRetry={()=>void retryDocuments()}/>
+      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message="Documents could not be loaded. This does not mean there are none." onRetry={()=>void retryDocuments()}/>
       : docsLoading ? (
         <div className="space-y-3">
           {[1,2,3,4,5].map(i => <Skeleton key={i} className="h-16" />)}
@@ -379,7 +380,7 @@ export default function DocumentVault() {
                 return (
                   <div
                     key={doc.id}
-                    className={`flex flex-wrap md:flex-nowrap items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors ${selectedIds.has(doc.id) ? "bg-primary/5" : ""}`}
+                    className={`flex flex-wrap lg:flex-nowrap items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors ${selectedIds.has(doc.id) ? "bg-primary/5" : ""}`}
                     data-testid={`doc-row-${doc.id}`}
                   >
                     <Checkbox
@@ -394,7 +395,7 @@ export default function DocumentVault() {
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm truncate" data-testid={`text-doc-filename-${doc.id}`}>
+                      <p className="font-medium text-sm break-words lg:truncate" data-testid={`text-doc-filename-${doc.id}`}>
                         {doc.fileName}
                         {recordScope==='all'&&<span className="block text-xs text-muted-foreground">Identity: {doc.contactRecordClass??'unknown'}{doc.contactArchivedAt?' · Contact archived':''}</span>}
                       </p>
@@ -412,7 +413,7 @@ export default function DocumentVault() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:shrink-0">
                       <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${getCategoryColor(doc.category)}`} data-testid={`badge-doc-category-${doc.id}`}>
                         {doc.category || "Other"}
                       </span>
@@ -428,7 +429,7 @@ export default function DocumentVault() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex w-full flex-wrap items-center gap-1 lg:w-auto lg:shrink-0 lg:flex-nowrap">
                       {/* Status actions (admin/manager only — enforced server-side too) */}
                       {doc.status !== 'approved' && (
                         <Button
@@ -468,6 +469,7 @@ export default function DocumentVault() {
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Button>
                       )}
+                      <DocumentViewButton id={doc.id} fileName={doc.fileName}/>
                       <Button
                         variant="ghost"
                         size="icon"

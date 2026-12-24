@@ -1,10 +1,11 @@
-import {businessInputToInstant,businessDayKey} from "./business-time";
+import {businessInputToInstant,businessDayKey,formatBusinessDateTime} from "./business-time";
+import {csvCell} from "./conversion-funnel";
 import {z} from "zod";
 export const departmentReportQuery=z.object({
  from:z.iso.datetime(),to:z.iso.datetime(),timezone:z.literal("America/New_York").default("America/New_York"),
  stage:z.string().trim().max(100).default(""),pipeline:z.string().trim().max(100).default(""),
  owner:z.string().trim().max(254).default(""),
-}).strict().refine(q=>Date.parse(q.from)<Date.parse(q.to)&&Date.parse(q.to)-Date.parse(q.from)<=366*86400000,"Choose a period of up to one year.");
+}).strict().refine(q=>Date.parse(q.from)<Date.parse(q.to)&&Date.parse(q.to)-Date.parse(q.from)<=366*86400000,"Choose a start before the end, no more than a year apart.");
 /** Calendar inputs are ET midnight, including 23/25-hour DST days. */
 export function departmentReportBoundary(day:string):string|null{
  if(!/^20\d{2}-\d{2}-\d{2}$/.test(day))return null;
@@ -37,6 +38,10 @@ export function rebuildMovementReport(events:Movement[],query:DepartmentReportQu
  return {openingIds:[...opening].sort((a,b)=>a-b),closingIds:[...closing].sort((a,b)=>a-b),entered,exited,movements,
   opening:opening.size,closing:closing.size,net:entered.length-exited.length,reconciles:opening.size+entered.length-exited.length===closing.size};
 }
-export function reportPopulationCsv(report:{closingIds:number[];definition:unknown;asOf:string;coverageStart?:string}){
- return '# '+JSON.stringify({definition:report.definition,asOf:report.asOf,coverageStart:report.coverageStart??null,historyBeforeCoverage:'unavailable'})+'\nDeal ID\n'+report.closingIds.join('\n')+'\n';
+export type DealLabel={name:string;stage:string|null;owner:string|null};
+/** Deals at the end of the period. The first line says what the file covers; every time is Eastern. */
+export function reportPopulationCsv(report:{closingIds:number[];definition:Pick<DepartmentReportQuery,"from"|"to"|"stage"|"pipeline"|"owner">;asOf:string;coverageStart?:string},labels:Record<number,DealLabel>={}){
+ const d=report.definition,filters=[d.pipeline&&`pipeline ${d.pipeline}`,d.stage&&`stage ${d.stage}`,d.owner&&`owner ${d.owner}`].filter(Boolean).join(', ')||'all deals you can see';
+ const note=`Deals at the end of the period ${formatBusinessDateTime(d.from)} to ${formatBusinessDateTime(d.to)} (Eastern time). Included: ${filters}. Read ${formatBusinessDateTime(report.asOf)}.${report.coverageStart?` The CRM began recording changes on ${formatBusinessDateTime(report.coverageStart)}.`:''}`.replace(/[\r\n]+/g,' ');
+ return '# '+note+'\nDeal number,Deal,Stage now,Owner now\n'+report.closingIds.map(id=>[id,...[labels[id]?.name,labels[id]?.stage,labels[id]?.owner].map(v=>csvCell(v??'Not recorded'))].join(',')).join('\n')+'\n';
 }

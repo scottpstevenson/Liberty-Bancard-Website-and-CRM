@@ -8,6 +8,7 @@ import { checkAiGate, recordAiSpend } from "./ai-audit-logger";
 import { renderEmailHtmlForPurpose } from "./can-spam-footer";
 import { isValidEmail } from "./contact-readiness";
 import { applyConsentCommand } from "./consent-authority";
+import { OPT_OUT_WORDS } from "./communications/opt-out-text";
 import { denyCro03OrCro08aForbiddenEffect as denyCro03cForbiddenEffect } from "./cro03/cro08a-effect-fence";
 import { canExecute } from "./outbound-queue-coordinator";
 import { classifyGhlOperation, isKnownPermissionCustomFieldKey } from "./ghl-capability-policy";
@@ -1904,6 +1905,11 @@ export async function handleGhlWebhook(payload: any): Promise<void> {
     if (identity.state !== "resolved") {
       // Named outcome, not a silent no-op: an unknown/ambiguous/archived recipient is recorded for review.
       console.warn(`[GHL Webhook] Inbound message not applied: ${identity.state}`);
+      // The message itself is kept for an administrator or manager to read and link. A failed save fails the webhook, so
+      // the provider sends it again instead of the message being lost.
+      const { storeUnknownSenderMessage } = await import("./communications/unknown-sender");
+      await storeUnknownSenderMessage({ payload, state: identity.state, locationId: process.env.GHL_LOCATION_ID,
+        channel: normalizeGhlInboundChannel(payload.messageType ?? payload.channel ?? type) });
       await storage.createAuditLog({
         action: "ghl_inbound_identity_unresolved", entityType: "ghl_webhook", entityId: null,
         details: { state: identity.state, messageId: messageId ?? null, type: type ?? null },
@@ -2958,7 +2964,7 @@ function classifyInboundMessage(message: string): {
   const lower = message.toLowerCase();
   const keywords: string[] = [];
 
-  const unsubWords = ["unsubscribe", "stop", "opt out", "remove me", "do not contact", "take me off", "don't contact", "stop contacting", "stop emailing", "stop texting"];
+  const unsubWords = OPT_OUT_WORDS;
   const interestWords = ["interested", "tell me more", "sounds good", "let's talk", "sign me up", "ready", "i want", "let's do it", "i'm in", "yes please", "send it over", "want to switch", "looking to switch", "want to learn more", "open to it", "open to switching", "absolutely", "definitely interested", "yes i'm", "yes i am", "count me in", "move forward"];
   const bookingWords = ["call me", "give me a call", "phone me", "call back", "callback", "ring me", "book a call", "book a meeting", "schedule a call", "set up a call", "let's meet", "book a time", "calendar", "when can we talk", "let's schedule", "want to schedule", "set up a meeting", "schedule a meeting", "schedule time", "grab a time", "pick a time", "find a time", "set up a demo", "book a demo", "let's connect", "can we chat", "hop on a call"];
   const objectionWords = ["not interested", "too expensive", "too pricey", "too costly", "way too much", "happy with", "not looking", "already have", "no thanks", "no thank you", "pass", "not now", "maybe later", "do not have time", "don't have time", "not the right time", "can't afford", "not in the budget", "out of budget", "stick with", "staying with", "going to stay", "not ready", "not a good time", "wrong time"];

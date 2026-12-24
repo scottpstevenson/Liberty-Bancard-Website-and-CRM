@@ -1,9 +1,10 @@
+import {advanceLifecycleForStatus} from '../services/contact-status-lifecycle';
 import {bulkRecordPlan,freezeBulkRecordPlan,confirmBulkReview,reviewFailedBulkRows,readBulkRecordPlan} from '../services/records-bulk-review';
 import {readMasterArchive} from '../services/records-master-retention';
 import {readTaskRelationships,readTaskSourceReviewQueue} from '../services/records-task-context';
 import {localChangePlan,previewLocalRecordChange,commitLocalRecordChange} from '../services/records-local-change';
 import {migrationPlan,previewCompanyMigration,applyCompanyMigration,rollbackCompanyMigration,readCompanyHierarchy,changeCompanyHierarchy,hierarchyChange} from '../services/records-company-migration';
-import {readCompanyFacets} from '../services/company-workspace-facets';
+import {readCompanyFacets,companyFacetNames} from '../services/company-workspace-facets';
 import {ownerSelection,changeDealOwners} from "../services/bulk-deal-ownership";
 import { recruitmentBoard, companyPartnerReferrals, advanceRecruit, moveRecruit } from "../services/partner-recruitment";
 import { recruitmentStages } from "../../shared/partner-recruitment";
@@ -14,8 +15,10 @@ import {z} from 'zod';
 import {isDashboardUser} from '../replit_integrations/auth';
 import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {serverError} from '../utils/server-error';
+import {ONBOARDING_STAGES,SALES_STAGES} from '../../shared/schema';
+import {companySortFields,lastContactChoices,nextStepChoices,readColumnSort,type LastContactChoice,type NextStepChoice} from '../../shared/crm-list-filters';
 import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
-import {readCompanyDirectory,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
+import {readCompanyDirectory,changeCompanyOwner,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
 import {readWorkspaceTeamGrants,shareWorkspaceTeamView,readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
 import {deletedRequests,changeRequestTrash,requestTrashCommand} from '../services/intake-trash';
 import {readIntakeAccountability,saveIntakeAccountability} from '../services/records-intake-accountability';
@@ -43,7 +46,8 @@ export function registerRecordsWorkspaceRoutes(app:Express){
  }));
  app.post('/api/records/local-changes/confirm',isDashboardUser,wrap(r=>{
   const b=localChangePlan.extend({expectedActorId:z.string().min(1),expectedAccountVersion:localId,fingerprint:z.string().length(64),commandId:z.string().uuid(),confirmed:z.literal(true)}).parse(r.body);
-  return commitLocalRecordChange(bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion),b);
+  const who=bindWorkActor(r.user,b.expectedActorId,b.expectedAccountVersion);
+  return commitLocalRecordChange(who,b).then(async done=>{if(b.kind==='contact'&&b.patch.status)await advanceLifecycleForStatus(done.results.map((row:{id:number})=>row.id),b.patch.status,who.id);return done;});
  }));
  app.post('/api/records/deal-owners',isDashboardUser,wrap(r=>{
   const b=ownerSelection.parse(r.body);
@@ -57,16 +61,19 @@ export function registerRecordsWorkspaceRoutes(app:Express){
  app.post('/api/records/opportunities/:id/type',isDashboardUser,wrap(r=>classifyOpportunity(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),type:z.enum(['merchant','partner_recruitment']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
  app.get('/api/records/master-retention',isDashboardUser,wrap(r=>{const b=z.object({kind:z.enum(['company','location']),state:z.enum(['archived','trashed']).default('archived'),q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);return readMasterArchive(actor(r),b.kind,b.q,b.after,b.state);}));
  app.get('/api/records/companies',isDashboardUser,wrap(r=>{
-  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0),state:z.enum(['active','archived','all']).default('active')}).parse(r.query);
-  return readCompanyDirectory(actor(r),q.q,q.after,q.state);
+  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0),state:z.enum(['active','archived','all']).default('active'),includeTest:z.enum(['true','false']).default('false'),owner:z.string().trim().min(1).max(200).optional(),
+   sort:z.string().max(40).refine(value=>!!readColumnSort(value,companySortFields),'Unsupported company sort').optional(),offset:z.coerce.number().int().nonnegative().max(1000000).default(0),
+   stage:z.enum(['none',...SALES_STAGES,...ONBOARDING_STAGES]).optional(),nextStep:z.enum(Object.keys(nextStepChoices) as [NextStepChoice,...NextStepChoice[]]).optional(),lastContact:z.enum(Object.keys(lastContactChoices) as [LastContactChoice,...LastContactChoice[]]).optional()}).parse(r.query);
+  return readCompanyDirectory(actor(r),q.q,q.after,q.state,{includeTest:q.includeTest==='true',owner:q.owner,sort:readColumnSort(q.sort,companySortFields),offset:q.offset,stage:q.stage,nextStep:q.nextStep,lastContact:q.lastContact});
  }));
+ app.post('/api/records/companies/:id/owner',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,ownerId:z.string().min(1).max(200),expectedVersion:localId,commandId:z.string().uuid()}).strict().parse(r.body);return changeCompanyOwner(bound(r,b),id(r.params.id),b);}));
  app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>{const b=migrationPlan.extend(intentActor).parse(r.body);return previewCompanyMigration(bound(r,b),b);}));
  app.post('/api/records/company-migration/apply',isDashboardUser,wrap(r=>{const b=migrationPlan.extend({...intentActor,fingerprint:z.string().length(64),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).parse(r.body);return applyCompanyMigration(bound(r,b),b);}));
  app.post('/api/records/company-migration/rollback',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,migrationCommandId:z.string().uuid(),reason:reviewReason,commandId:z.string().uuid(),confirmed:z.boolean()}).strict().parse(r.body);return rollbackCompanyMigration(bound(r,b),b);}));
  app.get('/api/records/companies/:id/hierarchy',isDashboardUser,wrap(r=>readCompanyHierarchy(actor(r),id(r.params.id))));
  app.post('/api/records/company-hierarchy',isDashboardUser,wrap(r=>{const b=hierarchyChange.extend(intentActor).parse(r.body);return changeCompanyHierarchy(bound(r,b),b);}));
  app.get('/api/records/business-inventory',isDashboardUser,wrap(r=>searchCompanyInventory(actor(r),z.string().trim().max(100).parse(r.query.q??''))));
- app.get('/api/records/companies/:id/facets',isDashboardUser,wrap(r=>readCompanyFacets(actor(r),id(r.params.id))));
+ app.get('/api/records/companies/:id/facets',isDashboardUser,wrap(r=>{const b=z.object({facet:z.enum(companyFacetNames).optional(),offset:z.coerce.number().int().nonnegative().max(100000).default(0)}).parse(r.query);return readCompanyFacets(actor(r),id(r.params.id),b);}));
  app.get('/api/records/companies/:id/identity',isDashboardUser,wrap(r=>readCompanyIdentity(actor(r),id(r.params.id))));
  app.post('/api/records/company-identity/proposals',isDashboardUser,wrap(r=>proposeCompanyIdentity(actor(r),z.object({companyId:localId,businessId:localId,
   sourceKind:z.string().trim().min(1).max(80),sourceId:z.string().trim().min(1).max(200),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));

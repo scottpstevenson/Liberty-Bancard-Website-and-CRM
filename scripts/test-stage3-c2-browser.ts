@@ -66,7 +66,7 @@ async function openC2Browser(options:Parameters<typeof privateStage3Browser>[4])
         Date.now()-stableSince>=200)return;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
-    throw new Error(`C2 document/API navigation did not settle: ${page}, pending ${JSON.parse(fingerprint || "[]").filter(([, ,status,failed]:any[])=>status==null&&!failed).map(([url]:string[])=>url.split("?")[0]).join(",")}`);
+    throw new Error(`C2 document/API navigation did not settle: ${page}, pending ${JSON.parse(fingerprint || "[]").filter(([, ,status,failed]:any[])=>status==null&&!failed).map(([url]:string[])=>url.split("?")[0]).join(",")}, last change ${Date.now()-stableSince}ms ago, page ${String(await instance.evaluate("document.readyState+' '+document.body.innerText.slice(0,160)")).replace(/\s+/g," ")}, exceptions ${instance.exceptions.length}`);
   };
   return instance;
 }
@@ -151,23 +151,28 @@ try{
     await browser.navigate("/dashboard/comms-hub?tab=live-chat");await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('channel')"),"site");
     receipts.push({role,control:"Contact Back/Forward; Work click preserves context/hash and pushes; exact legacy Inbox channels",outcome:"passed"});
-    await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add Contact/);
+    await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add contact/);
     assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");await wait();
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Create New Contact/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     const newContactFirst=`C2 header creation ${role} ${randomUUID()}`;
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
-    await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-    await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+    // Escape asks before it drops typed values, then saves nothing.
+    browser.acceptDialogs(true);
+    try {
+      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+      await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+      await waitForDom("!document.querySelector('[role=dialog]')");
+    } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0);
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Create New Contact/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
     await browser.set('[data-testid="input-create-contact-last-name"]',"Synthetic");
     await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0,
       "Retained required-field validation prevents creation");
-    assert.match(await browser.text(),/Invalid email/);
+    assert.match(await browser.text(),/Enter email\./);
     await browser.set('[data-testid="input-create-contact-email"]',`${h.prefix}header-${randomUUID()}@example.test`);
     await browser.set('[data-testid="input-create-contact-phone"]',`+1202555${String(Date.now()%10000).padStart(4,"0")}`);
     await browser.set('[data-testid="input-create-contact-company"]',"C2 synthetic header company");
@@ -296,16 +301,20 @@ try{
       persistedAfterCancel:2,completedAfterConflict:0,completedAfterFreshCommand:2,outcome:"passed"});
     await browser.navigate(`/dashboard/companies/${companyId}`);await browser.waitFor(/C2 protected company/);await wait();
     if(role==="agent"){
-      assert.equal(await browser.evaluate(`document.querySelector('[data-testid="btn-add-company-ma-event"]').disabled`),true);
-      receipts.push({role,control:"Company M&A privilege-specific create capability",outcome:"agent sees disabled control; no create effect"});
+      assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="btn-add-company-ma-event"]')`),false);
+      receipts.push({role,control:"Company M&A privilege-specific create capability",outcome:"agent sees no create control"});
     }else{
       const beforeMaCancel=(await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n;
-      await browser.click('[data-testid="btn-add-company-ma-event"]');await browser.waitFor(/Log M&A Event/);await wait();
+      await browser.click('[data-testid="btn-add-company-ma-event"]');await browser.waitFor(/Add ownership event/);await wait();
       await browser.set('[data-testid="counterparty-search"]',"C2 Person 1 Synthetic");
       await waitForDom(`Boolean(document.querySelector('[data-testid="counterparty-option-${contacts[0].id}"]'))`);
       await browser.click(`[data-testid="counterparty-option-${contacts[0].id}"]`);
-      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+      browser.acceptDialogs(true);
+      try {
+        await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+        await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+        await waitForDom("!document.querySelector('[role=dialog]')");
+      } finally { browser.acceptDialogs(false); }
       assert.equal((await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n,beforeMaCancel);
       receipts.push({role,control:"Company counterparty authorized exact selection beyond first page / Escape Cancel",contactId:contacts[0].id,outcome:"zero immutable-event writes"});
     }
@@ -392,10 +401,10 @@ try{
         await browser.evaluate("document.querySelector('[data-testid=\"button-save-deal\"]').focus()");
         await keyboardKey("Enter","Enter",13);
         if(stage===expectedStage)await waitForDom("!document.querySelector('[data-testid=\"button-save-deal\"]')");
-        else await browser.waitFor(/The existing structural policy does not permit this move; no command was sent/);
+        else await browser.waitFor(/A deal in Enriched cannot move to New Lead\. Nothing was changed\./);
         assert.equal((await h.pool.query("SELECT stage FROM deals WHERE id=$1",[keyboardDealId])).rows[0].stage,expectedStage);
         if(stage!==expectedStage){
-          assert.match(await browser.text(),/The existing structural policy does not permit this move; no command was sent/);
+          assert.match(await browser.text(),/A deal in Enriched cannot move to New Lead\. Nothing was changed\./);
           assert.equal(browser.requests.filter(request=>request.method==="PUT" &&
             new URL(request.url,h.base).pathname===`/api/deals/${keyboardDealId}`).length,beforeStageSave,
             "Agent structural rejection occurs before any deal PUT and preserves durable stage");
@@ -414,7 +423,8 @@ try{
       await keyboardKey("Enter","Enter",13);await wait();await wait();
       assert.equal((await h.pool.query("SELECT stage FROM deals WHERE id=$1",[keyboardDealId])).rows[0].stage,expectedStage);
       if(stage!==expectedStage){
-        assert.match(await browser.text(),/DEAL_STAGE_ILLEGAL/);
+        assert.match(await browser.text(),/This deal cannot move to that stage from where it is now\. Nothing was changed\./);
+        assert.doesNotMatch(await browser.text(),/DEAL_STAGE_/,"The reason reads as a sentence, never the server code");
         assert.equal(await browser.evaluate(`document.querySelector('[data-testid="checkbox-deal-${keyboardDealId}"]').getAttribute('data-state')`),"checked",
           "Rejected movement retains the exact selected record with its server reason");
       }
@@ -442,7 +452,7 @@ try{
     const historyFaultsBefore=browser.readFaults.length;
     browser.failRead("/api/audit-logs/entity/deal/");
     await browser.navigate(`/dashboard/pipeline?id=${dealId}`);await wait();
-    await browser.waitFor(/Immutable deal history could not be loaded/);
+    await browser.waitFor(/The deal history could not be loaded/);
     assert.doesNotMatch(await browser.text(),/No change history recorded yet/);
     assert.ok(browser.readFaults.slice(historyFaultsBefore).some(fault=>fault.path===`/api/audit-logs/entity/deal/${dealId}`),
       "History error acceptance requires an executed exact-record 503, not an absent fixture handler");
@@ -452,17 +462,25 @@ try{
     browser.failRead(null);
     browser.failRead(`/api/contacts/${contactId}/nps-responses`);
     await browser.navigate(`/dashboard/contacts/${contactId}?area=service-performance&section=nps`);await wait();
-    await browser.waitFor(/Survey history unavailable/);
-    assert.doesNotMatch(await browser.text(),/No NPS surveys have been sent/);
+    await browser.waitFor(/Survey answers could not be loaded/);
+    assert.doesNotMatch(await browser.text(),/No surveys sent yet/);
     assert.ok(browser.readFaults.some(fault=>fault.path===`/api/contacts/${contactId}/nps-responses`),
       "Survey error acceptance requires the actual 503 execution");
     receipts.push({role,control:"Contact survey-history read failure",outcome:"unavailable, not fabricated zero; C4 interior not certified"});
     browser.failRead(null);
     if(role==="agent"){
+      // Email series are for managers and administrators: a rep's phone neither asks for them nor offers them.
+      await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick Log/);
+      assert.doesNotMatch(await browser.text(),/could not be loaded|Enroll in Sequence/);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"nav-sequences\"]')"),false);
+      await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+    }
+    if(role==="manager"){
       await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
       const mobileFaultsBefore=browser.readFaults.length;
       browser.failRead(`/api/contacts/${contactId}/enrollments`);
-      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Enrollment history unavailable/);
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Email series could not be loaded/);
       assert.ok(browser.readFaults.slice(mobileFaultsBefore).some(fault=>fault.path===`/api/contacts/${contactId}/enrollments`),
         "Mobile error state must follow an actually failed enrollment read");
       assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"chip-active-sequences\"]')"),false);
@@ -547,7 +565,8 @@ try{
     const recordTaskTitle=`C2 record task ${role} ${randomUUID()}`;
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
-    await browser.click('[data-testid="button-cancel-task"]');await wait();
+    browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-task"]');await wait();await waitForDom(`!document.querySelector('[data-testid="input-task-title"]')`); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0].n,0);
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
@@ -580,7 +599,10 @@ try{
     await browser.click(`[data-testid="button-complete-record-task-${recordTask.id}"]`);
     await waitForDom(`!document.querySelector('[data-testid="button-complete-record-task-${recordTask.id}"]')`);
     assert.equal((await h.pool.query("SELECT status FROM tasks WHERE id=$1",[recordTask.id])).rows[0].status,"completed");
-    await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(new RegExp(editedTitle));await wait();
+    await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(/Finished tasks/);await wait();
+    // Finished work sits in its own closed section, apart from what is still to do.
+    assert.equal(await browser.evaluate(`(()=>{const s=[...document.querySelectorAll('details summary')].find(e=>/Finished tasks/.test(e.textContent));if(!s||s.parentElement.open)return false;s.click();return true})()`),true);
+    await browser.waitFor(new RegExp(editedTitle));
     assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="button-complete-record-task-${recordTask.id}"]')`),false);
     receipts.push({role,control:"Contact task Cancel / create lost-reply retry / durable record readback / Edit Cancel / edit save / actual completion",
       recordId:contactId,taskId:recordTask.id,persistedDelta:1,terminal:"completed",outcome:"passed"});
@@ -606,9 +628,13 @@ try{
     await browser.waitFor(/on page/);await wait();
     assert.ok(await browser.evaluate("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length>=17"),"declared loaded-volume geometry fixture");
     await browser.click('[data-testid^="inbox-item-"]');
-    await waitForDom("!!document.querySelector('[data-testid=\"selected-source-message\"]')?.textContent.includes('_'.repeat(1000))");
-     assert.ok(await browser.evaluate("document.querySelector('[data-testid=\"selected-source-message\"]')?.textContent.includes('_'.repeat(1000))"),
-       "Long selected source content must actually render, not only its truncated list preview");
+    // A very long address is shown as its site name. The link itself must keep every character, and nothing may overflow.
+    const openedLink=`document.querySelector('[data-testid="selected-source-message"] a')`;
+    await waitForDom(`!!${openedLink}`);
+    assert.equal(await browser.evaluate(`${openedLink}.getAttribute('href')==='https://example.test/'+'_'.repeat(1500)&&${openedLink}.title===${openedLink}.getAttribute('href')`),true,
+      "The opened message keeps the complete address, not only its short name");
+    assert.equal(await browser.evaluate(`${openedLink}.textContent`),"example.test");
+    assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=innerWidth"),true);
     const draftText=`C2 ${role} channel-bound unsent draft ${randomUUID()}`;
     await browser.set('[data-testid="thread-reply-input"]',draftText);
     const draftLossBefore=h.responseLossCount();
@@ -681,7 +707,7 @@ try{
        assert.ok((await browser.text()).includes(`${mobilePrefix} open`));
        assert.ok(!(await browser.text()).includes(`${mobilePrefix} cancelled`));
        assert.ok(!(await browser.text()).includes(`${mobilePrefix} completed`));
-       await browser.waitFor(/Native GHL appointments are not configured/);
+       await browser.waitFor(/GHL appointments are not set up yet/);
        receipts.push({role,viewport:"390x844 dedicated mobile",control:"Effective open/completed/cancelled phone Tasks and Home; native not-configured is separate from local events",
          outcome:"passed",fixtureIds:Object.fromEntries(mobileRows),providerEffects:0});
        await browser.call("Network.setBypassServiceWorker",{bypass:true});
@@ -822,7 +848,7 @@ try{
    assert.equal(browser.exceptions.length,0,JSON.stringify(browser.exceptions));
     if(role==="admin"){
       for(const [page,predicate] of [
-        ["/dashboard/contacts","document.querySelectorAll('.crm-data-table tbody tr').length>=25 && document.body.innerText.includes('Person')"],
+        ["/dashboard/contacts","document.querySelectorAll('[data-testid=contacts-table] tbody tr').length>=25 && document.body.innerText.includes('Person')"],
         ["/dashboard/pipeline",`(()=>{const fixtureIds=${JSON.stringify([dealId,legacyDealId,...keyboardDeals.values()])};
           return fixtureIds.some(id=>{const e=document.querySelector('[data-testid="card-deal-'+id+'"]');
             if(!e||!e.textContent.includes('C2 Person'))return false;const r=e.getBoundingClientRect();

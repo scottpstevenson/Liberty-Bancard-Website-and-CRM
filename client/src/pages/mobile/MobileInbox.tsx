@@ -361,7 +361,7 @@ function MobileContactInbox() {
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>Retry</Button>
           </div>
         ) : degraded && filtered.length === 0 ? (
-          <div className="py-12 px-4 text-center text-sm text-muted-foreground">Sources are incomplete; this is not a confirmed empty inbox.</div>
+          <div className="py-12 px-4 text-center text-sm text-muted-foreground">Some messages could not be loaded, so there may be more.</div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 px-4">
             <MessageSquare className="w-12 h-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />

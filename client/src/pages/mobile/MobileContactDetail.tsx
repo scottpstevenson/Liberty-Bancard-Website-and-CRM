@@ -6,8 +6,11 @@ import { parseLocalEntityId } from "@/lib/crm-destination-state";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useLocation, useParams } from "wouter";
 import { trackPhoneCallClick } from "@/lib/analytics";
+import { EmailLink, PhoneLink, stopped } from "@/components/crm/ReachLinks";
+import { useAuth } from "@/hooks/use-auth";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { VERTICALS } from "@shared/schema";
+import { formatMoney } from "@shared/crm-format";
 import {
   ChevronLeft, Phone, MessageSquare, Mail, Building, MapPin,
   Zap, Loader2, CheckCircle, Activity, Edit2, Save, X,
@@ -234,6 +237,9 @@ export default function MobileContactDetail() {
 }
 
 function MobileContactRecord() {
+  const { user } = useAuth();
+  // The server lets only managers and administrators read or start an email series.
+  const seesSeries = user?.role === "admin" || user?.role === "manager";
   const outbound=useOutboundPauseObservation();
   const params = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
@@ -291,7 +297,7 @@ function MobileContactRecord() {
       if(!Array.isArray(data))throw new Error("Invalid enrollment history response");
       return data;
     },
-    enabled: !!contactId,
+    enabled: !!contactId && seesSeries,
   });
 
   const logCallMutation = useMutation({
@@ -337,6 +343,7 @@ function MobileContactRecord() {
 
   const name = `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || "Unknown";
   const initials = getInitials(contact.firstName || "", contact.lastName || "");
+  const may = stopped(contact, outbound);
 
   // Count active sequence enrollments
   const activeEnrollmentCount = (enrollments || []).filter(
@@ -374,7 +381,7 @@ function MobileContactRecord() {
             <span className="text-white text-xl font-bold">{initials}</span>
           </div>
           <div className="min-w-0">
-            <h1 className="text-white text-xl font-bold truncate" data-testid="text-contact-name">{name}</h1>
+            <h1 className="!text-white text-xl font-bold truncate" data-testid="text-contact-name">{name}</h1>
             {contact.companyName && (
               <p className="text-blue-200 text-sm flex items-center gap-1">
                 <Building className="w-3 h-3 shrink-0" />
@@ -385,10 +392,10 @@ function MobileContactRecord() {
               {contact.status && (
                 <span className="inline-block bg-white/20 text-white text-xs px-2 py-0.5 rounded-full">{contact.status}</span>
               )}
-              {enrollmentError&&<span role="alert" className="text-sm">
-                Enrollment history unavailable.
+              {enrollmentError&&<span role="alert" className="text-sm text-white">
+                Email series could not be loaded.
                 <button type="button" className="min-h-11 px-3 underline" onClick={()=>void retryEnrollments()}>
-                  Retry enrollment history
+                  Try again
                 </button>
               </span>}
               {!enrollmentError&&activeEnrollmentCount > 0 && (
@@ -404,27 +411,28 @@ function MobileContactRecord() {
           </div>
         </div>
 
+        {may.reasons.length > 0 && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm font-medium text-red-700" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
         {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (
-              <a data-testid="link-call-contact" href={outbound.blocked ? undefined : `tel:${contact.phone}`}
-                aria-disabled={outbound.blocked} title={outbound.reason}
-                onClick={event=>{if(outbound.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id });}}
-                className="flex-1 bg-white text-blue-600 rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+              <a data-testid="link-call-contact" href={may.call.blocked ? undefined : `tel:${contact.phone}`}
+                aria-disabled={may.call.blocked} title={may.call.reason}
+                onClick={event=>{if(may.call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id });}}
+                className="flex-1 aria-disabled:opacity-50 bg-white text-blue-600 rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <Phone className="w-4 h-4" />Call
               </a>
             )}
             {contact.phone && (
-              <a data-testid="link-sms-contact" href={outbound.blocked ? undefined : `sms:${contact.phone}`}
-                aria-disabled={outbound.blocked} title={outbound.reason}
-                className="flex-1 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+              <a data-testid="link-sms-contact" href={may.text.blocked ? undefined : `sms:${contact.phone}`}
+                aria-disabled={may.text.blocked} title={may.text.reason}
+                className="flex-1 aria-disabled:opacity-50 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <MessageSquare className="w-4 h-4" />Text
               </a>
             )}
             {contact.email && (
-              <a data-testid="link-email-contact" href={outbound.blocked ? undefined : `mailto:${contact.email}`}
-                aria-disabled={outbound.blocked} title={outbound.reason}
-                className="flex-1 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+              <a data-testid="link-email-contact" href={may.email.blocked ? undefined : `mailto:${contact.email}`}
+                aria-disabled={may.email.blocked} title={may.email.reason}
+                className="flex-1 aria-disabled:opacity-50 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <Mail className="w-4 h-4" />Email
               </a>
             )}
@@ -443,15 +451,13 @@ function MobileContactRecord() {
                 {contact.phone && (
                   <div className="flex items-center gap-2 text-sm">
                     <Phone className="w-4 h-4 text-gray-400 shrink-0" />
-                    <a href={`tel:${contact.phone}`} className="text-blue-600 dark:text-blue-400" data-testid="text-contact-phone"
-                      onClick={() => trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id })}
-                    >{contact.phone}</a>
+                    <span data-testid="text-contact-phone"><PhoneLink phone={contact.phone} person={contact} /></span>
                   </div>
                 )}
                 {contact.email && (
                   <div className="flex items-center gap-2 text-sm">
                     <Mail className="w-4 h-4 text-gray-400 shrink-0" />
-                    <a href={`mailto:${contact.email}`} className="text-blue-600 dark:text-blue-400 truncate" data-testid="text-contact-email">{contact.email}</a>
+                    <span className="min-w-0" data-testid="text-contact-email"><EmailLink email={contact.email} person={contact} /></span>
                   </div>
                 )}
                 {contact.vertical && (
@@ -499,7 +505,7 @@ function MobileContactRecord() {
                         <div className="text-xs text-gray-500 dark:text-gray-400">{deal.stage}</div>
                       </div>
                       {deal.totalVolume && (
-                        <span className="text-xs font-medium text-gray-600 dark:text-gray-400 ml-2 shrink-0">${deal.totalVolume}</span>
+                        <span className="text-xs font-medium text-gray-600 dark:text-gray-400 ml-2 shrink-0">{formatMoney(deal.totalVolume)}</span>
                       )}
                     </div>
                   ))}
@@ -529,10 +535,10 @@ function MobileContactRecord() {
                 </div>
                 <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Quick Log</span>
               </button>
-              <button
+              {seesSeries && <button
                 data-testid="button-enroll-sequence"
-                disabled={outbound.blocked}
-                title={outbound.reason}
+                disabled={may.email.blocked}
+                title={may.email.reason}
                 onClick={() => setEnrollOpen(true)}
                 className="col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-center gap-3 active:scale-95 transition-transform"
               >
@@ -541,14 +547,14 @@ function MobileContactRecord() {
                 </div>
                 <div className="text-left">
                   <div className="text-xs font-medium text-gray-700 dark:text-gray-300">Enroll in Sequence</div>
-                  {enrollmentError&&<span role="status" className="text-xs">Enrollment history unavailable</span>}
+                  {enrollmentError&&<span role="status" className="text-xs">Email series could not be loaded</span>}
                   {!enrollmentError&&activeEnrollmentCount > 0 && (
                     <div className="text-xs text-purple-600 dark:text-purple-400">
                       {activeEnrollmentCount} active
                     </div>
                   )}
                 </div>
-              </button>
+              </button>}
             </div>
 
             {/* Recent Activity */}

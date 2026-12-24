@@ -4,6 +4,7 @@ import {Link} from "wouter";
 import {ChevronDown,Layers3} from "lucide-react";
 import {departments,departmentKeys,type Department} from "@shared/intake-departments";
 import {useCrmQuery} from "@/hooks/use-crm-query";
+import {formatBusinessDateTime} from "@shared/crm-format";
 import {Button} from "@/components/ui/button";
 import {IntakeRecordActions,intakeDeliveryStateLabel,type IntakeKind} from "./IntakeRecordActions";
 
@@ -43,10 +44,10 @@ export function DepartmentQueues(){
      {data.isError?<Button className="m-4" variant="outline" onClick={()=>data.refetch()}>Retry department queue</Button>:
       data.isLoading?<p className="p-4" role="status">Loading submissions…</p>:!data.data?.rows.length?<p className="p-4">No matching submissions.</p>:
        <ul className="divide-y border-t">{data.data.rows.map(row=><li key={row.id} className="grid gap-3 p-4 text-sm md:grid-cols-[1.2fr_1fr_1fr_auto] items-center">
-         <div className="break-words"><strong className="capitalize">{row.name||sources[kind]}</strong><p className="text-muted-foreground">{new Date(row.received_at).toLocaleString()} · {row.id.slice(0,8)}</p></div>
-         <div className="break-words"><p>{row.owner||"No staff owner"}</p><p className="text-muted-foreground">{row.due_at&&row.deadline_open?"Due "+new Date(row.due_at).toLocaleString():kind==="forms"&&row.status==="claimed"?"Request received":(row.status||"Status unavailable").replaceAll("_"," ")}</p></div>
-         <div>Receipt<p className="text-muted-foreground">{row.receipt_state?intakeDeliveryStateLabel(row.receipt_state):"No attempt recorded"}</p>Staff alert<p className="text-muted-foreground">{row.staff_alert_state?intakeDeliveryStateLabel(row.staff_alert_state):"No attempt recorded"}</p></div>
-         <div className="flex items-center flex-wrap gap-2"><IntakeRecordActions kind={kind} id={row.id}/>{row.task_id&&<Link className="underline" href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.task_id}>Open task</Link>}</div>
+         <div className="break-words"><strong className="capitalize">{row.name||sources[kind]}</strong><p className="text-muted-foreground">{formatBusinessDateTime(row.received_at)} · {row.id.slice(0,8)}</p></div>
+         <div className="break-words"><p>{row.owner||"No staff owner"}</p><p className="text-muted-foreground">{row.due_at&&row.deadline_open?"Due "+formatBusinessDateTime(row.due_at):kind==="forms"&&row.status==="claimed"?"Request received":(row.status||"Status unavailable").replaceAll("_"," ")}</p></div>
+         <div>Confirmation email<p className="text-muted-foreground">{row.receipt_state?intakeDeliveryStateLabel(row.receipt_state):"No attempt recorded"}</p>Staff alert<p className="text-muted-foreground">{row.staff_alert_state?intakeDeliveryStateLabel(row.staff_alert_state):"No attempt recorded"}</p></div>
+         <div className="flex items-center flex-wrap gap-2"><IntakeRecordActions kind={kind} id={row.id} label="Review"/>{row.task_id&&<Link className="underline" href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.task_id}>Open task</Link>}</div>
        </li>)}</ul>}
      {(page>1||total>24)&&<nav aria-label="Department pages" className="flex flex-wrap items-center gap-3 border-t p-3">
        <Button variant="outline" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button>

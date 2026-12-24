@@ -1,11 +1,13 @@
 import {formatBusinessDateTime} from "@shared/business-time";
-import {ReviewCompanyLinks} from "@/components/crm/ReviewCompanyLinks";
+import { StatementReviewPanel } from "@/components/crm/StatementReviewPanel";
+import { DealPicker } from "@/components/crm/DealPicker";
+import { plainError } from "@/lib/report-error";
+import { formatMoney } from "@shared/crm-format";
 import { EMPTY_CALC_INPUTS, type CalcInputs } from "@shared/public-cost-calculator";
 import { PageTitle } from "@/components/ui/page-header";
-import { useState,useEffect } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import {useCrmQuery as useQuery,useCrmActorIdentity} from "@/hooks/use-crm-query";
-import {CrmDataState} from "@/components/crm/CrmPresentation";
+import {useCrmQuery as useQuery} from "@/hooks/use-crm-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +15,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -43,592 +44,15 @@ import {
   Clock,
   Star,
   Send,
-  Calendar,
   XCircle,
   Link2,
   Copy,
   Eye,
   Mail,
   ChevronDown,
-  ClipboardList,
-  UserCheck,
-  ArrowRightCircle,
-  Bot,
-  Pencil,
 } from "lucide-react";
 import type { Deal, Contact } from "@shared/schema";
 import { formatTimeAgo } from "@/lib/utils";
-import { Link, useSearch } from "wouter";
-import { useAuth } from "@/hooks/use-auth";
-import { websiteRequestHref, documentIdFromSearch } from "@/lib/statement-request-paths";
-import { workReturnFromSearch } from "@/lib/crm-destination-state";
-import { withWorkReturn } from "@shared/task-evidence";
-
-// ─── Statement Review Types ────────────────────────────────────────────────────
-function summaryFields(summary: unknown) {
-  const fields: Array<[string,string]> = [];
-  function visit(value: unknown, label: string, depth: number) {
-    if(fields.length >= 9 || depth > 3 || value == null) return;
-    if(typeof value === "object"){
-      for(const [key,item] of Object.entries(value)){
-        if(/raw|full.?text|token|password|secret|credential|account.?number|routing.?number/i.test(key))continue;
-        const part=Array.isArray(value)?String(Number(key)+1):key.replace(/([A-Z])/g," $1").replaceAll("_"," ").trim();
-        visit(item,label ? label+" · "+part : part,depth+1);
-        if(fields.length>=9)break;
-      }
-    }else if(typeof value==="string"||typeof value==="number"||typeof value==="boolean"){
-      fields.push([label||"Summary",typeof value==="boolean"?(value?"Yes":"No"):String(value)]);
-    }
-  }
-  visit(summary,"",0);
-  return fields;
-}
-
-interface StatementReviewRecord {
-  id: number;
-  documentId: number | null;
-  contactId: number | null;
-  dealId: number | null;
-  status: string;
-  analystId: string | null;
-  analystName: string | null;
-  aiSummary: any;
-  analystNotes: string | null;
-  savingsEstimateOverride: string | null;
-  followUpDraft: string | null;
-  followUpSentAt: string | null;
-  reviewedAt: string | null;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
-  // enriched
-  contactName?: string;
-  companyName?: string;
-  documentName?: string;
-}
-
-// ─── Status pipeline display ──────────────────────────────────────────────────
-const REVIEW_STATUS_STEPS = [
-  { key: "received",       label: "Received",       icon: FileText },
-  { key: "in_review",      label: "In Review",      icon: Eye },
-  { key: "ai_analyzed",   label: "AI Analyzed",    icon: Bot },
-  { key: "reviewed",       label: "Reviewed",       icon: CheckCircle2 },
-  { key: "complete",       label: "Complete",       icon: Star },
-];
-
-const STATUS_INDEX: Record<string, number> = Object.fromEntries(
-  REVIEW_STATUS_STEPS.map((s, i) => [s.key, i])
-);
-
-function ReviewStatusPipeline({ status }: { status: string }) {
-  const current = STATUS_INDEX[status] ?? 0;
-  return (
-    <div className="flex items-center gap-1 flex-wrap">
-      {REVIEW_STATUS_STEPS.map((step, i) => {
-        const done = i < current;
-        const active = i === current;
-        const Icon = step.icon;
-        return (
-          <div key={step.key} className="flex items-center gap-1">
-            <div
-              className={`flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full transition-colors ${
-                done
-                  ? "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
-                  : active
-                  ? "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 ring-1 ring-blue-300"
-                  : "bg-muted text-muted-foreground"
-              }`}
-            >
-              <Icon className="w-2.5 h-2.5" />
-              {step.label}
-            </div>
-            {i < REVIEW_STATUS_STEPS.length - 1 && (
-              <ArrowRightCircle className="w-3 h-3 text-muted-foreground/40 shrink-0" />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Statement Operations Panel ────────────────────────────────────────────────
-function StatementOperationsPanel() {
-  const { toast } = useToast();
-  const [selectedReview, setSelectedReview] = useState<StatementReviewRecord | null>(null);
-  const [analystNotes, setAnalystNotes] = useState("");
-  const [savingsOverride, setSavingsOverride] = useState("");
-  const [followUpDraft, setFollowUpDraft] = useState("");
-
-  const actorIdentity=useCrmActorIdentity();
-  const { user } = useAuth();
-  const canOpenWebsiteRequests = user?.role === "admin" || user?.role === "manager";
-  // Exact destination from a website request: the review whose own document id matches. No nearest or first-row fallback.
-  const search = useSearch();
-  const requestedDocument = documentIdFromSearch(search);
-  const workReturn = workReturnFromSearch(search);
-  const [appliedDocument, setAppliedDocument] = useState<number | null>(null);
-  useEffect(()=>{setSelectedReview(null);setAnalystNotes("");setSavingsOverride("");setFollowUpDraft("");},[actorIdentity]);
-  const { data: reviews = [], isLoading,isError,error, refetch } = useQuery<StatementReviewRecord[]>({
-    queryKey: ["/api/statement-reviews"],
-    queryFn:async({signal})=>{
-      const response=await fetch("/api/statement-reviews",{credentials:"include",signal});
-      if(!response.ok)throw new Error(`${response.status}: Statement reviews unavailable`);
-      const rows=await response.json();
-      if(!Array.isArray(rows)||rows.some(row=>!Number.isInteger(row?.id)||!Number.isInteger(row?.version)))
-        throw new Error("Statement review identity/version shape unavailable");
-      return rows;
-    },
-    refetchInterval: 60000,
-  });
-  const requestedReview = requestedDocument !== null ? reviews.find(row => row.documentId === requestedDocument) ?? null : null;
-  useEffect(() => {
-    if (requestedDocument === null || isLoading || isError || appliedDocument === requestedDocument) return;
-    if (requestedReview) {
-      setSelectedReview(requestedReview);
-      setAnalystNotes(requestedReview.analystNotes || "");
-      setSavingsOverride(requestedReview.savingsEstimateOverride || "");
-      setFollowUpDraft(requestedReview.followUpDraft || "");
-    }
-    setAppliedDocument(requestedDocument);
-  }, [requestedDocument, requestedReview, isLoading, isError, appliedDocument]);
-  const requestLink = useQuery<{ linked: boolean; shortRef?: string; reason?: string }>({
-    queryKey: ["/api/statement-reviews", "request-link", selectedReview?.id ?? null],
-    enabled: canOpenWebsiteRequests && !!selectedReview,
-    staleTime: 0, gcTime: 0, retry: false,
-    queryFn: async ({ signal }) => {
-      const response = await fetch(`/api/statement-reviews/${selectedReview!.id}/request`, { credentials: "include", signal });
-      if (!response.ok) throw new Error(`${response.status}: Website request lookup unavailable`);
-      return response.json();
-    },
-  });
-  // A retained document with no visible analyst review resolves to its exact recorded website request (never a generic list).
-  const documentWithoutReview = requestedDocument !== null && !isLoading && !isError && !requestedReview;
-  const documentRequest = useQuery<{ linked: boolean; shortRef?: string; reason?: string }>({
-    queryKey: ["/api/statement-documents", "request-link", requestedDocument, actorIdentity],
-    enabled: canOpenWebsiteRequests && documentWithoutReview,
-    staleTime: 0, gcTime: 0, retry: false,
-    queryFn: async ({ signal }) => {
-      const response = await fetch(`/api/statement-documents/${requestedDocument}/request`, { credentials: "include", signal });
-      if (!response.ok) throw new Error(`${response.status}: Website request lookup unavailable`);
-      return response.json();
-    },
-  });
-  const selectionCurrent=!isLoading&&!isError&&!!selectedReview&&
-    reviews.some(row=>row.id===selectedReview.id&&row.version===selectedReview.version);
-
-  const updateMutation = useMutation({
-    mutationFn: async (updates: Record<string, any>) => {
-      if (!selectedReview||!selectionCurrent) throw new Error("Current matching review/version read required");
-      const res = await apiRequest("PATCH", `/api/statement-reviews/${selectedReview.id}`, {
-        ...updates,
-        version: selectedReview.version,
-      });
-      return res.json();
-    },
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/statement-reviews"] });
-      setSelectedReview(updated);
-      toast({ title: "Review updated" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Update failed", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const generateDraftMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedReview||!selectionCurrent) throw new Error("Current matching review/version read required");
-      const res = await apiRequest("POST", `/api/statement-reviews/${selectedReview.id}/follow-up-draft`);
-      return res.json();
-    },
-    onSuccess: (data: { draft: string; review: StatementReviewRecord }) => {
-      setFollowUpDraft(data.draft);
-      setSelectedReview(data.review);
-      queryClient.invalidateQueries({ queryKey: ["/api/statement-reviews"] });
-      toast({ title: "Follow-up draft generated" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Draft generation failed", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const handleSelectReview = (r: StatementReviewRecord) => {
-    setSelectedReview(r);
-    setAnalystNotes(r.analystNotes || "");
-    setSavingsOverride(r.savingsEstimateOverride || "");
-    setFollowUpDraft(r.followUpDraft || "");
-  };
-
-  const handleAdvanceStatus = (newStatus: string) => {
-    updateMutation.mutate({ status: newStatus });
-  };
-
-  const handleSaveNotes = () => {
-    updateMutation.mutate({
-      analystNotes,
-      savingsEstimateOverride: savingsOverride || undefined,
-    });
-  };
-
-  const nextStatus = (current: string): string | null => {
-    const idx = STATUS_INDEX[current];
-    if (idx === undefined) return null;
-    return REVIEW_STATUS_STEPS[idx + 1]?.key ?? null;
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <ClipboardList className="w-5 h-5 text-teal-500" />
-            Statement Review Operations
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Track analyst workflow from statement receipt through merchant follow-up
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()}>
-          <ArrowRightCircle className="w-4 h-4 mr-1" />
-          Refresh
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Left: review list */}
-        <Card data-testid="card-statement-reviews-list">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">
-              Reviews ({reviews.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            {isError ? <CrmDataState state={/^403:/.test(error?.message||"")?"denied":"unavailable"} message="Statement reviews unavailable; this is not a no-reviews result." onRetry={()=>void refetch()}/>
-            : isLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-              </div>
-            ) : reviews.length === 0 ? (
-              <div className="space-y-2 p-4 text-xs text-muted-foreground" data-testid="statement-reviews-empty">
-                <p>No analyst statement reviews are recorded for you here. This does not mean no statements were uploaded.</p>
-                <p>Statements sent through the public website are tracked as website requests, with their retained file and review task.</p>
-                {requestedDocument !== null ? (
-                  <p data-testid="text-statements-document-resolution">The exact website request for retained file #{requestedDocument} is shown beside this list.</p>
-                ) : canOpenWebsiteRequests ? (
-                  <Link href={websiteRequestHref(null)} className="inline-flex min-h-11 items-center text-blue-600 hover:underline lg:min-h-0" data-testid="link-statements-website-requests">
-                    Open website requests
-                  </Link>
-                ) : (
-                  <p data-testid="text-statements-website-requests-role">Ask an administrator or manager to check website requests.</p>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y max-h-96 overflow-y-auto">
-                {reviews.map((r) => (
-                  <button
-                    key={r.id}
-                    className={`w-full text-left px-3 py-2.5 hover:bg-muted/50 transition-colors text-sm ${selectedReview?.id === r.id ? "bg-muted" : ""}`}
-                    onClick={() => handleSelectReview(r)}
-                    data-testid={`review-row-${r.id}`}
-                  >
-                    <div className="font-medium text-xs truncate">{r.contactName || r.documentName || `Review #${r.id}`}</div>
-                    {r.companyName && <div className="text-[10px] text-muted-foreground truncate">{r.companyName}</div>}
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <Badge
-                        className={`text-[9px] px-1 h-4 ${
-                          r.status === "complete" ? "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300" :
-                          r.status === "received" ? "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300" :
-                          r.status === "follow_up_sent" ? "bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300" :
-                          "bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300"
-                        }`}
-                      >
-                        {r.status.replace(/_/g, " ")}
-                      </Badge>
-                      {r.analystName && (
-                        <span className="text-[9px] text-muted-foreground flex items-center gap-0.5">
-                          <UserCheck className="w-2.5 h-2.5" />
-                          {r.analystName}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[9px] text-muted-foreground mt-0.5">
-                      {formatBusinessDateTime(r.createdAt)}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Right: review detail */}
-        <div className="lg:col-span-2">
-          {workReturn && (
-            <p className="mb-3 text-xs" data-testid="statement-work-return">
-              <Link href={workReturn} className="inline-flex min-h-11 items-center text-blue-600 hover:underline lg:min-h-0">Back to Work</Link>
-            </p>
-          )}
-          {documentWithoutReview && (
-            <div role="status" className="mb-3 space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs dark:bg-amber-950/30" data-testid="statement-document-not-found">
-              <p>No analyst review exists for retained document #{requestedDocument} in your view yet. The file stays on its website request; no other review is shown in its place.</p>
-              {!canOpenWebsiteRequests ? (
-                <p data-testid="statement-document-request-role">Ask an administrator or manager to open the website request for this file.</p>
-              ) : documentRequest.isLoading ? (
-                <p data-testid="statement-document-request-loading">Looking up the website request for this file…</p>
-              ) : documentRequest.isError ? (
-                <p className="text-amber-800 dark:text-amber-300" data-testid="statement-document-request-unavailable">
-                  The website request lookup is unavailable. <button type="button" className="underline min-h-11 lg:min-h-0" onClick={() => documentRequest.refetch()}>Retry</button>
-                </p>
-              ) : documentRequest.data?.linked && documentRequest.data.shortRef ? (
-                <Link href={withWorkReturn(websiteRequestHref(documentRequest.data.shortRef), workReturn)} className="inline-flex min-h-11 items-center text-blue-600 hover:underline lg:min-h-0" data-testid="link-document-website-request">
-                  Open website request {documentRequest.data.shortRef}
-                </Link>
-              ) : (
-                <p data-testid="statement-document-request-none">
-                  {documentRequest.data?.reason === "ambiguous"
-                    ? "More than one website request references this file, so none is opened automatically."
-                    : "No website request is recorded for this file."}
-                </p>
-              )}
-            </div>
-          )}
-          {selectedReview&&!selectionCurrent ? <CrmDataState state="unavailable" message="Selected review has no current matching authorized version. Reselect after retry; prior fields are not an editable placeholder." onRetry={()=>void refetch()}/>
-          : !selectedReview ? (
-            <Card>
-              <CardContent className="flex items-center justify-center py-16 text-muted-foreground">
-                <div className="text-center">
-                  <ClipboardList className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm">Select a review to see details</p>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-3">
-              {/* Status pipeline */}
-              <Card data-testid="card-review-pipeline">
-                <CardContent className="pt-4 pb-3">
-                  <div className="flex items-center justify-between mb-3">
-                    <div>
-                      <p className="font-semibold text-sm">{selectedReview.contactName || `Review #${selectedReview.id}`}</p>
-                      {selectedReview.companyName && (
-                        <p className="text-xs text-muted-foreground">{selectedReview.companyName}</p>
-                      )}
-                      {selectionCurrent && canOpenWebsiteRequests && selectedReview.dealId && selectedReview.contactId && (
-                        <ReviewCompanyLinks dealId={selectedReview.dealId} contactId={selectedReview.contactId}/>
-                      )}
-                      {selectedReview.documentName && (
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <FileText className="w-3 h-3" />
-                          {selectedReview.documentName}
-                        </p>
-                      )}
-                      {canOpenWebsiteRequests && (
-                        <p className="mt-1 text-xs" data-testid="statement-request-link-state">
-                          {requestLink.isLoading ? <span className="text-muted-foreground">Looking up the website request…</span>
-                            : requestLink.isError ? <span className="text-amber-700 dark:text-amber-400">Website request lookup unavailable. <button type="button" className="underline" onClick={() => requestLink.refetch()}>Retry</button></span>
-                            : requestLink.data?.linked && requestLink.data.shortRef ? (
-                              <Link href={withWorkReturn(websiteRequestHref(requestLink.data.shortRef), workReturn)} className="inline-flex min-h-11 items-center text-blue-600 hover:underline lg:min-h-0" data-testid="link-review-website-request">
-                                Open website request {requestLink.data.shortRef}
-                              </Link>
-                            ) : <span className="text-muted-foreground" data-testid="text-review-no-website-request">
-                              {requestLink.data?.reason === "ambiguous" ? "More than one website request references this document; open website requests to choose." : "No website request is recorded for this review's document."}
-                            </span>}
-                        </p>
-                      )}
-                    </div>
-                    {selectedReview.analystName && (
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <UserCheck className="w-3 h-3 text-blue-500" />
-                        {selectedReview.analystName}
-                      </span>
-                    )}
-                  </div>
-                  <ReviewStatusPipeline status={selectedReview.status} />
-
-                  {nextStatus(selectedReview.status) && (
-                    <div className="mt-3 flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-xs h-7"
-                        onClick={() => handleAdvanceStatus(nextStatus(selectedReview.status)!)}
-                        disabled={updateMutation.isPending}
-                        data-testid="button-advance-status"
-                      >
-                        {updateMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <ArrowRightCircle className="w-3 h-3 mr-1" />}
-                        Advance to {nextStatus(selectedReview.status)!.replace(/_/g, " ")}
-                      </Button>
-                      <Select
-                        value={selectedReview.status}
-                        onValueChange={(v) => handleAdvanceStatus(v)}
-                      >
-                        <SelectTrigger className="h-7 text-xs w-40">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {REVIEW_STATUS_STEPS.filter((s) => s.key !== "follow_up_sent").map((s) => (
-                            <SelectItem key={s.key} value={s.key}>
-                              {s.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* AI Summary */}
-              {selectedReview.aiSummary && (
-                <Card data-testid="card-ai-summary">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm flex items-center gap-2">
-                      <Bot className="w-4 h-4 text-blue-500" />
-                      AI Analysis Summary
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {summaryFields(selectedReview.aiSummary).map(([k, v]) => (
-                          <div key={k} className="min-w-0 break-words space-y-0.5">
-                            <p className="text-[10px] text-muted-foreground uppercase font-medium">
-                              {k}
-                            </p>
-                            <p className="text-sm font-semibold">{String(v)}</p>
-                          </div>
-                        ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Analyst notes + savings override */}
-              <Card data-testid="card-analyst-notes">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm flex items-center gap-2">
-                    <Pencil className="w-4 h-4" />
-                    Analyst Notes & Savings Override
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Analyst Notes</Label>
-                    <Textarea
-                      value={analystNotes}
-                      onChange={(e) => setAnalystNotes(e.target.value)}
-                      rows={3}
-                      placeholder="Add review notes, observations, or key findings…"
-                      className="text-sm resize-none"
-                      data-testid="textarea-analyst-notes"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Savings Estimate Override</Label>
-                    <Input
-                      value={savingsOverride}
-                      onChange={(e) => setSavingsOverride(e.target.value)}
-                      inputMode="decimal"
-                      placeholder="Annual savings amount, e.g. 4200.00"
-                      className="text-sm h-8"
-                      data-testid="input-savings-override"
-                    />
-                    <p className="text-[10px] text-muted-foreground">
-                      Numeric annual savings only. The analyzed statement is retained as evidence.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handleSaveNotes}
-                    disabled={updateMutation.isPending}
-                    className="h-7 text-xs"
-                    data-testid="button-save-analyst-notes"
-                  >
-                    {updateMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <CheckCircle2 className="w-3 h-3 mr-1" />}
-                    Save Notes
-                  </Button>
-                </CardContent>
-              </Card>
-
-              {/* Follow-up draft */}
-              <Card data-testid="card-follow-up-draft">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm flex items-center gap-2">
-                    <Send className="w-4 h-4 text-teal-500" />
-                    Merchant Follow-Up Draft
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => generateDraftMutation.mutate()}
-                    disabled={generateDraftMutation.isPending}
-                    className="h-7 text-xs gap-1.5"
-                    data-testid="button-generate-follow-up"
-                  >
-                    {generateDraftMutation.isPending ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3 h-3 text-blue-500" />
-                    )}
-                    Generate Follow-Up Draft
-                  </Button>
-
-                  {followUpDraft && (
-                    <>
-                      <Textarea
-                        value={followUpDraft}
-                        onChange={(e) => setFollowUpDraft(e.target.value)}
-                        rows={8}
-                        className="text-sm resize-none font-mono text-xs"
-                        data-testid="textarea-follow-up-draft"
-                      />
-                      <div className="flex gap-2 flex-wrap">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(followUpDraft);
-                              toast({ title: "Copied to clipboard" });
-                            } catch {
-                              toast({ title: "Copy failed", description: "Use Ctrl+A, Ctrl+C to copy manually", variant: "destructive" });
-                            }
-                          }}
-                          data-testid="button-copy-follow-up"
-                        >
-                          <Copy className="w-3 h-3 mr-1" />
-                          Copy to Clipboard
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          onClick={() => {
-                            updateMutation.mutate({ followUpDraft });
-                          }}
-                          disabled={updateMutation.isPending}
-                          data-testid="button-save-follow-up-draft"
-                        >
-                          <Mail className="w-3 h-3 mr-1" />
-                          Save Draft
-                        </Button>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">Draft only — this workflow does not send merchant communications.</p>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 interface PlanData {
   name: string;
@@ -733,10 +157,10 @@ export default function StatementReview() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Proposal Sent", description: "Proposal emailed to the merchant" });
+      toast({ title: "Proposal emailed to the merchant" });
     },
     onError: (err: Error) => {
-      toast({ title: "Send Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Proposal not sent", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -748,13 +172,13 @@ export default function StatementReview() {
     onSuccess: async (data: { shareUrl: string }) => {
       try {
         await navigator.clipboard.writeText(data.shareUrl);
-        toast({ title: "Share link copied!", description: "Send it to the merchant or paste it anywhere." });
+        toast({ title: "Link copied", description: "Send it to the merchant or paste it anywhere." });
       } catch {
-        toast({ title: "Share link generated", description: data.shareUrl });
+        toast({ title: "Copy this link", description: data.shareUrl });
       }
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to generate link", description: err.message, variant: "destructive" });
+      toast({ title: "Link not created", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -764,10 +188,10 @@ export default function StatementReview() {
       return res.json();
     },
     onSuccess: (data: { email: string }) => {
-      toast({ title: "Email sent!", description: `Savings results link sent to ${data.email}.` });
+      toast({ title: "Email sent", description: `Savings results link sent to ${data.email}.` });
     },
     onError: (err: Error) => {
-      toast({ title: "Email failed", description: err.message, variant: "destructive" });
+      toast({ title: "Email not sent", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -780,23 +204,23 @@ export default function StatementReview() {
       const res = await apiRequest("POST", "/api/ai/generate-proposal", params);
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, sent) => {
       if (data?.error) {
-        toast({ title: data.errorType === "credential" ? "AI Credentials Issue" : data.errorType === "quota" ? "AI Quota Exceeded" : "AI Unavailable", description: data.message || "Proposal generation is temporarily unavailable.", variant: "destructive" });
+        toast({ title: "Proposal not written", description: data.errorType === "credential" ? "The AI service is not set up. Ask an admin to check it." : data.errorType === "quota" ? "The AI service has reached its limit. Try again later." : "The AI service did not answer. Try again in a few minutes.", variant: "destructive" });
         return;
       }
-      setActiveProposal(data);
+      setActiveProposal({ ...data, dealId: sent.dealId });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Proposal saved for review", description: `Written quote comparison for ${data.merchantName}` });
     },
     onError: (err: Error) => {
-      toast({ title: "Generation Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Proposal not saved", description: plainError(err), variant: "destructive" });
     },
   });
 
   const handleGenerate = () => {
     if (!selectedDealId) {
-      toast({ title: "Select a Deal", description: "Please select a deal to generate a proposal for", variant: "destructive" });
+      toast({ title: "Choose a deal first", variant: "destructive" });
       return;
     }
     generateMutation.mutate({
@@ -807,10 +231,10 @@ export default function StatementReview() {
 
   const handleViewExisting = (deal: Deal) => {
     if (deal.savingsProposal) {
-      setActiveProposal(deal.savingsProposal as any);
+      setActiveProposal({ ...(deal.savingsProposal as any), dealId: deal.id });
     } else {
       setSelectedDealId(String(deal.id));
-      toast({ title: "No Proposal Yet", description: "Generate a new savings proposal for this deal" });
+      toast({ title: "No proposal yet", description: "Fill in the form to write one for this deal." });
     }
   };
 
@@ -822,41 +246,23 @@ export default function StatementReview() {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto" data-testid="page-statement-review">
-      <div className="flex flex-col gap-2">
-        <PageTitle className="text-2xl font-bold" data-testid="text-statement-review-title">
-          Statement Review & Savings Proposals
-        </PageTitle>
-        <p className="text-muted-foreground">
-          Review merchant statements and prepare a cost comparison from written pricing terms.
-        </p>
-      </div>
+      <PageTitle className="text-2xl font-bold" data-testid="text-statement-review-title">Statement reviews</PageTitle>
 
-      {/* Statement Operations section */}
-      <StatementOperationsPanel />
+      <StatementReviewPanel />
+
+      <h2 className="text-lg font-semibold">Savings proposals</h2>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card data-testid="card-generate-proposal">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Sparkles className="w-4 h-4" />
-              Generate Proposal
+              New proposal
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Select Deal</Label>
-              <Select value={selectedDealId} onValueChange={(value) => { setSelectedDealId(value); setQuote(EMPTY_CALC_INPUTS); setWrittenTermsReviewed(false); }}>
-                <SelectTrigger data-testid="select-deal">
-                  <SelectValue placeholder="Choose a deal..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {deals.map((d) => (
-                    <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                      {getContactName(d.contactId)} - {d.stage}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DealPicker value={selectedDealId ? Number(selectedDealId) : null} testId="select-deal" onChange={id => { setSelectedDealId(id ? String(id) : ""); setQuote(EMPTY_CALC_INPUTS); setWrittenTermsReviewed(false); }} />
             </div>
 
             <p className="text-sm text-muted-foreground">Use a recent statement and a written quote. Enter 0 only for charges that are explicitly absent.</p>
@@ -902,7 +308,7 @@ export default function StatementReview() {
               {generateMutation.isPending ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Generating Proposal...
+                  Writing…
                 </>
               ) : (
                 <>
@@ -919,7 +325,7 @@ export default function StatementReview() {
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <FileText className="w-4 h-4" />
-                Deals with Statements
+                Deals with statements
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -928,7 +334,7 @@ export default function StatementReview() {
                   <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
                 </div>
               ) : dealsWithStatements.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4">No deals with statement data yet.</p>
+                <p className="text-sm text-muted-foreground py-4">No deals have a statement yet.</p>
               ) : (
                 <div className="space-y-2">
                   {dealsWithStatements.slice(0, 10).map((deal) => (
@@ -943,8 +349,8 @@ export default function StatementReview() {
                         </div>
                         <div className="text-xs text-muted-foreground flex flex-wrap gap-2">
                           <span>{deal.stage}</span>
-                          {deal.effectiveRate && <span>Rate: {deal.effectiveRate}</span>}
-                          {deal.totalVolume && <span>Vol: {deal.totalVolume}</span>}
+                          {deal.effectiveRate && <span>Rate {deal.effectiveRate}</span>}
+                          {deal.totalVolume && <span>Volume {formatMoney(deal.totalVolume)}</span>}
                           {deal.shareToken && (deal.shareViewCount ?? 0) > 0 && (
                             <span
                               className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium"
@@ -971,21 +377,21 @@ export default function StatementReview() {
                             className={`text-xs ${deal.proposalStatus === "resent" ? "bg-orange-100 text-orange-700 border-orange-300" : ""}`}
                           >
                             <CheckCircle2 className="w-3 h-3 mr-1" />
-                            {deal.proposalStatus === "resent" ? "Re-sent (Not Opened)" :
-                             deal.proposalStatus === "sent" ? "Sent (Not Opened)" :
+                            {deal.proposalStatus === "resent" ? "Sent again, not opened" :
+                             deal.proposalStatus === "sent" ? "Sent, not opened" :
                              deal.proposalStatus === "viewed" ? "Opened" :
                              deal.proposalStatus === "accepted" ? "Accepted" :
-                             "Proposal Ready"}
+                             "Ready to send"}
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="text-xs">
-                            Needs Review
+                            No proposal
                           </Badge>
                         )}
                         {/* AI unavailable at generation time — proposal used the static template */}
                         {!!deal.savingsProposal && (deal.savingsProposal as Record<string, unknown>)._generationSource === "template" && (
                           <Badge variant="outline" className="text-xs border-amber-400 text-amber-600 dark:text-amber-400">
-                            ⚠ Template Fallback
+                            Standard template used
                           </Badge>
                         )}
                         {!!deal.savingsProposal && deal.proposalStatus !== "sent" && deal.proposalStatus !== "resent" && (
@@ -1028,14 +434,14 @@ export default function StatementReview() {
                                 data-testid={`menu-copy-link-${deal.id}`}
                               >
                                 <Copy className="w-3 h-3 mr-2" />
-                                Copy Link
+                                Copy link
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => emailShareLinkMutation.mutate(deal.id)}
                                 data-testid={`menu-email-merchant-${deal.id}`}
                               >
                                 <Mail className="w-3 h-3 mr-2" />
-                                Email to Merchant
+                                Email to merchant
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -1046,11 +452,12 @@ export default function StatementReview() {
                           onClick={() => handleViewExisting(deal)}
                           data-testid={`button-view-deal-${deal.id}`}
                         >
-                          {deal.savingsProposal ? "View" : "Generate"}
+                          {deal.savingsProposal ? "View" : "Write"}
                         </Button>
                       </div>
                     </div>
                   ))}
+                  {dealsWithStatements.length > 10 && <p className="text-sm text-muted-foreground">Showing 10 of {dealsWithStatements.length}. Open the others from the Pipeline.</p>}
                 </div>
               )}
             </CardContent>
@@ -1060,9 +467,11 @@ export default function StatementReview() {
 
       {activeProposal && (
         <ProposalReport
+          // The proposal on screen names its own deal. The deal picked in the form above can be a different merchant.
+          key={activeProposal.dealId ?? "new"}
           proposal={activeProposal}
-          dealId={selectedDealId ? Number(selectedDealId) : activeProposal.dealId}
-          onProposalUpdated={(updated) => setActiveProposal(updated)}
+          dealId={activeProposal.dealId ?? (selectedDealId ? Number(selectedDealId) : undefined)}
+          onProposalUpdated={(updated) => setActiveProposal((shown) => ({ ...updated, dealId: shown?.dealId ?? updated.dealId }))}
         />
       )}
     </div>
@@ -1089,10 +498,10 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
         onProposalUpdated(data.proposal);
       }
       setEditing(false);
-      toast({ title: "Proposal Updated", description: "Changes saved. You can now send the proposal." });
+      toast({ title: "Proposal saved" });
     },
     onError: (err: Error) => {
-      toast({ title: "Save Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Proposal not saved", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -1102,10 +511,10 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Synced to GHL", description: "Analysis data and custom fields updated in GoHighLevel." });
+      toast({ title: "Sent to GHL" });
     },
     onError: (err: Error) => {
-      toast({ title: "Sync Failed", description: err.message, variant: "destructive" });
+      toast({ title: "Not sent to GHL", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -1126,10 +535,10 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold" data-testid="text-proposal-merchant">
-            Savings Proposal: {proposal.merchantName}
+            Savings proposal: {proposal.merchantName}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Generated {formatBusinessDateTime(proposal.generatedAt)}
+            Written {formatBusinessDateTime(proposal.generatedAt)}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -1148,7 +557,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
               }}
               data-testid="button-edit-proposal"
             >
-              Edit Before Sending
+              Edit
             </Button>
           )}
           {dealId && !editing && (
@@ -1165,7 +574,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
               ) : (
                 <TrendingUp className="w-3 h-3 text-blue-500" />
               )}
-              Sync to GHL
+              Send to GHL
             </Button>
           )}
           {editing && (
@@ -1178,7 +587,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 data-testid="button-save-proposal-edits"
               >
                 {editMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
-                Save Changes
+                Save changes
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setEditing(false)} data-testid="button-cancel-edit">
                 Cancel
@@ -1193,28 +602,28 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-blue-500" />
-              Vertical Insights & Benchmarking
+              Compared with the industry
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Vertical Benchmark</p>
+                <p className="text-xs text-muted-foreground">Industry comparison</p>
                 <p className="text-sm font-medium">{proposal.verticalInsights.verticalBenchmark}</p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Industry Avg Rate</p>
+                <p className="text-xs text-muted-foreground">Industry average rate</p>
                 <p className="text-sm font-medium">{proposal.verticalInsights.industryAvgRate}</p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Industry Avg Ticket</p>
+                <p className="text-xs text-muted-foreground">Industry average ticket</p>
                 <p className="text-sm font-medium">{proposal.verticalInsights.industryAvgTicket}</p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground uppercase font-semibold">Opportunity Score</p>
+                <p className="text-xs text-muted-foreground">Opportunity score</p>
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
-                    {proposal.verticalInsights.opportunityScore}/100
+                    {proposal.verticalInsights.opportunityScore} of 100
                   </p>
                   <div className="h-1.5 w-16 bg-blue-100 dark:bg-blue-900 rounded-full overflow-hidden">
                     <div 
@@ -1234,7 +643,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
           <CardContent className="p-4">
             <p className="text-sm text-amber-700 dark:text-amber-400 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" />
-              Editing mode — modify plan details below, then save before sending to the merchant.
+              Change the plan details, then save before you send.
             </p>
             <div className="mt-3 space-y-3">
               <div>
@@ -1295,31 +704,31 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-500" />
-            Current Processing Costs
+            What the merchant pays now
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
             <div>
-              <div className="text-xs text-muted-foreground">Monthly Volume</div>
+              <div className="text-xs text-muted-foreground">Monthly volume</div>
               <div className="text-lg font-bold" data-testid="text-current-volume">
                 {formatCurrency(currentState.monthlyVolume)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground">Effective Rate</div>
+              <div className="text-xs text-muted-foreground">Effective rate</div>
               <div className="text-lg font-bold text-destructive" data-testid="text-current-rate">
                 {currentState.effectiveRate}
               </div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground">Monthly Fees</div>
+              <div className="text-xs text-muted-foreground">Monthly fees</div>
               <div className="text-lg font-bold text-destructive" data-testid="text-current-monthly">
                 {formatCurrencyExact(currentState.monthlyFees)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-muted-foreground">Annual Fees</div>
+              <div className="text-xs text-muted-foreground">Yearly fees</div>
               <div className="text-lg font-bold text-destructive" data-testid="text-current-annual">
                 {formatCurrency(currentState.annualFees)}
               </div>
@@ -1328,7 +737,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
 
           {currentState.topIssues && currentState.topIssues.length > 0 && (
             <div className="border-t pt-3">
-              <div className="text-sm font-medium mb-2">Fee Problems Identified</div>
+              <div className="text-sm font-medium mb-2">Problems found</div>
               <ul className="space-y-1">
                 {currentState.topIssues.map((issue, i) => (
                   <li key={i} className="text-sm text-muted-foreground flex items-start gap-2">
@@ -1342,7 +751,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
 
           {feeBreakdown && feeBreakdown.hiddenFees && feeBreakdown.hiddenFees.length > 0 && (
             <div className="border-t pt-3 mt-3">
-              <div className="text-sm font-medium mb-2">Hidden Fees You're Paying</div>
+              <div className="text-sm font-medium mb-2">Hidden fees</div>
               <div className="flex flex-wrap gap-2">
                 {feeBreakdown.hiddenFees.map((fee, i) => (
                   <Badge key={i} variant="outline" className="text-destructive border-destructive/30">
@@ -1384,7 +793,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="text-center p-4 rounded-md bg-muted/50">
-                  <div className="text-xs text-muted-foreground mb-1">Your New Rate</div>
+                  <div className="text-xs text-muted-foreground mb-1">New rate</div>
                   <div className={`text-3xl font-bold ${colorClass}`} data-testid={`text-rate-${plan.shortName}`}>
                     {plan.effectiveRate}
                   </div>
@@ -1408,7 +817,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 <div className="text-center">
                   <Badge variant="secondary" className="text-sm gap-1">
                     <TrendingDown className="w-3 h-3" />
-                    {plan.savingsPercent === 0 ? "Same modeled fees" : `${Math.abs(plan.savingsPercent)}% ${plan.savingsPercent < 0 ? "higher" : "lower"} fees`}
+                    {plan.savingsPercent === 0 ? "Same fees" : `${Math.abs(plan.savingsPercent)}% ${plan.savingsPercent < 0 ? "higher" : "lower"} fees`}
                   </Badge>
                 </div>
 
@@ -1445,18 +854,10 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 )}
 
                 <div className="border-t pt-3">
-                  <div className="text-xs text-muted-foreground">Best For</div>
+                  <div className="text-xs text-muted-foreground">Best for</div>
                   <div className="text-sm font-medium">{plan.bestFor}</div>
                 </div>
 
-                <Button
-                  className="w-full gap-2"
-                  variant={isRecommended ? "default" : "outline"}
-                  data-testid={`button-select-plan-${plan.shortName}`}
-                >
-                  <Send className="w-4 h-4" />
-                  {isRecommended ? "Send This Proposal" : "Select This Plan"}
-                </Button>
               </CardContent>
             </Card>
           );
@@ -1471,7 +872,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 <Target className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <div className="font-medium mb-1">Why We Recommend {recommended?.name}</div>
+                <div className="font-medium mb-1">Why {recommended?.name}</div>
                 <p className="text-sm text-muted-foreground">{proposal.recommendedReason}</p>
               </div>
             </div>
@@ -1484,7 +885,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Clock className="w-4 h-4" />
-              Close This Deal
+              Suggested next steps
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1498,16 +899,6 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                 <span className="text-sm font-medium">{cta}</span>
               </div>
             ))}
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button className="gap-2" data-testid="button-send-proposal">
-                <Send className="w-4 h-4" />
-                Send Proposal to Merchant
-              </Button>
-              <Button variant="outline" className="gap-2" data-testid="button-book-call">
-                <Calendar className="w-4 h-4" />
-                Book Follow-Up Call
-              </Button>
-            </div>
           </CardContent>
         </Card>
       )}
@@ -1523,7 +914,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <TrendingUp className="w-4 h-4" />
-            Liberty Bancard Revenue (Internal)
+            What Liberty earns (staff only)
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -1531,8 +922,8 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             {plans.map((plan) => (
               <div key={plan.shortName} className="p-3 rounded-md border text-center">
                 <div className="text-xs text-muted-foreground mb-1">{plan.name}</div>
-                <div className="text-lg font-bold">{formatCurrencyExact(plan.libertyMonthlyRevenue)}/mo</div>
-                <div className="text-xs text-muted-foreground">{plan.libertyMarginBps} bps margin</div>
+                <div className="text-lg font-bold">{formatCurrencyExact(plan.libertyMonthlyRevenue)} a month</div>
+                <div className="text-xs text-muted-foreground">{(plan.libertyMarginBps / 100).toFixed(2)}% margin</div>
               </div>
             ))}
           </div>

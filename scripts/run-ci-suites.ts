@@ -243,9 +243,20 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n══ CI ${capability}: ${suites.length} required suite(s) ══`);
+  // Run every suite and report every failure. Stopping at the first one hides the state of all later suites.
+  const failures: string[] = [];
   for (const [index, suite] of suites.entries()) {
     console.log(`\n[${index + 1}/${suites.length}] ${suite.name} — ${suite.script}`);
-    await runSuite(suite, capability);
+    try {
+      await runSuite(suite, capability);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      failures.push(`${suite.script}: ${reason}`);
+      console.error(`✗ [${index + 1}/${suites.length}] ${reason}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`${failures.length} of ${suites.length} ${capability} suite(s) failed:\n${failures.map((line) => `  - ${line}`).join("\n")}`);
   }
   console.log(`\n✓ CI ${capability} completed: ${suites.length}/${suites.length} suites passed.`);
 }

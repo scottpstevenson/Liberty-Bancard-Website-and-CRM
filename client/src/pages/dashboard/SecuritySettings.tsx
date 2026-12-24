@@ -7,9 +7,12 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
+import { PageTitle } from "@/components/ui/page-header";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
+import { formatBusinessDate } from "@shared/crm-format";
 import { ShieldCheck, ShieldOff, Smartphone, Copy, KeyRound, Trash2, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 
 interface TotpStatus {
@@ -34,7 +37,7 @@ export default function SecuritySettings() {
   const [regenPassword, setRegenPassword] = useState("");
   const [regenCodes, setRegenCodes] = useState<string[]>([]);
 
-  const { data: status, isLoading } = useQuery<TotpStatus>({
+  const { data: status, isLoading, isError, refetch } = useQuery<TotpStatus>({
     queryKey: ["/api/auth/totp/status"],
   });
 
@@ -49,7 +52,7 @@ export default function SecuritySettings() {
       setEnrollStep("scan");
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Setup could not start", description: requestProblem(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -62,10 +65,10 @@ export default function SecuritySettings() {
       setBackupCodes(data.backupCodes);
       setEnrollStep("done");
       queryClient.invalidateQueries({ queryKey: ["/api/auth/totp/status"] });
-      toast({ title: "2FA Enabled", description: "Two-factor authentication has been enabled on your account." });
+      toast({ title: "Two-factor authentication is on" });
     },
     onError: (err: Error) => {
-      toast({ title: "Invalid code", description: err.message, variant: "destructive" });
+      toast({ title: "Code not accepted", description: requestProblem(err, "Enter the newest code from your app, then try again."), variant: "destructive" });
     },
   });
 
@@ -78,10 +81,10 @@ export default function SecuritySettings() {
       setDisableDialogOpen(false);
       setDisablePassword("");
       queryClient.invalidateQueries({ queryKey: ["/api/auth/totp/status"] });
-      toast({ title: "2FA Disabled", description: "Two-factor authentication has been removed from your account." });
+      toast({ title: "Two-factor authentication is off", description: "Your password alone now signs you in." });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Two-factor is still on", description: requestProblem(err, "Nothing was confirmed. Check your password, then try again."), variant: "destructive" });
     },
   });
 
@@ -94,10 +97,10 @@ export default function SecuritySettings() {
       setRegenCodes(data.backupCodes);
       setRegenPassword("");
       queryClient.invalidateQueries({ queryKey: ["/api/auth/totp/status"] });
-      toast({ title: "Backup codes regenerated", description: "Your old backup codes have been invalidated. Save these new codes in a safe place." });
+      toast({ title: "New backup codes ready", description: "The old codes no longer work." });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Backup codes not replaced", description: requestProblem(err, "Nothing was confirmed. Check your password, then try again."), variant: "destructive" });
     },
   });
 
@@ -108,37 +111,42 @@ export default function SecuritySettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/auth/totp/status"] });
-      toast({ title: "Trusted devices cleared", description: "All trusted devices have been removed." });
+      toast({ title: "Trusted devices removed", description: "Each device will ask for a code next time." });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Trusted devices not removed", description: requestProblem(err, "Nothing was confirmed. Try again."), variant: "destructive" });
     },
   });
 
+  const copyText = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch { toast({ title: "Could not copy", description: "Select the text and copy it by hand.", variant: "destructive" }); return false; }
+  };
+
   const copySecret = async () => {
-    await navigator.clipboard.writeText(secret);
+    if (!await copyText(secret)) return;
     setCopiedSecret(true);
     setTimeout(() => setCopiedSecret(false), 2000);
   };
 
   const copyBackupCodes = async () => {
-    await navigator.clipboard.writeText(backupCodes.join("\n"));
-    toast({ title: "Copied", description: "Backup codes copied to clipboard." });
+    if (await copyText(backupCodes.join("\n"))) toast({ title: "Backup codes copied" });
   };
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div role="status" aria-label="Loading security settings" className="flex items-center justify-center py-12">
         <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
+  // Never show "Off" when the real setting is unknown.
+  if (isError || !status) return <CrmDataState state="unavailable" message="Your security settings could not be loaded. Nothing was changed." onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-6 max-w-2xl" data-testid="page-security-settings">
       <div>
-        <h2 className="text-2xl font-bold" data-testid="text-security-title">Security Settings</h2>
-        <p className="text-muted-foreground mt-1">Manage your account security and authentication settings.</p>
+        <PageTitle data-testid="text-security-title">Security settings</PageTitle>
       </div>
 
       <Card data-testid="card-2fa">
@@ -151,8 +159,8 @@ export default function SecuritySettings() {
                 <ShieldOff className="w-6 h-6 text-muted-foreground" />
               )}
               <div>
-                <CardTitle>Two-Factor Authentication</CardTitle>
-                <CardDescription>Add an extra layer of security to your account</CardDescription>
+                <CardTitle className="leading-tight">Two-factor authentication</CardTitle>
+                <CardDescription>Asks for a code from your phone as well as your password.</CardDescription>
               </div>
             </div>
             <Badge
@@ -160,7 +168,7 @@ export default function SecuritySettings() {
               className={status?.enabled ? "bg-green-500/10 text-green-600 dark:text-green-400 border-green-200" : ""}
               data-testid="badge-2fa-status"
             >
-              {status?.enabled ? "Enabled" : "Disabled"}
+              {status?.enabled ? "On" : "Off"}
             </Badge>
           </div>
         </CardHeader>
@@ -168,11 +176,11 @@ export default function SecuritySettings() {
           {!status?.enabled && enrollStep === "idle" && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                Use an authenticator app like Google Authenticator or Authy to generate time-based one-time passwords (TOTP).
+                You need an authenticator app on your phone, such as Google Authenticator or Authy.
               </p>
               <Button onClick={() => enrollMutation.mutate()} disabled={enrollMutation.isPending} data-testid="button-enable-2fa">
                 {enrollMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Smartphone className="w-4 h-4 mr-2" />}
-                Set Up Authenticator App
+                Set up authenticator app
               </Button>
             </div>
           )}
@@ -187,15 +195,15 @@ export default function SecuritySettings() {
               </Alert>
               <div className="flex flex-col items-center gap-4">
                 {qrDataUrl && (
-                  <img src={qrDataUrl} alt="2FA QR Code" className="w-48 h-48 rounded-lg border" data-testid="img-qr-code" />
+                  <img src={qrDataUrl} alt="QR code for your authenticator app" className="w-48 h-48 rounded-lg border" data-testid="img-qr-code" />
                 )}
                 <div className="w-full space-y-2">
-                  <Label>Can't scan? Enter this key manually:</Label>
+                  <Label>Can't scan? Enter this key in the app:</Label>
                   <div className="flex gap-2">
                     <Input
                       value={secret}
                       readOnly
-                      className="font-mono text-xs"
+                      className="min-h-11 font-mono text-base sm:text-sm"
                       data-testid="input-totp-secret"
                     />
                     <Button variant="outline" size="icon" aria-label="Copy secret" onClick={copySecret} data-testid="button-copy-secret">
@@ -205,11 +213,12 @@ export default function SecuritySettings() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="totp-code">Enter verification code</Label>
+                <Label htmlFor="totp-code">6-digit code</Label>
                 <div className="flex gap-2">
                   <Input
                     id="totp-code"
-                    placeholder="000000"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     maxLength={6}
@@ -222,7 +231,7 @@ export default function SecuritySettings() {
                     data-testid="button-verify-totp"
                   >
                     {confirmMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                    Verify & Enable
+                    Turn on
                   </Button>
                 </div>
               </div>
@@ -237,7 +246,7 @@ export default function SecuritySettings() {
               <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
                 <AlertDescription className="text-amber-800 dark:text-amber-300">
-                  <strong>Save your backup codes!</strong> These can be used to access your account if you lose your authenticator. Each code can only be used once.
+                  <strong>Save your backup codes now.</strong> They will not be shown again. Each one signs you in once if you lose your phone.
                 </AlertDescription>
               </Alert>
               <div className="bg-muted rounded-lg p-4 font-mono text-sm space-y-1" data-testid="div-backup-codes">
@@ -248,7 +257,7 @@ export default function SecuritySettings() {
               <div className="flex gap-2">
                 <Button variant="outline" onClick={copyBackupCodes} data-testid="button-copy-backup-codes">
                   <Copy className="w-4 h-4 mr-2" />
-                  Copy Codes
+                  Copy codes
                 </Button>
                 <Button onClick={() => { setEnrollStep("idle"); setBackupCodes([]); }} data-testid="button-done-2fa">
                   <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -271,11 +280,11 @@ export default function SecuritySettings() {
                   data-testid="button-regen-backup-codes"
                 >
                   <KeyRound className="w-4 h-4 mr-2" />
-                  Regenerate Backup Codes
+                  Get new backup codes
                 </Button>
                 <Button variant="destructive" onClick={() => setDisableDialogOpen(true)} data-testid="button-disable-2fa">
                   <ShieldOff className="w-4 h-4 mr-2" />
-                  Disable 2FA
+                  Turn off two-factor
                 </Button>
               </div>
             </div>
@@ -288,10 +297,10 @@ export default function SecuritySettings() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Smartphone className="w-5 h-5" />
-              Trusted Devices
+              Trusted devices
             </CardTitle>
             <CardDescription>
-              Devices that have been trusted for 30 days and don't require a 2FA code on login.
+              These devices do not ask for a code when you sign in, for up to 30 days.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -301,7 +310,7 @@ export default function SecuritySettings() {
                   <div>
                     <div className="font-medium" data-testid={`text-device-name-${i}`}>{device.name}</div>
                     <div className="text-xs text-muted-foreground">
-                      Expires {new Date(device.expiresAt).toLocaleDateString()}
+                      Trusted until {formatBusinessDate(device.expiresAt)}
                     </div>
                   </div>
                 </div>
@@ -309,49 +318,29 @@ export default function SecuritySettings() {
             </div>
             <Button
               variant="outline"
-              size="sm"
               onClick={() => clearDevicesMutation.mutate()}
               disabled={clearDevicesMutation.isPending}
               data-testid="button-clear-trusted-devices"
             >
               {clearDevicesMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Trash2 className="w-4 h-4 mr-2" />}
-              Remove All Trusted Devices
+              Remove all trusted devices
             </Button>
           </CardContent>
         </Card>
       )}
 
-      <Card data-testid="card-recovery">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <KeyRound className="w-5 h-5" />
-            Account Recovery
-          </CardTitle>
-          <CardDescription>If you lose access to your authenticator app, contact an administrator to reset your 2FA.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Administrators can reset 2FA for any user from the User Management page. Contact your admin if you're locked out.
-          </p>
-        </CardContent>
-      </Card>
+      <p className="text-sm text-muted-foreground" data-testid="card-recovery">Lost your authenticator app? Use a backup code, or ask an administrator to reset two-factor for you.</p>
 
       <Dialog open={regenDialogOpen} onOpenChange={(open) => { setRegenDialogOpen(open); if (!open) { setRegenCodes([]); setRegenPassword(""); } }}>
         <DialogContent data-testid="dialog-regen-backup-codes">
           <DialogHeader>
-            <DialogTitle>Regenerate Backup Codes</DialogTitle>
+            <DialogTitle>Get new backup codes?</DialogTitle>
             <DialogDescription>
-              This will permanently invalidate your existing backup codes and generate 8 new ones. Enter your password to confirm.
+              Your current codes stop working and you get 8 new ones. Enter your password to confirm.
             </DialogDescription>
           </DialogHeader>
           {regenCodes.length === 0 ? (
             <div className="space-y-4 py-2">
-              <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <AlertDescription className="text-amber-800 dark:text-amber-300">
-                  Your current backup codes will be permanently invalidated.
-                </AlertDescription>
-              </Alert>
               <div className="space-y-2">
                 <Label htmlFor="regen-password">Password</Label>
                 <Input
@@ -359,12 +348,12 @@ export default function SecuritySettings() {
                   type="password"
                   value={regenPassword}
                   onChange={(e) => setRegenPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  autoComplete="current-password"
                   data-testid="input-regen-password"
                   onKeyDown={(e) => { if (e.key === "Enter" && regenPassword) regenMutation.mutate(regenPassword); }}
                 />
               </div>
-              <DialogFooter>
+              <DialogFooter className="crm-dialog-footer gap-2">
                 <Button variant="outline" onClick={() => { setRegenDialogOpen(false); setRegenPassword(""); }} data-testid="button-cancel-regen">
                   Cancel
                 </Button>
@@ -374,7 +363,7 @@ export default function SecuritySettings() {
                   data-testid="button-confirm-regen"
                 >
                   {regenMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <KeyRound className="w-4 h-4 mr-2" />}
-                  Regenerate Codes
+                  Get new codes
                 </Button>
               </DialogFooter>
             </div>
@@ -383,7 +372,7 @@ export default function SecuritySettings() {
               <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
                 <AlertDescription className="text-amber-800 dark:text-amber-300">
-                  <strong>Save these codes now!</strong> They won't be shown again. Each code can only be used once.
+                  <strong>Save these codes now.</strong> They will not be shown again. Each one works once.
                 </AlertDescription>
               </Alert>
               <div className="bg-muted rounded-lg p-4 font-mono text-sm space-y-1" data-testid="div-regen-backup-codes">
@@ -391,17 +380,16 @@ export default function SecuritySettings() {
                   <div key={i} className="text-center" data-testid={`text-regen-code-${i}`}>{code}</div>
                 ))}
               </div>
-              <DialogFooter>
+              <DialogFooter className="crm-dialog-footer gap-2">
                 <Button
                   variant="outline"
                   onClick={async () => {
-                    await navigator.clipboard.writeText(regenCodes.join("\n"));
-                    toast({ title: "Copied", description: "Backup codes copied to clipboard." });
+                    if (await copyText(regenCodes.join("\n"))) toast({ title: "Backup codes copied" });
                   }}
                   data-testid="button-copy-regen-codes"
                 >
                   <Copy className="w-4 h-4 mr-2" />
-                  Copy Codes
+                  Copy codes
                 </Button>
                 <Button onClick={() => { setRegenDialogOpen(false); setRegenCodes([]); }} data-testid="button-done-regen">
                   <CheckCircle2 className="w-4 h-4 mr-2" />
@@ -416,9 +404,9 @@ export default function SecuritySettings() {
       <Dialog open={disableDialogOpen} onOpenChange={setDisableDialogOpen}>
         <DialogContent data-testid="dialog-disable-2fa">
           <DialogHeader>
-            <DialogTitle>Disable Two-Factor Authentication</DialogTitle>
+            <DialogTitle>Turn off two-factor authentication?</DialogTitle>
             <DialogDescription>
-              Enter your password to confirm. This will remove 2FA protection from your account.
+              Your password alone will sign you in, so anyone who learns it can use your account. Enter your password to confirm.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -429,12 +417,12 @@ export default function SecuritySettings() {
                 type="password"
                 value={disablePassword}
                 onChange={(e) => setDisablePassword(e.target.value)}
-                placeholder="Enter your password"
+                autoComplete="current-password"
                 data-testid="input-disable-password"
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="crm-dialog-footer gap-2">
             <Button variant="outline" onClick={() => { setDisableDialogOpen(false); setDisablePassword(""); }} data-testid="button-cancel-disable-2fa">
               Cancel
             </Button>
@@ -445,7 +433,7 @@ export default function SecuritySettings() {
               data-testid="button-confirm-disable-2fa"
             >
               {disableMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              Disable 2FA
+              Turn off
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -209,7 +209,9 @@ assert(
       handler.includes('recordClass: "production"') ||
       handler.includes('contacts.recordClass, "production"') ||
       (path === "/api/analytics/lifecycle-distribution" && handler.includes("readLifecycleDistribution")) ||
-      (path === "/api/analytics/pipeline" && handler.includes("readPipelineAnalytics"))
+      (path === "/api/analytics/pipeline" && handler.includes("readPipelineAnalytics")) ||
+      // Same shared ownership and production predicate as the pipeline list.
+      (path === "/api/forecasting/summary" && /\bdealReadPredicate\(req\.user/.test(handler))
     );
   }) &&
     (weeklyDigest.match(/record_class = 'production'/g) ?? []).length >= 9,

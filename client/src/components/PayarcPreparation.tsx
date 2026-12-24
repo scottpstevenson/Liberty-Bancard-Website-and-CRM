@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -169,7 +170,7 @@ export default function PayarcPreparation({ dealId }: { dealId: number }) {
           {q.isLoading ? (
             <p>Loading requirements…</p>
           ) : q.error ? (
-            <p role="alert">{q.error.message}</p>
+            <p role="alert">{humanErrorMessage(q.error)}</p>
           ) : (
             q.data && (
               <>

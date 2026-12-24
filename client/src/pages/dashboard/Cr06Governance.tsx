@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck, LockKeyhole, RefreshCw, CheckCircle2, AlertTriangle } from "lucide-react";
@@ -204,7 +205,7 @@ export default function Cr06Governance() {
       <Card data-testid="cro07-status-panel">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5" /> CRO-07 controlled delivery, reply & feedback
+            <ShieldCheck className="h-5 w-5" /> Controlled delivery, replies and feedback
           </CardTitle>
           <CardDescription>
             Separate release/reconciliation authority layered on immutable CR-06 held intents. Never overwrites CR-06 history.
@@ -229,7 +230,7 @@ export default function Cr06Governance() {
               <p className="text-xs text-muted-foreground">{cro07Status.data.message}</p>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">Loading CRO-07 status…</p>
+            <p className="text-sm text-muted-foreground">Loading delivery status…</p>
           )}
           <div className="text-xs text-muted-foreground">
             Canonical event taxonomy: {cro07Taxonomy.data ? `v${cro07Taxonomy.data[0]?.version ?? 1} · ${cro07Taxonomy.data.length} canonical events registered` : "loading…"}
@@ -286,7 +287,7 @@ export default function Cr06Governance() {
             <Alert variant="destructive">
               <AlertTriangle className="h-4 w-4" />
               <AlertTitle>Command not applied</AlertTitle>
-              <AlertDescription>{error instanceof Error ? error.message : "Unknown error"}</AlertDescription>
+              <AlertDescription>{humanErrorMessage(error)}</AlertDescription>
             </Alert>
           )}
         </CardContent>

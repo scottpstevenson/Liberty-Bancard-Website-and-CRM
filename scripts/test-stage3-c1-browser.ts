@@ -101,7 +101,7 @@ try {
     if(role!=="agent"){
       const before=browser.requests.length;
       await browser.click('[data-testid=preset-people-mine]');
-      await browser.waitFor(/No matching contacts|No contacts yet/i);
+      await browser.waitFor(/No contacts are assigned to you/i);
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('assignedToMe')"),"true");
       assert.ok(browser.requests.slice(before).some(r=>/\/api\/contacts\?.*assignedToMe=true/.test(r.url)));
       await waitForRows(0);
@@ -131,10 +131,10 @@ try {
     await browser.waitFor(/C1 Synthetic/);
     facetsUnavailable=true;
     await browser.navigate("/dashboard/contacts?search=Synthetic");
-     await browser.waitFor(/Count unavailable/);
+     await browser.waitFor(/total not available/);
     await browser.waitFor(/C1 Synthetic/);
     assert.ok(await browser.evaluate("document.querySelectorAll('[data-testid^=contacts-table-row-]').length>0"));
-     assert.equal(await browser.evaluate("document.querySelector('[data-testid=stat-count-all]').textContent"),"Unknown");
+     assert.equal(await browser.evaluate("document.querySelector('[data-testid=stat-count-all]').textContent"),"Contacts");
     facetsUnavailable=false;
     receipt(role,"facets-unavailable",{rowsUsable:true,notZero:true});
      for(const malformed of ["1.5","1e1","Jane"]){
@@ -152,7 +152,7 @@ try {
     assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1);
     if(role==="admin"){
       await browser.click('[data-testid="contact-edit-profile"]');
-      await browser.waitFor(/Edit contact profile/i);
+      await browser.waitFor(/Edit contact/i);
       for (let n = 0; n < 100 && !await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'); n++) await wait();
       assert.ok(await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'), "native Edit command mounts its record-bound profile editor");
       await browser.set('[data-testid="input-edit-firstname"]',"C1 Synthetic Updated");
@@ -163,19 +163,19 @@ try {
       receipt(role,"record-header-edit",{realCommand:true,csrf:true,durableReadback:true});
     }
     await browser.click('[data-testid="button-back"]');
-    await browser.waitFor(/Add Contact/);
+    await browser.waitFor(/Add contact/);
     assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");
     await browser.evaluate("localStorage.setItem('prefer_desktop','true')");
     if(role==="admin"){
       await browser.click('[data-testid="button-add-contact"]');
-      await browser.waitFor(/Create New Contact/);
+      await browser.waitFor(/Fields marked \* are required/);
       // Measure stable targets, not the transient entry zoom animation.
       await browser.evaluate("Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))");
       assert.ok(await browser.evaluate("!!document.querySelector('[role=dialog].crm-theme.crm-portal')"),"employee dialog portal theme");
       const measured=await browser.evaluate(`({
         font:getComputedStyle(document.querySelector('h1')).fontFamily,
         titleSize:getComputedStyle(document.querySelector('h1')).fontSize,
-        close:document.querySelector('[role=dialog] > button:last-child').getBoundingClientRect().height,
+        close:document.querySelector('[role=dialog] .crm-dialog-close button').getBoundingClientRect().height,
         bodyFontLoaded:[...document.fonts].some(f=>f.family==='IBM Plex Sans'&&f.status==='loaded')
       })`);
       assert.match(measured.font,/IBM Plex Sans/);assert.equal(measured.titleSize,"24px");
@@ -208,7 +208,7 @@ try {
       await browser.waitFor(/Access denied|permission|Dashboard|Overview/i);
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
-      await browser.waitFor(/Revenue Forecasting|Forecasting/);
+      await browser.waitFor(/Forecast/);
       assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
       assert.ok(browser.requests.some(r=>r.url==="/api/forecasting/summary"));
       await browser.click('[data-testid="tab-financial-terminal-roi"]');

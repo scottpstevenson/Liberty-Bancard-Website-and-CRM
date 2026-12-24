@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import PayarcPreparation from "./PayarcPreparation";
 import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -240,7 +241,7 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
       const conflict = /^409:/.test(err.message);
       toast({
         title: conflict ? "Submission not accepted" : "Submission failed",
-        description: conflict ? `${err.message.replace(/^409:\s*/, "")} Review readiness, or use "Check saved result" if you already submitted.` : err.message,
+        description: conflict ? `${humanErrorMessage(err)} Review readiness, or use "Check saved result" if you already submitted.` : humanErrorMessage(err),
         variant: "destructive",
       });
       if (conflict) invalidate();
@@ -262,7 +263,7 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
       invalidate();
     },
     onError: (err: Error) => {
-      toast({ title: "Refresh failed", description: err.message, variant: "destructive" });
+      toast({ title: "Refresh failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -299,7 +300,7 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
       return await res.json();
     },
     onSuccess: (r) => setSavedResult(r),
-    onError: (err: Error) => toast({ title: "Saved result unavailable", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Saved result unavailable", description: humanErrorMessage(err), variant: "destructive" }),
   });
   const hasSavedKey = !!keys.peek(commandIdentity);
 

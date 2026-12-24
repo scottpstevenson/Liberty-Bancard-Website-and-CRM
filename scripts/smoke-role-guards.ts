@@ -349,8 +349,8 @@ const CASES: GuardCase[] = [
   // ── Payout ledger — requireRole guards ──────────────────────────────────────
   // GET /api/payouts — admin/manager only; agent→403, merchant→403
   { method: "GET",  path: "/api/payouts",                               anon: [401], merchant: [403], admin: [200], agent: [403], manager: [200], description: "payout ledger list (requireRole admin/manager; agent→403)" },
-  // GET /api/payouts/my — any authenticated user; anon→401; merchant→200 (empty array)
-  { method: "GET",  path: "/api/payouts/my",                            anon: [401], merchant: [200], admin: [200], agent: [200], manager: [200], description: "agent own payout history (isAuthenticated; any role)" },
+  // GET /api/payouts/my — staff earnings page only; anon→401; merchant→403 at the staff API boundary
+  { method: "GET",  path: "/api/payouts/my",                            anon: [401], merchant: [403], admin: [200], agent: [200], manager: [200], description: "agent own payout history (staff only)" },
   // POST /api/payouts/generate/:month — admin only; 403 for CSRF-missing in test harness
   { method: "POST", path: "/api/payouts/generate/2000-01",              anon: [401], merchant: [403], admin: [403], agent: [403], manager: [403], description: "payout generation (requireRole admin; CSRF required; all 403 without token in test harness)" },
   // PATCH /api/payouts/99999/approve — admin/manager; 404 when payout not found

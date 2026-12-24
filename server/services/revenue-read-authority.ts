@@ -1,16 +1,19 @@
+import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
 import { projectResidualObservations } from "./residual-observation-projection";
 import {createHash} from "node:crypto";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
 import { computeRate, type RateMetric } from "@shared/metric-contract";
-import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import { contactTargetVerticalSql, resolveContactTargetVertical } from "@shared/contact-vertical-taxonomy";
 import { CLASSIFIER_VERSION } from "./cro03/sfp-vertical-classifier";
 import { effectiveContactVerticalSql,effectiveContactVerticalStatusSql } from "@shared/effective-vertical";
 import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
 import { crmFactRevision } from "./crm-fact-freshness";
 import { sql, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { taskReadPredicate } from "./task-read-authority";
+import type { LastContactChoice, NextStepChoice } from "@shared/crm-list-filters";
 
 export type RevenueUser = { role?: string; email?: string | null };
 export type RevenueFilters = {
@@ -26,6 +29,8 @@ export type RevenueFilters = {
   /** Follow-up window [from, to): ISO instants; the upper bound is exclusive. */
   followUpFrom?:string; followUpTo?:string;
   isParentAccount?:boolean;
+  /** Contacts and Leads column filters: a staff user id or "none", and the choices in shared/crm-list-filters.ts. */
+  owner?:string; nextStep?:NextStepChoice; lastContact?:LastContactChoice; leadStage?:string;
 };
 
 const privileged = (user: RevenueUser) => user.role === "admin" || user.role === "manager";
@@ -112,21 +117,25 @@ export function revenuePredicateSql(user:RevenueUser, domain:"contact"|"deal", f
   chunks.push(sql.raw(text.slice(position)));
   return sql.join(chunks,sql``);
 }
-const observeRevenueSubjects = async (
-  user: RevenueUser,
-  subjects: Array<{ subjectType: "contact" | "deal"; subjectId: number }>,
-) => {
-  await authorizeCommercialUseBatch({
+let observing = false;
+/**
+ * Records the shadow reporting decision for records a list showed. It never changes what the list returns, so
+ * nobody waits for it, and one run at a time is enough: the CRO02_OBSERVATION job covers every record every 2 hours.
+ */
+function observeRevenueSubjects(user: RevenueUser, subjects: Array<{ subjectType: "contact" | "deal"; subjectId: number }>): void {
+  if (observing || !subjects.length) return;
+  observing = true;
+  void authorizeCommercialUseBatch({
     subjects, effect: "commercial_reporting",
     observationScope: privileged(user) ? "all" : "owned",
-    maxSubjects: Math.max(1, subjects.length),
+    maxSubjects: subjects.length, concurrency: 2,
   }).catch((error) => {
     console.error("[CRO02_REVENUE_OBSERVATION_FAILED]", {
       count: subjects.length,
       errorType: error instanceof Error ? error.name : "UnknownError",
     });
-  });
-};
+  }).finally(() => { observing = false; });
+}
 
 /** SQL ownership is deliberately expressed at every canonical read boundary. */
 export function contactScope(user: RevenueUser, alias = "c", values: unknown[] = []): string {
@@ -179,14 +188,55 @@ function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "
   if (filters.notContactedIn30) where.push(`(${alias}.last_contacted_at IS NULL OR ${alias}.last_contacted_at < CURRENT_TIMESTAMP - INTERVAL '30 days')`);
   if (filters.noDeal) where.push(`NOT EXISTS (SELECT 1 FROM deals no_deal WHERE no_deal.contact_id = ${alias}.id AND no_deal.archived_at IS NULL)`);
   if (filters.createdThisWeek) where.push(`${alias}.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'`);
+  if (filters.lastContact) where.push(lastContactWhere[filters.lastContact](`${alias}.last_contacted_at`));
   return where;
+}
+
+const dialect = new PgDialect();
+/** Adds a Drizzle fragment to a text query, moving its parameters after the ones already there. */
+function rebind(fragment: SQL, values: unknown[]): string {
+  const query = dialect.sqlToQuery(fragment), start = values.length;
+  values.push(...query.params);
+  return query.sql.replace(/\$(\d+)/g, (_match, index: string) => `$${start + Number(index)}`);
+}
+
+/** One row per contact with a next step, chosen as the list shows it: the dated follow-up on the most recently changed open
+ * deal, else the first open task. One set for the whole list, never one read per contact. */
+function nextStepRows(user: RevenueUser, values: unknown[]): string {
+  const deals = rebind(sql`SELECT DISTINCT ON (deals.contact_id) deals.contact_id,deals.next_follow_up AS due FROM deals
+    WHERE deals.contact_id IS NOT NULL AND deals.next_follow_up IS NOT NULL AND deals.stage NOT IN ('Closed Won','Closed Lost') AND ${revenuePredicateSql(user, "deal")}
+    ORDER BY deals.contact_id,deals.updated_at DESC NULLS LAST,deals.id DESC`, values);
+  const tasks = rebind(sql`SELECT DISTINCT ON (tasks.contact_id) tasks.contact_id,tasks.due_date AS due FROM tasks
+    WHERE tasks.contact_id IS NOT NULL AND ${taskReadPredicate({ actor: user, asOf: new Date(), timezone: "UTC", states: ["open", "in_progress"] })}
+    ORDER BY tasks.contact_id,tasks.due_date ASC NULLS LAST,tasks.id`, values);
+  return `SELECT coalesce(f.contact_id,t.contact_id) AS contact_id,CASE WHEN f.contact_id IS NULL THEN t.due ELSE f.due END AS due FROM (${deals}) f FULL JOIN (${tasks}) t ON t.contact_id=f.contact_id`;
+}
+const utcNow = "(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')";
+function nextStepWhere(user: RevenueUser, choice: NextStepChoice | undefined, values: unknown[], alias: string): string[] {
+  if (!choice) return [];
+  const steps = `(SELECT step.contact_id FROM (${nextStepRows(user, values)}) step`;
+  if (choice === "none") return [`${alias}.id NOT IN ${steps})`];
+  const due = { any: "", overdue: ` WHERE step.due < ${utcNow}`, week: ` WHERE step.due >= ${utcNow} AND step.due < ${utcNow} + INTERVAL '7 days'` }[choice];
+  return [`${alias}.id IN ${steps}${due})`];
+}
+const lastContactWhere: Record<LastContactChoice, (column: string) => string> = {
+  d7: (column) => `${column} >= CURRENT_TIMESTAMP - INTERVAL '7 days'`, d30: (column) => `${column} >= CURRENT_TIMESTAMP - INTERVAL '30 days'`,
+  not30: (column) => `(${column} IS NULL OR ${column} < CURRENT_TIMESTAMP - INTERVAL '30 days')`, not90: (column) => `(${column} IS NULL OR ${column} < CURRENT_TIMESTAMP - INTERVAL '90 days')`,
+  never: (column) => `${column} IS NULL`,
+};
+/** An owner is named by staff id, so no email travels in an address. It only narrows: the caller's own scope is always added too. */
+function ownerWhere(owner: string | undefined, values: unknown[], column: string): string[] {
+  if (!owner) return [];
+  if (owner === "none") return [`NULLIF(BTRIM(${column}),'') IS NULL`];
+  values.push(owner);
+  return [`LOWER(BTRIM(${column})) = (SELECT LOWER(BTRIM(u.email)) FROM users u WHERE u.id = $${values.length})`];
 }
 
 /** Shared parameterized population boundary for list/facet/scalar readers.
  * Caller-owned parameter arrays let aggregates pin their date windows too.
  */
 export function contactReadPredicate(user: RevenueUser, filters: RevenueFilters, values: unknown[], alias = "c"): string {
-  return [...addContactFilters(filters, values, alias), contactScope(user, alias, values)].join(" AND ");
+  return [...addContactFilters(filters, values, alias), ...ownerWhere(filters.owner, values, `${alias}.assigned_to`), ...nextStepWhere(user, filters.nextStep, values, alias), contactScope(user, alias, values)].join(" AND ");
 }
 
 /** Same production/nonarchived/owned-or-unassigned population as the deal list. */
@@ -240,15 +290,32 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
 
 // Saved sort keys cross a trust boundary. Only fixed SQL expressions enter ORDER BY.
 export function savedPeopleOrder(sort: string): string | undefined {
-  if (!sort.startsWith("saved:") || sort.length > 100) return;
+  if (sort.length > 100) return;
   const fields: Record<string,string> = {
-    name: "NULLIF(lower(trim(concat_ws(' ', c.first_name, c.last_name))), '')",
+    // The words in the Name column: the person, else the company, else the email.
+    name: "lower(coalesce(NULLIF(trim(concat_ws(' ', c.first_name, c.last_name)), ''), NULLIF(trim(c.company_name), ''), c.email))",
     company: "NULLIF(lower(c.company_name), '')", email: "NULLIF(lower(c.email), '')",
     phone: "NULLIF(c.phone, '')", vertical: effectiveContactVerticalSql("c"),
     status: "c.status", lastActivity: "c.updated_at", lastContacted: "c.last_contacted_at",
-    owner: "NULLIF(lower(c.assigned_to), '')",
+    owner: "lower(owner_name.name)", nextStep: "next_step.due", created: "c.created_at",
+    lifecycle: "c.lifecycle_state", score: "c.lead_score", source: "NULLIF(lower(c.lead_source), '')",
   };
-  return orderedPage(sort.slice(6),fields,"c.id");
+  return orderedPage(sort.startsWith("saved:") ? sort.slice(6) : sort,fields,"c.id");
+}
+const staffNames = `SELECT lower(trim(u.email)) AS email,CASE WHEN count(*)=1 THEN max(coalesce(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),''),u.email)) END AS name FROM users u WHERE u.email IS NOT NULL GROUP BY 1`;
+/** Only the joins an order names; a list in its usual order reads neither. */
+function orderJoins(user: RevenueUser, order: string, values: unknown[], owner: string): string {
+  return (order.includes("owner_name.") ? ` LEFT JOIN (${staffNames}) owner_name ON owner_name.email=lower(trim(${owner}))` : "")
+    + (order.includes("next_step.") ? ` LEFT JOIN (${nextStepRows(user, values)}) next_step ON next_step.contact_id=c.id` : "");
+}
+
+/** Column sorts for Leads. The stage follows the pipeline, not the alphabet. */
+export function leadOrder(sort: string): string | undefined {
+  return orderedPage(sort, {
+    name: "lower(coalesce(NULLIF(trim(concat_ws(' ', c.first_name, c.last_name)), ''), NULLIF(trim(c.company_name), ''), c.email))",
+    phone: "NULLIF(c.phone, '')", email: "NULLIF(lower(c.email), '')", stage: "array_position($1::text[], primary_deal.stage)",
+    owner: "lower(owner_name.name)", nextStep: "next_step.due", lastContacted: "c.last_contacted_at", updated: "primary_deal.updated_at",
+  }, "c.id");
 }
 
 export function savedPipelineOrder(specification:string):string|undefined {
@@ -351,6 +418,7 @@ function _facetCacheKey(user: RevenueUser, filters: RevenueFilters, factRevision
     noDeal: filters.noDeal ?? false,
     createdThisWeek: filters.createdThisWeek ?? false,
     pipeline: filters.pipeline ?? null,
+    owner: filters.owner ?? null, nextStep: filters.nextStep ?? null, lastContact: filters.lastContact ?? null, leadStage: filters.leadStage ?? null,
   };
   return `facets:v2:${JSON.stringify(key)}`;
 }
@@ -386,7 +454,7 @@ function _setCachedFacet(key: string, value: FacetResult): void {
  *
  * The data query uses SELECT c.* with ORDER BY + LIMIT/OFFSET applied
  * directly (no MATERIALIZED CTE, no window function over the full result
- * set).  observeRevenueSubjects() fires after the connection is released.
+ * set).
  */
 /** Exact count of the same population readPeople lists (same filters and ownership predicate, including the owned-deal branch). */
 export async function readContactPopulationCount(user: RevenueUser, filters: Partial<RevenueFilters> = {}): Promise<number> {
@@ -461,7 +529,7 @@ export async function readLifecycleDistribution(
 export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
   const values: unknown[] = [];
   const predicate = contactReadPredicate(user, filters, values);
-  const order = orderForPeople(filters.sort);
+  const order = orderForPeople(filters.sort), joins = orderJoins(user, order, values, "c.assigned_to");
 
   const limitIdx  = values.length + 1;
   const offsetIdx = values.length + 2;
@@ -472,7 +540,7 @@ export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
     `SELECT c.*,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),'')) END FROM users u WHERE lower(trim(u.email))=lower(trim(c.assigned_to))) AS assigned_to_name,
       (SELECT max(e.created_at) AT TIME ZONE 'UTC' FROM communication_events e WHERE e.contact_id=c.id AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))) AS last_communication_at,c.vertical AS raw_vertical,${effectiveContactVerticalSql("c")} AS vertical,
       ${effectiveContactVerticalSql("c")} AS effective_vertical_id,
-      ${effectiveContactVerticalStatusSql("c")} AS effective_vertical_status FROM contacts c WHERE ${predicate}
+      ${effectiveContactVerticalStatusSql("c")} AS effective_vertical_status FROM contacts c${joins} WHERE ${predicate}
      ORDER BY ${order}
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
     dataValues,
@@ -480,7 +548,7 @@ export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
   const data = dataResult.rows.map(camelize);
 
   // CRO02 observation is handled by the scheduled BullMQ CRO02_OBSERVATION job (every 2h).
-  // Do NOT call observeRevenueSubjects here — it issues one getCurrentClass query per contact,
+  // Never observe inline in a list read: it runs one set of queries per record,
   // saturating the pool on every contacts page load.
 
   return {
@@ -551,6 +619,8 @@ export async function readPeopleFacets(user: RevenueUser, filters: RevenueFilter
   return promise;
 }
 
+/** The owner a lead shows: the deal's, else the contact's. */
+const LEAD_OWNER = "coalesce(nullif(trim(primary_deal.owner), ''), c.assigned_to)";
 /**
  * Revenue Leads reader (contacts with an open sales deal).
  *
@@ -566,10 +636,24 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
   where.push(`EXISTS (SELECT 1 FROM deals qualifying_deal WHERE qualifying_deal.contact_id = c.id
     AND qualifying_deal.archived_at IS NULL AND qualifying_deal.record_class = 'production'
     AND qualifying_deal.pipeline = 'sales' AND qualifying_deal.stage = ANY(${stages}))`);
-  const predicate = where.join(" AND ");
+  where.push(...nextStepWhere(user, filters.nextStep, values, "c"));
+  // These two read the deal the row shows, so the count joins that same deal.
+  const dealWhere = ownerWhere(filters.owner, values, LEAD_OWNER);
+  if (filters.leadStage) { values.push(filters.leadStage); dealWhere.push(`primary_deal.stage = $${values.length}`); }
+  const predicate = [...where, ...dealWhere].join(" AND ");
+  const primaryDeal = `JOIN LATERAL (
+       SELECT d.* FROM deals d
+       WHERE d.contact_id = c.id AND d.archived_at IS NULL
+         AND d.record_class = 'production' AND d.pipeline = 'sales'
+         AND d.stage = ANY(${stages})
+       ORDER BY d.updated_at DESC NULLS LAST, d.id DESC LIMIT 1
+     ) primary_deal ON TRUE`;
 
   // Count query uses parameters $1..$k.
   const countValues = [...values];
+  const chosen = filters.sort && leadOrder(filters.sort);
+  const order = chosen ? `ORDER BY ${chosen}` : "ORDER BY primary_deal.updated_at DESC NULLS LAST, primary_deal.id DESC, c.id DESC";
+  const joins = orderJoins(user, order, values, LEAD_OWNER);
   // Data query appends LIMIT and OFFSET as $(k+1) and $(k+2).
   const limitIdx = values.length + 1;
   const offsetIdx = values.length + 2;
@@ -577,17 +661,13 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
 
   // 1. Paginated data — connection auto-released after query.
   const dataResult = await pool.query(
-    `SELECT to_jsonb(c) || jsonb_build_object('primaryDeal', to_jsonb(primary_deal)) AS item
+    `SELECT to_jsonb(c) || jsonb_build_object('primaryDeal', to_jsonb(primary_deal),
+       'ownerName', (SELECT coalesce(nullif(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) FROM users u
+         WHERE lower(trim(u.email)) = lower(trim(coalesce(nullif(trim(primary_deal.owner), ''), c.assigned_to))) LIMIT 1)) AS item
      FROM contacts c
-     JOIN LATERAL (
-       SELECT d.* FROM deals d
-       WHERE d.contact_id = c.id AND d.archived_at IS NULL
-         AND d.record_class = 'production' AND d.pipeline = 'sales'
-         AND d.stage = ANY(${stages})
-       ORDER BY d.updated_at DESC NULLS LAST, d.id DESC LIMIT 1
-     ) primary_deal ON TRUE
+     ${primaryDeal}${joins}
      WHERE ${predicate}
-     ORDER BY primary_deal.updated_at DESC NULLS LAST, primary_deal.id DESC, c.id DESC
+     ${order}
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
     dataValues,
   );
@@ -605,7 +685,7 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
   if (!_cachedLeads) {
     const countResult = await pool.query(
       `SELECT COUNT(*)::int AS total, CURRENT_TIMESTAMP AS as_of
-       FROM contacts c WHERE ${predicate}`,
+       FROM contacts c ${dealWhere.length ? primaryDeal : ""} WHERE ${predicate}`,
       countValues,
     );
     const countResultRow = countResult.rows[0] ?? { total: 0, as_of: new Date() };
@@ -619,7 +699,7 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
   }
 
   const data = dataRows.map((row) => camelize(row.item));
-  await observeRevenueSubjects(user, data.flatMap((item: any) => [
+  observeRevenueSubjects(user, data.flatMap((item: any) => [
     { subjectType: "contact" as const, subjectId: Number(item.id) },
     ...(item.primaryDeal?.id ? [{ subjectType: "deal" as const, subjectId: Number(item.primaryDeal.id) }] : []),
   ]));
@@ -661,11 +741,11 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
  const result=await pool.query(`WITH candidates AS(SELECT d.*,${cohortTrend} AS processing_trend_pct FROM deals d ${members} WHERE ${predicate}),
  scoped AS MATERIALIZED(SELECT d.* FROM candidates d LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}),${pipelineProcessingCtes}
  SELECT d.*,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',u.first_name,u.last_name)),'')) END FROM users u WHERE lower(trim(u.email))=lower(trim(d.owner))) owner_name,CASE WHEN p.known THEN jsonb_build_object('dealId',d.id,'midMasked','••••'||right(d.mid,4),'known',true,'observedDays',p.observed_days,'totalVolume',p.total_volume,'txCount',p.tx_count,'chargebackCount',p.chargeback_count,'trendPct',p.trend_pct,'sparkline',p.sparkline,'latestDate',p.latest_date,'fetchedAt',p.fetched_at AT TIME ZONE 'UTC') END AS processing_summary,
- CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,c.employee_count contact_employee_count,c.lead_source contact_lead_source,c.vertical contact_vertical,
+ CONCAT_WS(' ',c.first_name,c.last_name) contact_name,c.company_name,c.email contact_email,c.phone contact_phone,CASE WHEN c.id IS NOT NULL THEN jsonb_build_object('doNotContact',c.do_not_contact,'optOutStatus',c.opt_out_status,'optOutChannel',c.opt_out_channel,'optedOutEmail',c.opted_out_email,'unsubscribeStatus',c.unsubscribe_status,'emailStatus',c.email_status,'complaintStatus',c.complaint_status,'bounceStatus',c.bounce_status) END contact_reach,c.employee_count contact_employee_count,c.lead_source contact_lead_source,c.vertical contact_vertical,
  CURRENT_TIMESTAMP page_as_of FROM scoped d LEFT JOIN processing_facts p ON p.deal_id=d.id
  LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee} ORDER BY ${order}`,pageValues);
  const data=result.rows.map(({page_as_of,...row})=>camelize(row));
- await observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
+ observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
  const asOf=new Date(cohort.observed_at).toISOString();
  return {data,total:cohort.total,stageDistribution:cohort.stages,limit:filters.limit??100,offset:filters.offset??0,filters:{...filters,recordClass:'production'},scope:privileged(user)?'all':'owned',asOf,
   countSnapshot:{asOf,maxAgeMs:key?10000:0,revisionBound:Boolean(key)},pageAsOf:result.rows[0]?.page_as_of??new Date().toISOString(),dataReadWindow:{startedAt,completedAt:new Date().toISOString()},snapshotConsistency:'count_snapshot_and_current_page',
@@ -761,7 +841,7 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
     sales_total: string; sales_active: string; sales_nurture: string; sales_unclassified: string; sales_closed_won: string; sales_closed_lost: string;
     sales_stages: Record<string, number> | null; sales_new_last_30: string; sales_won_last_30: string;
     sales_stalling: string; onboarding_total: string; onboarding_active: string; onboarding_completed: string;
-    observed_deal_ids: number[]; as_of: Date;
+    as_of: Date;
   }>(`
     WITH scoped_deals AS (
       SELECT d.* FROM deals d
@@ -783,7 +863,6 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
         COUNT(*) FILTER (WHERE pipeline = 'onboarding')::int::text AS onboarding_total,
         COUNT(*) FILTER (WHERE pipeline = 'onboarding' AND stage NOT IN ('Live (First Batch)', 'Active (7 Days)', 'Active (30 Days)', 'Cancelled'))::int::text AS onboarding_active,
         COUNT(*) FILTER (WHERE pipeline = 'onboarding' AND stage IN ('Live (First Batch)', 'Active (7 Days)', 'Active (30 Days)'))::int::text AS onboarding_completed,
-        COALESCE((array_agg(id ORDER BY id) FILTER (WHERE id IS NOT NULL))[1:2000], ARRAY[]::integer[]) AS observed_deal_ids,
         CURRENT_TIMESTAMP AS as_of
       FROM scoped_deals
     ), stages AS (
@@ -797,8 +876,6 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
   const num = (value: string | undefined) => Number.parseInt(value ?? "0", 10);
   const closedWon = num(authoritative.sales_closed_won);
   const closedLost = num(authoritative.sales_closed_lost);
-  await observeRevenueSubjects(user, (authoritative.observed_deal_ids ?? [])
-    .map((id) => ({ subjectType: "deal", subjectId: Number(id) })));
   return {
     data: {
       sales: {

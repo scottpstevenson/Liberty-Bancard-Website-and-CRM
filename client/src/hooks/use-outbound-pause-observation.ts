@@ -1,5 +1,6 @@
 import { useCrmQuery } from "./use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "./use-auth";
 
 type PauseObservation={
   state:"paused"|"activating"|"unpaused";
@@ -9,7 +10,10 @@ type PauseObservation={
 
 /** Presentation of the existing pause authority, never a send authorization. */
 export function useOutboundPauseObservation(){
+  const {user}=useAuth();
   const query=useCrmQuery<PauseObservation>({
+    // Merchants and partners never send from here, and the server refuses them this read.
+    enabled:user?.role!=="merchant" && user?.role!=="partner",
     queryKey:["/api/inbox/send-state"],
     queryFn:async({signal})=>{
       const response=await apiRequest("GET","/api/inbox/send-state",undefined,undefined,signal);

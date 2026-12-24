@@ -250,12 +250,14 @@ export function directoryPage(view: keyof typeof directoryFilters, includeAffili
           select d.kind,d.source_id,d.representative_id,d.company_id,d.suggested_id,d.decision,d.reason,
             d.score,d.leadership,d.name_match,d.domain_match,d.primary_contact,d.record_class,d.shared_email_group,
             ${includeAffiliations ? "a.scope as affiliation_scope, a.parent_name, a.branch_business_id, a.branch_location_id, a.evidence as affiliation_evidence," : ""}
+            nullif(concat_ws(' ',nullif(trim(c.first_name),''),nullif(trim(c.last_name),'')),'') person,c.company_name company,c.title,m.canonical_name business_name,
             case when d.kind='business' then b.canonical_name else concat_ws(' ',c.first_name,c.last_name,c.company_name) end label
           from (select * from public.crm_directory_v2 where ${filter}
             order by score desc,kind,source_id limit 26 offset $1) d
           ${includeAffiliations ? "left join public.crm_affiliations_v1 a on d.kind='contact' and a.contact_id=d.source_id" : ""}
           left join public.contacts c on d.kind='contact' and c.id=d.source_id
           left join public.businesses b on d.kind='business' and b.id=d.source_id
+          left join public.businesses m on d.kind='contact' and m.id=coalesce(d.company_id,d.suggested_id)
           order by d.score desc,d.kind,d.source_id
         ) item) items from (${directorySummary}) summary`;
 }

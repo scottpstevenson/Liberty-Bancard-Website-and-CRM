@@ -1,6 +1,7 @@
 import {useRef,useState,useEffect} from "react";
 import {useAuth} from "@/hooks/use-auth";
 import {apiRequest} from "@/lib/queryClient";
+import {plural} from "@shared/crm-format";
 import {Button} from "@/components/ui/button";
 import {Dialog,DialogHeader,DialogContent,DialogTitle,DialogDescription,DialogFooter} from "@/components/ui/dialog";
 
@@ -25,24 +26,24 @@ export function useArchiveReview(){
       apiRequest("POST","/api/local-archive/preview",{kind:input.kind,ids:input.ids}).then(r=>r.json()).then((result:{rows:Impact[]})=>{
         if(resolve.current!==done)return;
         if(result.rows.length!==input.ids.length||result.rows.some(row=>Boolean(row.archivedAt)!==(input.action==="restore")))
-          return setError("This selection changed. Reload the records and review them again.");
+          return setError("Some of these records changed. Refresh the page and choose them again.");
         setRows(result.rows);
-      }).catch(()=>{if(resolve.current===done)setError("Unable to check these records. Close and refresh before trying again.")});
+      }).catch(()=>{if(resolve.current===done)setError("We could not check these records. Close this, refresh the page and try again.")});
     });
   }
   const action=selection?.action==="restore"?"Restore":"Archive";
   const dialog=<Dialog open={!!selection} onOpenChange={open=>{if(!open)settle(false)}}>
-    <DialogContent className="sm:max-w-xl max-h-[90dvh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{action} {selection?.ids.length} {selection?.kind}{selection?.ids.length===1?"":"s"}?</DialogTitle>
-        <DialogDescription>{action==="Archive"?"These records will move out of the active view. You can restore them later.":"These records will return to the active view."} Archiving ends collaborator access. Restoring does not share records again. Linked history stays in Liberty. No changes will be sent to GoHighLevel or Payarc.</DialogDescription>
+    <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-xl">
+      <DialogHeader><DialogTitle className="pr-8">{action} {plural(selection?.ids.length??0,selection?.kind??"record")}?</DialogTitle>
+        <DialogDescription>{action==="Archive"?"They leave the active lists and people they were shared with lose access. Their history stays, and you can restore them later.":"They go back to the active lists. They are not shared again with anyone who lost access."} Nothing is sent to GoHighLevel or Payarc.</DialogDescription>
       </DialogHeader>
-      {error?<p role="alert">{error}</p>:!rows.length?<p role="status">Checking records and ownership…</p>:
-      <ul className="max-h-[45dvh] overflow-auto divide-y" aria-label="Selected records">{rows.map(item=><li key={item.id} className="py-3 break-words">
-        <strong>{item.label||"Record #"+item.id}</strong><p className="text-sm text-muted-foreground">{item.owner||"Unassigned"}</p>
-        {item.tasks!=null&&<p className="text-sm">{item.tasks} linked tasks{item.tickets!=null?" · "+item.tickets+" tickets · "+item.deals+" active deals":""}</p>}
+      {error?<p role="alert">{error}</p>:!rows.length?<p role="status">Checking these records…</p>:
+      <ul className="min-h-0 flex-1 overflow-y-auto divide-y" aria-label="Selected records">{rows.map(item=><li key={item.id} className="py-3 break-words">
+        <strong>{item.label||"Name not recorded"}</strong><p className="text-sm text-muted-foreground">{item.owner||"No owner"}</p>
+        {item.tasks!=null&&<p className="text-sm">{plural(item.tasks,"task")}{item.tickets!=null?", "+plural(item.tickets,"ticket")+", "+plural(item.deals??0,"open deal"):""}</p>}
       </li>)}</ul>}
       <DialogFooter><Button variant="outline" data-testid="cancel-local-change" onClick={()=>settle(false)}>Cancel</Button>
-        <Button disabled={!rows.length||!!error} onClick={()=>settle(true)} data-testid="confirm-local-change">{action} in Liberty</Button></DialogFooter>
+        <Button disabled={!rows.length||!!error} onClick={()=>settle(true)} data-testid="confirm-local-change">{action}</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
   return {review,dialog};

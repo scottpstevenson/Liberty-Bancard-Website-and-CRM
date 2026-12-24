@@ -4,7 +4,10 @@ import {Check,ClipboardCheck,LockKeyhole,RefreshCw,UserPlus,UsersRound} from "lu
 import {useAuth} from "@/hooks/use-auth";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {apiRequest,protectedContextToken} from "@/lib/queryClient";
+import {requestProblem} from "@/lib/request-problem";
+import {formatBusinessDateTime} from "@shared/crm-format";
 import {Button} from "@/components/ui/button";
+import {PageTitle} from "@/components/ui/page-header";
 import {Input} from "@/components/ui/input";
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle,DialogTrigger} from "@/components/ui/dialog";
 
@@ -13,7 +16,7 @@ type Grant={id:number;kind:"company"|"deal";label:string;owner:string;member:str
 type View={rows:Grant[];label?:string;ownerId?:string;people?:{id:string;name:string;email:string}[]};
 type RecordRef={kind:"company"|"deal";recordId:number};
 const path="/api/collaborations";
-const date=(v:string)=>new Date(v).toLocaleString("en-US",{dateStyle:"medium",timeStyle:"short"});
+const date=(v:string)=>formatBusinessDateTime(v);
 
 function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
  const {user}=useAuth();
@@ -21,7 +24,7 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
  const read=useCrmQuery<View>({queryKey:[path,url],queryFn:async({signal})=>(await apiRequest("GET",url,undefined,undefined,signal)).json(),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,retry:false});
  const denied=read.isError&&String(read.error?.message).startsWith("404:");
  const data=denied?undefined:read.data;
- const problem=read.isError?(denied?"Access ended or this record is unavailable.":"Unable to check access. Try again."):"";
+ const problem=read.isError?(denied?"This record is not available. Your access may have ended.":"Access could not be checked. Try again."):"";
  const [feedback,setFeedback]=useState("");
  const [pending,setPending]=useState(false);
 
@@ -44,7 +47,7 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
    await apiRequest("POST",path,{...body,commandId:receipt.current.id});
    receipt.current={key:"",id:""};setFeedback(message);setConfirm(undefined);
    return true;
-  }catch{setFeedback("Change not confirmed. Check the current access and task status before retrying.");return false}
+  }catch(err){setFeedback(requestProblem(err,"This was not confirmed. Check the list below, then try again."));return false}
   finally{
    await read.refetch();inFlight.current=false;setPending(false);
    window.requestAnimationFrame(()=>{if(focused?.isConnected)focused.focus();else if('grantId' in fields){const heading=document.querySelector(`[data-testid="grant-${String(fields.grantId)}"] h2`) as HTMLElement|null;if(heading){heading.tabIndex=-1;heading.focus()}}});
@@ -53,16 +56,13 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
  const list=data?.rows.filter(row=>[row.label,row.owner,...row.tasks.map(t=>t.task)].join(" ").toLowerCase().includes(filter.trim().toLowerCase()))??[];
  return <div className="space-y-4 min-w-0" data-testid="collaboration">
   {!target&&<header className="flex flex-wrap justify-between items-center gap-3">
-    <div><h1>Shared with me</h1><p className="text-sm text-muted-foreground mt-1">Record summaries and tasks that teammates shared with you.</p></div>
+    <div><PageTitle>Shared with me</PageTitle><p className="text-sm text-muted-foreground mt-1">Records and tasks teammates shared with you. Files, underwriting details and private notes are not included.</p></div>
     {selected?<Link href="/dashboard/shared" className="underline text-sm">All shared records</Link>:
-      <Input className="max-w-sm" aria-label="Find shared work" placeholder="Find a record, owner or task" value={filter} onChange={e=>setFilter(e.target.value)}/>}
+      <Input type="search" className="min-h-11 max-w-sm text-base sm:text-sm" aria-label="Find shared work" placeholder="Find a record, owner or task" value={filter} onChange={e=>setFilter(e.target.value)}/>}
   </header>}
-  <div className="flex gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
-    <LockKeyhole className="shrink-0 mt-0.5" size={16} aria-hidden="true"/>
-    <p>{target?"Only the summary and tasks below are shared. Ownership, assigned agent and commission stay the same.":"Your access is limited to this shared view."} Files, underwriting details and private notes stay restricted.</p>
-  </div>
+  {target&&<p className="flex gap-2 text-sm text-muted-foreground"><LockKeyhole className="mt-0.5 shrink-0" size={16} aria-hidden="true"/>They see a summary and the tasks below, not files, underwriting details or private notes. The owner does not change.</p>}
   {feedback&&<p role="status" className="text-sm font-medium">{feedback}</p>}
-  {problem&&<div role="alert" className="flex gap-2 items-center flex-wrap text-sm">{problem}<Button variant="outline" onClick={()=>void read.refetch()}><RefreshCw size={15}/> Retry</Button></div>}
+  {problem&&<div role="alert" className="flex gap-2 items-center flex-wrap text-sm">{problem}<Button variant="outline" onClick={()=>void read.refetch()}><RefreshCw size={15} aria-hidden="true"/> Try again</Button></div>}
    {!data?<p role="status">Checking access…</p>:<>
     {target&&<form className="grid gap-3" onSubmit={async e=>{
       e.preventDefault();
@@ -72,28 +72,28 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
     }}>
      <p className="text-sm font-semibold break-words">{data.label}</p>
      <label className="grid gap-1.5 text-sm">Teammate
-      <select className="w-full min-w-0 rounded-md border bg-card h-11 px-2" value={member} required onChange={e=>setMember(e.target.value)} data-testid="share-teammate">
+      <select className="w-full min-w-0 rounded-md border bg-card h-11 px-2 text-base sm:text-sm" value={member} required onChange={e=>setMember(e.target.value)} data-testid="share-teammate">
        <option value="">Choose a teammate</option>
-       {data.people?.map(p=><option key={p.id} value={p.id}>{p.name?p.name+" · ":""}{p.email}</option>)}
+       {data.people?.map(p=><option key={p.id} value={p.id}>{!p.name?p.email:data.people!.filter(other=>other.name===p.name).length>1?p.name+" ("+p.email+")":p.name}</option>)}
       </select>
      </label>
-     <label className="grid gap-1.5 text-sm">Access duration
-      <select className="rounded-md border bg-card h-11 px-2" value={days} onChange={e=>setDays(Number(e.target.value))}>
+     <label className="grid gap-1.5 text-sm">Access lasts
+      <select className="rounded-md border bg-card h-11 px-2 text-base sm:text-sm" value={days} onChange={e=>setDays(Number(e.target.value))}>
        {[1,7,30,90].map(n=><option key={n} value={n}>{n===1?"24 hours":n+" days"}</option>)}
       </select>
      </label>
      <label className="grid gap-1.5 text-sm">Task (optional)
-      <Input data-testid="share-task" maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Confirm installation window"/>
+      <Input data-testid="share-task" maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} placeholder="For example, confirm the installation time"/>
      </label>
      <div className="flex flex-wrap items-center justify-between gap-2">
       <small className="text-muted-foreground">Keep sensitive information out of task titles.</small>
       <Button data-testid="confirm-share" disabled={pending||!member||!data.people?.some(x=>x.id===member)}>Share {target.kind}</Button>
      </div>
     </form>}
-    {target&&<h3 className="font-semibold text-sm border-t pt-4">People with access · {list.length}</h3>}
+    {target&&<h3 className="font-semibold text-sm border-t pt-4">People with access ({list.length})</h3>}
     {!list.length&&<div className="rounded-lg border border-dashed text-center px-4 py-7">
       <UsersRound className="mx-auto text-muted-foreground mb-2" size={22}/>
-      <p className="text-sm font-medium">{target?"No collaborators added":filter?"No matching records":"Nothing shared yet"}</p>
+      <p className="text-sm font-medium">{target?"No one else has access yet":filter?"No matching records":"Nothing shared yet"}</p>
     </div>}
     <div className={target?"space-y-3":"grid gap-4 items-start xl:grid-cols-2"}>
     {list.map(row=><section key={row.id} className="min-w-0 rounded-xl border bg-card overflow-hidden" data-testid={"grant-"+row.id}>
@@ -101,20 +101,20 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
       <div className="min-w-0 break-words">
        <p className="text-xs text-muted-foreground capitalize">{target?"Collaborator":row.kind}</p>
        <h2 className="font-semibold mt-1">{target?row.member:<Link className="hover:underline" href={"/dashboard/shared?grantId="+row.id}>{row.label}</Link>}</h2>
-       <p className="text-sm text-muted-foreground mt-1">{target?"Shared "+date(row.grantedAt):"Owner · "+row.owner}</p>
+       <p className="text-sm text-muted-foreground mt-1">{target?"Shared "+date(row.grantedAt):"Owner: "+row.owner}</p>
        <p className="text-xs text-muted-foreground">Expires {date(row.expiresAt)}</p>
       </div>
-      {target&&<Button variant="outline" type="button" disabled={pending} onClick={()=>setConfirm(row.id)}>Revoke</Button>}
+      {target&&<Button variant="outline" type="button" disabled={pending} onClick={()=>setConfirm(row.id)}>Remove access</Button>}
      </header>
      {confirm===row.id&&<div className="p-4 border-t space-y-3 bg-muted/40">
        <p className="text-sm">Remove {row.member}’s access to this record and its shared tasks? History will be kept.</p>
        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setConfirm(undefined)}>Cancel</Button>
-       <Button variant="destructive" disabled={pending} onClick={()=>send({action:"revoke",grantId:row.id},"Access revoked.")}>Remove access</Button></div>
+       <Button variant="destructive" disabled={pending} onClick={()=>send({action:"revoke",grantId:row.id},"Access removed.")}>Remove access</Button></div>
      </div>}
      {row.tasks.map(t=><div key={t.id} className="flex gap-3 items-center border-t flex-wrap p-4">
        {t.completedAt?<Check size={18} className="text-emerald-600"/>:<ClipboardCheck size={18} className="text-muted-foreground"/>}
        <div className="flex-1 min-w-32 break-words"><p className="font-medium text-sm">{t.task}</p>
-        <p className="text-xs text-muted-foreground mt-1">{t.declinedAt?"Declined "+date(t.declinedAt):t.completedAt?"Completed "+date(t.completedAt):t.acceptedAt?"Accepted "+date(t.acceptedAt):"Awaiting acceptance"}</p></div>
+        <p className="text-xs text-muted-foreground mt-1">{t.declinedAt?"Declined "+date(t.declinedAt):t.completedAt?"Completed "+date(t.completedAt):t.acceptedAt?"Accepted "+date(t.acceptedAt):"Not accepted yet"}</p></div>
        {!target&&!t.declinedAt&&!t.acceptedAt&&<Button variant="outline" disabled={pending} onClick={()=>send({action:"decline",grantId:row.id,taskId:t.id},"Task declined.")}>Decline</Button>}
        {!target&&!t.declinedAt&&!t.completedAt&&<Button disabled={pending} data-testid={t.acceptedAt?"complete-delegation":"accept-delegation"}
         onClick={()=>send({action:t.acceptedAt?"complete":"accept",grantId:row.id,taskId:t.id},t.acceptedAt?"Task completed.":"Task accepted.")}>
@@ -122,25 +122,29 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
      </div>)}
      {target&&<form className="flex flex-wrap gap-2 border-t p-3" onSubmit={e=>{
       e.preventDefault();const value=String(new FormData(e.currentTarget).get("task")??"").trim();
-      if(value)void send({action:"delegate",grantId:row.id,task:value},"Task delegated.").then(ok=>{if(ok)setDrafts(d=>({...d,[row.id]:""}))});
+      if(value)void send({action:"delegate",grantId:row.id,task:value},"Task added.").then(ok=>{if(ok)setDrafts(d=>({...d,[row.id]:""}))});
      }}><Input aria-label={"New task for "+row.member} name="task" value={drafts[row.id]??""} onChange={e=>setDrafts({...drafts,[row.id]:e.target.value})} required maxLength={180} placeholder="Add a task" className="min-w-36 flex-1"/>
-      <Button disabled={pending} variant="outline">Delegate</Button></form>}
+      <Button disabled={pending} variant="outline">Add task</Button></form>}
     </section>)}
     </div>
    </>}
  </div>;
 }
 
+/** The same sharing form without its own dialog, for a record that is already open in one. */
+export function ShareRecordPanel(target:RecordRef){
+ return <Collaboration key={protectedContextToken()+target.kind+target.recordId} target={target}/>;
+}
 export function ShareRecord(target:RecordRef){
  return <Dialog><DialogTrigger asChild><Button variant="outline" data-testid="share-record" className="gap-2"><UserPlus size={16}/>Share {target.kind}</Button></DialogTrigger>
    <DialogContent className="max-w-xl max-h-[88dvh] overflow-y-auto">
-    <DialogHeader><DialogTitle>Collaborators</DialogTitle><DialogDescription>Grant or remove access for one {target.kind}.</DialogDescription></DialogHeader>
-    <Collaboration key={protectedContextToken()+target.kind+target.recordId} target={target}/>
+    <DialogHeader><DialogTitle>Share this {target.kind}</DialogTitle><DialogDescription>Give a teammate access for a limited time, or remove it.</DialogDescription></DialogHeader>
+    <ShareRecordPanel {...target}/>
    </DialogContent></Dialog>
 }
 export default function SharedWork(){
  const params=new URLSearchParams(useSearch());
  const selected=params.get("grantId")??undefined;
- if(params.getAll("grantId").length>1||(selected!==undefined&&!/^[1-9]\d*$/.test(selected)))return <Link href="/dashboard/shared">Invalid link. Show shared records</Link>;
+ if(params.getAll("grantId").length>1||(selected!==undefined&&!/^[1-9]\d*$/.test(selected)))return <Link href="/dashboard/shared">This link is not valid. Show all shared records</Link>;
  return <Collaboration key={protectedContextToken()+":"+selected} selected={selected}/>;
 }

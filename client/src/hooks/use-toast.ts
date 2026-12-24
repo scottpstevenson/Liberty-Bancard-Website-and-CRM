@@ -1,6 +1,7 @@
 import * as React from "react"
 import { useEmployeeCrm } from "@/components/crm/employee-crm-context"
 import { currentProtectedIdentity, protectedContextToken } from "@/lib/protected-actor"
+import { toReadableText } from "@/lib/api-error"
 
 import type {
   ToastActionElement,
@@ -153,18 +154,30 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
-function toast({ ...props }: Toast) {
+/** Last line of defence: hundreds of callers pass `err.message`, so no response body, markup, SQL or stack trace may pass. */
+export function readableToast<T extends Pick<ToasterToast, "title" | "description" | "variant">>(props: T): T {
+  const strict = props.variant === "destructive"
+  const clean = (value: React.ReactNode) => (typeof value === "string" && value ? toReadableText(value, { strict }) : value)
+  return {
+    ...props,
+    ...(props.title !== undefined && { title: clean(props.title) }),
+    ...(props.description !== undefined && { description: clean(props.description) }),
+  }
+}
+
+function toast(input: Toast) {
+  const props = readableToast(input)
   const id = genId()
   const context=props.protectedContext===undefined && currentProtectedIdentity()!=="anonymous"
     ?protectedContextToken():props.protectedContext;
   if(context && context!==protectedContextToken())
     return {id,suppressed:true,dismiss:()=>{},update:(_props:ToasterToast)=>{}};
 
-  const update = (props: ToasterToast) =>
+  const update = (next: ToasterToast) =>
     (!context || context===protectedContextToken()) &&
     dispatch({
       type: "UPDATE_TOAST",
-      toast: { ...props, id },
+      toast: { ...readableToast(next), id },
     })
   const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
 

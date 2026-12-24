@@ -27,8 +27,8 @@ export default function ContentHub() {
     )}
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       <TabsList>
-        <TabsTrigger value="content" data-testid="tab-content-engine">Content Engine</TabsTrigger>
-        {isAdmin && <TabsTrigger value="blog" data-testid="tab-content-blog">Blog Generator</TabsTrigger>}
+        <TabsTrigger value="content" data-testid="tab-content-engine">Content engine</TabsTrigger>
+        {isAdmin && <TabsTrigger value="blog" data-testid="tab-content-blog">Blog generator</TabsTrigger>}
         <TabsTrigger value="linkedin" data-testid="tab-content-linkedin">LinkedIn</TabsTrigger>
         <TabsTrigger value="blaze" data-testid="tab-content-blaze">Blaze.ai</TabsTrigger>
       </TabsList>

@@ -429,7 +429,7 @@ export default function IncidentsDashboard() {
         <CardContent>
           {data.dlqStatus !== "ok" ? (
             <div className="flex items-center gap-2 py-6 text-sm text-amber-700 dark:text-amber-300" data-testid="incident-dlq-unavailable">
-              <AlertTriangle className="w-4 h-4" /> DLQ state is unavailable; this is not a confirmed empty queue.
+              <AlertTriangle className="w-4 h-4" /> Failed jobs could not be loaded. This does not mean there are none.
             </div>
           ) : (
             <>

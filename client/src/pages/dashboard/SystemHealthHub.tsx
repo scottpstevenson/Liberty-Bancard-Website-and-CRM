@@ -5,6 +5,7 @@ import SystemReadiness from "./SystemReadiness";
 import SeoHealth from "./SeoHealth";
 import IncidentsDashboard from "./IncidentsDashboard";
 import { PageHeadingLevel } from "@/components/ui/page-header";
+import { JobHealthPanel } from "@/components/operator/JobHealthPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { systemState, systemUrl, selectionMessage } from "@/lib/crm-destination-state";
 
@@ -31,13 +32,13 @@ export default function SystemHealthHub() {
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       {reason && <p role="status">{reason}</p>}
       <TabsList className="flex-wrap h-auto gap-1">
-        {isAdmin && <TabsTrigger value="monitor" data-testid="tab-system-monitor">System Monitor</TabsTrigger>}
+        {isAdmin && <TabsTrigger value="monitor" data-testid="tab-system-monitor">Monitor</TabsTrigger>}
         <TabsTrigger value="readiness" data-testid="tab-system-readiness">System Readiness</TabsTrigger>
-        <TabsTrigger value="seo" data-testid="tab-system-seo">SEO Health</TabsTrigger>
-        {isAdmin && <TabsTrigger value="incidents" data-testid="tab-system-incidents">Incidents &amp; DLQ</TabsTrigger>}
+        <TabsTrigger value="seo" data-testid="tab-system-seo">SEO</TabsTrigger>
+        {isAdmin && <TabsTrigger value="incidents" data-testid="tab-system-incidents">Incidents</TabsTrigger>}
       </TabsList>
       {isAdmin && <TabsContent value="monitor"><OperatorDashboard /></TabsContent>}
-      <TabsContent value="readiness"><SystemReadiness /></TabsContent>
+      <TabsContent value="readiness" className="space-y-6">{(isAdmin || user?.role === "manager") && <JobHealthPanel />}<SystemReadiness /></TabsContent>
       <TabsContent value="seo"><SeoHealth /></TabsContent>
       {isAdmin && <TabsContent value="incidents"><IncidentsDashboard /></TabsContent>}
     </Tabs>

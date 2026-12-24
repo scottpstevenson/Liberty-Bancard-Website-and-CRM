@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -143,12 +144,12 @@ export default function KnowledgeBase() {
               <DialogTrigger asChild>
                 <Button data-testid="button-add-article">
                   <Plus className="w-4 h-4 mr-2" />
-                  Add Article
+                  Add article
                 </Button>
               </DialogTrigger>
               <DialogContent className="max-w-lg">
                 <DialogHeader>
-                  <DialogTitle>Add Knowledge Base Article</DialogTitle>
+                  <DialogTitle>Add article</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-4">
                   <div className="space-y-2">
@@ -182,7 +183,7 @@ export default function KnowledgeBase() {
                       id="kb-content"
                       value={formContent}
                       onChange={(e) => setFormContent(e.target.value)}
-                      placeholder="Article content..."
+                      placeholder="What people need to know"
                       rows={6}
                       data-testid="input-article-content"
                     />
@@ -206,18 +207,20 @@ export default function KnowledgeBase() {
                     />
                     <Label htmlFor="kb-published">Published</Label>
                   </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
                   <Button
                     onClick={handleSubmit}
                     disabled={createMutation.isPending || !formTitle.trim() || !formContent.trim()}
-                    className="w-full"
                     data-testid="button-submit-article"
                   >
                     {createMutation.isPending ? (
                       <Loader2 className="w-4 h-4 animate-spin mr-2" />
                     ) : null}
-                    Create Article
+                    Create article
                   </Button>
-                </div>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
           )}
@@ -256,7 +259,7 @@ export default function KnowledgeBase() {
             <p className="text-sm text-muted-foreground">
               {search.trim()
                 ? "Try adjusting your search terms or clearing the filter."
-                : "Check back later for new knowledge base articles."}
+                : isAdmin ? "Add the first article with the button above." : "Nothing has been published yet."}
             </p>
           </CardContent>
         </Card>

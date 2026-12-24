@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { api, buildUrl } from "@shared/routes";
 import { apiRequest, protectedScope } from "@/lib/queryClient";
+import { readSaveProblem } from "@/lib/record-save-error";
 import { useAuth } from "@/hooks/use-auth";
 import { useRef } from "react";
 import type { z } from "zod";
@@ -37,6 +38,10 @@ export function useContacts(params?: {
   notContactedIn30?: boolean;
   noDeal?: boolean;
   createdThisWeek?: boolean;
+  /** A staff user id, or "none". */
+  owner?: string;
+  nextStep?: string;
+  lastContact?: string;
 }) {
   const { user } = useAuth();
   const scope = protectedScope(user);
@@ -72,13 +77,15 @@ export function useContacts(params?: {
   if (params?.notContactedIn30) searchParams.set("notContactedIn30", "true");
   if (params?.noDeal) searchParams.set("noDeal", "true");
   if (params?.createdThisWeek) searchParams.set("createdThisWeek", "true");
+  for (const key of ["owner", "nextStep", "lastContact"] as const) if (params?.[key]) searchParams.set(key, params[key]!);
   const url = `${api.contacts.list.path}?${searchParams.toString()}`;
   const filterKey = { limit, offset, churnRisk, noOutreach, blocked, search, sort, archived, contactClass,
     status: params?.status, emailHealth: params?.emailHealth, assignedToMe: params?.assignedToMe,
     vertical: params?.vertical, tag: params?.tag, contactedToday: params?.contactedToday,
     hasAssignee: params?.hasAssignee, leadSource: params?.leadSource, lifecycle: params?.lifecycle,
     stale: params?.stale, recentlyUpdated: params?.recentlyUpdated, neverContacted: params?.neverContacted,
-    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek };
+    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek,
+    owner: params?.owner, nextStep: params?.nextStep, lastContact: params?.lastContact };
   return useQuery({
     queryKey: [api.contacts.list.path, filterKey, scope],
     enabled: !!user,
@@ -141,13 +148,15 @@ export function useContactsFacets(params?: Parameters<typeof useContacts>[0]) {
   if (params?.notContactedIn30) searchParams.set("notContactedIn30", "true");
   if (params?.noDeal) searchParams.set("noDeal", "true");
   if (params?.createdThisWeek) searchParams.set("createdThisWeek", "true");
+  for (const key of ["owner", "nextStep", "lastContact"] as const) if (params?.[key]) searchParams.set(key, params[key]!);
   const facetsUrl = `/api/contacts/facets?${searchParams.toString()}`;
   const filterKey = { churnRisk, noOutreach, blocked, search, sort, archived, contactClass,
     status: params?.status, emailHealth: params?.emailHealth, assignedToMe: params?.assignedToMe,
     vertical: params?.vertical, tag: params?.tag, contactedToday: params?.contactedToday,
     hasAssignee: params?.hasAssignee, leadSource: params?.leadSource, lifecycle: params?.lifecycle,
     stale: params?.stale, recentlyUpdated: params?.recentlyUpdated, neverContacted: params?.neverContacted,
-    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek };
+    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek,
+    owner: params?.owner, nextStep: params?.nextStep, lastContact: params?.lastContact };
   return useQuery({
     queryKey: ["/api/contacts/facets", filterKey, scope],
     enabled: !!user,
@@ -192,7 +201,8 @@ export function useContact(id: number) {
   });
 }
 
-export function useCreateContact() {
+/** `quiet` leaves the error to a form that shows it beside the fields. */
+export function useCreateContact(options: { quiet?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -221,8 +231,8 @@ export function useCreateContact() {
       if(context?.scope===scopeRef.current)void queryClient.invalidateQueries({ queryKey: [api.contacts.list.path] });
     },
     onError: (err: Error,_data,context) => {
-      if(context?.scope!==scopeRef.current)return;
-      toast({ title: "Failed to create contact", description: err.message, variant: "destructive" });
+      if(options.quiet || context?.scope!==scopeRef.current)return;
+      toast({ title: "Contact not saved", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 }
@@ -243,7 +253,7 @@ export function useUpdateContact() {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.contacts.list.path] }),
     onError: (err: Error) => {
-      toast({ title: "Failed to update contact", description: err.message, variant: "destructive" });
+      toast({ title: "Contact not saved", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 }

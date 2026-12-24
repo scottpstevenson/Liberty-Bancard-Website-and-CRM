@@ -30,7 +30,7 @@ export async function runC4TerminalActions(
 
   b.delayRead(sourcePath,2000);
   await b.navigate("/dashboard/terminal-roi");
-  await b.waitFor(/Terminal Recommendation Forecasts/);
+  await b.waitFor(/Terminal payback/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-export-report]").disabled'),true);
   for(let attempt=0;attempt<100;attempt++){
     if(await b.evaluate('!!document.querySelector("[data-testid=text-report-generated-at]")'))break;
@@ -39,8 +39,8 @@ export async function runC4TerminalActions(
   b.delayRead(null);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-export-report]").disabled'),false);
   for(const [control,title] of [
-    ["button-manage-models",/Equipment Model Catalog/],
-    ["button-configure-thresholds",/Payback Threshold Configuration/],
+    ["button-manage-models",/Terminal models/],
+    ["button-configure-thresholds",/Payback limits/],
   ] as const){
     await b.click('[data-testid="button-terminal-report-more"]');
     await b.click(`[data-testid="${control}"]`);
@@ -86,7 +86,7 @@ export async function runC4TerminalActions(
   assert.ok(csv.includes("Terminal Cost ($)"));
   b.failRead(sourcePath);
   await b.click('[data-testid="button-refresh-report"]');
-  await b.waitFor(/Terminal recommendation report unavailable/);
+  await b.waitFor(/The terminal report could not be loaded/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-export-report]").disabled'),true);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=text-no-terminal-data]")'),false);
   assert.ok(b.readFaults.some(fault=>fault.path===sourcePath&&fault.status===503));

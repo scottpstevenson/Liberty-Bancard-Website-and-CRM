@@ -104,6 +104,7 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gt, gte, lte, inArray, or, ili
 import { effectiveContactVerticalSql,effectiveContactVerticalStatusSql } from "@shared/effective-vertical";
 import { resolveContactTargetVertical } from "@shared/contact-vertical-taxonomy";
 import {selectMailboxContact,lockContactMailboxes,contactMailboxLockKey,type MailboxIdentity} from "../services/contact-mailbox-identity";
+import { ownerEmailSql } from "../services/owner-email";
 const effectiveVertical = sql<string | null>`${sql.raw(effectiveContactVerticalSql("contacts"))}`;
 const effectiveVerticalStatus = sql<string>`${sql.raw(effectiveContactVerticalStatusSql("contacts"))}`;
 import { coerceDateFields } from "../utils/date-coerce";
@@ -116,8 +117,8 @@ import { createValidationIntent, hashEmailToken, normalizeEmailToken } from "../
     const { limit, offset } = normalizePagination(params);
     const conditions: any[] = [isNull(contacts.archivedAt)];
     if (params?.emailStatus) conditions.push(eq(contacts.emailStatus, params.emailStatus));
-    if (params?.assignedTo) conditions.push(eq(contacts.assignedTo, params.assignedTo));
-    if (params?.ownerEmail) conditions.push(or(eq(contacts.assignedTo, params.ownerEmail), isNull(contacts.assignedTo)) as any);
+    if (params?.assignedTo) conditions.push(ownerEmailSql(contacts.assignedTo, params.assignedTo));
+    if (params?.ownerEmail) conditions.push(or(ownerEmailSql(contacts.assignedTo, params.ownerEmail), isNull(contacts.assignedTo)) as any);
     if (params?.recordClass === "production") conditions.push(eq(contacts.recordClass, "production"));
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const [totalResult] = await db.select({ count: count() }).from(contacts).where(whereClause);

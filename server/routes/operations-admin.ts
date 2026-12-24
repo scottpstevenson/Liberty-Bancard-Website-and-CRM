@@ -9,6 +9,7 @@ import {operationsPrincipal} from "../services/operations-authority";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {auditChange} from "../services/audit-change";
 import {operationsFailure} from "./department-report";
+import { normalizeOwnerEmail, ownerEmailSql, sameOwnerEmail } from "../services/owner-email";
 export function registerOperationsAdmin(app:Express){
  app.get("/api/operations/users/:id/impact",requireRole("admin"),async(req,res)=>{try{res.set("Cache-Control","private, no-store").json(await previewAccountImpact(bindWorkActor(req.user),String(req.params.id)))}catch(e){operationsFailure(res,e)}});
  app.post("/api/operations/users/:id/handoff",requireRole("admin"),async(req,res)=>{try{
@@ -22,13 +23,16 @@ export function registerOperationsAdmin(app:Express){
    const [before]=await tx.select().from(users).where(eq(users.id,String(req.params.id))).for("update");
    if(!before)throw new WorkCommandError("User unavailable.",404);
    if(before.accountVersion!==b.expectedVersion)throw new WorkCommandError("User changed. Refresh before editing.",409);
-   if(b.email!==before.email){
-    const linked=await tx.execute(sql`SELECT 1 FROM agents WHERE user_id=${before.id} UNION ALL SELECT 1 FROM contacts WHERE assigned_to=${before.email} UNION ALL SELECT 1 FROM deals WHERE owner=${before.email} UNION ALL SELECT 1 FROM tasks WHERE coalesce(canonical_assignee,assigned_to) IN (${before.id},${before.email}) UNION ALL SELECT 1 FROM tickets WHERE coalesce(canonical_assignee,assigned_to) IN (${before.id},${before.email}) LIMIT 1`);
+   // Sign-in looks up lower-case addresses. A capitals-only difference is the same login, not an email change.
+   const email=sameOwnerEmail(b.email,before.email)?before.email!:normalizeOwnerEmail(b.email);
+   if(email!==before.email){
+    const owns=(column:ReturnType<typeof sql>)=>sql`(${ownerEmailSql(column,before.email)} OR ${column}=${before.id})`;
+    const linked=await tx.execute(sql`SELECT 1 FROM agents WHERE user_id=${before.id} UNION ALL SELECT 1 FROM contacts WHERE ${owns(sql`assigned_to`)} UNION ALL SELECT 1 FROM deals WHERE ${owns(sql`owner`)} UNION ALL SELECT 1 FROM tasks WHERE ${owns(sql`coalesce(canonical_assignee,assigned_to)`)} UNION ALL SELECT 1 FROM tickets WHERE ${owns(sql`coalesce(canonical_assignee,assigned_to)`)} LIMIT 1`);
     if(linked.rows.length)throw new WorkCommandError("This email owns CRM work or a linked agent profile. Complete an identity handoff before changing it.",409);
-    if((await tx.execute(sql`SELECT id FROM users WHERE lower(email)=lower(${b.email}) AND id<>${before.id}`)).rows.length)throw new WorkCommandError("Another login already uses this email.",409);
+    if((await tx.execute(sql`SELECT id FROM users WHERE lower(email)=${email} AND id<>${before.id}`)).rows.length)throw new WorkCommandError("Another login already uses this email.",409);
    }
-   await tx.update(users).set({firstName:b.firstName,lastName:b.lastName,email:b.email,accountVersion:before.accountVersion+1,updatedAt:new Date(),...(b.email!==before.email?{authEpoch:before.authEpoch+1,emailVerified:null,trustedDevices:[]}: {})}).where(eq(users.id,before.id));
-   if(b.email!==before.email){
+   await tx.update(users).set({firstName:b.firstName,lastName:b.lastName,email,accountVersion:before.accountVersion+1,updatedAt:new Date(),...(email!==before.email?{authEpoch:before.authEpoch+1,emailVerified:null,trustedDevices:[]}: {})}).where(eq(users.id,before.id));
+   if(email!==before.email){
     await tx.execute(sql`UPDATE user_sessions SET is_invalidated=true,invalidated_at=now() WHERE user_id=${before.id} AND NOT is_invalidated`);
     await tx.execute(sql`UPDATE auth_actions SET revoked_at=now() WHERE subject_type='user' AND subject_id=${before.id} AND consumed_at IS NULL AND revoked_at IS NULL`);
    }
@@ -41,16 +45,20 @@ export function registerOperationsAdmin(app:Express){
   const id=z.coerce.number().int().positive().parse(req.params.id);
   const result=await db.transaction(async tx=>{
    await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
-   const row=(await tx.execute(sql`SELECT a.id,a.status,a.user_id AS "userId",a.manager_id AS "managerId",
+   const row=(await tx.execute(sql`SELECT a.id,a.status,a.email,concat_ws(' ',a.first_name,a.last_name) AS name,a.updated_at AS "updatedAt",
+     (SELECT jsonb_build_object('name',coalesce(nullif(btrim(concat_ws(' ',u.first_name,u.last_name)),''),u.email),'email',u.email,'active',u.account_state='active') FROM users u WHERE u.id=a.user_id) AS login,
+     (SELECT concat_ws(' ',m.first_name,m.last_name) FROM agents m WHERE m.id=a.manager_id) AS manager,
+     (SELECT count(*)::int FROM contacts c WHERE c.archived_at IS NULL AND lower(btrim(c.assigned_to))=lower(btrim(a.email))) AS contacts,
+     (SELECT count(*)::int FROM deals d WHERE d.archived_at IS NULL AND lower(btrim(d.owner))=lower(btrim(a.email))) AS deals,
      (SELECT count(*)::int FROM agent_merchants WHERE agent_id=a.id) AS merchants,
      (SELECT count(*)::int FROM merchant_residuals WHERE agent_id=a.id) AS observations,
      (SELECT count(*)::int FROM residual_import_rows WHERE agent_id=a.id) AS import_history,
      (SELECT count(*)::int FROM agent_payouts WHERE agent_user_id=a.user_id) AS payout_history,
      (SELECT count(*)::int FROM agent_payouts WHERE agent_user_id=a.user_id AND status<>'paid') AS unpaid_payouts,
-     (SELECT count(*)::int FROM tasks WHERE coalesce(canonical_assignee,assigned_to) IN (a.email,a.user_id) AND deleted_at IS NULL) AS tasks
+     (SELECT count(*)::int FROM tasks WHERE (lower(btrim(coalesce(canonical_assignee,assigned_to)))=lower(btrim(a.email)) OR coalesce(canonical_assignee,assigned_to)=a.user_id) AND deleted_at IS NULL) AS tasks
      FROM agents a WHERE a.id=${id} FOR SHARE`)).rows[0];
    if(!row)throw new WorkCommandError("Agent unavailable.",404);
-   return {...row,purgeAllowed:false,reason:"Agent and financial history are retained. Deactivate the agent to stop new routing; manage its login separately. No commission history is recalculated."};
+   return {...row,purgeAllowed:false,reason:"Archiving stops new leads from being routed to this agent. Commission, payout and activity history stays as it is, and the sign-in is managed separately."};
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});
 }

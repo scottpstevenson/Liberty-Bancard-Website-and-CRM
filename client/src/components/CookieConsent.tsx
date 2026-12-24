@@ -1,6 +1,6 @@
 import { resolveMode, blocked } from "@/lib/measurement-mode";
 import { useLocation } from "wouter";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
@@ -96,6 +96,35 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
     document.body.appendChild(script);
   }, [chat, ready, location]);
 
+  // The box floats over the page, so a field that gets focus underneath it is moved clear of it.
+  const box = useRef<HTMLDivElement>(null);
+  const floating = visible && ready && !inline;
+  useEffect(() => {
+    if (!floating) return;
+    const clear = () => {
+      const field = document.activeElement, card = box.current?.firstElementChild;
+      if (!field || !card || card.contains(field) || field.closest('[role="dialog"]')) return;
+      const under = card.getBoundingClientRect(), at = field.getBoundingClientRect();
+      // Focus falls back to <body> when a button is disabled while a form sends. That, or any region too tall to fit
+      // above the box, is not a field to reveal: scrolling to its end would throw the visitor to the page footer.
+      if (field === document.body || at.height > under.top) return;
+      const covered = at.bottom > under.top && at.top < under.bottom && at.right > under.left && at.left < under.right;
+      if (covered) window.scrollBy({ top: at.bottom - under.top + 16, behavior: "instant" });
+    };
+    // Once after the browser's own scroll to the field, and again when a phone keyboard has finished opening.
+    let timer = 0;
+    const later = () => {
+      requestAnimationFrame(clear);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(clear, 350);
+    };
+    document.addEventListener("focusin", later);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("focusin", later);
+    };
+  }, [floating]);
+
   if (!visible || !ready) return null;
 
   const acceptAll = () => {
@@ -130,10 +159,11 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
   };
 
   return (
-    <div className={inline && !showPrefs ? "offer-privacy" : "fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]"} data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
-      <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3 max-sm:relative">
+    // On a wide screen the notice sits in the left margin, beside the forms instead of over them.
+    <div ref={box} className={inline && !showPrefs ? "offer-privacy" : `fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]${showPrefs ? "" : " lg:right-auto lg:w-[22rem]"}`} data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
+      <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3 max-sm:relative lg:relative">
         <div className="flex items-start gap-3">
-          <Shield className="w-5 h-5 text-primary mt-0.5 shrink-0 max-sm:hidden" />
+          <Shield className={`w-5 h-5 text-primary mt-0.5 shrink-0 max-sm:hidden${showPrefs ? "" : " lg:hidden"}`} />
           <div className="flex-1 min-w-0 space-y-3 max-sm:space-y-2">
             {blocked() ? (
               <p className="text-sm pr-9">Your browser’s privacy signal is active. Optional tracking is off.</p>
@@ -158,7 +188,7 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-1">
+                <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-1 lg:gap-x-2 lg:gap-y-0">
                   <Button className="min-h-11 max-sm:px-1" size="sm" onClick={acceptAll} data-testid="button-cookie-accept">
                     Accept All
                   </Button>
@@ -214,7 +244,7 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
               </>
             )}
           </div>
-          <button onClick={rejectNonEssential} className="max-sm:absolute max-sm:right-0 max-sm:top-0 max-sm:m-0 text-muted-foreground hover:text-foreground -m-2 flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
+          <button onClick={rejectNonEssential} className="max-sm:absolute max-sm:right-0 max-sm:top-0 max-sm:m-0 lg:absolute lg:right-0 lg:top-0 lg:m-0 text-muted-foreground hover:text-foreground -m-2 flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
             <X className="w-4 h-4" />
           </button>
         </div>

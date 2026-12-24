@@ -14,6 +14,7 @@
  *   - Stale processing rows reclaimed after 10 min.
  */
 
+import { crmChangesBlocked } from "./crm-protection";
 import { sql, eq, lt, and, isNull } from "drizzle-orm";
 import { db, pool } from "../db";
 import { deals, dealBoardingOutbox, merchantApplications, tasks } from "@shared/schema";
@@ -774,6 +775,7 @@ async function dispatchMarkerStillSet(row: BoardingRow): Promise<boolean> {
 }
 
 async function tick(): Promise<void> {
+  if (crmChangesBlocked()) return; // Held while the database protection check is failing.
   if (running) return;
   // Pool-pressure backpressure: yield if other callers are already waiting
   // for a DB connection. Retried on next scheduled tick (20 s later).

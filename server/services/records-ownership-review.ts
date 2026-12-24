@@ -7,14 +7,16 @@ import {taskReadPredicate} from './task-read-authority';
 import {recordsCommand,recordsActor,recordRows} from './records-command';
 import {db} from '../db';
 import {WorkCommandError,type WorkActor} from './work-item-command';
+import { ownerEmailSql, sameOwnerEmail } from "./owner-email";
 /** Bounded staff directory for name pickers. Agents learn staff identity only, never their record counts or ownership. */
+/** A search returns its first 25 matches. Without a search it is the whole staff list, which screens use to put a name to every owner. */
 export async function searchRecordsStaff(actor:WorkActor,q:string,reviewersOnly=false){
  return db.transaction(async tx=>{
   await recordsActor(tx,actor);
   const pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
   return recordRows(await tx.execute(sql`SELECT id,concat_ws(' ',first_name,last_name) AS name,email,role FROM users
    WHERE account_state='active' AND role IN ('admin','manager','agent') ${reviewersOnly?sql`AND role IN ('admin','manager')`:sql``}
-   AND (lower(concat_ws(' ',first_name,last_name)) LIKE ${pattern} OR lower(email) LIKE ${pattern}) ORDER BY email,id LIMIT 25`));
+   AND (lower(concat_ws(' ',first_name,last_name)) LIKE ${pattern} OR lower(email) LIKE ${pattern}) ORDER BY email,id LIMIT ${q.trim()?25:500}`));
  });
 }
 export async function requestOwnershipReview(actor:WorkActor,input:z.infer<typeof ownershipReview>){
@@ -61,7 +63,7 @@ export async function decideOwnershipReview(actor:WorkActor,id:number,input:{com
   const task=recordRows(await tx.execute(sql`SELECT canonical_assignee,assigned_to,authority_fence FROM tasks WHERE id=${r.task_id} AND deleted_at IS NULL FOR SHARE`))[0];
   const recipient=recordRows(await tx.execute(sql`SELECT email FROM users WHERE id=${r.proposed_assignee} AND account_state='active'`))[0];
   if(input.decision!=='declined'&&(!task||!recipient||task.authority_fence<=r.expected_fence||
-    (task.canonical_assignee??task.assigned_to)!==recipient.email))throw new WorkCommandError('Complete the authorized handoff first; this review cannot transfer ownership.',409);
+    !sameOwnerEmail(task.canonical_assignee??task.assigned_to,recipient.email)))throw new WorkCommandError('Complete the authorized handoff first; this review cannot transfer ownership.',409);
   return recordRows(await tx.execute(sql`UPDATE crm_work_ownership_reviews SET state=${input.decision==='approved'?'resolved':input.decision},decision_reason=${input.reason},decided_by=${actor.id},decided_at=now(),version=version+1 WHERE id=${id} RETURNING id,state,version`))[0];
  },true);
 }
@@ -72,10 +74,10 @@ export async function readOwnershipQueue(actor:WorkActor,cohort:'unassigned'|'cl
   const result=recordRows(await tx.execute(sql`WITH scoped AS (
    SELECT tasks.id,tasks.title,tasks.authority_fence AS fence,
     (${management} AND
-      (tasks.contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts c WHERE c.id=tasks.contact_id AND c.assigned_to=${p.email})) AND
-      (tasks.deal_id IS NULL OR EXISTS(SELECT 1 FROM deals d LEFT JOIN contacts dc ON dc.id=d.contact_id WHERE d.id=tasks.deal_id AND d.owner=${p.email}
-        AND (d.contact_id IS NULL OR dc.assigned_to=${p.email}) AND (tasks.contact_id IS NULL OR tasks.contact_id=d.contact_id))) AND
-      (tasks.ticket_id IS NULL OR EXISTS(SELECT 1 FROM tickets t JOIN contacts tc ON tc.id=t.contact_id WHERE t.id=tasks.ticket_id AND tc.assigned_to=${p.email}
+      (tasks.contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts c WHERE c.id=tasks.contact_id AND ${ownerEmailSql(sql`c.assigned_to`,p.email)})) AND
+      (tasks.deal_id IS NULL OR EXISTS(SELECT 1 FROM deals d LEFT JOIN contacts dc ON dc.id=d.contact_id WHERE d.id=tasks.deal_id AND ${ownerEmailSql(sql`d.owner`,p.email)}
+        AND (d.contact_id IS NULL OR ${ownerEmailSql(sql`dc.assigned_to`,p.email)}) AND (tasks.contact_id IS NULL OR tasks.contact_id=d.contact_id))) AND
+      (tasks.ticket_id IS NULL OR EXISTS(SELECT 1 FROM tickets t JOIN contacts tc ON tc.id=t.contact_id WHERE t.id=tasks.ticket_id AND ${ownerEmailSql(sql`tc.assigned_to`,p.email)}
         AND (tasks.contact_id IS NULL OR tasks.contact_id=t.contact_id))) AND
       NOT EXISTS(SELECT 1 FROM crm_work_ownership_reviews r WHERE r.task_id=tasks.id AND r.state='pending')) AS claimable
    FROM tasks WHERE ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York',states:['open','in_progress']})}

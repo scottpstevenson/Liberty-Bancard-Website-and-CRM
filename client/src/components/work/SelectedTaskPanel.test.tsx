@@ -69,6 +69,9 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
 }) as any;
 
 const text = () => document.body.textContent ?? "";
+// The reference is no longer wording on the page. It still identifies the exact request inside each link, so isolation is checked there.
+const html = () => document.body.innerHTML;
+(globalThis as any).window.matchMedia ??= (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
 async function waitFor(check: () => boolean, label: string) {
   for (let i = 0; i < 300; i++) { if (check()) return; await act(async () => { await new Promise(r => setTimeout(r, 10)); }); }
   throw new Error(`Timed out: ${label}; ${text().slice(0, 600)}`);
@@ -98,8 +101,8 @@ await act(async () => { root.render(panel()); });
 await waitFor(() => byTest("task-evidence")?.getAttribute("data-evidence-state") === "linked", "linked evidence");
 const requestLink = byTest("task-evidence-action-request") as HTMLAnchorElement;
 const reviewLink = byTest("task-evidence-action-review") as HTMLAnchorElement;
-assert.equal(requestLink.textContent?.trim(), "Open statement request 269B66AF", "typed request button text");
-assert.equal(reviewLink.textContent?.trim(), "Open statement review for file #1077", "specific review button text");
+assert.equal(requestLink.textContent?.trim(), "Open the statement request", "typed request button text");
+assert.equal(reviewLink.textContent?.trim(), "Open the statement review", "specific review button text");
 const requestHref = new URL(requestLink.getAttribute("href")!, "http://localhost");
 assert.equal(requestHref.pathname, "/dashboard/intake");
 assert.equal(requestHref.searchParams.get("reviewKind"), "forms");
@@ -121,7 +124,7 @@ mode = "restricted";
 const before = evidenceCalls();
 await setActor(actorB);
 await waitFor(() => evidenceCalls() > before, "new actor reads its own evidence");
-assert.ok(!text().includes("269B66AF"), "actor A's request reference is not visible to actor B while B's read is pending");
+assert.ok(!html().includes("269B66AF"), "actor A's request reference is not visible to actor B while B's read is pending");
 releaseB();
 delayed = {};
 await waitFor(() => byTest("task-evidence")?.getAttribute("data-evidence-state") === "restricted", "restricted evidence for actor B");
@@ -131,8 +134,8 @@ assert.ok(!byTest("task-evidence-action-request") && text().includes("Request an
 mode = "denied";
 await setActor({ ...actorB, accountVersion: 2 });
 await waitFor(() => !!byTest("task-evidence-unavailable"), "revoked permission shows unavailable");
-assert.ok(!byTest("task-evidence-action-request") && !text().includes("269B66AF"), "no request identity after revocation");
-assert.ok(text().includes("Nothing is guessed."), "unavailable is explicit");
+assert.ok(!byTest("task-evidence-action-request") && !html().includes("269B66AF"), "no request identity after revocation");
+assert.ok(text().includes("could not be loaded"), "unavailable is explicit");
 
 // 4. A failed read recovers through Retry without any other action.
 mode = "retry"; retryFailures = 1;
@@ -158,11 +161,11 @@ delayed = { 8001: new Promise<void>(resolve => { releaseOld = resolve; }) };
 await act(async () => { root.render(<QueryClientProvider client={queryClient}><TaskEvidenceSection taskId={8001} workReturn={null} /></QueryClientProvider>); });
 await waitFor(() => !!byTest("task-evidence-loading"), "loading for the newly selected task");
 await act(async () => { root.render(<QueryClientProvider client={queryClient}><TaskEvidenceSection taskId={8002} workReturn={null} /></QueryClientProvider>); });
-await waitFor(() => text().includes("AAAA1111"), "task 8002 shows its own evidence");
+await waitFor(() => html().includes("AAAA1111"), "task 8002 shows its own evidence");
 releaseOld();
 await act(async () => { await new Promise(r => setTimeout(r, 50)); });
-assert.equal(document.querySelectorAll('[data-testid="task-evidence-request"]').length, 1, "only the selected task's evidence is rendered");
-assert.ok(text().includes("AAAA1111") && !text().includes("269B66AF"), "the late answer for task 8001 never replaces task 8002's evidence");
+assert.equal(document.querySelectorAll('[data-testid="task-evidence-action-request"]').length, 1, "only the selected task's evidence is rendered");
+assert.ok(html().includes("AAAA1111") && !html().includes("269B66AF"), "the late answer for task 8001 never replaces task 8002's evidence");
 assert.ok(!(byTest("task-evidence-action-request") as HTMLAnchorElement).getAttribute("href")!.includes("from="), "no Work return is invented when there is none");
 
 await act(async () => root.unmount());

@@ -32,7 +32,7 @@ try {
  const reviewed=fixture.requests.find((r:any)=>r.reviewId);
  for (const [facet,kind,id] of [['accounts','account',fixture.midId],['service','ticket',fixture.ticketId]]) {
   await browser.navigate(pathOnly(reviewed.reviewUrl));
-  await browser.waitFor(/Analyst Notes/);
+  await browser.waitFor(/Analyst notes/);
   await dismissTour();
   const selector='[data-testid=statement-company-'+facet+']';
   await wait(`!!document.querySelector('${selector}')`);
@@ -43,12 +43,11 @@ try {
   await browser.click(selector);
   const target='[data-testid=company-related-'+kind+'-'+id+']';
   await wait(`!!document.querySelector('${target}')`);
-  await browser.click(target);
-  await wait(`!!document.querySelector('[role=dialog] a')`);
-  const link=await browser.evaluate("document.querySelector('[role=dialog] a').getAttribute('href')");
+  // The row is the link: it opens the record's own page instead of a panel that holds the link.
+  const link=await browser.evaluate(`document.querySelector('${target}').getAttribute('href')`);
   const url=new URL(String(link),base);
   assert.equal(url.searchParams.get(kind==='account'?'midRecord':'id'),String(id));
-  await browser.screenshot('company-'+kind);
+  await browser.click(target);await wait(`location.pathname+location.search===${JSON.stringify(String(link))}`);await browser.screenshot('company-'+kind);
   console.log("PASS exact company and "+kind+" in a real staff session");
  }
  assert.equal(browser.exceptions.length,0,JSON.stringify(browser.exceptions));

@@ -1,30 +1,101 @@
+import type { ReactNode } from "react";
+import { useState } from "react";
+import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { consentState } from "@/lib/contact-header-presentation";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { AlertTriangle, Ban, CalendarPlus, Check, Mail, Pencil, Phone, Plus } from "lucide-react";
+import type { Contact, Note, Task } from "@shared/schema";
+import { formatBusinessDate, formatBusinessDateTime, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Star, ShieldOff, AlertTriangle, CheckCircle2, XCircle, Ban } from "lucide-react";
-import { useState } from "react";
-import type { Contact } from "@shared/schema";
-import { DetailRow } from "./shared";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useOwnedToast } from "@/hooks/use-owned-toast";
+import { useToast } from "@/hooks/use-toast";
+import { invalidateWorkFacts, useWorkCommands } from "@/hooks/use-work-commands";
+import { humanErrorMessage } from "@/lib/api-error";
+import { consentState } from "@/lib/contact-header-presentation";
+import { contactReach, reachReasons, optOutSource } from "@shared/contact-reach";
+import { taskSelectionHref } from "@/lib/crm-destination-state";
+import { apiRequest } from "@/lib/queryClient";
+import { readableCode, recordedEmail, volumeText } from "@/lib/record-text";
 
-interface OverviewTabProps {
-  contact: Contact;
-  dealsCount: number | null;
-  totalDealVolume: number | null;
-  openTicketsCount: number | null;
-  pendingTasksCount: number | null;
-  onOpenTicketsClick?: () => void; // #602 — navigate to tickets tab
+const card = "rounded-lg border bg-card p-4";
+const link = "inline-flex min-h-11 items-center gap-2 break-all text-blue-700 underline-offset-4 hover:underline dark:text-blue-400 lg:min-h-8";
+export function OverviewCard({ title, action, children, testId }: { title: string; action?: ReactNode; children: ReactNode; testId?: string }) {
+  return (
+    <section className={card} aria-label={title} data-testid={testId}>
+      <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2"><h3 className="text-base font-semibold">{title}</h3>{action}</div>
+      {children}
+    </section>
+  );
+}
+function Fact({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
+  return <div className="flex items-baseline justify-between gap-4 py-2"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="min-w-0 break-words text-right font-medium" data-testid={testId}>{children}</dd></div>;
+}
+
+type OpenTask = Task & { effectiveState?: string };
+const at = (value: Date | string | null | undefined) => { const time = value ? new Date(value).getTime() : NaN; return Number.isNaN(time) ? null : time; };
+
+/** What to do next for this person: the scheduled follow-up and every open task, soonest first. */
+function NextSteps({ followUp, dealId, tasks, onFollowUp, onNewTask }: { followUp: string | null | undefined; dealId: number | null; tasks: OpenTask[] | undefined; onFollowUp: () => void; onNewTask: () => void }) {
+  const commands = useWorkCommands("task"), { toast } = useOwnedToast();
+  const complete = useMutation({
+    mutationFn: async (task: OpenTask) => {
+      const saved = await (await apiRequest("PUT", `/api/tasks/${task.id}`, commands.edit(task, { status: "completed" }))).json();
+      if (saved?.id !== task.id) throw new Error("The task could not be confirmed as done.");
+    },
+    onSuccess: () => { invalidateWorkFacts(); toast({ title: "Task done" }); },
+    onError: (error) => toast({ title: "Task not saved", description: humanErrorMessage(error), variant: "destructive" }),
+  });
+  const now = Date.now(), due = at(followUp);
+  const sorted = [...(tasks ?? [])].sort((a, b) => (at(a.dueDate) ?? Infinity) - (at(b.dueDate) ?? Infinity) || a.id - b.id);
+  const when = (time: number | null) => time === null ? <span className="text-muted-foreground">No due date</span>
+    : <span className={time < now ? "font-medium text-destructive" : "text-muted-foreground"}>{time < now ? "Overdue since" : "Due"} {formatBusinessDateTime(new Date(time))}</span>;
+  return (
+    <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4" aria-label="Next steps" data-testid="contact-next-steps">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">Next steps</h3>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" className="min-h-11 gap-2 lg:min-h-9" onClick={onFollowUp} data-testid="button-overview-follow-up"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule follow-up</Button>
+          <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onNewTask} data-testid="button-overview-new-task"><Plus className="h-4 w-4" aria-hidden="true" />New task</Button>
+        </div>
+      </div>
+      {tasks === undefined ? <p role="alert" className="text-sm">Tasks could not be loaded. Reload the page to try again.</p>
+        : !sorted.length && due === null ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact. Schedule a follow-up so they are not missed.</p>
+        : <ul className="divide-y">
+          {due !== null && <li className="py-3 text-sm" data-testid="contact-follow-up">
+            {dealId ? <Link href={`/dashboard/pipeline?id=${dealId}`} className="font-medium underline-offset-4 hover:underline">Follow up on their deal</Link> : <p className="font-medium">Follow up</p>}
+            <p>{when(due)}</p>
+          </li>}
+          {sorted.map(task => <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`contact-open-task-${task.id}`}>
+            <div className="min-w-0 flex-1 basis-40">
+              <Link href={taskSelectionHref(task.id)} className="break-words font-medium underline-offset-4 hover:underline">{task.title || "Untitled task"}</Link>
+              <p>{when(at(task.dueDate))}</p>
+            </div>
+            <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={complete.isPending || !Number.isInteger(task.authorityFence)} onClick={() => complete.mutate(task)}
+              aria-label={`Mark done: ${task.title}`} data-testid={`button-contact-task-done-${task.id}`}><Check className="h-4 w-4" aria-hidden="true" />Mark done</Button>
+          </li>)}
+        </ul>}
+    </section>
+  );
+}
+
+function LatestNotes({ notes, onAll }: { notes: Note[] | undefined; onAll: () => void }) {
+  return (
+    <OverviewCard title="Latest notes" testId="contact-latest-notes" action={<Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={onAll}>{notes?.length ? "All notes" : "Add note"}</Button>}>
+      {notes === undefined ? <p role="alert" className="text-sm">Notes could not be loaded.</p> : !notes.length ? <p className="text-sm text-muted-foreground">No notes yet.</p>
+        : <ul className="divide-y text-sm">{notes.slice(0, 3).map(note => <li key={note.id} className="py-3 first:pt-0">
+          <p className="line-clamp-4 max-w-[70ch] whitespace-pre-wrap break-words">{note.content}</p>
+          <p className="mt-1 text-muted-foreground">{formatBusinessDateTime(note.createdAt)}</p>
+        </li>)}</ul>}
+    </OverviewCard>
+  );
 }
 
 // ── Suppression Status Card ───────────────────────────────────────────────────
 interface SuppressionStatus {
   isSuppressed: boolean;
+  optOuts?: Array<{ channel: string; source: string | null; at: string | null; method?: string | null }>;
   suppressionReasons: string[];
   doNotContact: boolean;
   dncReason?: string;
@@ -48,7 +119,7 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
   const [dncReason, setDncReason] = useState("");
   const [showDncForm, setShowDncForm] = useState(false);
 
-  const { data: suppression, isLoading } = useQuery<SuppressionStatus>({
+  const { data: suppression, isLoading, isError } = useQuery<SuppressionStatus>({
     queryKey: [`/api/contacts/${contact.id}/suppression-status`],
     staleTime: 30_000,
   });
@@ -56,6 +127,8 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
   const markDnc = useMutation({
     mutationFn: () => apiRequest("POST", `/api/contacts/${contact.id}/mark-dnc`, { reason: dncReason, source: "manual_crm" }),
     onSuccess: () => {
+      // The page reads the record under this key, so its call and email links follow the change at once.
+      qc.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}/suppression-status`] });
       toast({ title: "Contact marked Do Not Contact", description: dncReason });
@@ -65,95 +138,43 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
     onError: (err: any) => toast({ title: "Error", description: err?.message ?? "Could not update", variant: "destructive" }),
   });
 
-  const statusBadge = (label: string, active: boolean, activeVariant: "destructive" | "secondary" = "destructive") => (
-    <Badge variant={active ? activeVariant : "outline"} className={active ? "" : "opacity-50"}>
-      {active ? <XCircle className="w-3 h-3 mr-1" /> : <CheckCircle2 className="w-3 h-3 mr-1" />}
-      {label}
-    </Badge>
-  );
-
-  if (isLoading) return null;
   const s = suppression;
 
+  // Only what is true of this person is listed; a wall of unticked boxes says nothing.
+  // The page record and the live status are read separately; a stop in either one counts.
+  const blocks = [...new Set([...reachReasons(contactReach(contact)), ...(s ? reachReasons(contactReach(s)) : [])])];
+  const answer = (channel: "email" | "sms") => { const { state } = consentState(contact, channel); return state === "recorded" ? "Yes" : state === "denied" ? "No" : "Not asked yet"; };
   return (
-    <Card data-testid="card-suppression-status">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-semibold flex items-center gap-2">
-          <ShieldOff className="h-4 w-4 text-red-500" />
-          Compliance &amp; Suppression
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {s?.isSuppressed && (
-          <div className="flex items-center gap-2 p-2 rounded bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800">
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-            <p className="text-xs text-red-700 dark:text-red-400 font-medium">
-              Suppressed — all automated sends blocked
-            </p>
+    <OverviewCard title="Contact permission" testId="card-suppression-status">
+      {isError && <p role="alert" className="mb-2 text-sm">Do-not-contact status could not be loaded. Check before you reach out.</p>}
+      {(s?.isSuppressed || blocks.length > 0) && <div className="mb-2 flex items-start gap-2 rounded-md border border-destructive/40 p-3 text-sm">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+        <div><p className="font-medium">Automatic messages are off for this contact.</p>{blocks.map(block => <p key={block}>{block}</p>)}
+          {s?.doNotContact && s.dncReason && <p className="text-muted-foreground">{s.dncReason}{s.dncDate ? `, ${formatBusinessDate(s.dncDate)}` : ""}</p>}
+          {s?.optOuts?.filter(entry => blocks.some(block => entry.channel === "email" ? /email|do not contact|opted out$/i.test(block) : /text|do not contact|opted out$/i.test(block))).map(entry =>
+            <p key={entry.channel} className="text-muted-foreground" data-testid={`opt-out-source-${entry.channel}`}>{entry.channel === "email" ? "Email" : entry.channel === "sms" ? "Texts" : "Phone"}: {optOutSource(entry.source, entry.method)}{entry.at ? `, ${formatBusinessDate(entry.at)}` : ""}.</p>)}</div>
+      </div>}
+      <dl className="divide-y text-sm">
+        <Fact label="Agreed to email" testId="overview-consent-email">{answer("email")}</Fact>
+        <Fact label="Agreed to texts" testId="overview-consent-sms">{answer("sms")}</Fact>
+      </dl>
+      {!isLoading && !s?.doNotContact && (showDncForm ? (
+        <div className="mt-3 space-y-2">
+          <Label htmlFor="dnc-reason" className="text-sm">What did they say? This is kept as proof of the request.</Label>
+          <Input id="dnc-reason" value={dncReason} onChange={e => setDncReason(e.target.value)} placeholder="Example: asked us to stop calling" data-testid="input-dnc-reason" />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="destructive" className="min-h-11 lg:min-h-9" disabled={dncReason.trim().length < 3 || markDnc.isPending} onClick={() => markDnc.mutate()} data-testid="btn-confirm-dnc">Mark do not contact</Button>
+            <Button size="sm" variant="ghost" className="min-h-11 lg:min-h-9" onClick={() => { setShowDncForm(false); setDncReason(""); }}>Cancel</Button>
           </div>
-        )}
-
-        <div className="flex flex-wrap gap-1.5">
-          {statusBadge("Do Not Contact", !!s?.doNotContact)}
-          {statusBadge("Opted Out", s?.optOutStatus === "opted_out")}
-          {statusBadge("Unsubscribed", s?.unsubscribeStatus === "unsubscribed")}
-          {statusBadge("Hard Bounce", s?.bounceStatus === "hard")}
-          {statusBadge("Complaint", s?.complaintStatus === "reported")}
-          {statusBadge("SMS Consent", s?.smsConsentStatus === "opted_in", "secondary")}
         </div>
-
-        {s?.doNotContact && s.dncReason && (
-          <p className="text-xs text-muted-foreground">
-            DNC reason: <span className="font-medium">{s.dncReason}</span>
-            {s.dncDate && ` — ${new Date(s.dncDate).toLocaleDateString()}`}
-          </p>
-        )}
-
-        {!s?.doNotContact && (
-          showDncForm ? (
-            <div className="space-y-2">
-              <Label className="text-xs">Reason for DNC (required)</Label>
-              <Input
-                value={dncReason}
-                onChange={e => setDncReason(e.target.value)}
-                placeholder="e.g. Requested no contact by phone"
-                className="text-sm h-8"
-                data-testid="input-dnc-reason"
-              />
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={dncReason.trim().length < 3 || markDnc.isPending}
-                  onClick={() => markDnc.mutate()}
-                  className="gap-1"
-                  data-testid="btn-confirm-dnc"
-                >
-                  <Ban className="w-3 h-3" /> Confirm DNC
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => { setShowDncForm(false); setDncReason(""); }}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1 text-red-600 border-red-200 hover:bg-red-50 dark:hover:bg-red-950/20"
-              onClick={() => setShowDncForm(true)}
-              data-testid="btn-mark-dnc"
-            >
-              <Ban className="w-3 h-3" /> Mark Do Not Contact
-            </Button>
-          )
-        )}
-      </CardContent>
-    </Card>
+      ) : (
+        <Button size="sm" variant="outline" className="mt-3 min-h-11 gap-2 text-destructive lg:min-h-9" onClick={() => setShowDncForm(true)} data-testid="btn-mark-dnc"><Ban className="h-4 w-4" aria-hidden="true" />Mark do not contact</Button>
+      ))}
+    </OverviewCard>
   );
 }
 
-function DecisionMakerCard({ contact }: { contact: Contact }) {
+function DecisionMaker({ contact }: { contact: Contact }) {
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -161,6 +182,8 @@ function DecisionMakerCard({ contact }: { contact: Contact }) {
     mutationFn: (isDecisionMaker: boolean) =>
       apiRequest("PATCH", `/api/contacts/${contact.id}/decision-maker`, { isDecisionMaker }),
     onSuccess: () => {
+      // The page reads the record under this key, so its call and email links follow the change at once.
+      qc.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
       toast({ title: "Updated", description: "Decision maker status saved." });
     },
@@ -168,171 +191,89 @@ function DecisionMakerCard({ contact }: { contact: Contact }) {
   });
 
   return (
-    <Card data-testid="card-decision-maker">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-semibold flex items-center gap-2">
-          <Star className="h-4 w-4 text-amber-500" />
-          Decision Maker
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-center justify-between">
-          <div>
-            {contact.isDecisionMaker ? (
-              <Badge className="bg-amber-500 text-white border-0" data-testid="badge-is-dm">Decision Maker</Badge>
-            ) : (
-              <Badge variant="secondary" data-testid="badge-not-dm">Not a Decision Maker</Badge>
-            )}
-            {contact.decisionMakerConfidence != null && contact.decisionMakerConfidence > 0 && (
-              <div className="text-xs text-muted-foreground mt-1" data-testid="dm-confidence">
-                AI confidence: {contact.decisionMakerConfidence}%
-              </div>
-            )}
-            {contact.title && (
-              <div className="text-xs text-muted-foreground mt-0.5">Title: {contact.title}</div>
-            )}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => toggleDm.mutate(!contact.isDecisionMaker)}
-            disabled={toggleDm.isPending}
-            data-testid="btn-toggle-dm"
-          >
-            {contact.isDecisionMaker ? "Mark as Not DM" : "Mark as DM"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <Fact label="Decision maker" testId={contact.isDecisionMaker ? "badge-is-dm" : "badge-not-dm"}>
+      <span className="inline-flex flex-wrap items-center justify-end gap-2">{contact.isDecisionMaker ? "Yes" : "Not marked"}
+        <Button variant="ghost" size="sm" className="min-h-11 px-2 text-blue-700 dark:text-blue-400 lg:min-h-8" onClick={() => toggleDm.mutate(!contact.isDecisionMaker)} disabled={toggleDm.isPending} data-testid="btn-toggle-dm">{contact.isDecisionMaker ? "Undo" : "Mark yes"}</Button>
+      </span>
+    </Fact>
   );
 }
 
-export function OverviewTab({ contact, dealsCount, totalDealVolume, openTicketsCount, pendingTasksCount, onOpenTicketsClick }: OverviewTabProps) {
+/** Only details someone has recorded. Missing ones are offered once, as a way to add them, instead of a column of dashes. */
+function ContactDetails({ contact, ownerName, onEdit }: { contact: Contact; ownerName: string | null; onEdit: () => void }) {
+  const reach = contactReach(contact), email = recordedEmail(contact.email), yes = (value: boolean | null | undefined) => value ? "Yes" : null;
+  const paidSearch = contact.utmSource?.toLowerCase() === "google" && contact.utmMedium?.toLowerCase() === "cpc";
+  const facts: Array<[string, ReactNode]> = [
+    ["Title", contact.title], ["Industry", contact.vertical && readableCode(contact.vertical)], ["Monthly volume", contact.monthlyVolume && volumeText(contact.monthlyVolume)],
+    ["Current provider", contact.currentProvider], ["Best way to reach them", contact.preferredChannel && readableCode(contact.preferredChannel)],
+    ["Employees", contact.employeeCount], ["Offer discussed", contact.primaryOfferPath && readableCode(contact.primaryOfferPath)], ["Interested in 0% processing", yes(contact.interestedIn0Percent)],
+    ["Needs a terminal", yes(contact.needTerminal)], ["Referred by", contact.referralSource], ["Came from", paidSearch ? "Google Ads" : contact.leadSource && readableCode(contact.leadSource)],
+    ["Time zone", contact.timezone], ["Last contacted", contact.lastContactedAt && formatBusinessDate(contact.lastContactedAt)], ["Owner", ownerName], ["Added", contact.createdAt && formatBusinessDate(contact.createdAt)],
+  ];
+  const social = ([["LinkedIn", contact.linkedinUrl], ["Facebook", contact.facebookUrl]] as const).filter(([, href]) => /^https?:\/\//i.test(href ?? ""));
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Contact Details</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <DetailRow label="Vertical" value={contact.vertical} />
-            <DetailRow label="Monthly Volume" value={contact.monthlyVolume} />
-            <DetailRow label="Current Provider" value={contact.currentProvider} />
-            <DetailRow label="Preferred Channel" value={contact.preferredChannel} />
-            {/* #1146 — Company size (employee count) */}
-            {(contact as any).employeeCount != null && (
-              <DetailRow label="Employees" value={String((contact as any).employeeCount)} />
-            )}
-            <DetailRow label="Primary Offer Path" value={contact.primaryOfferPath} />
-            <DetailRow label="Interested in 0%" value={contact.interestedIn0Percent ? "Yes" : "No"} />
-            <DetailRow label="Needs Terminal" value={contact.needTerminal ? "Yes" : "No"} />
-            <DetailRow label="SMS Consent" value={consentState(contact as any, "sms").label} />
-            <DetailRow label="Email Consent" value={consentState(contact as any, "email").label} />
-            <DetailRow label="Do Not Contact" value={contact.doNotContact ? "Yes" : "No"} />
-            {/* #456 — Referral source */}
-            {contact.referralSource && <DetailRow label="Referral Source" value={contact.referralSource} />}
-            {/* #515 — Lead source */}
-            {(contact as any).leadSource && <DetailRow label="Lead Source" value={((contact as any).leadSource as string).replace(/_/g, " ")} />}
-            {/* #485 — Assigned rep */}
-            {(contact as any).assignedTo && <DetailRow label="Assigned Rep" value={(contact as any).assignedTo.split("@")[0]} />}
-            {/* #520 — Lifecycle state */}
-            {(contact as any).lifecycleState && <DetailRow label="Lifecycle State" value={((contact as any).lifecycleState as string).replace(/_/g, " ")} />}
-            {/* #471 — Timezone display */}
-            {(contact as any).timezone && (
-              <div className="flex items-center gap-2 text-xs" data-testid="row-timezone">
-                <span className="text-muted-foreground w-28 shrink-0">Timezone</span>
-                <span className="font-medium">{(contact as any).timezone}</span>
-              </div>
-            )}
-            {/* #532 — Social media links */}
-            {(contact as any).linkedinUrl && (
-              <div className="flex items-center gap-2 text-xs" data-testid="row-linkedin-url">
-                <span className="text-muted-foreground w-28 shrink-0">LinkedIn</span>
-                <a href={(contact as any).linkedinUrl} target="_blank" rel="noreferrer" className="text-blue-600 dark:text-blue-400 truncate hover:underline">
-                  {((contact as any).linkedinUrl as string).replace(/^https?:\/\/(www\.)?linkedin\.com\//i, "in/")}
-                </a>
-              </div>
-            )}
-            {(contact as any).facebookUrl && (
-              <div className="flex items-center gap-2 text-xs" data-testid="row-facebook-url">
-                <span className="text-muted-foreground w-28 shrink-0">Facebook</span>
-                <a href={(contact as any).facebookUrl} target="_blank" rel="noreferrer" className="text-blue-600 dark:text-blue-400 truncate hover:underline">
-                  {((contact as any).facebookUrl as string).replace(/^https?:\/\/(www\.)?facebook\.com\//i, "fb/")}
-                </a>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Summary</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Deals</span>
-                <span className="font-medium" data-testid="text-deal-count">{dealsCount ?? "Unknown"}</span>
-              </div>
-              {/* Deal volume is unknown until the authorized overview projection includes deals. */}
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Deal Volume</span>
-                <span className="font-medium" data-testid="text-total-deal-volume">
-                  {totalDealVolume === null ? "Unknown" : `$${totalDealVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo`}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Open Tickets</span>
-                {/* #602 — click to jump to Tickets tab */}
-                {onOpenTicketsClick ? (
-                  <button
-                    onClick={onOpenTicketsClick}
-                    className="font-medium text-primary underline-offset-2 hover:underline"
-                    data-testid="text-open-tickets"
-                  >{openTicketsCount ?? "Unknown"}</button>
-                ) : (
-                  <span className="font-medium" data-testid="text-open-tickets">{openTicketsCount ?? "Unknown"}</span>
-                )}
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Pending Tasks</span>
-                <span className="font-medium" data-testid="text-pending-tasks">{pendingTasksCount ?? "Unknown"}</span>
-              </div>
-              {/* #475 — Days since created */}
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Days Since Added</span>
-                <span className="font-medium" data-testid="text-days-since-created">
-                  {contact.createdAt ? Math.floor((Date.now() - new Date(contact.createdAt).getTime()) / 86400000) : "—"}d
-                </span>
-              </div>
-              {/* #870 — Outreach summary totals */}
-              {((contact as any).totalCalls != null || (contact as any).totalEmails != null || (contact as any).totalSms != null) && (
-                <div className="flex justify-between" data-testid="stat-outreach-summary">
-                  <span className="text-muted-foreground">Total Outreach</span>
-                  <span className="font-medium text-xs">
-                    {(contact as any).totalCalls != null && <span title="Calls">📞{(contact as any).totalCalls}</span>}
-                    {(contact as any).totalEmails != null && <span className="ml-1" title="Emails">✉️{(contact as any).totalEmails}</span>}
-                    {(contact as any).totalSms != null && <span className="ml-1" title="SMS">💬{(contact as any).totalSms}</span>}
-                  </span>
-                </div>
-              )}
-              {/* #558 — Time since last contact */}
-              {(contact as any).lastContactedAt && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Last Contacted</span>
-                  <span className="font-medium" data-testid="text-days-since-contact">
-                    {Math.floor((Date.now() - new Date((contact as any).lastContactedAt).getTime()) / 86400000)}d ago
-                  </span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <DecisionMakerCard contact={contact} />
-          <SuppressionStatusCard contact={contact} />
-        </div>
+    <OverviewCard title="Contact details" testId="card-contact-details" action={<Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onEdit} data-testid="button-overview-edit"><Pencil className="h-4 w-4" aria-hidden="true" />Edit</Button>}>
+      <div className="mb-2 flex flex-col items-start text-sm">
+        {contact.phone ? (reach.call ? <span className="py-1">{formatPhone(contact.phone)}</span> : <a className={link} href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`}><Phone className="h-4 w-4 shrink-0" aria-hidden="true" />{formatPhone(contact.phone)}</a>) : <span className="py-1 text-muted-foreground">No phone number</span>}
+        {email ? (reach.email ? <span className="break-all py-1">{email}</span> : <a className={link} href={`mailto:${email}`}><Mail className="h-4 w-4 shrink-0" aria-hidden="true" />{email}</a>) : <span className="py-1 text-muted-foreground">No email address</span>}
       </div>
+      <dl className="divide-y border-t text-sm">
+        {facts.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false).map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}
+        <DecisionMaker contact={contact} />
+        {social.map(([label, href]) => <Fact key={label} label={label}><a href={href!} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline-offset-4 hover:underline dark:text-blue-400">Open profile</a></Fact>)}
+      </dl>
+    </OverviewCard>
+  );
+}
+
+export type OverviewTabProps = {
+  contact: Contact;
+  ownerName: string | null;
+  nextFollowUp: string | null | undefined;
+  activeDealId: number | null;
+  openTasks: OpenTask[] | undefined;
+  notes: Note[] | undefined;
+  dealsCount: number | null;
+  totalDealVolume: number | null;
+  openTicketsCount: number | null;
+  /** The business card, kept by the page because it owns the linking dialog. */
+  business: ReactNode;
+  /** A suggested action and the original request sit under the next steps. */
+  children?: ReactNode;
+  onFollowUp: () => void;
+  onNewTask: () => void;
+  onEdit: () => void;
+  onSection: (section: "deals" | "tickets" | "notes" | "tasks") => void;
+};
+
+export function OverviewTab({ contact, ownerName, nextFollowUp, activeDealId, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onNewTask, onEdit, onSection }: OverviewTabProps) {
+  const row = "flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left hover:underline underline-offset-4";
+  return (
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="min-w-0 space-y-4">
+        <NextSteps followUp={nextFollowUp} dealId={activeDealId} tasks={openTasks} onFollowUp={onFollowUp} onNewTask={onNewTask} />
+        {children}
+        <LatestNotes notes={notes} onAll={() => onSection("notes")} />
+        <OverviewCard title="Deals and support" testId="contact-work-summary">
+          <div className="divide-y text-sm">
+            <button type="button" className={row} onClick={() => onSection("deals")}><span>Deals{totalDealVolume !== null && <span className="text-muted-foreground" data-testid="text-total-deal-volume">, {formatMoney(totalDealVolume, { cents: false })} a month</span>}</span><span className="font-medium tabular-nums" data-testid="text-deal-count">{dealsCount ?? "Not available"}</span></button>
+            <button type="button" className={row} onClick={() => onSection("tasks")}><span>Open tasks</span><span className="font-medium tabular-nums" data-testid="text-pending-tasks">{openTasks?.length ?? "Not available"}</span></button>
+            <button type="button" className={row} onClick={() => onSection("tickets")}><span>Open support tickets</span><span className="font-medium tabular-nums" data-testid="text-open-tickets">{openTicketsCount ?? "Not available"}</span></button>
+          </div>
+          <OutreachTotals contact={contact} />
+        </OverviewCard>
+      </div>
+      <aside className="min-w-0 space-y-4">
+        <ContactDetails contact={contact} ownerName={ownerName} onEdit={onEdit} />
+        {business}
+        <SuppressionStatusCard contact={contact} />
+      </aside>
     </div>
   );
+}
+
+function OutreachTotals({ contact }: { contact: Contact }) {
+  const totals = contact as Contact & { totalCalls?: number | null; totalEmails?: number | null; totalSms?: number | null };
+  const parts = [totals.totalCalls != null && plural(totals.totalCalls, "call"), totals.totalEmails != null && plural(totals.totalEmails, "email"), totals.totalSms != null && plural(totals.totalSms, "text")].filter(Boolean);
+  return parts.length ? <p className="border-t pt-3 text-sm text-muted-foreground" data-testid="stat-outreach-summary">So far: {parts.join(", ")}</p> : null;
 }

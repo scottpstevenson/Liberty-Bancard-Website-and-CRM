@@ -3,6 +3,9 @@ import {useCrmQuery} from "@/hooks/use-crm-query";
 import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
+import { formatBusinessDate, formatMoney, plural } from "@shared/crm-format";
+import { plainError } from "@/lib/report-error";
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
@@ -15,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -37,13 +39,13 @@ import { MERCHANT_PAYMENTS_PATH } from "@shared/merchant-access";
 type TabKey = "guide" | "account" | "onboarding" | "documents" | "support" | "referrals" | "financial" | "chargebacks";
 
 const TABS: { key: TabKey; label: string; icon: typeof User }[] = [
-  { key: "guide", label: "Getting Started", icon: BookOpen },
-  { key: "account", label: "My Account", icon: User },
+  { key: "guide", label: "Getting started", icon: BookOpen },
+  { key: "account", label: "My account", icon: User },
   { key: "financial", label: "Payments", icon: CreditCard },
-  { key: "onboarding", label: "Onboarding Progress", icon: ClipboardList },
-  { key: "documents", label: "My Documents", icon: FileText },
+  { key: "onboarding", label: "Onboarding", icon: ClipboardList },
+  { key: "documents", label: "Documents", icon: FileText },
   { key: "support", label: "Support", icon: Headphones },
-  { key: "referrals", label: "Refer & Earn", icon: Gift },
+  { key: "referrals", label: "Refer a business", icon: Gift },
   { key: "chargebacks", label: "Chargebacks", icon: AlertTriangle },
 ];
 
@@ -60,8 +62,8 @@ function getStatusBadgeVariant(status: string | null | undefined): "default" | "
 function getStatusLabel(status: string | null | undefined): string {
   switch (status) {
     case "active": return "Active";
-    case "pending": return "Pending Review";
-    case "under_review": return "Under Review";
+    case "pending": return "Pending review";
+    case "under_review": return "Under review";
     case "suspended": return "Suspended";
     default: return "Pending";
   }
@@ -85,10 +87,8 @@ function getStatusTextColor(status: string | null | undefined): string {
   }
 }
 
-function formatDate(date: string | Date | null | undefined): string {
-  if (!date) return "N/A";
-  return new Date(date).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
-}
+const formatDate = (date: string | Date | null | undefined) => formatBusinessDate(date);
+const asNumber = (value: string | null | undefined) => { const n = Number(String(value ?? "").replace(/[$,\s]/g, "")); return value && Number.isFinite(n) ? n : null; };
 
 function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile | null | undefined; isLoading: boolean }) {
   if (isLoading) {
@@ -115,12 +115,12 @@ function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile 
         {profile?.merchantMid && (
           <span className="text-sm font-mono text-muted-foreground flex items-center gap-1 shrink-0" data-testid="banner-mid">
             <Hash className="w-3 h-3" />
-            MID: {profile.merchantMid}
+            Merchant ID {profile.merchantMid}
           </span>
         )}
         {!profile?.merchantMid && (
           <span className={`text-xs ${textColorClass}`} data-testid="banner-mid-pending">
-            {status === "pending" ? "MID will be assigned after approval" : status === "under_review" ? "Application under review" : ""}
+            {status === "pending" ? "Your merchant ID is assigned after approval" : status === "under_review" ? "Application under review" : ""}
           </span>
         )}
       </div>
@@ -151,11 +151,11 @@ function AdminMidEditor({ profile }: { profile: MerchantProfile }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-profile"] });
-      toast({ title: "MID updated", description: "Merchant MID saved." });
+      toast({ title: "Merchant ID saved" });
       setEditing(false);
     },
     onError: (err: any) => {
-      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+      toast({ title: "Merchant ID was not saved", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -167,7 +167,7 @@ function AdminMidEditor({ profile }: { profile: MerchantProfile }) {
         onClick={() => { setValue(profile.merchantMid || ""); setEditing(true); }}
         data-testid="button-admin-edit-mid"
       >
-        Edit MID
+        Edit merchant ID
       </Button>
     );
   }
@@ -177,7 +177,7 @@ function AdminMidEditor({ profile }: { profile: MerchantProfile }) {
       <Input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Enter MID"
+        placeholder="Merchant ID" aria-label="Merchant ID"
         className="font-mono h-8 text-sm w-48"
         data-testid="input-admin-mid"
       />
@@ -202,21 +202,16 @@ type RateReviewStatus = {
     status: string | null;
     requestNotes: string | null;
     createdAt: string | null;
-    repViewedAt: string | null;
     resolvedAt: string | null;
     resolution: string | null;
-    document?: { id: number; fileName: string; storageKey: string } | null;
+    document?: { id: number; fileName: string } | null;
   }>;
   eligible: boolean;
 };
 
 const RATE_REVIEW_STATUS_LABELS: Record<string, string> = {
-  requested: "Submitted — Under Review",
-  analysis_pending: "Analyzing Statement…",
-  analysis_complete: "Analysis Complete",
-  rep_viewed: "Under Review by Your Rep",
-  proposal_sent: "Proposal Prepared",
-  resolved: "Resolved",
+  requested: "Submitted", analysis_pending: "Statement being read", analysis_complete: "With your representative",
+  rep_viewed: "With your representative", proposal_sent: "Proposal prepared", resolved: "Finished",
 };
 
 function RateReviewCard({ profile }: { profile: MerchantProfile }) {
@@ -258,14 +253,14 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
         const err = await res.json().catch(() => ({ message: "Upload failed" }));
         throw new Error(err.message || "Upload failed");
       }
-      toast({ title: "Rate review submitted!", description: "We'll analyze your statement and contact you within 1 business day." });
+      toast({ title: "Rate review requested", description: "Your representative will review the statement and contact you." });
       setSelectedFile(null);
       setNotes("");
       // Rotate key after success so next submission is a new logical operation
       setRateReviewIdempotencyKey(crypto.randomUUID());
       refetch();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "The request was not sent", description: plainError(err), variant: "destructive" });
       // Keep same key on error so a retry is deduplicated
     } finally {
       setIsUploading(false);
@@ -284,7 +279,7 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
         <CardContent className="flex items-start gap-3 py-4">
           <FileSearch2 className="w-5 h-5 text-muted-foreground mt-0.5 shrink-0" />
           <div>
-            <p className="text-sm font-medium">Rate Review</p>
+            <p className="text-sm font-medium">Rate review</p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {profile.accountStatus !== "active"
                 ? "Available once your account is active."
@@ -299,13 +294,13 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
   }
 
   if (openReview) {
-    const statusLabel = RATE_REVIEW_STATUS_LABELS[openReview.status ?? "requested"] ?? openReview.status;
+    const statusLabel = RATE_REVIEW_STATUS_LABELS[openReview.status ?? "requested"] ?? "In progress";
     return (
       <Card data-testid="card-rate-review-open">
         <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <FileSearch2 className="w-4 h-4 text-primary" />
-            Rate Review In Progress
+            Rate review in progress
           </CardTitle>
           <Badge variant="secondary" data-testid="badge-rate-review-status">{statusLabel}</Badge>
         </CardHeader>
@@ -313,7 +308,7 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div>
               <p className="text-xs text-muted-foreground">Submitted</p>
-              <p className="font-medium" data-testid="text-rate-review-submitted">{openReview.createdAt ? new Date(openReview.createdAt).toLocaleDateString() : "—"}</p>
+              <p className="font-medium" data-testid="text-rate-review-submitted">{openReview.createdAt ? formatDate(openReview.createdAt) : "—"}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Statement</p>
@@ -329,7 +324,7 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
           {openReview.requestNotes && (
             <p className="text-xs text-muted-foreground">Notes: {openReview.requestNotes}</p>
           )}
-          <p className="text-xs text-muted-foreground">Your account representative will contact you within 1 business day.</p>
+          <p className="text-sm text-muted-foreground">Your representative will contact you with the result.</p>
         </CardContent>
       </Card>
     );
@@ -340,22 +335,14 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <FileSearch2 className="w-4 h-4 text-primary" />
-          Request a Rate Review
+          Request a rate review
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 p-3 space-y-1">
-          <p className="text-sm font-medium text-blue-800 dark:text-blue-200">What happens when you request a rate review?</p>
-          <ul className="text-xs text-blue-700 dark:text-blue-300 space-y-1 list-disc list-inside">
-            <li>Our AI analyzes your current processing statement</li>
-            <li>Your rep reviews savings opportunities within 1 business day</li>
-            <li>We'll present you with an optimized pricing proposal</li>
-          </ul>
-          <p className="text-xs text-blue-600 dark:text-blue-400 pt-1">Eligibility, card brand rules, and applicable laws apply. No savings are guaranteed without full statement review.</p>
-        </div>
+        <p className="text-sm text-muted-foreground">Send a recent statement. Your representative reviews your rates and contacts you. Savings are not guaranteed.</p>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-sm font-medium mb-1.5" htmlFor="rate-review-file">Upload Your Current Statement <span className="text-red-500">*</span></label>
+            <label className="block text-sm font-medium mb-1.5" htmlFor="rate-review-file">Your current statement <span className="text-red-500">*</span></label>
             <div className="relative">
               <Input
                 id="rate-review-file"
@@ -381,7 +368,7 @@ function RateReviewCard({ profile }: { profile: MerchantProfile }) {
             />
           </div>
           <Button type="submit" disabled={!selectedFile || isUploading} className="w-full" data-testid="button-submit-rate-review">
-            {isUploading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Submitting…</> : <><Upload className="w-4 h-4 mr-2" /> Submit Rate Review Request</>}
+            {isUploading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Submitting…</> : <><Upload className="w-4 h-4 mr-2" /> Request a review</>}
           </Button>
         </form>
       </CardContent>
@@ -404,7 +391,7 @@ type BoardingStatusData = {
 
 const BOARDING_STATUS_META: Record<string, { label: string; color: string; textColor: string; description: string }> = {
   not_submitted: {
-    label: "Not Submitted",
+    label: "Not submitted",
     color: "bg-muted border-muted",
     textColor: "text-muted-foreground",
     description: "Your application has not yet been submitted to the processor.",
@@ -416,22 +403,22 @@ const BOARDING_STATUS_META: Record<string, { label: string; color: string; textC
     description: "Your application has been submitted and is queued for review.",
   },
   under_review: {
-    label: "Under Review",
+    label: "Under review",
     color: "bg-amber-50 border-amber-200 dark:bg-amber-950/30 dark:border-amber-800",
     textColor: "text-amber-700 dark:text-amber-300",
-    description: "Payarc is reviewing your application. Typical decisions take 1–3 business days.",
+    description: "The processor is reviewing your application.",
   },
   more_info_needed: {
-    label: "More Information Needed",
+    label: "More information needed",
     color: "bg-orange-50 border-orange-200 dark:bg-orange-950/30 dark:border-orange-800",
     textColor: "text-orange-700 dark:text-orange-300",
-    description: "Payarc has requested additional information before they can proceed.",
+    description: "The processor needs more information before it can decide.",
   },
   approved: {
     label: "Approved",
     color: "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800",
     textColor: "text-emerald-700 dark:text-emerald-300",
-    description: "Your application has been approved — welcome aboard!",
+    description: "Your application has been approved.",
   },
   declined: {
     label: "Declined",
@@ -442,16 +429,16 @@ const BOARDING_STATUS_META: Record<string, { label: string; color: string; textC
 };
 
 const BOARDING_STEPS = [
-  { key: "not_submitted", label: "Application Prepared" },
-  { key: "submitted", label: "Submitted to Processor" },
-  { key: "under_review", label: "Under Review" },
-  { key: "approved", label: "Approved & Live" },
+  { key: "not_submitted", label: "Application prepared" },
+  { key: "submitted", label: "Sent to processor" },
+  { key: "under_review", label: "Under review" },
+  { key: "approved", label: "Approved" },
 ] as const;
 
 const STEP_ORDER = ["not_submitted", "submitted", "under_review", "approved"];
 
-function ApplicationStatusCard() {
-  const { data, isLoading } = useQuery<BoardingStatusData>({
+function ApplicationStatusCard({ accountActive }: { accountActive: boolean }) {
+  const { data, isLoading, isError } = useQuery<BoardingStatusData>({
     queryKey: ["/api/merchant-portal/boarding-status"],
     queryFn: async () => {
       const res = await fetch("/api/merchant-portal/boarding-status", { credentials: "include" });
@@ -463,13 +450,16 @@ function ApplicationStatusCard() {
   if (isLoading) {
     return (
       <Card data-testid="card-boarding-status">
-        <CardHeader><CardTitle className="text-base">Application Status</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Application status</CardTitle></CardHeader>
         <CardContent><Skeleton className="h-24 w-full" /></CardContent>
       </Card>
     );
   }
 
+  if (isError) return <Card data-testid="card-boarding-status"><CardContent className="p-4 text-sm" role="alert">Your application status could not be loaded. Reload the page to try again.</CardContent></Card>;
   const status = data?.boardingStatus ?? "not_submitted";
+  // An account that is already active needs no "not submitted" card: the application was simply not recorded here.
+  if (accountActive && status === "not_submitted") return null;
   const meta = BOARDING_STATUS_META[status] ?? BOARDING_STATUS_META["not_submitted"];
   const currentStepIdx = STEP_ORDER.indexOf(status === "more_info_needed" ? "under_review" : status);
   const isDeclined = status === "declined";
@@ -482,7 +472,7 @@ function ApplicationStatusCard() {
   return (
     <Card data-testid="card-boarding-status">
       <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-        <CardTitle className="text-base">Application Status</CardTitle>
+        <CardTitle className="text-base">Application status</CardTitle>
         <Badge
           className={`border ${meta.color} ${meta.textColor} font-medium`}
           variant="outline"
@@ -508,9 +498,9 @@ function ApplicationStatusCard() {
                           : "bg-muted border-muted-foreground/30 text-muted-foreground"}`}
                       data-testid={`step-${step.key}`}
                     >
-                      {done ? "✓" : idx + 1}
+                      {done ? <CheckCircle className="h-4 w-4" aria-label="Done" /> : idx + 1}
                     </span>
-                    <span className={`text-[10px] text-center leading-tight max-w-[60px] ${active ? "font-semibold text-foreground" : done ? "text-muted-foreground" : "text-muted-foreground"}`}>
+                    <span className={`text-xs text-center leading-tight max-w-[60px] ${active ? "font-semibold text-foreground" : done ? "text-muted-foreground" : "text-muted-foreground"}`}>
                       {step.label}
                     </span>
                   </div>
@@ -530,7 +520,7 @@ function ApplicationStatusCard() {
         {data?.processorApplicationId && (
           <div className="flex items-center gap-2 text-sm" data-testid="text-processor-app-id">
             <Hash className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="text-muted-foreground">Reference #:</span>
+            <span className="text-muted-foreground">Reference:</span>
             <span className="font-mono font-medium">{data.processorApplicationId}</span>
           </div>
         )}
@@ -549,10 +539,10 @@ function ApplicationStatusCard() {
           <div className={`rounded-lg p-3 border ${meta.color}`}>
             <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4" />
-              🎉 Your Merchant ID (MID) has been assigned!
+              Your merchant ID has been assigned
             </p>
             <p className="text-sm font-mono font-bold mt-1" data-testid="text-approved-mid">{data.midMasked || data.mid}</p>
-            <p className="text-xs text-muted-foreground mt-1">Keep this number for your records. Your processing account is now active.</p>
+            <p className="text-xs text-muted-foreground mt-1">Keep this number for your records.</p>
           </div>
         )}
 
@@ -561,18 +551,18 @@ function ApplicationStatusCard() {
           <div className="rounded-lg p-3 border bg-orange-50 border-orange-200 dark:bg-orange-950/30 dark:border-orange-800">
             <p className="text-sm font-semibold text-orange-700 dark:text-orange-300 flex items-center gap-2">
               <AlertCircle className="w-4 h-4" />
-              Action Required
+              Your action is needed
             </p>
             {moreInfoEntry?.moreInfoRequest && (
               <p className="text-sm mt-1 text-orange-800 dark:text-orange-200" data-testid="text-more-info-request">
                 {moreInfoEntry.moreInfoRequest}
               </p>
             )}
-            <p className="text-xs text-muted-foreground mt-2">Please contact your representative or upload the requested documents to the Documents tab.</p>
+            <p className="text-xs text-muted-foreground mt-2">Please contact your representative or upload the documents under Documents.</p>
           </div>
         )}
 
-        <p className="text-xs text-muted-foreground">Typical approval timeline: 3–5 business days. Questions? Call 786-375-9726.</p>
+        <p className="text-xs text-muted-foreground">Questions? Call 786-375-9726.</p>
       </CardContent>
     </Card>
   );
@@ -604,11 +594,11 @@ function getChargebackStatusBadge(status: string): "default" | "secondary" | "de
 }
 
 function ChargebacksTab() {
-  const { data: chargebacks, isLoading } = useQuery<ChargebackRow[]>({
+  const { data: chargebacks, isLoading, isError, refetch } = useQuery<ChargebackRow[]>({
     queryKey: ["/api/merchant-portal/chargebacks"],
     queryFn: async () => {
       const res = await fetch("/api/merchant-portal/chargebacks", { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Chargebacks unavailable");
       return res.json();
     },
   });
@@ -616,70 +606,37 @@ function ChargebacksTab() {
   return (
     <div className="space-y-4" data-testid="chargebacks-tab">
       <div>
-        <h2 className="text-lg font-semibold" data-testid="text-chargebacks-title">Chargeback Cases</h2>
-        <p className="text-sm text-muted-foreground">View-only. Contact your representative to respond to or dispute any case.</p>
+        <h2 className="text-lg font-semibold" data-testid="text-chargebacks-title">Chargebacks</h2>
+        <p className="text-sm text-muted-foreground">To respond to a case, contact your representative.</p>
       </div>
 
       {isLoading ? (
         <Card><CardContent className="p-6"><Skeleton className="h-40 w-full" /></CardContent></Card>
-      ) : !chargebacks || chargebacks.length === 0 ? (
+      ) : isError || !chargebacks ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">Chargebacks could not be loaded. <Button variant="outline" className="min-h-11" onClick={() => void refetch()}>Try again</Button></div>
+      ) : chargebacks.length === 0 ? (
         <Card data-testid="card-chargebacks-empty">
           <CardContent className="flex flex-col items-center justify-center py-12 gap-3 text-center">
             <CheckCircle2 className="w-10 h-10 text-emerald-500" />
-            <p className="text-base font-semibold" data-testid="text-chargebacks-empty">No chargebacks on file — great news!</p>
-            <p className="text-sm text-muted-foreground max-w-sm">Maintaining a low chargeback rate keeps your processing account in good standing.</p>
+            <p className="text-base font-semibold" data-testid="text-chargebacks-empty">No chargebacks recorded</p>
           </CardContent>
         </Card>
       ) : (
         <Card data-testid="card-chargebacks-list">
-          <CardContent className="p-0 overflow-x-auto">
-            <Table className="min-w-[640px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Case #</TableHead>
-                  <TableHead>Transaction Date</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Card Brand</TableHead>
-                  <TableHead>Reason</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Response Deadline</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {chargebacks.map((cb) => {
-                  const isOverdue = cb.responseDeadline && new Date(cb.responseDeadline) < new Date() && cb.status !== "Won" && cb.status !== "Lost" && cb.status !== "Responded";
-                  return (
-                    <TableRow key={cb.id} data-testid={`row-chargeback-${cb.id}`}>
-                      <TableCell className="font-mono text-sm" data-testid={`text-chargeback-id-${cb.id}`}>#{cb.id}</TableCell>
-                      <TableCell className="text-sm" data-testid={`text-chargeback-date-${cb.id}`}>{formatDate(cb.transactionDate)}</TableCell>
-                      <TableCell className="font-semibold" data-testid={`text-chargeback-amount-${cb.id}`}>
-                        ${cb.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </TableCell>
-                      <TableCell data-testid={`text-chargeback-card-${cb.id}`}>{cb.cardBrand}</TableCell>
-                      <TableCell className="max-w-[180px]" data-testid={`text-chargeback-reason-${cb.id}`}>
-                        <span className="font-mono text-xs text-muted-foreground">{cb.reasonCode}</span>
-                        {cb.reasonDescription && <span className="block text-xs text-foreground truncate">{cb.reasonDescription}</span>}
-                      </TableCell>
-                      <TableCell data-testid={`text-chargeback-status-${cb.id}`}>
-                        <Badge variant={getChargebackStatusBadge(cb.status)}>{cb.status}</Badge>
-                        {cb.outcome && <span className="block text-xs text-muted-foreground mt-0.5">{cb.outcome}</span>}
-                      </TableCell>
-                      <TableCell data-testid={`text-chargeback-deadline-${cb.id}`}>
-                        {cb.responseDeadline ? (
-                          <span className={isOverdue ? "text-red-600 font-semibold dark:text-red-400" : "text-sm"}>
-                            {isOverdue && <AlertTriangle className="inline w-3 h-3 mr-1" />}
-                            {formatDate(cb.responseDeadline)}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-sm">N/A</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
+          <CardContent className="p-0"><ul className="divide-y">
+            {chargebacks.map((cb) => {
+              const closed = ["Won", "Lost", "Responded"].includes(cb.status);
+              const isOverdue = !!cb.responseDeadline && new Date(cb.responseDeadline) < new Date() && !closed;
+              return (
+                <li key={cb.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm" data-testid={`row-chargeback-${cb.id}`}>
+                  <span className="min-w-0"><span className="font-medium tabular-nums" data-testid={`text-chargeback-amount-${cb.id}`}>{formatMoney(cb.amount, { cents: true })}</span>, {cb.cardBrand}
+                    <span className="block text-muted-foreground" data-testid={`text-chargeback-date-${cb.id}`}>Paid {formatDate(cb.transactionDate)}. {cb.reasonDescription || `Reason ${cb.reasonCode}`}</span></span>
+                  <span className="sm:text-right"><Badge variant={getChargebackStatusBadge(cb.status)} data-testid={`text-chargeback-status-${cb.id}`}>{cb.status}</Badge>
+                    <span className={`block ${isOverdue ? "font-medium text-destructive" : "text-muted-foreground"}`} data-testid={`text-chargeback-deadline-${cb.id}`}>{cb.outcome || (cb.responseDeadline ? `${isOverdue ? "Reply was due" : "Reply by"} ${formatDate(cb.responseDeadline)}` : "No reply date recorded")}</span></span>
+                </li>
+              );
+            })}
+          </ul></CardContent>
         </Card>
       )}
     </div>
@@ -704,7 +661,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
             <CreditCard className="w-8 h-8 text-primary" />
           </div>
           <div className="text-center space-y-2">
-            <h3 className="text-lg font-semibold" data-testid="text-no-profile-title">Application in Progress</h3>
+            <h3 className="text-lg font-semibold" data-testid="text-no-profile-title">Application in progress</h3>
             <p className="text-sm text-muted-foreground max-w-md">
               Your merchant profile hasn't been set up yet. Complete your application to get started with payment processing.
             </p>
@@ -712,7 +669,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
           <Link href="/apply">
             <Button data-testid="button-start-application">
               <ArrowRight className="w-4 h-4 mr-2" />
-              Complete Your Application
+              Complete your application
             </Button>
           </Link>
         </CardContent>
@@ -724,7 +681,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
     <div className="space-y-6">
       <Card data-testid="card-account-status">
         <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-          <CardTitle className="text-base">Account Overview</CardTitle>
+          <CardTitle className="text-base">Your account</CardTitle>
           <Badge variant={getStatusBadgeVariant(profile.accountStatus)} data-testid="badge-account-status">
             {getStatusLabel(profile.accountStatus)}
           </Badge>
@@ -732,7 +689,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">MID Number</p>
+              <p className="text-xs text-muted-foreground">Merchant ID</p>
               <p className="text-sm font-medium flex items-center gap-2" data-testid="text-mid-number">
                 <Hash className="w-4 h-4 text-muted-foreground" />
                 {profile.merchantMid || "Not assigned yet"}
@@ -740,35 +697,35 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
               {isAdmin && <AdminMidEditor profile={profile} />}
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Program Type</p>
+              <p className="text-xs text-muted-foreground">Pricing program</p>
               <p className="text-sm font-medium flex items-center gap-2" data-testid="text-program-type">
                 <CreditCard className="w-4 h-4 text-muted-foreground" />
-                {profile.programType || "Not set"}
+                {profile.programType || "Not recorded"}
               </p>
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Go-Live Date</p>
+              <p className="text-xs text-muted-foreground">Go-live date</p>
               <p className="text-sm font-medium flex items-center gap-2" data-testid="text-go-live-date">
                 <Calendar className="w-4 h-4 text-muted-foreground" />
                 {formatDate(profile.goLiveDate)}
               </p>
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Current Monthly Volume</p>
+              <p className="text-xs text-muted-foreground">Monthly card volume</p>
               <p className="text-sm font-medium flex items-center gap-2" data-testid="text-monthly-volume">
                 <Activity className="w-4 h-4 text-muted-foreground" />
-                {profile.currentMonthlyVolume ? `$${Number(profile.currentMonthlyVolume).toLocaleString()}` : "N/A"}
+                {formatMoney(asNumber(profile.currentMonthlyVolume))}
               </p>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <ApplicationStatusCard />
+      <ApplicationStatusCard accountActive={profile.accountStatus === "active"} />
 
       <Card data-testid="card-account-rep">
         <CardHeader>
-          <CardTitle className="text-base">Your Account Representative</CardTitle>
+          <CardTitle className="text-base">Your contact at Liberty Bancard</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex items-start gap-4">
@@ -777,8 +734,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
             </div>
             <div className="flex-1 space-y-3">
               <div>
-                <p className="font-semibold text-foreground" data-testid="text-rep-name">Liberty Bancard Support Team</p>
-                <p className="text-sm text-muted-foreground">Dedicated merchant success team</p>
+                <p className="font-semibold text-foreground" data-testid="text-rep-name">Liberty Bancard support</p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <a href="tel:7863759726" className="flex items-center gap-2 text-sm hover:text-primary transition-colors" data-testid="link-rep-phone"
@@ -791,7 +747,7 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
                   support@libertybancard.com
                 </a>
               </div>
-              <p className="text-xs text-muted-foreground">Response within 4 business hours · Available Mon–Fri 9am–6pm ET</p>
+              <p className="text-xs text-muted-foreground">Monday to Friday, 9am to 6pm Eastern</p>
             </div>
           </div>
         </CardContent>
@@ -800,24 +756,18 @@ function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile 
       {profile.accountStatus === "active" && (
         <Card data-testid="card-processing-history">
           <CardHeader>
-            <CardTitle className="text-base">Processing Summary</CardTitle>
+            <CardTitle className="text-base">Statements</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Monthly Volume</p>
-                <p className="text-lg font-bold text-foreground" data-testid="text-summary-volume">
-                  {profile.currentMonthlyVolume ? `$${Number(profile.currentMonthlyVolume).toLocaleString()}` : "—"}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Last Statement</p>
+                <p className="text-xs text-muted-foreground">Last statement</p>
                 <p className="text-sm font-medium text-foreground" data-testid="text-last-statement">
                   {formatDate(profile.lastStatementDate)}
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Next Statement</p>
+                <p className="text-xs text-muted-foreground">Next statement</p>
                 <p className="text-sm font-medium text-foreground" data-testid="text-next-statement">
                   {formatDate(profile.nextStatementDate)}
                 </p>
@@ -844,35 +794,36 @@ type PortalChecklistItem = {
 };
 
 const CHECKLIST_ITEM_LABELS: Record<string, string> = {
-  voided_check: "Voided Check",
-  government_id: "Government-Issued ID",
-  signed_agreement: "Signed Merchant Agreement",
-  bank_letter: "Bank Letter",
-  business_license: "Business License",
+  voided_check: "Voided check",
+  government_id: "Government-issued ID",
+  signed_agreement: "Signed merchant agreement",
+  bank_letter: "Bank letter",
+  business_license: "Business license",
 };
 
 const PORTAL_STATUS_MAP: Record<string, { label: string; color: string; description: string }> = {
-  not_requested: { label: "Not Yet Requested", color: "text-muted-foreground", description: "Your rep will request this when needed." },
-  requested: { label: "Requested — Action Needed", color: "text-amber-600 dark:text-amber-400", description: "Please upload this document to the Documents tab." },
-  received: { label: "Received — Under Review", color: "text-blue-600 dark:text-blue-400", description: "We received your document and are reviewing it." },
+  not_requested: { label: "Not requested yet", color: "text-muted-foreground", description: "Your rep will request this when needed." },
+  requested: { label: "Please upload", color: "text-amber-600 dark:text-amber-400", description: "Upload this under Documents." },
+  received: { label: "Received, being reviewed", color: "text-blue-600 dark:text-blue-400", description: "We received your document and are reviewing it." },
   approved: { label: "Approved", color: "text-emerald-600 dark:text-emerald-400", description: "This document has been approved." },
-  rejected: { label: "Needs Correction", color: "text-red-600 dark:text-red-400", description: "This document needs to be re-uploaded. Check the notes or contact your rep." },
+  rejected: { label: "Needs correction", color: "text-red-600 dark:text-red-400", description: "This document needs to be re-uploaded. Check the notes or contact your rep." },
 };
 
-type PortalTask = { id: number; title: string; status: string | null; priority: string | null; dueDate: string | null; completedAt: string | null };
+type PortalTask = { id: number; title: string; status: string | null; isKycUploadTask?: boolean; dueDate: string | null; completedAt: string | null };
 
 function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) {
-  const { data: portalTasks, isLoading } = useQuery<PortalTask[]>({
+  const { data: portalTasks, isLoading, isError } = useQuery<PortalTask[]>({
     queryKey: ["/api/merchant-portal/onboarding-tasks", dealId],
     queryFn: async () => {
       if (!dealId) return [];
       const res = await fetch(`/api/merchant-portal/onboarding-tasks?dealId=${dealId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Milestones unavailable");
       return res.json();
     },
     enabled: !!dealId,
   });
 
+  if (isError) return <p role="alert" className="rounded-md border p-4 text-sm">Your milestones could not be loaded. Reload the page to try again.</p>;
   if (!dealId || isLoading) return null;
 
   if (!portalTasks || portalTasks.length === 0) {
@@ -881,7 +832,7 @@ function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) 
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-primary" />
-            Onboarding Milestones
+            Onboarding milestones
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -898,7 +849,7 @@ function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) 
     const date = new Date(d);
     const now = new Date();
     const overdue = date < now;
-    const label = date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const label = formatDate(date);
     return { label, overdue };
   };
 
@@ -907,7 +858,7 @@ function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) 
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <CheckCircle className="w-4 h-4 text-primary" />
-          Onboarding Milestones
+          Onboarding milestones
         </CardTitle>
         <p className="text-xs text-muted-foreground">Key steps our team is working through to get your account live.</p>
       </CardHeader>
@@ -933,24 +884,24 @@ function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) 
                   <div className="flex flex-col items-end shrink-0 gap-0.5">
                     <Badge variant="secondary" className="text-xs" data-testid={`portal-task-done-${task.id}`}>Done</Badge>
                     {task.completedAt && (
-                      <span className="text-[10px] text-muted-foreground" data-testid={`portal-task-completed-at-${task.id}`}>
-                        {new Date(task.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                      <span className="text-xs text-muted-foreground" data-testid={`portal-task-completed-at-${task.id}`}>
+                        {formatDate(task.completedAt)}
                       </span>
                     )}
                   </div>
                 )}
               </div>
               {/* KYC upload CTA — shown only when server explicitly flags the task as a KYC upload task */}
-              {!isDone && (task as any).isKycUploadTask === true && (
+              {!isDone && task.isKycUploadTask === true && (
                 <div className="ml-8">
                   <a
-                    href="#upload-documents"
+                    href="#documents"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
                     data-testid={`link-kyc-upload-${task.id}`}
-                    onClick={e => { e.preventDefault(); document.getElementById("upload-documents")?.scrollIntoView({ behavior: "smooth" }); }}
+                    onClick={e => { e.preventDefault(); window.location.hash = "documents"; }}
                   >
                     <Upload className="w-3 h-3" />
-                    Upload KYC documents
+                    Upload the document
                   </a>
                 </div>
               )}
@@ -963,21 +914,21 @@ function OnboardingTasksCard({ dealId }: { dealId: number | null | undefined }) 
 }
 
 function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined; profile: MerchantProfile | null | undefined }) {
-  const { data: steps, isLoading } = useQuery<OnboardingStep[]>({
+  const { data: steps, isLoading, isError } = useQuery<OnboardingStep[]>({
     queryKey: ["/api/onboarding-steps/deal", dealId],
     queryFn: async () => {
       const res = await fetch(`/api/onboarding-steps/deal/${dealId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Onboarding steps unavailable");
       return res.json();
     },
     enabled: !!dealId,
   });
 
-  const { data: checklistItems } = useQuery<PortalChecklistItem[]>({
+  const { data: checklistItems, isError: checklistError } = useQuery<PortalChecklistItem[]>({
     queryKey: ["/api/deals", dealId, "onboarding-checklist"],
     queryFn: async () => {
       const res = await fetch(`/api/deals/${dealId}/onboarding-checklist`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Document checklist unavailable");
       return res.json();
     },
     enabled: !!dealId,
@@ -989,7 +940,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
         <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
           <ClipboardList className="w-12 h-12 text-muted-foreground" />
           <div className="text-center space-y-2">
-            <h3 className="text-lg font-semibold">No Onboarding Data</h3>
+            <h3 className="text-lg font-semibold">No onboarding steps yet</h3>
             <p className="text-sm text-muted-foreground">Onboarding steps will appear here once your application is processed.</p>
           </div>
         </CardContent>
@@ -1020,20 +971,21 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
 
   const getActionForStep = (step: OnboardingStep): string | null => {
     const name = step.stepName?.toLowerCase() || "";
-    if (name.includes("voided check") || name.includes("bank")) return "Upload to Documents tab";
-    if (name.includes("statement")) return "Upload to Documents tab";
-    if (name.includes("id") || name.includes("identification")) return "Upload to Documents tab";
+    if (name.includes("voided check") || name.includes("bank")) return "Upload it under Documents";
+    if (name.includes("statement")) return "Upload it under Documents";
+    if (name.includes("id") || name.includes("identification")) return "Upload it under Documents";
     if (name.includes("sign") || name.includes("agreement")) return "Check your email";
     if (name.includes("terminal") || name.includes("equipment")) return "Our team will contact you";
     return null;
   };
 
+  if (isError) return <p role="alert" className="rounded-md border p-4 text-sm">Your onboarding steps could not be loaded. Reload the page to try again.</p>;
   if (sortedSteps.length === 0) {
     return (
       <Card data-testid="card-no-steps">
         <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
           <ClipboardList className="w-12 h-12 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">No onboarding steps found for this deal.</p>
+          <p className="text-sm text-muted-foreground">No onboarding steps are recorded for your account. If you are already processing, there is nothing to do here.</p>
         </CardContent>
       </Card>
     );
@@ -1056,7 +1008,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
 
       <Card data-testid="card-onboarding-steps">
         <CardHeader>
-          <CardTitle className="text-base">Your Onboarding Checklist</CardTitle>
+          <CardTitle className="text-base">Your onboarding steps</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-0">
@@ -1079,7 +1031,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
                       {isCompleted ? (
                         <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
                       ) : isCurrent ? (
-                        <Loader2 className="h-4 w-4 text-blue-600 dark:text-blue-400 animate-spin" />
+                        <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                       ) : (
                         <Circle className="h-4 w-4 text-muted-foreground/50" />
                       )}
@@ -1098,7 +1050,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
                         className="text-xs shrink-0"
                         data-testid={`badge-step-status-${step.id}`}
                       >
-                        {isCompleted ? "Complete" : isCurrent ? "In Progress" : "Pending"}
+                        {isCompleted ? "Complete" : isCurrent ? "In progress" : "Pending"}
                       </Badge>
                     </div>
                     {isCompleted && step.completedAt && (
@@ -1125,19 +1077,20 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
 
       <OnboardingTasksCard dealId={dealId} />
 
+      {checklistError && <p role="alert" className="rounded-md border p-4 text-sm">Your document checklist could not be loaded. Reload the page to try again.</p>}
       {checklistItems && checklistItems.length > 0 && (
         <Card data-testid="card-document-checklist">
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-primary" />
-              Document Status
+              Document status
             </CardTitle>
-            <p className="text-xs text-muted-foreground">Track the review status of each required document. Upload files in the Documents tab.</p>
+            <p className="text-xs text-muted-foreground">Track the review status of each required document. Upload files under Documents.</p>
           </CardHeader>
           <CardContent className="space-y-2">
             {checklistItems.map((item) => {
               const statusInfo = PORTAL_STATUS_MAP[item.status || "not_requested"] ?? PORTAL_STATUS_MAP.not_requested;
-              const label = CHECKLIST_ITEM_LABELS[item.itemKey] ?? item.itemKey;
+              const label = CHECKLIST_ITEM_LABELS[item.itemKey] ?? "Document";
               const needsAction = item.status === "requested" || item.status === "rejected";
               return (
                 <div
@@ -1168,7 +1121,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
                   </div>
                   {needsAction && (
                     <Badge variant="outline" className="text-xs text-amber-600 border-amber-400 shrink-0" data-testid={`badge-action-needed-${item.itemKey}`}>
-                      Action Needed
+                      Action needed
                     </Badge>
                   )}
                 </div>
@@ -1274,14 +1227,14 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents/contact", contactId] });
     } catch (err: any) {
       setUploadProgress(0);
-      toast({ title: "Upload failed", description: err.message || "Something went wrong.", variant: "destructive" });
+      toast({ title: "The document was not uploaded", description: plainError(err), variant: "destructive" });
       // Keep same key on error so a retry is deduplicated
     } finally {
       setUploading(false);
     }
   };
 
-  if(documentsError)return <p role="alert">Secure documents are unavailable. <Button onClick={()=>retryDocuments()}>Retry documents</Button></p>;
+  if(documentsError)return <p role="alert">Your documents could not be loaded. <Button onClick={()=>retryDocuments()}>Try again</Button></p>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="documents-loading">
@@ -1296,7 +1249,7 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
     <div className="space-y-4">
       <Card data-testid="card-upload-section">
         <CardHeader>
-          <CardTitle className="text-base">Upload Document</CardTitle>
+          <CardTitle className="text-base">Upload a document</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-start gap-3">
@@ -1360,95 +1313,66 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
       </Card>
       <Card data-testid="card-documents-list">
         <CardHeader>
-          <CardTitle className="text-base">Uploaded Documents</CardTitle>
+          <CardTitle className="text-base">Your documents</CardTitle>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
-          <Table className="sm:min-w-[480px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>File Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {documents.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center h-24 text-muted-foreground" data-testid="text-no-documents">
-                    No documents uploaded yet
-                  </TableCell>
-                </TableRow>
-              ) : (
-                documents.map((doc) => (
-                  <TableRow key={doc.id} data-testid={`row-document-${doc.id}`}>
-                    <TableCell className="font-medium" data-testid={`text-doc-name-${doc.id}`}>
-                      <div className="flex items-center gap-2 max-w-[200px]">
-                        <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
-                        <span className="truncate">{doc.fileName}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell data-testid={`text-doc-type-${doc.id}`}>
-                      <Badge variant="secondary" className="text-xs">{doc.type}</Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground" data-testid={`text-doc-date-${doc.id}`}>{formatDate(doc.createdAt)}</TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
-                            if (!res.ok) throw new Error("Could not get download link");
-                            const { url } = await res.json();
-                            window.open(url, "_blank");
-                          } catch {
-                            toast({ title: "Download failed", description: "Could not generate a download link.", variant: "destructive" });
-                          }
-                        }}
-                        data-testid={`button-download-doc-${doc.id}`}
-                      >
-                        <FileText className="w-4 h-4 mr-1" />
-                        Download
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+        <CardContent className="p-0">
+          {documents.length === 0 ? <p className="px-4 pb-4 text-sm text-muted-foreground" data-testid="text-no-documents">No documents uploaded yet.</p> : (
+            <ul className="divide-y border-t">{documents.map((doc) => (
+              <li key={doc.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm" data-testid={`row-document-${doc.id}`}>
+                <span className="min-w-0"><span className="block truncate font-medium" title={doc.fileName} data-testid={`text-doc-name-${doc.id}`}>{doc.fileName}</span>
+                  <span className="block text-muted-foreground" data-testid={`text-doc-date-${doc.id}`}>{DOCUMENT_TYPE_LABELS[doc.type ?? ""] ?? doc.category ?? "Document"}, {formatDate(doc.createdAt)}</span></span>
+                <Button
+                  variant="outline"
+                  className="min-h-11 shrink-0"
+                  aria-label={`Open ${doc.fileName}`}
+                  onClick={async () => {
+                    try {
+                      const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
+                      if (!res.ok) throw new Error("Could not get download link");
+                      const { url } = await res.json();
+                      window.open(url, "_blank", "noopener,noreferrer");
+                    } catch {
+                      toast({ title: "The document could not be opened", description: "Reload the page and try again.", variant: "destructive" });
+                    }
+                  }}
+                  data-testid={`button-download-doc-${doc.id}`}
+                >Open</Button>
+              </li>))}</ul>
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-type StepMeta = { action: string; href?: string; hrefLabel?: string; eta: string; tabTarget?: string };
+const DOCUMENT_TYPE_LABELS: Record<string, string> = { statement: "Statement", voided_check: "Voided check", photo_id: "Photo ID", bank_statement: "Bank statement", kyc: "Identity document" };
+
+type StepMeta = { action: string; href?: string; hrefLabel?: string; tabTarget?: string };
 
 function getStepMeta(step: OnboardingStep): StepMeta {
   const name = step.stepName?.toLowerCase() || "";
   if (name.includes("voided check") || name.includes("bank")) {
-    return { action: "Upload a voided check or bank letter to verify your deposit account.", hrefLabel: "Go to Documents", href: "#documents", eta: "Today", tabTarget: "documents" };
+    return { action: "Upload a voided check or bank letter to verify your deposit account.", hrefLabel: "Go to Documents", href: "#documents", tabTarget: "documents" };
   }
   if (name.includes("statement")) {
-    return { action: "Upload your most recent processing statement so we can complete your analysis.", hrefLabel: "Go to Documents", href: "#documents", eta: "Today", tabTarget: "documents" };
+    return { action: "Upload your most recent processing statement so we can complete your analysis.", hrefLabel: "Go to Documents", href: "#documents", tabTarget: "documents" };
   }
   if (name.includes("id") || name.includes("identification")) {
-    return { action: "Upload a government-issued photo ID for the primary business owner.", hrefLabel: "Go to Documents", href: "#documents", eta: "Today", tabTarget: "documents" };
+    return { action: "Upload a government-issued photo ID for the primary business owner.", hrefLabel: "Go to Documents", href: "#documents", tabTarget: "documents" };
   }
   if (name.includes("sign") || name.includes("agreement") || name.includes("mpa")) {
-    return { action: "Check your email for the Merchant Processing Agreement and complete the e-signature.", eta: "Today — check your inbox" };
+    return { action: "Check your email for the Merchant Processing Agreement and complete the e-signature." };
   }
   if (name.includes("terminal") || name.includes("equipment")) {
-    return { action: "Our team will contact you to confirm your terminal or gateway setup.", eta: "3–5 business days" };
+    return { action: "Our team will contact you to confirm your terminal or gateway setup." };
   }
   if (name.includes("review") || name.includes("underwriting") || name.includes("approval")) {
-    return { action: "Our underwriting team will review your application. No action needed from you.", eta: "1–2 business days" };
+    return { action: "Our underwriting team will review your application. No action needed from you." };
   }
   if (name.includes("go-live") || name.includes("go live") || name.includes("activate")) {
-    return { action: "You're almost live! Our team will confirm your go-live date.", eta: "5–7 business days" };
+    return { action: "You're almost live! Our team will confirm your go-live date." };
   }
-  return { action: "Our team is working on this step and will update you shortly.", eta: "1–3 business days" };
+  return { action: "Our team is working on this step and will update you shortly." };
 }
 
 function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | null | undefined; profile: MerchantProfile | null | undefined; onTabChange?: (tab: string) => void }) {
@@ -1458,7 +1382,7 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
     queryKey: ["/api/onboarding-steps/deal", dealId],
     queryFn: async () => {
       const res = await fetch(`/api/onboarding-steps/deal/${dealId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Onboarding steps unavailable");
       return res.json();
     },
     enabled: !!dealId,
@@ -1478,35 +1402,35 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
     },
     {
       icon: Clock,
-      title: "What to Expect During Onboarding",
+      title: "What to expect during onboarding",
       color: "text-green-600 dark:text-green-400",
       bg: "bg-green-100 dark:bg-green-900",
       content: "Liberty reviews your application and confirms pricing and equipment. Your processor may ask for supporting documents during underwriting.\n\nOnce approved, we’ll help you set up your terminal or online checkout and access your payments dashboard. Funding timing depends on your processing agreement.",
     },
     {
       icon: FileText,
-      title: "Documents You May Need",
+      title: "Documents you may need",
       color: "text-amber-600 dark:text-amber-400",
       bg: "bg-amber-100 dark:bg-amber-900",
       content: "• Recent processing statement (last 3 months preferred)\n• Voided check or bank letter for deposit account\n• Government-issued ID for business owner(s)\n• Business license or articles of incorporation\n• Tax ID / EIN documentation\n\nYou can upload any of these in the 'My Documents' tab. Our team will let you know if anything else is needed.",
     },
     {
       icon: Shield,
-      title: "Security & Compliance",
+      title: "Security and compliance",
       color: "text-purple-600 dark:text-purple-400",
       bg: "bg-purple-100 dark:bg-purple-900",
       content: "Your data is protected with bank-level encryption. We never store full card numbers or sensitive authentication data. Our platform is designed to support PCI DSS compliance, and we'll guide you through a simple self-assessment to make sure your business stays compliant.\n\nAll communications are logged for your protection, and you can request copies of any documents or data at any time.",
     },
     {
       icon: Zap,
-      title: "Getting the Most from Your Account",
+      title: "Getting the most from your account",
       color: "text-orange-600 dark:text-orange-400",
       bg: "bg-orange-100 dark:bg-orange-900",
       content: "• Check your onboarding progress regularly — each step gets you closer to go-live.\n• Upload your processing statement early — it speeds up the savings analysis.\n• Use the Support tab to create tickets for any issues — our team responds within 4 business hours.\n• Ask about our Cash Discount and Surcharging programs — they can eliminate processing costs entirely for qualifying merchants.\n• Refer other business owners through our referral program and earn bonuses.",
     },
     {
       icon: Star,
-      title: "Why Merchants Choose Liberty Bancard",
+      title: "Why merchants choose Liberty Bancard",
       color: "text-emerald-600 dark:text-emerald-400",
       bg: "bg-emerald-100 dark:bg-emerald-900",
       content: "• Free statement review with transparent savings analysis — no obligation.\n• Multiple program options: Cash Discount, Interchange Plus, and Tiered Reduction.\n• Dedicated account manager for ongoing support.\n• Next-day funding available for qualifying merchants.\n• No long-term contracts or hidden fees — we earn your business every month.\n• 24/7 terminal support and rapid equipment replacement.",
@@ -1527,7 +1451,7 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-primary" />
-              Your Getting Started Checklist
+              Your checklist
               <Badge variant="secondary" className="ml-auto" data-testid="checklist-progress-badge">
                 {completedCount}/{sortedSteps.length} done
               </Badge>
@@ -1569,7 +1493,7 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
                         {isComplete ? (
                           <CheckCircle className="w-3 h-3 text-white" />
                         ) : isCurrent ? (
-                          <Loader2 className="w-3 h-3 text-white animate-spin" />
+                          <Clock className="w-3 h-3 text-white" />
                         ) : (
                           <Circle className="w-3 h-3 text-muted-foreground/50" />
                         )}
@@ -1596,15 +1520,11 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
                               {meta.action}
                             </p>
                             <div className="flex items-center gap-3 flex-wrap">
-                              <span className="text-[11px] text-muted-foreground flex items-center gap-1" data-testid={`checklist-eta-${step.id}`}>
-                                <Clock className="w-3 h-3 shrink-0" />
-                                ETA: {meta.eta}
-                              </span>
                               {isCurrent && meta.tabTarget && onTabChange && (
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-6 text-xs px-2 py-0"
+                                  className="min-h-11"
                                   onClick={() => onTabChange(meta.tabTarget!)}
                                   data-testid={`checklist-action-btn-${step.id}`}
                                 >
@@ -1629,11 +1549,8 @@ function GettingStartedTab({ dealId, profile, onTabChange }: { dealId: number | 
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-primary" />
-            Getting Started with Liberty Bancard
+            Guides
           </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Everything you need to know about your merchant account, onboarding process, and what to expect.
-          </p>
         </CardHeader>
         <CardContent className="space-y-3">
           {staticSections.map((section, i) => {
@@ -1676,7 +1593,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const { data: referralData, isLoading, refetch } = useQuery<{
+  const { data: referralData, isLoading, isError, refetch } = useQuery<{
     profile: { referralCode: string | null; referralCredits: string | null; referralCount: number | null };
     referrals: MerchantReferral[];
   }>({
@@ -1693,7 +1610,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
       refetch();
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Your code was not created", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -1705,16 +1622,13 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
   const creditedReferrals = referrals.filter(r => r.status === "credited");
   const pendingReferrals = referrals.filter(r => r.status === "pending" || r.status === "signed_up" || r.status === "activated");
   const creditedAmount = creditedReferrals.reduce((sum, r) => sum + parseFloat(r.creditAmount || "0"), 0);
-  const pendingAmount = pendingReferrals.reduce((sum, r) => {
-    const stored = parseFloat(r.creditAmount || "0");
-    return sum + (stored > 0 ? stored : 50);
-  }, 0);
+  const pendingAmount = pendingReferrals.reduce((sum, r) => sum + parseFloat(r.creditAmount || "0"), 0);
 
   const referralLink = referralCode ? `${window.location.origin}/refer/${referralCode}` : null;
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text).then(() => {
-      toast({ title: "Copied!", description: "Referral link copied to clipboard." });
+      toast({ title: "Copied" });
     });
   };
 
@@ -1733,17 +1647,17 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
       });
       if (!res.ok) {
         const err = await res.json();
-        toast({ title: "Error", description: err.message, variant: "destructive" });
+        toast({ title: "The referral was not saved", description: plainError(err), variant: "destructive" });
       } else {
         setSubmitted(true);
         setReferredEmail("");
         setReferredName("");
         setReferredCompany("");
         queryClient.invalidateQueries({ queryKey: ["/api/merchant-portal/referrals"] });
-        toast({ title: "Referral sent!", description: "We'll notify you when they sign up." });
+        toast({ title: "Referral recorded", description: "Our team can see it. No message was sent to them." });
       }
     } catch {
-      toast({ title: "Error", description: "Failed to submit referral.", variant: "destructive" });
+      toast({ title: "The referral was not saved", description: "Check your connection and try again.", variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
@@ -1764,22 +1678,24 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
     );
   }
 
+  if (isError) return <div role="alert" className="rounded-md border p-4 text-sm">Your referrals could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void refetch()}>Try again</Button></div>;
+
   return (
     <div className="space-y-6" data-testid="referral-tab">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card data-testid="card-referral-credits">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Credits Earned</CardTitle>
+            <CardTitle className="text-sm text-muted-foreground">Credits earned</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-bold text-green-600 dark:text-green-400" data-testid="text-credits-amount">
-              ${credits.toFixed(2)}
+              {formatMoney(credits)}
             </p>
           </CardContent>
         </Card>
         <Card data-testid="card-total-referrals">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Total Referrals</CardTitle>
+            <CardTitle className="text-sm text-muted-foreground">Activated referrals</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-bold" data-testid="text-referral-count">{referralCount}</p>
@@ -1787,7 +1703,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
         </Card>
         <Card data-testid="card-reward-per-referral">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Reward Per Referral</CardTitle>
+            <CardTitle className="text-sm text-muted-foreground">Credit per activated referral</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-bold text-primary">$50</p>
@@ -1800,7 +1716,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
           <div className="flex items-center justify-between flex-wrap gap-2">
             <CardTitle className="text-base flex items-center gap-2">
               <DollarSign className="w-4 h-4 text-primary" />
-              Your Earnings
+              Your credits
             </CardTitle>
             <Button
               variant="outline"
@@ -1810,7 +1726,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
               data-testid="button-request-payout"
             >
               <DollarSign className="w-3.5 h-3.5" />
-              Request Payout
+              Ask for a payout
             </Button>
           </div>
         </CardHeader>
@@ -1819,14 +1735,14 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
             <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-4">
               <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium mb-1">Credited</p>
               <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400" data-testid="text-credited-amount">
-                ${creditedAmount.toFixed(2)}
+                {formatMoney(creditedAmount)}
               </p>
-              <p className="text-xs text-muted-foreground mt-1">{creditedReferrals.length} conversion{creditedReferrals.length !== 1 ? "s" : ""}</p>
+              <p className="text-xs text-muted-foreground mt-1">{plural(creditedReferrals.length, "referral")}</p>
             </div>
             <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-4">
               <p className="text-xs text-amber-700 dark:text-amber-400 font-medium mb-1">Pending</p>
               <p className="text-2xl font-bold text-amber-600 dark:text-amber-400" data-testid="text-pending-amount">
-                ${pendingAmount.toFixed(2)}
+                {pendingAmount ? formatMoney(pendingAmount) : "None"}
               </p>
               <p className="text-xs text-muted-foreground mt-1">{pendingReferrals.length} referral{pendingReferrals.length !== 1 ? "s" : ""} in progress</p>
             </div>
@@ -1834,7 +1750,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
 
           {creditedReferrals.length > 0 ? (
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Earnings Timeline</p>
+              <p className="text-sm font-medium text-muted-foreground">Credit history</p>
               <div>
                 {[...creditedReferrals]
                   .sort((a, b) => new Date(b.creditPaidAt || b.createdAt!).getTime() - new Date(a.creditPaidAt || a.createdAt!).getTime())
@@ -1851,11 +1767,11 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-medium">{firstName} activated</span>
                             <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400" data-testid={`timeline-amount-${r.id}`}>
-                              +${parseFloat(r.creditAmount || "50").toFixed(2)}
+                              {r.creditAmount ? `+${formatMoney(r.creditAmount)}` : "Amount not recorded"}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground" data-testid={`timeline-date-${r.id}`}>
-                            {eventDate ? new Date(eventDate).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "—"}
+                            {formatDate(eventDate)}
                           </p>
                         </div>
                       </div>
@@ -1866,7 +1782,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
           ) : (
             <div className="text-center py-4 text-muted-foreground" data-testid="earnings-empty-state">
               <DollarSign className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              <p className="text-sm">No credited earnings yet. Share your referral link to start earning!</p>
+              <p className="text-sm">No credits yet. A referral is credited when the business activates its account.</p>
             </div>
           )}
         </CardContent>
@@ -1876,7 +1792,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Gift className="w-4 h-4 text-primary" />
-            Your Referral Code
+            Your referral code
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1889,14 +1805,14 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
                   </code>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => copyToClipboard(referralCode)} data-testid="button-copy-code">
-                  <Copy className="w-4 h-4 mr-1" /> Copy Code
+                  <Copy className="w-4 h-4 mr-1" /> Copy code
                 </Button>
               </div>
               {referralLink && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="text-xs text-muted-foreground truncate flex-1 min-w-0">{referralLink}</p>
                   <Button variant="outline" size="sm" onClick={() => copyToClipboard(referralLink)} data-testid="button-copy-link">
-                    <ExternalLink className="w-4 h-4 mr-1" /> Copy Link
+                    <ExternalLink className="w-4 h-4 mr-1" /> Copy link
                   </Button>
                 </div>
               )}
@@ -1926,7 +1842,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
                     data-testid="button-share-sms-merchant"
                   >
                     <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-                    Send via SMS
+                    Text it
                   </Button>
                 </div>
               )}
@@ -1939,7 +1855,7 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
               <p className="text-sm text-muted-foreground">Generate your unique referral code to start earning.</p>
               <Button onClick={() => generateCodeMutation.mutate()} disabled={generateCodeMutation.isPending} data-testid="button-generate-code">
                 {generateCodeMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Generate My Referral Code
+                Create my referral code
               </Button>
             </div>
           )}
@@ -1949,34 +1865,34 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
       {referralCode && (
         <Card data-testid="card-send-referral">
           <CardHeader>
-            <CardTitle className="text-base">Invite a Business Owner</CardTitle>
+            <CardTitle className="text-base">Tell us about a business</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             {submitted ? (
               <div className="text-center py-4 space-y-2">
                 <CheckCircle className="w-8 h-8 text-green-500 mx-auto" />
-                <p className="text-sm font-medium">Referral submitted!</p>
-                <Button variant="outline" size="sm" onClick={() => setSubmitted(false)}>Send Another</Button>
+                <p className="text-sm font-medium">Referral recorded</p>
+                <Button variant="outline" size="sm" onClick={() => setSubmitted(false)}>Add another</Button>
               </div>
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="text-xs">Their Email *</Label>
+                    <Label className="text-xs">Their email (required)</Label>
                     <Input value={referredEmail} onChange={(e) => setReferredEmail(e.target.value)} placeholder="friend@business.com" data-testid="input-referred-email" />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs">Their Name (optional)</Label>
+                    <Label className="text-xs">Their name (optional)</Label>
                     <Input value={referredName} onChange={(e) => setReferredName(e.target.value)} placeholder="Jane Smith" data-testid="input-referred-name" />
                   </div>
                   <div className="space-y-1 sm:col-span-2">
-                    <Label className="text-xs">Business Name (optional)</Label>
+                    <Label className="text-xs">Business name (optional)</Label>
                     <Input value={referredCompany} onChange={(e) => setReferredCompany(e.target.value)} placeholder="Smith's Bakery" data-testid="input-referred-company" />
                   </div>
                 </div>
                 <Button onClick={handleSubmitReferral} disabled={!referredEmail || submitting} className="w-full" data-testid="button-submit-referral">
                   {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                  Send Referral
+                  Save referral
                 </Button>
               </>
             )}
@@ -1987,44 +1903,23 @@ function ReferralTab({ profile }: { profile: MerchantProfile | null | undefined 
       {referrals.length > 0 && (
         <Card data-testid="card-referral-history">
           <CardHeader>
-            <CardTitle className="text-base">Referral History</CardTitle>
+            <CardTitle className="text-base">Your referrals</CardTitle>
           </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <Table className="min-w-[400px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Reward</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {referrals.map((r) => (
-                  <TableRow key={r.id} data-testid={`row-referral-${r.id}`}>
-                    <TableCell>
-                      <div>
-                        <p className="text-sm font-medium">{r.referredName || "—"}</p>
-                        <p className="text-xs text-muted-foreground">{r.referredEmail}</p>
-                      </div>
-                    </TableCell>
-                    <TableCell><Badge variant={statusVariant(r.status || "pending")} className="capitalize">{r.status}</Badge></TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{new Date(r.createdAt!).toLocaleDateString()}</TableCell>
-                    <TableCell className="text-sm">
-                      {r.status === "credited" ? (
-                        <span className="text-green-600 font-medium">+${r.creditAmount}</span>
-                      ) : "Pending"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
+          <CardContent className="p-0"><ul className="divide-y border-t">
+            {referrals.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm" data-testid={`row-referral-${r.id}`}>
+                <span className="min-w-0"><span className="block truncate font-medium">{r.referredCompany || r.referredName || r.referredEmail}</span><span className="block text-muted-foreground">Added {formatDate(r.createdAt)}</span></span>
+                <Badge variant={statusVariant(r.status || "pending")}>{REFERRAL_STATUS[r.status || "pending"] ?? "In progress"}{r.status === "credited" && r.creditAmount ? `, ${formatMoney(r.creditAmount)}` : ""}</Badge>
+              </li>
+            ))}
+          </ul></CardContent>
         </Card>
       )}
     </div>
   );
 }
+
+const REFERRAL_STATUS: Record<string, string> = { pending: "Waiting", signed_up: "Signed up", activated: "Activated", credited: "Credited" };
 
 type FinancialOverview = {
   hasData: boolean;
@@ -2032,7 +1927,6 @@ type FinancialOverview = {
   overview: { vol30: number; tx30: number | null; chargebacks30: number | null };
 };
 
-const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 function FinancialTab() {
   const summary = useQuery<FinancialOverview | null>({
@@ -2086,9 +1980,9 @@ function FinancialTab() {
         ) : data?.hasData ? (
           <div className="grid gap-3 sm:grid-cols-3">
             {[
-              { label: "Processing volume", value: currency.format(data.overview.vol30) },
-              { label: "Transactions", value: data.overview.tx30?.toLocaleString() ?? "Unavailable" },
-              { label: "Chargebacks", value: data.overview.chargebacks30?.toLocaleString() ?? "Unavailable" },
+              { label: "Processing volume", value: formatMoney(data.overview.vol30, { cents: true }) },
+              { label: "Transactions", value: data.overview.tx30?.toLocaleString("en-US") ?? "Not recorded" },
+              { label: "Chargebacks", value: data.overview.chargebacks30?.toLocaleString("en-US") ?? "Not recorded" },
             ].map(({ label, value }) => (
               <Card key={label}>
                 <CardContent className="space-y-1 p-4">
@@ -2105,13 +1999,16 @@ function FinancialTab() {
         )}
         {data?.latestActivityDate && (
           <p className="text-xs text-muted-foreground">
-            Most recent activity recorded on <time dateTime={data.latestActivityDate}>{formatDate(`${data.latestActivityDate}T00:00:00`)}</time>.
+            Most recent activity recorded on <time dateTime={data.latestActivityDate}>{formatDate(`${data.latestActivityDate}T12:00:00Z`)}</time>.
           </p>
         )}
       </section>
     </div>
   );
 }
+
+const TICKET_STATUS: Record<string, string> = { "New Ticket": "Received", "In Progress": "In progress", "Waiting on Merchant": "Waiting for your reply", "Resolved": "Resolved", "Closed": "Closed" };
+type PortalTicket = Pick<Ticket, "id" | "subject" | "status" | "createdAt">;
 
 function SupportTab({ contactId }: { contactId: number | null | undefined }) {
   const { toast } = useToast();
@@ -2120,7 +2017,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 
   const {user: viewer} = useAuth();
   const [commandId, setCommandId] = useState(() => crypto.randomUUID());
-  const { data: ticketsRes, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number }>({
+  const { data: ticketsRes, isLoading, isError, refetch } = useQuery<{ data: PortalTicket[]; total: number }>({
     queryKey: ["/api/merchant-portal/tickets", viewer?.id, contactId],
     queryFn: async () => (await apiRequest("GET", "/api/merchant-portal/tickets")).json(),
     enabled: !!contactId && viewer?.role === "merchant",
@@ -2137,16 +2034,16 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-portal/tickets"] });
       setCreateOpen(false);
       setNewTicket({ subject: "", description: "", priority: "Normal" });
-      toast({ title: "Ticket created", description: "Your support ticket has been submitted." });
+      toast({ title: "Request sent", description: "Our support team can see it now. Replies appear here." });
     },
     onError: () => {
-      toast({ title: "Error", description: "Failed to create ticket.", variant: "destructive" });
+      toast({ title: "The request was not sent", description: "What you wrote is still here. Try again.", variant: "destructive" });
     },
   });
 
   const handleCreateTicket = () => {
     if (!newTicket.subject || !newTicket.description) {
-      toast({ title: "Missing fields", description: "Please fill in subject and description.", variant: "destructive" });
+      toast({ title: "Add a subject and a description", variant: "destructive" });
       return;
     }
     createMutation.mutate({
@@ -2156,8 +2053,8 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
     });
   };
 
-  if (!contactId || viewer?.role !== "merchant") return <p role="status">Sign in with a linked merchant profile to view support requests.</p>;
-  if (isError) return <div role="alert">Support requests unavailable. <Button onClick={() => refetch()}>Retry</Button></div>;
+  if (!contactId || viewer?.role !== "merchant") return <p role="status">Support requests appear here once your login is linked to a merchant account. Until then, call 786-375-9726.</p>;
+  if (isError) return <div role="alert">Your support requests could not be loaded. <Button onClick={() => refetch()}>Try again</Button></div>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="support-loading">
@@ -2174,95 +2071,67 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
           <DialogTrigger asChild>
             <Button data-testid="button-create-ticket">
               <Plus className="w-4 h-4 mr-2" />
-              New Ticket
+              New request
             </Button>
           </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create Support Ticket</DialogTitle>
+          <DialogContent aria-describedby={undefined} className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
+            <DialogHeader className="border-b p-4 pr-12">
+              <DialogTitle>New support request</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <div className="space-y-2">
-                <Label>Subject</Label>
+                <Label htmlFor="ticket-subject">Subject</Label>
                 <Input
+                  id="ticket-subject" maxLength={180}
                   value={newTicket.subject}
                   onChange={(e) => setNewTicket({ ...newTicket, subject: e.target.value })}
-                  placeholder="Brief description of your issue"
+                  placeholder="For example, the terminal will not turn on"
                   data-testid="input-ticket-subject"
                 />
               </div>
               <div className="space-y-2">
-                <Label>Description</Label>
+                <Label htmlFor="ticket-description">What do you need?</Label>
                 <Textarea
+                  id="ticket-description" maxLength={5000}
                   value={newTicket.description}
                   onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
-                  placeholder="Provide details about your issue"
                   data-testid="input-ticket-description"
                 />
               </div>
               <div className="space-y-2">
-                <Label>Priority</Label>
+                <Label htmlFor="ticket-urgency">How soon do you need help?</Label>
                 <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v })}>
-                  <SelectTrigger data-testid="select-ticket-priority">
+                  <SelectTrigger id="ticket-urgency" data-testid="select-ticket-priority">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Low">Low</SelectItem>
-                    <SelectItem value="Normal">Normal</SelectItem>
-                    <SelectItem value="High">High</SelectItem>
-                    <SelectItem value="Urgent">Urgent</SelectItem>
+                    <SelectItem value="Low">When you can</SelectItem>
+                    <SelectItem value="Normal">In the next few days</SelectItem>
+                    <SelectItem value="High">Today</SelectItem>
+                    <SelectItem value="Urgent">I cannot take payments</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex justify-end pt-2">
-                <Button onClick={handleCreateTicket} disabled={createMutation.isPending} data-testid="button-submit-ticket">
-                  {createMutation.isPending ? "Submitting..." : "Submit Ticket"}
+            </div>
+            <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <Button variant="outline" className="min-h-11" onClick={() => setCreateOpen(false)}>Cancel</Button>
+                <Button className="min-h-11" onClick={handleCreateTicket} disabled={createMutation.isPending} data-testid="button-submit-ticket">
+                  {createMutation.isPending ? "Sending…" : "Send request"}
                 </Button>
-              </div>
             </div>
           </DialogContent>
         </Dialog>
       </div>
       <Card data-testid="card-tickets-list">
-        <CardContent className="p-0 overflow-x-auto">
-          <Table className="sm:min-w-[480px] max-sm:block max-sm:[&_tbody]:block max-sm:[&_td]:block max-sm:[&_td]:p-2 max-sm:[&_tr]:flex max-sm:[&_tr]:flex-wrap max-sm:[&_tr]:items-center max-sm:[&_td:first-child]:w-full">
-            <TableHeader className="max-sm:sr-only">
-              <TableRow>
-                <TableHead>Subject</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Priority</TableHead>
-                <TableHead>Created</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(!tickets || tickets.length === 0) ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center h-24 text-muted-foreground" data-testid="text-no-tickets">
-                    No support tickets
-                  </TableCell>
-                </TableRow>
-              ) : (
-                tickets.map((ticket) => (
-                  <TableRow key={ticket.id} data-testid={`row-ticket-${ticket.id}`}>
-                    <TableCell className="font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}<div className="mt-2"><PortalConversation ticketId={ticket.id} merchant/></div></TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" data-testid={`badge-ticket-status-${ticket.id}`}>
-                        {ticket.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={ticket.priority === "Urgent" ? "destructive" : "secondary"} data-testid={`badge-ticket-priority-${ticket.id}`}>
-                        {ticket.priority}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm" data-testid={`text-ticket-date-${ticket.id}`}>
-                      {formatDate(ticket.createdAt)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+        <CardContent className="p-0">
+          {!tickets?.length ? <p className="p-4 text-sm text-muted-foreground" data-testid="text-no-tickets">You have no support requests. Use New request if you need help.</p> : (
+            <ul className="divide-y">{tickets.map((ticket) => (
+              <li key={ticket.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm" data-testid={`row-ticket-${ticket.id}`}>
+                <span className="min-w-0"><span className="block break-words font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}</span>
+                  <span className="text-muted-foreground" data-testid={`text-ticket-date-${ticket.id}`}>Sent {formatDate(ticket.createdAt)}</span></span>
+                <span className="flex items-center gap-3"><Badge variant="secondary" data-testid={`badge-ticket-status-${ticket.id}`}>{TICKET_STATUS[ticket.status ?? "New Ticket"] ?? "Open"}</Badge><PortalConversation ticketId={ticket.id} merchant/></span>
+              </li>))}</ul>
+          )}
         </CardContent>
       </Card>
     </div>
@@ -2286,17 +2155,18 @@ export default function MerchantPortal() {
   return (
     <div className="space-y-4">
       <div>
-        <PageTitle className="text-2xl font-bold" data-testid="text-portal-title">Merchant Portal</PageTitle>
+        <PageTitle className="text-2xl font-bold" data-testid="text-portal-title">Merchant portal</PageTitle>
         <p className="text-sm text-muted-foreground mt-1 break-all" data-testid="text-portal-subtitle">
           {user ? `Welcome, ${user.firstName || user.email}` : "Manage your merchant account"}
         </p>
       </div>
 
-      {profileError&&<p role="alert">Merchant account unavailable. <Button onClick={()=>retryProfile()}>Retry account</Button></p>}
+      {profileError&&<p role="alert">Your account could not be loaded. <Button onClick={()=>retryProfile()}>Try again</Button></p>}
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
       {user?.role==="merchant"&&activeTab==="guide"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
-      <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation" role="tablist" aria-label="Merchant account sections">
+      <ViewSelect label="Section" value={activeTab} options={TABS.map((tab) => ({ value: tab.key, label: tab.label }))} onChange={(value) => setActiveTab(value as TabKey)} />
+      <div className="hidden md:block"><div className="flex flex-wrap gap-0.5 border-b" data-testid="tab-navigation" role="tablist" aria-label="Merchant account sections">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -2312,11 +2182,11 @@ export default function MerchantPortal() {
               data-testid={`tab-${tab.key}`}
             >
               <Icon className="w-4 h-4" />
-              <span className="text-xs">{tab.label}</span>
+              <span>{tab.label}</span>
             </Button>
           );
         })}
-      </div>
+      </div></div>
 
       <div role="tabpanel" id={`merchant-panel-${activeTab}`} data-testid={`tab-content-${activeTab}`}>
         {activeTab === "guide" && (

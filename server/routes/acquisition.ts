@@ -26,6 +26,8 @@ import { eq, and, gte, sql, count, avg, desc, isNotNull, lt, isNull, or, like } 
 import { isGhlConfigured } from "../services/ghl";
 import { serverError } from "../utils/server-error";
 import { parseOperationsSpend } from "@shared/operations-report";
+import { shiftDay } from "@shared/business-periods";
+import { easternDate, easternDayStart } from "@shared/conversion-funnel";
 import { taskReadPredicate } from "../services/task-read-authority";
 
 const DEFAULT_DAYS = 30;
@@ -996,7 +998,8 @@ export function registerAcquisitionRoutes(app: Express): void {
       try { adSpend = parseOperationsSpend(req.query.adSpend); }
       catch (error) { return res.status(400).json({ message: (error as Error).message }); }
       const now = new Date();
-      const since = new Date(now.getTime() - days * 86_400_000);
+      // Whole business days: "last 30 days" is today and the 29 days before it, from midnight Eastern.
+      const since = easternDayStart(shiftDay(easternDate(now), 1 - days));
       const since7d = new Date(now.getTime() - 7 * 86_400_000);
 
       const [
@@ -1083,7 +1086,7 @@ export function registerAcquisitionRoutes(app: Express): void {
         // Overdue tasks (status pending/in_progress, past due, not deleted)
         db.select({id: tasks.id, title: tasks.title, assigned_to: tasks.assignedTo, due_date: tasks.dueDate})
           .from(tasks).where(taskReadPredicate({
-            recordClass: "production", states: ["open", "in_progress"], asOf: now, timezone: "UTC", dueBefore: now,
+            recordClass: "production", states: ["open", "in_progress"], asOf: now, timezone: "America/New_York", dueBefore: now,
           })).orderBy(tasks.dueDate, tasks.id).limit(50).then(rows => ({rows})),
         // Queue failures (last 7d) from audit_logs
         pool.query<{ cnt: string }>(
@@ -1219,11 +1222,11 @@ export function registerAcquisitionRoutes(app: Express): void {
           exact: true,
           asOf: responseAsOf,
           historyStart: null,
-          scope: "production records in the requested date window; operational facts are independently counted",
+          scope: "Active records created or completed in this period. Test and archived records are left out.",
           snapshotConsistency: "unavailable",
           period: {
-            startInclusive: since.toISOString(), endExclusive: now.toISOString(), timezone: "UTC",
-            basis: "Lead creation cohort; booked and won counts are distinct nonarchived production deals at their current stage, not call events or distinct merchants.",
+            startInclusive: since.toISOString(), endExclusive: now.toISOString(), timezone: "America/New_York",
+            basis: "Leads created in this period, and the deals of those leads by the stage they are at now.",
           },
           operationalPeriods: {
             incidentsStartInclusive: since7d.toISOString(), incidentsEndExclusive: now.toISOString(),
@@ -1246,7 +1249,7 @@ export function registerAcquisitionRoutes(app: Express): void {
           spendAllocation: {
             kind: "estimate",
             currency: "USD",
-            assumption: "User-entered total ad spend is allocated to each source in proportion to that source's share of production leads in the selected window.",
+            assumption: "The spend you entered is split across sources by their share of new leads. It is not real spend per source.",
             authoritativeSpendSource: false,
           },
         },

@@ -1,6 +1,9 @@
 import {operationalReportContract} from "@shared/operational-report-contract";
 import {comparableMonthWindows,percentageChange} from "@shared/metric-contract";
 import {easternDate,easternDayStart} from "../../shared/conversion-funnel";
+import {BUSINESS_TIMEZONE} from "@shared/business-time";
+import {businessLocalSql,businessMonth,businessWeekStartDay,monthStart,shiftDay,shiftMonth} from "@shared/business-periods";
+import {buildForecast} from "@shared/forecast";
 import {registerConversionFunnelRoutes} from "./conversion-funnel";
 import { storedAmountNumericRawSql } from "../utils/amount-sql";
 import type { Express } from "express";
@@ -193,7 +196,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           // Only count tasks linked to production contacts (or unlinked tasks).
           // Excludes test/demo/synthetic-linked tasks so the dashboard count
           // matches what real operators need to action.
-          readTaskMetrics({ actor: req.user as any, asOf: now, timezone: "UTC" }),
+          readTaskMetrics({ actor: req.user as any, asOf: now, timezone: BUSINESS_TIMEZONE }),
 
           // Query 5 — top 5 reps by open deal count
           pool.query<{ owner: string; cnt: string }>(`
@@ -278,7 +281,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         },
         contacts: {
           meta: { contractVersion: 1, population: "visible_non_archived_production_contacts",
-            asOf: now.toISOString(), timezone: "UTC", snapshot: "separate_statements" },
+            asOf: now.toISOString(), timezone: BUSINESS_TIMEZONE, snapshot: "separate_statements" },
           total:        parseInt(ca?.total          ?? "0", 10),
           new30d:       parseInt(ca?.new_30d        ?? "0", 10),
           new7d:        parseInt(ca?.new_7d         ?? "0", 10),
@@ -365,7 +368,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const tickets = tally(ticketsRows.rows);
 
       res.json({
-        windows,eventDates:{newDeals:"deals.created_at",newContacts:"contacts.created_at",closedWon:"deals.closed_at",tickets:"tickets.created_at"},source:["deals","contacts","tickets"],scope:"Current canonical production ownership; each period uses equal elapsed UTC time",
+        windows,eventDates:{newDeals:"deals.created_at",newContacts:"contacts.created_at",closedWon:"deals.closed_at",tickets:"tickets.created_at"},source:["deals","contacts","tickets"],scope:"Current canonical production ownership; each period covers the same number of days and hours, Eastern Time",
         newDeals: percentageChange(deals.current, deals.previous),
         newContacts: percentageChange(contacts.current, contacts.previous),
         closedWon: percentageChange(won.current, won.previous),
@@ -405,7 +408,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       res.json({total:row.total,open:row.open,resolved:row.resolved,slaBreaches:row.breaches,avgResolutionHours:row.avg_hours,
        avgResolutionBasis:{sampleSize:row.resolution_n,available:row.resolution_n>0},categoryBreakdown:row.categories,priorityBreakdown:row.priorities,
        meta:{exact:true,asOf,scope:'visible active production contacts plus unlinked staff tickets'},
-       contract:operationalReportContract({kind:'support',asOf,ownerScope:'all authorized staff tickets',sampleSize:row.total})});
+       contract:operationalReportContract({kind:'support',asOf,ownerScope:'all staff tickets',sampleSize:row.total})});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -415,10 +418,10 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
     try {
       const now = new Date();
       const [summaryRows, priorityRows] = await Promise.all([
-        readTaskMetrics({ actor: req.user as any, asOf: now, timezone: "UTC" }),
+        readTaskMetrics({ actor: req.user as any, asOf: now, timezone: BUSINESS_TIMEZONE }),
         db.execute(sql`
           SELECT COALESCE(priority, 'normal') AS priority, COUNT(*)::text AS count
-          FROM tasks WHERE ${taskReadPredicate({ actor: req.user as any, asOf: now, timezone: "UTC" })}
+          FROM tasks WHERE ${taskReadPredicate({ actor: req.user as any, asOf: now, timezone: BUSINESS_TIMEZONE })}
           GROUP BY COALESCE(priority, 'normal')
         `),
       ]);
@@ -517,19 +520,12 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const now = new Date();
 
       // Monday-anchored ISO week start
-      const getWeekStart = (date: Date): Date => {
-        const day=easternDate(date),utc=new Date(day+'T00:00:00Z'),weekday=utc.getUTCDay();
-        utc.setUTCDate(utc.getUTCDate()+(weekday===0?-6:1-weekday));return easternDayStart(utc.toISOString().slice(0,10));
-      };
-
-      const currentWeekStart = getWeekStart(now);
+      const currentWeekDay = businessWeekStartDay(now);
 
       // Build week-start array for fetchWeeks (oldest → newest)
       const weekStarts: Date[] = [];
       for (let i = fetchWeeks - 1; i >= 0; i--) {
-        const ws = new Date(currentWeekStart);
-        const calendar=new Date(easternDate(ws)+"T00:00:00Z");calendar.setUTCDate(calendar.getUTCDate()-i*7);
-        weekStarts.push(easternDayStart(calendar.toISOString().slice(0,10)));
+        weekStarts.push(easternDayStart(shiftDay(currentWeekDay, -i * 7)));
       }
 
       const windowStart = weekStarts[0];
@@ -557,7 +553,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const [contactRows, dealRows, allTimeContactRows] = await Promise.all([
         pool.query<{ week_start: string; utm_source: string | null; lead_source: string | null; count: string }>(`
           SELECT
-            to_char(date_trunc('week', created_at AT TIME ZONE 'America/New_York'),'YYYY-MM-DD') AS week_start,
+            to_char(date_trunc('week', ${businessLocalSql("created_at")}),'YYYY-MM-DD') AS week_start,
             utm_source,
             lead_source,
             COUNT(*)::text AS count
@@ -640,7 +636,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
 
       const weekOverWeekChange = prevWeekTotal > 0
         ? Math.round(((thisWeekTotal - prevWeekTotal) / prevWeekTotal) * 100)
-        : (thisWeekTotal > 0 ? 100 : 0);
+        : null; // Nothing to compare with, so no percentage.
 
       // ── Sparkline: always last SPARKLINE_WEEKS weeks (min 8), independent of toggle ──
       const sparklineStart = Math.max(fetchWeeks - SPARKLINE_WEEKS, 0);
@@ -654,14 +650,14 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
 
         // Sparkline always last 8 weeks
         const sparkline = weekStarts.slice(sparklineStart).map((ws, i) => ({
-          week:  ws.toISOString().split("T")[0],
+          week:  easternDate(ws),
           count: full[sparklineStart + i] || 0,
         }));
 
         // Conversion rate: lead → deal (all-time deals / all-time contacts, consistent scope)
         const atLeads = allTimeLeads[ch] || 0;
         const { deals, won } = dealsByChannel[ch];
-        const conversionRate = atLeads > 0 ? Math.round((deals / atLeads) * 100) : null;
+        const conversionRate = atLeads >= 5 && deals <= atLeads ? Math.round((deals / atLeads) * 100) : null;
 
         return {
           channel: ch,
@@ -677,15 +673,12 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         };
       });
 
-      const weekLabels = weekStarts.slice(currentPeriodStart).map(ws => ws.toISOString().split("T")[0]);
+      const weekLabels = weekStarts.slice(currentPeriodStart).map(ws => easternDate(ws));
 
       res.json({
         thisWeekTotal,
         prevWeekTotal,
         weekOverWeekChange,
-        target: 1000,
-        metricDefinition:"production_contacts_created_not_verified_signups",
-        targetStatus:"unapproved_planning_reference_weekly_1000_conflicts_with_acquisition_monthly_1000",
         displayWeeks,
         channels,
         weekLabels,
@@ -699,17 +692,19 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
     // Replaced storage.getContacts/getDeals({limit:500}) + in-memory filter with
     // two direct SQL date-bucket aggregates using one connection each.
     try {
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      // Seven business days ending today, midnight to midnight Eastern.
+      const today = easternDate(new Date());
+      const sevenDaysAgo = easternDayStart(shiftDay(today, -6));
       const [contactRows, dealRows] = await Promise.all([
         pool.query<{ day: string; cnt: string }>(`
-          SELECT DATE(created_at AT TIME ZONE 'UTC') AS day, COUNT(*)::text AS cnt
+          SELECT to_char(${businessLocalSql("created_at")},'YYYY-MM-DD') AS day, COUNT(*)::text AS cnt
           FROM contacts
           WHERE archived_at IS NULL AND record_class = 'production'
             AND created_at >= $1
           GROUP BY day ORDER BY day
         `, [sevenDaysAgo]),
         pool.query<{ day: string; cnt: string }>(`
-          SELECT DATE(created_at AT TIME ZONE 'UTC') AS day, COUNT(*)::text AS cnt
+          SELECT to_char(${businessLocalSql("created_at")},'YYYY-MM-DD') AS day, COUNT(*)::text AS cnt
           FROM deals
           WHERE archived_at IS NULL AND record_class = 'production'
             AND pipeline = 'sales' AND created_at >= $1
@@ -718,21 +713,16 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       ]);
 
       const dailyData: Record<string, { leads: number; deals: number }> = {};
-      const now = new Date();
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-        dailyData[d.toISOString().split("T")[0]] = { leads: 0, deals: 0 };
-      }
+      for (let i = 0; i < 7; i++) dailyData[shiftDay(today, -i)] = { leads: 0, deals: 0 };
       for (const row of contactRows.rows) {
-        const key = String(row.day).split("T")[0];
+        const key = row.day;
         if (dailyData[key]) dailyData[key].leads = parseInt(row.cnt, 10);
       }
       for (const row of dealRows.rows) {
-        const key = String(row.day).split("T")[0];
+        const key = row.day;
         if (dailyData[key]) dailyData[key].deals = parseInt(row.cnt, 10);
       }
 
-      const today = now.toISOString().split("T")[0];
       const todayLeads = dailyData[today]?.leads || 0;
       const todayDeals = dailyData[today]?.deals || 0;
       const trend = Object.entries(dailyData)
@@ -771,45 +761,16 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   // === FORECASTING ===
   app.get("/api/forecasting/summary", isDashboardUser, async (req, res) => {
     try {
-      const { data: deals } = await storage.getDeals({ limit: 500, recordClass: "production" });
-      const activeDeals = deals.filter(d => d.pipeline === "sales" && d.stage !== "Closed Lost");
-
-      const stageWeights: Record<string, number> = {
-        "New Lead": 0.1, "Statement Received": 0.25, "Review In Progress": 0.4,
-        "Call Booked": 0.5, "Proposal Sent": 0.6, "Negotiation / Follow-Up": 0.75,
-        "Verbal Commit": 0.9, "Closed Won": 1.0, "Closed Lost": 0
-      };
-
-      let totalPipeline = 0;
-      let weightedForecast = 0;
-      const stageBreakdown: Record<string, { count: number; volume: number; profit: number; weight: number }> = {};
-
-      activeDeals.forEach(d => {
-        const profit = parseFloat(d.estimatedGrossProfitMonthly || "0");
-        const volume = parseFloat(d.totalVolume || "0");
-        const weight = stageWeights[d.stage] || 0.1;
-
-        totalPipeline += profit;
-        weightedForecast += profit * weight;
-
-        if (!stageBreakdown[d.stage]) {
-          stageBreakdown[d.stage] = { count: 0, volume: 0, profit: 0, weight: weight * 100 };
-        }
-        stageBreakdown[d.stage].count++;
-        stageBreakdown[d.stage].volume += volume;
-        stageBreakdown[d.stage].profit += profit;
-      });
-
-      const now = new Date();
-      const thisMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      const nextMonthEnd = new Date(now.getFullYear(), now.getMonth() + 2, 0);
-
-      const thisMonth = activeDeals.filter(d => d.nextFollowUp && new Date(d.nextFollowUp) <= thisMonthEnd)
-        .reduce((sum, d) => sum + parseFloat(d.estimatedGrossProfitMonthly || "0") * (stageWeights[d.stage] || 0.1), 0);
-      const nextMonth = activeDeals.filter(d => d.nextFollowUp && new Date(d.nextFollowUp) > thisMonthEnd && new Date(d.nextFollowUp) <= nextMonthEnd)
-        .reduce((sum, d) => sum + parseFloat(d.estimatedGrossProfitMonthly || "0") * (stageWeights[d.stage] || 0.1), 0);
-
-      res.json({ totalPipeline, weightedForecast, thisMonthForecast: thisMonth, nextMonthForecast: nextMonth, stageBreakdown });
+      const values: unknown[] = [];
+      const scope = dealReadPredicate(req.user as any, {}, values);
+      const { rows } = await pool.query<{ id: number; stage: string; name: string | null; owner: string | null; profit: string | null; volume: string | null; follow_up: string | null }>(`
+        SELECT d.id, d.stage, d.owner,
+          ${storedAmountNumericRawSql("d.estimated_gross_profit_monthly")}::text AS profit,
+          ${storedAmountNumericRawSql("d.total_volume")}::text AS volume,
+          to_char(${businessLocalSql("d.next_follow_up")},'YYYY-MM-DD') AS follow_up,
+          coalesce((SELECT nullif(coalesce(nullif(c.company_name,''),concat_ws(' ',c.first_name,c.last_name)),'') FROM contacts c WHERE c.id=d.contact_id),nullif(d.name,'')) AS name
+        FROM deals d WHERE ${scope} AND d.pipeline='sales'`, values);
+      res.json(buildForecast(rows.map(r => ({ id: r.id, stage: r.stage, name: r.name, profit: r.profit === null ? null : Number(r.profit), volume: r.volume === null ? null : Number(r.volume), followUp: r.follow_up })), new Date()));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -908,9 +869,9 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         prevStart = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
         prevEnd = currentStart;
       } else if (period === "quarter") {
-        const qMonth = Math.floor(now.getMonth() / 3) * 3;
-        currentStart = new Date(now.getFullYear(), qMonth, 1);
-        prevStart = new Date(now.getFullYear(), qMonth - 3, 1);
+        const month = businessMonth(now), first = shiftMonth(month, -((Number(month.slice(5)) - 1) % 3));
+        currentStart = monthStart(first);
+        prevStart = monthStart(shiftMonth(first, -3));
         prevEnd = currentStart;
       } else if (period === "all") {
         currentStart = new Date(0);
@@ -918,8 +879,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         prevEnd = new Date(0);
       } else {
         // month
-        currentStart = new Date(now.getFullYear(), now.getMonth(), 1);
-        prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        currentStart = monthStart(businessMonth(now));
+        prevStart = monthStart(shiftMonth(businessMonth(now), -1));
         prevEnd = currentStart;
       }
 
@@ -945,7 +906,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const ambiguousAliasCount=[...aliasOwners.values()].filter(owners=>owners.size>1).length;
       const read = {
         source:"active agent roster / existing production deal reader / call-record availability / immutable creator events",
-        asOf:now.toISOString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+        asOf:now.toISOString(),timezone:BUSINESS_TIMEZONE,
         currentStart:currentStart.toISOString(),currentEnd:now.toISOString(),
         previousStart:prevStart.toISOString(),previousEnd:prevEnd.toISOString(),
         consistency:"independent_reads_not_atomic_snapshot",
@@ -1067,6 +1028,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             callsMade: currentCalls,
             responseRate: currentResponseRate,
             closeRate: currentCloseRate,  // #530
+            dealsDecided: currentAttempted, // won plus lost: the sample behind closeRate
             contactsCreated: currentContactsCreated, // #910
             prevDealsClosed: prevDeals.length,
             prevRevenueManaged: prevRevenue,
@@ -1358,9 +1320,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   // #596 — Count outreach actions taken this week from audit_logs
   app.get("/api/analytics/weekly-outreach", isDashboardUser, async (req, res) => {
     try {
-      const weekStart = new Date();
-      weekStart.setDate(weekStart.getDate() - weekStart.getDay()); // Sunday
-      weekStart.setHours(0, 0, 0, 0);
+      const today = easternDate(new Date());
+      const weekStart = easternDayStart(shiftDay(today, -new Date(`${today}T00:00:00Z`).getUTCDay())); // Sunday, Eastern
       const result = await pool.query<{ action: string; cnt: string }>(`
         SELECT action, COUNT(*)::text AS cnt
         FROM audit_logs
@@ -1390,9 +1351,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const role = currentUser?.role as string | undefined;
       const isAgent = role === "agent";
 
-      const now = new Date();
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      const month = businessMonth();
+      const closingFrom = monthStart(month), closingUntil = new Date(monthStart(shiftMonth(month, 1)).getTime() - 1);
 
       if (isAgent) {
         // Resolve the agent record for the authenticated user
@@ -1429,8 +1389,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             and(
               isNull(deals.archivedAt),
               inArray(deals.id, agentDealIds),
-              gte(deals.expectedGoLiveDate, monthStart),
-              lte(deals.expectedGoLiveDate, monthEnd),
+              gte(deals.expectedGoLiveDate, closingFrom),
+              lte(deals.expectedGoLiveDate, closingUntil),
               sql`${deals.stage} NOT IN ('Closed Won', 'Closed Lost')`
             )
           );
@@ -1446,7 +1406,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           AND (expected_go_live_date BETWEEN $1 AND $2)
         ORDER BY expected_go_live_date ASC
         LIMIT 20
-      `, [monthStart.toISOString(), monthEnd.toISOString()]);
+      `, [closingFrom.toISOString(), closingUntil.toISOString()]);
       res.json({ count: fullResult.rows.length, deals: fullResult.rows.map(r => ({ id: Number(r.id), stage: r.stage, expectedGoLiveDate: r.expected_go_live_date })) });
     } catch (err: any) {
       serverError(res, err);

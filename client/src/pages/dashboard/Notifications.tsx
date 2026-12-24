@@ -2,6 +2,8 @@ import { useState, useCallback,useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { NOT_RECORDED, plural } from "@shared/crm-format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +47,7 @@ type NotificationRecord = {
   message: string;
   type: string | null;
   read: boolean | null;
+  needsAction?: boolean;
   createdAt: string | null;
   metadata: Record<string, unknown> | null;
 };
@@ -61,7 +64,7 @@ const CATEGORY_TABS = [
   { value: "all", label: "All" },
   { value: "leads", label: "Leads" },
   { value: "deals", label: "Deals" },
-  { value: "sla", label: "SLA" },
+  { value: "sla", label: "Deadlines" },
   { value: "system", label: "System" },
 ];
 
@@ -129,10 +132,9 @@ function getNotificationLink(notification: NotificationRecord): string | null {
 }
 
 function formatEventType(eventType: string): string {
-  return eventType
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  if (eventType === "sla_breach") return "Service deadline missed";
+  const words = eventType.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function getEventDescription(eventType: string): string {
@@ -144,14 +146,14 @@ function getEventDescription(eventType: string): string {
     ticket_updated: "When a ticket status changes",
     task_assigned: "When a task is assigned to someone",
     task_due_soon: "When a task deadline is approaching",
-    sla_breach: "When an SLA deadline is missed",
+    sla_breach: "When a service deadline is missed",
     contact_created: "When a new contact is added",
-    hot_lead: "When a high-score lead is detected",
+    hot_lead: "When a lead scores high enough to call first",
     sequence_completed: "When a follow-up sequence finishes",
     mention: "When you are mentioned",
     comment_reply: "When someone replies to your comment",
     daily_digest: "Daily summary of activity",
-    weekly_digest: "Weekly KPI report",
+    weekly_digest: "Weekly summary of results",
   };
   return descriptions[eventType] || "";
 }
@@ -162,6 +164,7 @@ export default function Notifications() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const [category, setCategory] = useState("all");
+  const [view, setView] = useState<"current" | "history">("current");
   const [offset, setOffset] = useState(0);
   const [allLoaded, setAllLoaded] = useState<NotificationRecord[]>([]);
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -179,14 +182,14 @@ export default function Notifications() {
     enabled: prefsOpen,
   });
 
-  const queryKey = ["/api/notifications",user?.id,user?.accountVersion,category,offset];
+  const queryKey = ["/api/notifications",user?.id,user?.accountVersion,category,offset,view];
   useEffect(()=>{setOffset(0);setAllLoaded([]);},[user?.id,user?.accountVersion]);
 
   const { data: page, isLoading, isError, refetch } = useQuery<PaginatedNotifications>({
     queryKey,
     queryFn: async () => {
       const res = await fetch(
-        `/api/notifications?limit=${PAGE_SIZE}&offset=${offset}&category=${category}`,
+        `/api/notifications?limit=${PAGE_SIZE}&offset=${offset}&category=${category}${view === "history" ? "&view=history" : ""}`,
         { credentials: "include" }
       );
       if (!res.ok) throw new Error("Failed to fetch notifications");
@@ -210,10 +213,12 @@ export default function Notifications() {
   // so we don't stop prematurely when preferences reduce the visible count of a page.
   const hasMore = page?.hasMore === true;
 
-  const { data: countData } = useQuery<{ unread: number }>({
+  const { data: countData } = useQuery<{ unread: number; unreadTotal?: number }>({
     queryKey: ["/api/notifications/count"],
   });
-  const unreadCount = countData?.unread ?? 0;
+  // `unread` is the badge: unread notices that need someone to act. The total also has the routine ones.
+  const actionCount = countData?.unread ?? 0;
+  const unreadCount = countData?.unreadTotal ?? actionCount;
 
   const { data: preferences, isLoading: prefsLoading } = useQuery<NotificationPreference[]>({
     queryKey: ["/api/notification-preferences"],
@@ -240,7 +245,7 @@ export default function Notifications() {
       qc.invalidateQueries({ queryKey: ["/api/notifications/count"] });
     },
     onError: (err: Error) => {
-      toastError(err, { title: "Failed to mark as read" });
+      toastError(err, { title: "The notification could not be marked as read" });
     },
   });
 
@@ -253,7 +258,7 @@ export default function Notifications() {
       invalidateAll();
     },
     onError: (err: Error) => {
-      toastError(err, { title: "Failed to dismiss notification" });
+      toastError(err, { title: "The notification could not be dismissed" });
     },
   });
 
@@ -267,7 +272,7 @@ export default function Notifications() {
       toast({ title: "All notifications marked as read" });
     },
     onError: (err: Error) => {
-      toastError(err, { title: "Failed to mark all as read" });
+      toastError(err, { title: "The notifications could not be marked as read" });
     },
   });
 
@@ -283,7 +288,7 @@ export default function Notifications() {
       toast({ title: deleted > 0 ? `Removed ${deleted} old read notification${deleted !== 1 ? "s" : ""}` : "No old read notifications to clear" });
     },
     onError: (err: Error) => {
-      toastError(err, { title: "Failed to clear old notifications" });
+      toastError(err, { title: "Old notifications could not be cleared" });
     },
   });
 
@@ -306,7 +311,7 @@ export default function Notifications() {
       }
     } catch(error) {
       setTargetFailure({ id: notification.id, message: "The destination could not be checked. This notification was left unread; try again.", retryable: true });
-      toastError(error as Error,{title:"Destination unavailable — retry"});
+      toastError(error as Error,{title:"That record could not be opened. Try again"});
     }
   }, [navigate,markReadMutation,toast,toastError]);
 
@@ -328,9 +333,15 @@ export default function Notifications() {
       }
     },
     onError: (err: Error) => {
-      toastError(err, { title: "Failed to update preference" });
+      toastError(err, { title: "The preference could not be saved" });
     },
   });
+
+  function showView(next: "current" | "history") {
+    setView(next);
+    setOffset(0);
+    setAllLoaded([]);
+  }
 
   function handleCategoryChange(val: string) {
     setCategory(val);
@@ -374,7 +385,7 @@ export default function Notifications() {
             ))}
           </div>
         }
-        errorTitle="Failed to load notifications"
+        errorTitle="Notifications could not be loaded"
         testId="notifications"
       >
         {null}
@@ -395,11 +406,11 @@ export default function Notifications() {
         onClick={() => handleNotificationClick(notification)}
       >
         <CardContent className="p-4">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
             <div className="mt-0.5 flex-shrink-0">
               {getTypeIcon(notification.type)}
             </div>
-            <div className="flex-1 min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 basis-[calc(100%-5.5rem)] space-y-1 sm:basis-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-medium text-sm" data-testid={`text-notification-title-${notification.id}`}>
                   {notification.title}
@@ -413,7 +424,7 @@ export default function Notifications() {
                 </Badge>
                 {!notification.read && (
                   <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-notification-unread-${notification.id}`}>
-                    Unread
+                    {notification.needsAction === false ? "Unread" : "Unread, needs action"}
                   </Badge>
                 )}
               </div>
@@ -421,7 +432,7 @@ export default function Notifications() {
                 {notification.message}
               </p>
               <div className="text-xs text-muted-foreground" data-testid={`text-notification-time-${notification.id}`}>
-                {notification.createdAt ? new Date(notification.createdAt).toLocaleString() : ""}
+                {notification.createdAt ? formatBusinessDateTime(notification.createdAt) : NOT_RECORDED}
               </div>
               {targetFailure?.id === notification.id && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -448,7 +459,7 @@ export default function Notifications() {
               <Button
                 variant="outline"
                 size="sm"
-                className="flex-shrink-0"
+                className="order-last ml-7 flex-shrink-0 sm:order-none sm:ml-0"
                 aria-label={`${actionLabel}: ${notification.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -459,14 +470,14 @@ export default function Notifications() {
                 {actionLabel}
               </Button>
             ) : (
-              <span className="max-w-[10rem] flex-shrink-0 text-xs text-muted-foreground"
+              <span className="order-last ml-7 flex-shrink-0 text-xs sm:order-none sm:ml-0 sm:max-w-[10rem] text-muted-foreground"
                 title={NOTIFICATION_UNRESOLVED_DETAIL}
                 data-testid={`text-notification-no-destination-${notification.id}`}>{NOTIFICATION_UNRESOLVED_LABEL}</span>
             )}
             <Button
               variant="ghost"
               size="icon"
-              className="flex-shrink-0 h-6 w-6 text-muted-foreground hover:text-foreground"
+              className="flex-shrink-0 text-muted-foreground hover:text-foreground"
               aria-label="Dismiss notification"
               onClick={(e) => {
                 e.stopPropagation();
@@ -475,7 +486,7 @@ export default function Notifications() {
               disabled={dismissMutation.isPending}
               data-testid={`button-dismiss-${notification.id}`}
             >
-              <X className="w-3 h-3" />
+              <X className="w-4 h-4" />
             </Button>
           </div>
         </CardContent>
@@ -487,7 +498,7 @@ export default function Notifications() {
     <div className="space-y-6" data-testid="notifications-page">
       <PageHeader
         title="Notifications"
-        subtitle={unreadCount > 0 ? `${unreadCount} unread` : undefined}
+        subtitle={!countData ? undefined : `${plural(actionCount, "needs", "need")} action${unreadCount > actionCount ? ` · ${unreadCount} unread in all` : ""}`}
         testId="text-notifications-title"
         actions={
           <>
@@ -500,7 +511,7 @@ export default function Notifications() {
                 data-testid="button-mark-all-read"
               >
                 <CheckCheck className="w-4 h-4" />
-                Mark All Read
+                Mark all read
               </Button>
             )}
             <Button
@@ -511,7 +522,7 @@ export default function Notifications() {
               data-testid="button-clear-old-read"
             >
               <Trash2 className="w-4 h-4" />
-              Clear Old Read
+              Clear old read
             </Button>
             <Dialog open={prefsOpen} onOpenChange={setPrefsOpen}>
               <DialogTrigger asChild>
@@ -526,7 +537,7 @@ export default function Notifications() {
               </DialogTrigger>
             <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto" data-testid="dialog-notification-preferences">
               <DialogHeader>
-                <DialogTitle data-testid="text-preferences-title">Notification Preferences</DialogTitle>
+                <DialogTitle data-testid="text-preferences-title">Notification preferences</DialogTitle>
               </DialogHeader>
               <Tabs defaultValue="events" className="w-full">
                 <TabsList className="w-full" data-testid="tabs-preferences">
@@ -544,14 +555,14 @@ export default function Notifications() {
                   <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 items-center mb-2">
                     <span className="text-xs font-medium text-muted-foreground">Event</span>
                     <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                      <Bell className="w-3 h-3" /> In-App
+                      <Bell className="w-3 h-3" /> In app
                     </span>
                     <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                       <Mail className="w-3 h-3" /> Email
                     </span>
                   </div>
                   {prefsLoading ? (
-                    <div className="text-muted-foreground text-sm py-4">Loading preferences...</div>
+                    <div className="text-muted-foreground text-sm py-4">Loading preferences…</div>
                   ) : (
                     eventNotificationTypes.map((eventType) => {
                       const pref = getPref(eventType);
@@ -609,7 +620,7 @@ export default function Notifications() {
                             <Info className="w-4 h-4 text-muted-foreground" />
                           )}
                           <span className="text-sm font-medium" data-testid="text-digest-health-title">
-                            Digest Delivery Status
+                            Digest delivery status
                           </span>
                         </div>
                         {!digestHealth ? (
@@ -658,13 +669,13 @@ export default function Notifications() {
                               <div className="flex items-center gap-2">
                                 <Calendar className="w-4 h-4 text-muted-foreground" />
                                 <span className="font-medium text-sm" data-testid={`text-pref-label-${eventType}`}>
-                                  {isDaily ? "Daily Activity Digest" : "Weekly KPI Digest"}
+                                  {isDaily ? "Daily activity digest" : "Weekly summary digest"}
                                 </span>
                               </div>
                               <p className="text-xs text-muted-foreground mt-1">
                                 {isDaily
-                                  ? "New leads, deals progressed, tasks overdue, tickets. Sent at 8 AM EST."
-                                  : "Pipeline value, win rate, revenue, rep leaderboard. Sent Monday 9 AM EST."}
+                                  ? "New leads, deals progressed, tasks overdue, tickets. Sent at 8 AM Eastern."
+                                  : "Pipeline value, win rate, revenue, rep leaderboard. Sent Monday at 9 AM Eastern."}
                               </p>
                             </div>
                             <Switch
@@ -692,6 +703,15 @@ export default function Notifications() {
         }
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span data-testid="text-notification-view">{view === "history"
+          ? "Routine notices older than 14 days, kept for reference. They are not in the count."
+          : "Routine notices move to history after 14 days."}</span>
+        <Button variant="ghost" className="underline underline-offset-4" onClick={() => showView(view === "history" ? "current" : "history")} data-testid="button-notification-view">
+          {view === "history" ? "Back to current" : "Show history"}
+        </Button>
+      </div>
+
       {/* Category filter tabs */}
       <Tabs value={category} onValueChange={handleCategoryChange} data-testid="tabs-category-filter">
         <TabsList data-testid="tabs-list-category">
@@ -708,8 +728,10 @@ export default function Notifications() {
               {notifications.length === 0 && !isLoading && (
                 <DataState
                   query={{ data: [] }}
-                  emptyTitle="No notifications"
-                  emptyMessage="You're all caught up. New activity will appear here."
+                  emptyTitle={view === "history" ? "Nothing in history" : "No notifications"}
+                  emptyMessage={view === "history"
+                    ? "Routine notices move here 14 days after they arrive."
+                    : "Nothing here needs you right now. New activity will appear in this list."}
                   testId="notifications-empty"
                 >
                   {null}

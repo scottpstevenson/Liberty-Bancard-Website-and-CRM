@@ -147,7 +147,7 @@ If you're willing to take 2 minutes to upload a statement, I'll tell you where y
       "Connect GHL calendar to AI Employee for live appointment booking",
       "Add If/Else branches for each call disposition",
       "Set workflow timezone to contact's local timezone",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -252,7 +252,7 @@ If now's not the right time: no problem. I'll check back in a few months.
       "Add If/Else branch after Day 8 call for each disposition outcome",
       "Add reply detection on all emails and SMS → stop sequence → enroll Workflow 3",
       "Set Day 12 as final step — auto-tag LB-COLD-EXHAUSTED after last SMS",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -320,7 +320,7 @@ Either way works — just let me know what's easier for you.
       "Configure Voice AI → follow_up_callback script",
       "Record and upload reply-engaged voicemail audio",
       "Set appointment booking branch → tag LB-BOOKING-READY → exit workflow",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -394,7 +394,7 @@ We'll be here when you're ready.
       "Configure Voice AI → statement_chase script",
       "Record and upload statement chase voicemail audio",
       "Set webhook or Zapier trigger: statement uploaded → tag LB-STATEMENT-RECEIVED → stop workflow",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -469,7 +469,7 @@ Questions? Reply here or call me directly.
       "Record and upload proposal follow-up voicemail audio",
       "Add disposition branches: verbal commit → LB-VERBAL-COMMIT | closed lost → LB-CLOSED-LOST",
       "Connect to onboarding workflow: LB-CLOSED-WON → enroll onboarding sequence",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -555,7 +555,7 @@ Most merchants finish in under 10 minutes. If you hit any questions on the form,
       "Add If/Else branches on Steps 4–6: check for LB-APP-SUBMITTED tag before sending",
       "Configure Voice AI → onboarding_assist script",
       "Set application submission webhook: when app submitted → tag LB-APP-SUBMITTED → exit workflow → enroll WF7",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -666,7 +666,7 @@ We're working for you every month. Let me know if you have any questions.
       "Connect shipping webhook: label created → tag LB-TERMINAL-SHIPPED → trigger Step 3",
       "Day 32 email requires statement reconciliation data — coordinate with platform data feed",
       "After Day 32 email: apply tag LB-MERCHANT-ACTIVE → auto-enroll in Workflow 8",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -763,7 +763,7 @@ Reply here or call (888) 555-0100.
       "Day 90 SMS: REFER reply detection → tag LB-REFERRAL-INTERESTED → rep task",
       "Churn detection: cancellation event → tag LB-MERCHANT-CHURNED → exit WF8 → enroll WF9",
       "Continue sequence on 90-day cadence after Day 180 (quarterly touch)",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
   {
@@ -836,7 +836,7 @@ But if there's any chance the numbers work: [Calendar Link]
       "Step 3 If/Else: if LB-WINBACK-REPLIED exists → skip automated email (rep handles manually)",
       "After Day 30 SMS: apply LB-WINBACK-EXHAUSTED → log outcome in contact record",
       "Churn reason tracking: ensure reps complete the exit reason field before closing account",
-      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. Replit runs sequence timing, so this does not change sequence sending",
+      "Optional: record the GHL Workflow ID at /dashboard/ghl-workflows as a reference. The CRM runs sequence timing, so this does not change sequence sending",
     ],
   },
 ];
@@ -877,7 +877,7 @@ const GLOBAL_CHECKLIST = [
   { section: "Platform Integration", items: [
     "Go to /dashboard/ghl-workflows in this platform",
     "Optionally record each GHL Workflow ID next to the matching sequence name (reference only)",
-    "Sequence cadence stays in Replit. Only the supported handoff workflows listed in the ownership notice are enrolled from Replit, using their saved IDs",
+    "Sequence cadence stays in the CRM. Only the supported handoff workflows listed in the ownership notice are enrolled from the CRM, using their saved IDs",
     "Test each workflow: add a test contact → manually apply trigger tag → verify steps fire in GHL",
   ]},
   { section: "Compliance", items: [
@@ -2063,7 +2063,7 @@ export default function GhlSequenceGuide() {
           <PageTitle className="text-2xl font-bold tracking-tight">GHL Workflow Build Guide</PageTitle>
           <p className="text-muted-foreground mt-1 text-sm">
             The complete customer journey — 9 workflows covering prospecting, qualifying, closing, onboarding, go-live, retention, and win-back.
-            This is a reference design for the GHL side. Replit owns cadence and execution; sequence workflow IDs are reference-only (IDs for supported handoff workflows are separate and are used at enrollment).
+            This is a reference design for the GHL side. The CRM owns cadence and execution; sequence workflow IDs are reference-only (IDs for supported handoff workflows are separate and are used at enrollment).
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -2088,7 +2088,7 @@ export default function GhlSequenceGuide() {
         <div className="text-sm">
           <span className="font-semibold text-blue-700 dark:text-blue-300">How it works: </span>
           <span className="text-blue-700 dark:text-blue-400">
-            This platform detects qualifying events (form submission, stage change, tag added) and decides eligibility through its own sequence engine. Replit owns the cadence, timing, branching, suppression and sender policy; the workflow designs below are reference material, not an execution handoff to GHL.
+            This platform detects qualifying events (form submission, stage change, tag added) and decides eligibility through its own sequence engine. The CRM owns the cadence, timing, branching, suppression and sender policy; the workflow designs below are reference material, not an execution handoff to GHL.
           </span>
         </div>
       </div>
@@ -2303,7 +2303,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                   <div>
                     <p className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-0.5">GHL Configuration — Day 90</p>
                     <p className="text-xs text-blue-700 dark:text-blue-400">
-                      Reference design (cadence is owned by Replit): after the Day 60 step completes with no reply, the Day 90 step follows 30 days later with tag RE-ENGAGE-90.
+                      Reference design (cadence is owned by the CRM): after the Day 60 step completes with no reply, the Day 90 step follows 30 days later with tag RE-ENGAGE-90.
                       Personalization: use the contact's vertical field for the industry reference. If vertical is blank, use "retail" as the default.
                       Add reply detection → stop sequence → tag RE-ENGAGE-REPLIED → enroll in Workflow 3.
                     </p>
@@ -2369,7 +2369,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
               <CardContent>
                 <ol className="space-y-3 text-xs text-muted-foreground list-none">
                   {[
-                    "Reference design only: if you document this journey in GHL, name the workflow \"Liberty Bancard — Cold Lead Re-engagement\". Replit sequences, not this workflow, run the cadence.",
+                    "Reference design only: if you document this journey in GHL, name the workflow \"Liberty Bancard — Cold Lead Re-engagement\". The CRM sequences, not this workflow, run the cadence.",
                     "Trigger: Contact Tag Added → Tag = COLD-NO-DEAL. This fires when the platform applies the tag via the Re-engagement dashboard.",
                     "Step 1 (immediate): Send Email → Day 60 template (subject + body from above). Use branded Liberty Bancard email template.",
                     "Step 2 (2 hours later): Send SMS → Day 60 SMS copy from above. Ensure SMS opt-in compliance.",
@@ -2745,7 +2745,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                   "WF4 (Statement Chase) → sequence name: 'SDR: Statement Chase'",
                   "WF5 (Proposal) → sequence name: 'SDR: Proposal Follow-Up'",
                   "WF6 (Merchant Welcome) → sequence name: '3. Fast Approval — Application Completion'",
-                  "WF7 (Go-Live) → env var: GHL_WORKFLOW_MERCHANT_APPROVED (set in Replit Secrets)",
+                  "WF7 (Go-Live) → env var: GHL_WORKFLOW_MERCHANT_APPROVED (set in the server's private settings)",
                   "WF8 (Retention) → create new sequence name: 'Merchant Retention — NPS'",
                   "WF9 (Win-Back) → create new sequence name: 'Merchant Win-Back'",
                   "Re-engagement → sequence name: '19. Reactivation — Cold Lead Revival'",
@@ -3464,7 +3464,7 @@ COMPLIANCE:
                       { ghl: "LB — Statement Chase (WF4)", platform: "SDR: Statement Chase", trigger: "Tag: LB-SDR-STATEMENT-CHASE", env: "—" },
                       { ghl: "LB — Proposal Follow-Up (WF5)", platform: "SDR: Proposal Follow-Up", trigger: "Proposal delivered (tag applied)", env: "—" },
                       { ghl: "LB — Merchant Welcome (WF6)", platform: "3. Fast Approval — Application Completion", trigger: "Deal closed won", env: "—" },
-                      { ghl: "LB — Go-Live & Approval (WF7)", platform: "Set in Replit Secrets (env var)", trigger: "Merchant approved by underwriting", env: "GHL_WORKFLOW_MERCHANT_APPROVED" },
+                      { ghl: "LB — Go-Live & Approval (WF7)", platform: "Set in the server's private settings (env var)", trigger: "Merchant approved by underwriting", env: "GHL_WORKFLOW_MERCHANT_APPROVED" },
                       { ghl: "LB — Retention & NPS (WF8)", platform: "Merchant Retention — NPS", trigger: "Day 32 post-go-live", env: "—" },
                       { ghl: "LB — Win-Back (WF9)", platform: "Merchant Win-Back", trigger: "Account cancelled / ported", env: "—" },
                       { ghl: "LB — Re-engagement", platform: "19. Reactivation — Cold Lead Revival", trigger: "Cold lead re-engages after 90+ days", env: "—" },
@@ -3791,7 +3791,7 @@ You're receiving this because you expressed interest in merchant payment service
               <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md p-3">
                 <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">The Core Rule</p>
                 <p className="text-sm text-amber-800 dark:text-amber-300 mt-1">
-                  <strong>Replit is the system-of-record for all outbound permission decisions.</strong> GHL workflows must check Replit's permission gate before sending any automated email, SMS, voice call, or voicemail drop. GHL cannot override Replit's <code>doNotContact</code>, <code>consentTier</code>, or <code>lifecycleStage</code> fields.
+                  <strong>The CRM is the system-of-record for all outbound permission decisions.</strong> GHL workflows must check the CRM's permission gate before sending any automated email, SMS, voice call, or voicemail drop. GHL cannot override the CRM's <code>doNotContact</code>, <code>consentTier</code>, or <code>lifecycleStage</code> fields.
                 </p>
               </div>
 
@@ -3807,7 +3807,7 @@ You're receiving this because you expressed interest in merchant payment service
                     <p className="text-muted-foreground">Branch on <code>lb_can_email</code>, <code>lb_can_sms</code>, etc. directly in GHL contact data. Requires lb_* custom fields to be created in GHL first (see follow-up task #616).</p>
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">Both options require the lb_* custom fields to be created in GHL Location Settings before they carry accurate data. Use Option A for the highest assurance — it always reflects the live Replit state.</p>
+                <p className="text-xs text-muted-foreground">Both options require the lb_* custom fields to be created in GHL Location Settings before they carry accurate data. Use Option A for the highest assurance — it always reflects the live CRM state.</p>
               </div>
 
               <div className="space-y-3">
@@ -3889,11 +3889,11 @@ You're receiving this because you expressed interest in merchant payment service
                       { reason: "dnc", meaning: "Contact is marked Do Not Contact", action: "End workflow — do not send" },
                       { reason: "tier_insufficient", meaning: "Consent tier does not allow this channel", action: "End workflow — do not send" },
                       { reason: "channel_disabled", meaning: "Channel blocked (e.g. SMS status = stop)", action: "End workflow for this channel" },
-                      { reason: "contact_not_found", meaning: "GHL contact not yet linked to Replit", action: "Trigger a sync and retry, or end" },
+                      { reason: "contact_not_found", meaning: "GHL contact not yet linked to the CRM", action: "Trigger a sync and retry, or end" },
                       { reason: "configuration_missing", meaning: "GHL_WEBHOOK_SECRET not set — endpoint returns 401", action: "Contact admin — all checks disabled" },
                       { reason: "unauthorized", meaning: "Bearer token mismatch — endpoint returns 401", action: "Fix the Authorization header in GHL" },
                       { reason: "bad_request", meaning: "Missing ghlContactId/email or invalid channel — endpoint returns 400", action: "Fix the request body in GHL Custom Webhook" },
-                      { reason: "internal_error", meaning: "Replit returned an error (endpoint returns 200)", action: "Check Operator Dashboard logs" },
+                      { reason: "internal_error", meaning: "The CRM returned an error (endpoint returns 200)", action: "Check Operator Dashboard logs" },
                     ].map(row => (
                       <tr key={row.reason} className="border-b hover:bg-muted/20">
                         <td className="px-3 py-2 font-mono text-xs">{row.reason}</td>
@@ -3910,9 +3910,9 @@ You're receiving this because you expressed interest in merchant payment service
                 <ul className="text-xs text-red-700 dark:text-red-300 space-y-1 list-disc ml-4">
                   <li>Any GHL workflow that sends automated messages without checking the permission gate bypasses contactability — this is a <strong>regulatory violation</strong>.</li>
                   <li><strong>Manual call tasks:</strong> Manual call tasks do not require PEWC, SMS consent, AI voice consent, or RVM consent. However, GHL-native workflows that create manual call tasks <em>must still</em> check <code>lb_can_manual_call === "true"</code> or call <code>/api/ghl/permission-check</code> with <code>channel="manual_call"</code> so DNC/doNotContact/opted_out contacts are never assigned follow-up call tasks.</li>
-                  <li>GHL's native DND / email unsubscribe events are automatically relayed to Replit via webhook. Do NOT re-enable contacts from within GHL after they have opted out.</li>
-                  <li>Never use GHL's built-in "Mark DND Off" action — all DNC changes must flow through Replit's contact update API to be properly logged and audited.</li>
-                  <li>The <code>lb_do_not_contact</code>, <code>lb_consent_tier</code>, and <code>lb_can_*</code> custom fields in GHL are read-only from the GHL side — written by Replit's sync engine. Never manually edit them in GHL.</li>
+                  <li>GHL's native DND / email unsubscribe events are automatically relayed to the CRM via webhook. Do NOT re-enable contacts from within GHL after they have opted out.</li>
+                  <li>Never use GHL's built-in "Mark DND Off" action — all DNC changes must flow through the CRM's contact update API to be properly logged and audited.</li>
+                  <li>The <code>lb_do_not_contact</code>, <code>lb_consent_tier</code>, and <code>lb_can_*</code> custom fields in GHL are read-only from the GHL side — written by the CRM's sync engine. Never manually edit them in GHL.</li>
                 </ul>
               </div>
 

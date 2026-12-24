@@ -67,20 +67,31 @@ const SheetContent = React.forwardRef<
 >(({ side = "right", className, closeClassName, children, ...props }, ref) => {
   const employeeCrm = useEmployeeCrm()
   const focus = useCrmModalFocus(employeeCrm,props.onOpenAutoFocus,props.onCloseAutoFocus)
+  // The navigation drawer places its own Close button; every other CRM sheet uses the shared panel layout.
+  const panel = employeeCrm && !("data-sidebar" in props)
   return (
   <SheetPortal>
     <SheetOverlay />
     <SheetPrimitive.Content
       ref={ref}
-      className={cn(sheetVariants({ side }), className, crmPortalClass(employeeCrm), employeeCrm && "w-[min(480px,calc(100vw-2rem))] max-w-none max-sm:w-[min(288px,calc(100vw-2rem))]")}
+      className={cn(sheetVariants({ side }), className, crmPortalClass(employeeCrm), panel && "crm-sheet", employeeCrm && "w-[min(480px,calc(100vw-2rem))] max-w-none max-sm:w-[min(288px,calc(100vw-2rem))]")}
       {...props}
       {...focus}
     >
       {children}
-      <SheetPrimitive.Close className={cn("absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary", employeeCrm && "grid h-11 w-11 place-items-center", closeClassName)}>
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </SheetPrimitive.Close>
+      {panel ? (
+        <div className="crm-dialog-close">
+          <SheetPrimitive.Close className={closeClassName}>
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </SheetPrimitive.Close>
+        </div>
+      ) : (
+        <SheetPrimitive.Close className={cn("absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-secondary", employeeCrm && "grid h-11 w-11 place-items-center", closeClassName)}>
+          <X className="h-4 w-4" />
+          <span className="sr-only">Close</span>
+        </SheetPrimitive.Close>
+      )}
     </SheetPrimitive.Content>
   </SheetPortal>
   )
@@ -93,7 +104,7 @@ const SheetHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-2 text-center sm:text-left",
+      "crm-dialog-header flex flex-col space-y-2 text-center sm:text-left",
       className
     )}
     {...props}
@@ -107,7 +118,7 @@ const SheetFooter = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
+      "crm-dialog-footer flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
       className
     )}
     {...props}

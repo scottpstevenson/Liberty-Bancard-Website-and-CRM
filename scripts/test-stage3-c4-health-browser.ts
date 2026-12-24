@@ -25,7 +25,7 @@ try{
   await b.navigate("/mobile");await b.waitFor(/Switch to desktop view/);
   // Existing read failure changes the footer's geometry during hydration.
   // Settle that source before measuring a native pointer, as in the full lane.
-  await b.waitFor(/Native appointments are unavailable/);
+  await b.waitFor(/Appointments could not be loaded/);
   await b.evaluate("document.fonts.ready.then(()=>true)");
   await b.click('[data-testid="button-switch-to-desktop"]');
   for(let n=0;n<50&&!await b.evaluate('localStorage.getItem("prefer_desktop")==="true"');n++)

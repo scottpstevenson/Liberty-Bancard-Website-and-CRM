@@ -1,3 +1,6 @@
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { formatBusinessDate } from "@shared/crm-format";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
@@ -38,7 +41,7 @@ function getStatusBadgeClass(status: string | null | undefined) {
 
 function formatDate(date: string | Date | null | undefined) {
   if (!date) return "--";
-  return new Date(date).toLocaleDateString();
+  return formatBusinessDate(date);
 }
 
 function EnrichmentJobStatus({ listId }: { listId: number }) {
@@ -92,15 +95,16 @@ export default function ProspectImport() {
 
   const [showArchived, setShowArchived] = useState(false);
 
-  const { data: prospectLists, isLoading: listsLoading } = useQuery<ProspectList[]>({
+  const listsRead = useQuery<ProspectList[]>({
     queryKey: ["/api/prospect-lists", showArchived ? "archived" : "active"],
     queryFn: async () => {
       const url = showArchived ? "/api/prospect-lists?includeArchived=true" : "/api/prospect-lists";
       const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
   });
+  const { data: prospectLists, isLoading: listsLoading } = listsRead;
 
   const uploadMutation = useMutation({
     mutationFn: async (formData: FormData) => {
@@ -125,7 +129,7 @@ export default function ProspectImport() {
       toast({ title: "Import complete", description: `${data.imported ?? 0} prospects imported.` });
     },
     onError: (error: Error) => {
-      toast({ title: "Import failed", description: error.message, variant: "destructive" });
+      toast({ title: "Import failed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -141,7 +145,7 @@ export default function ProspectImport() {
       toast({ title: "Enrichment started", description: "All prospects in this list are being enriched." });
     },
     onError: (error: Error) => {
-      toast({ title: "Enrichment failed", description: error.message, variant: "destructive" });
+      toast({ title: "Enrichment failed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -300,6 +304,7 @@ export default function ProspectImport() {
               <FileSpreadsheet className="h-5 w-5" />
               Prospect Lists
             </CardTitle>
+            {prospectLists && <ReadAge asOf={listsRead.dataUpdatedAt} refreshing={listsRead.isFetching} failed={listsRead.isError} className="ml-auto" testId="prospect-lists-age" />}
             <Button
               variant="outline"
               size="sm"
@@ -341,7 +346,7 @@ export default function ProspectImport() {
               ) : !prospectLists?.length ? (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center h-24 text-muted-foreground" data-testid="text-no-lists">
-                    No prospect lists yet. Upload a CSV to get started.
+                    {listsRead.isError && !prospectLists ? <ReadProblem error={listsRead.error} subject="The prospect lists" onRetry={() => void listsRead.refetch()} retrying={listsRead.isFetching} testId="prospect-lists-problem" /> : "No prospect lists yet. Upload a CSV to get started."}
                   </TableCell>
                 </TableRow>
               ) : (

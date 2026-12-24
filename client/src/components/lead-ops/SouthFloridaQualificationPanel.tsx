@@ -295,7 +295,7 @@ export function SouthFloridaQualificationPanel() {
           </div>
           <div className="flex flex-wrap justify-end gap-1.5">
             <Badge variant="outline">Policy v{census.data?.policyVersion ?? 1} · effects denied</Badge>
-            <Badge variant="secondary">CRO-03B local-only · providers denied</Badge>
+            <Badge variant="secondary">Uses CRM data only</Badge>
           </div>
         </div>
       </CardHeader>

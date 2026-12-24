@@ -187,6 +187,14 @@
       "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_trigger()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF TG_TABLE_NAME='communication_events' THEN PERFORM crm_store_inbox_event(NEW);ELSE PERFORM crm_store_inbox_audit(NEW);END IF;RETURN NEW;\nEND $function$\n"
     },
     {
+      "name": "crm_store_inbox_voicemail",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_voicemail(e communication_events)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nDECLARE m jsonb:=coalesce(e.metadata,'{}');native_id text:=coalesce(e.ghl_message_id,e.external_message_id);\nBEGIN\n IF e.direction<>'inbound' OR e.provider IS DISTINCT FROM 'ghl' OR e.channel<>'voicemail' THEN RETURN;END IF;\n -- The signed webhook may already have stored this exact voicemail for the same contact; add its transcript, never a second row.\n IF native_id IS NOT NULL AND e.contact_id IS NOT NULL THEN\n  UPDATE inbox_items i SET source_body=coalesce(nullif(i.source_body,''),e.body),version=i.version+1,updated_at=now(),\n   source_projection=coalesce(i.source_projection,'{}')||jsonb_build_object('durationSeconds',m->'duration','hasRecording',m->>'mediaUrl' IS NOT NULL,'observedAt',clock_timestamp())\n  WHERE i.contact_id=e.contact_id AND i.source_item_type='voicemail' AND i.source_namespace LIKE 'ghl:%' AND i.source_item_id='message:'||native_id;\n  IF FOUND THEN RETURN;END IF;\n END IF;\n INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,provider_conversation_id,source_body,source_received_at,contact_id,deal_id,source_projection)\n VALUES('canonical:local','event:'||e.id,'voicemail',coalesce(m->>'nativeThreadId',m->>'ghlConversationId',m->>'conversationId'),e.body,e.created_at AT TIME ZONE 'UTC',e.contact_id,e.deal_id,\n jsonb_build_object('source','ghl_voicemail','subject',e.subject,'sender',m->>'callerName','provider','ghl','accountId',coalesce(m->>'nativeAccountId',m->>'providerAccountId',m->>'locationId'),\n 'durationSeconds',m->'duration','hasRecording',m->>'mediaUrl' IS NOT NULL,'visibility',CASE WHEN m->>'visibility'='Restricted' THEN 'Restricted' ELSE 'Team' END,'allowedUserIds',coalesce(m->'allowedUserIds','[]'),'observedAt',clock_timestamp()))\n ON CONFLICT DO NOTHING;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_voicemail_trigger",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_voicemail_trigger()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n PERFORM crm_store_inbox_voicemail(NEW);RETURN NEW;\nEND $function$\n"
+    },
+    {
       "name": "crm_work_is_active",
       "ddl": "CREATE OR REPLACE FUNCTION public.crm_work_is_active(kind text, work_id integer)\n RETURNS boolean\n LANGUAGE sql\n STABLE\nAS $function$\n SELECT NOT EXISTS(SELECT 1 FROM crm_work_trash WHERE object_kind=kind AND object_id=work_id AND restored_at IS NULL)\n$function$\n"
     },
@@ -461,6 +469,11 @@
       "name": "crm_store_inbox_chat_message",
       "relation": "live_chat_messages",
       "ddl": "CREATE TRIGGER crm_store_inbox_chat_message AFTER INSERT ON public.live_chat_messages FOR EACH ROW EXECUTE FUNCTION crm_store_inbox_chat_trigger()"
+    },
+    {
+      "name": "crm_store_inbox_voicemail",
+      "relation": "communication_events",
+      "ddl": "CREATE TRIGGER crm_store_inbox_voicemail AFTER INSERT ON public.communication_events FOR EACH ROW EXECUTE FUNCTION crm_store_inbox_voicemail_trigger()"
     },
     {
       "name": "crm_task_case_trash_guard",

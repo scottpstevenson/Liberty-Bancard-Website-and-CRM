@@ -1,55 +1,102 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { useContacts } from "@/hooks/use-contacts";
-import { CrmDataState } from "@/components/crm/CrmPresentation";
-import { useLocation } from "wouter";
-import { apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import { Plus } from "lucide-react";
 import type { Contact } from "@shared/schema";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatMoney, NOT_RECORDED } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { RowMenu } from "@/components/crm/RowMenu";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MapPin, Plus, Unlink, ExternalLink, TrendingUp, Building2, Activity,
-  DollarSign, CheckCircle2, Store,
-} from "lucide-react";
+import { useContacts } from "@/hooks/use-contacts";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { humanErrorMessage } from "@/lib/api-error";
+import { apiRequest } from "@/lib/queryClient";
+import { EmptyPanel, FactItem, Facts, LoadProblem, Panel, SectionLoading, sectionButton, textLink } from "./shared";
 
-interface GroupKpis {
-  locationCount: number;
-  totalDeals: number;
-  closedWonCount: number;
-  totalVolume: number;
-  activeMids: number;
-  locationIds: number[];
-}
+interface GroupTotals { locationCount: number; totalDeals: number; closedWonCount: number; totalVolume: number }
 
-function fmtCurrency(n: number) {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
-  return `$${n.toFixed(0)}`;
-}
+const nameOf = (contact: Pick<Contact, "companyName" | "firstName" | "lastName">) =>
+  contact.companyName?.trim() || [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim() || "Contact without a name";
+const placeOf = (contact: Pick<Contact, "city" | "state">) => [contact.city, contact.state].filter(Boolean).join(", ");
 
-interface LocationsTabProps {
-  contact: Contact;
-}
-
-export function LocationsTab({ contact }: LocationsTabProps) {
+function LinkLocationDialog({ contact, linked, onClose, onLinked }: { contact: Contact; linked: Contact[]; onClose: () => void; onLinked: () => void }) {
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [, navigate] = useLocation();
+  const [search, setSearch] = useState(""), [chosen, setChosen] = useState<Contact | null>(null), [label, setLabel] = useState("");
+  const results = useContacts({ limit: 50, offset: 0, search: search.trim() || undefined });
+  const linkedIds = new Set(linked.map(location => location.id));
+  const matches = ((results.data?.data ?? []) as Contact[]).filter(item => item.id !== contact.id && !linkedIds.has(item.id) && !item.archivedAt);
+  const save = useMutation({
+    mutationFn: async () => { await apiRequest("POST", `/api/contacts/${contact.id}/locations`, { contactId: chosen!.id, locationName: label.trim() || undefined }); },
+    onSuccess: () => { onLinked(); toast({ title: "Location added" }); onClose(); },
+  });
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
+      <DialogContent data-testid="dialog-link-location" aria-busy={save.isPending}>
+        <DialogHeader className="text-left"><DialogTitle>Add a Location</DialogTitle><DialogDescription>Choose the contact for that location. It must already be in the CRM.</DialogDescription></DialogHeader>
+        <form id="link-location-form" className="space-y-4" onSubmit={event => { event.preventDefault(); if (chosen) save.mutate(); }}>
+          {chosen ? <div className="space-y-2">
+            <p className="text-sm font-medium">Location</p>
+            <div className="flex min-h-11 items-center justify-between gap-2 rounded-md border px-3" data-testid="chosen-location"><span className="min-w-0 break-words py-1">{nameOf(chosen)}</span><Button type="button" variant="ghost" className="min-h-11" onClick={() => { setChosen(null); save.reset(); }}>Change</Button></div>
+          </div> : <div className="space-y-2">
+            <Label htmlFor="location-search">Location</Label>
+            <Input id="location-search" className="min-h-11 text-base lg:text-sm" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name or company" autoComplete="off" data-testid="input-link-contact-search" />
+            {results.isError ? <p role="alert" className="text-sm">Contacts could not be searched. <button type="button" className="min-h-11 underline" onClick={() => void results.refetch()}>Try again</button></p>
+              : results.isLoading ? <p role="status" className="text-sm text-muted-foreground">Searching…</p>
+              : <div className="max-h-56 divide-y overflow-y-auto rounded-md border">
+                {matches.length === 0 ? <p role="status" className="p-3 text-sm text-muted-foreground">{search.trim() ? "No other contact you can open has that name." : "There are no other contacts to add."}</p> : matches.map(item => {
+                  const person = [item.firstName, item.lastName].filter(Boolean).join(" ").trim(), details = [person !== nameOf(item) ? person : "", placeOf(item)].filter(Boolean).join(", ");
+                  return <button key={item.id} type="button" disabled={!!item.parentContactId} className="block min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent" onClick={() => setChosen(item)} data-testid={`option-contact-${item.id}`}>
+                    <span className="block break-words font-medium">{nameOf(item)}</span>
+                    {(details || item.parentContactId) && <span className="block break-words text-muted-foreground">{item.parentContactId ? "Already a location of another business" : details}</span>}
+                  </button>;
+                })}
+                {(results.data?.data?.length ?? 0) >= 50 && <p className="p-3 text-sm text-muted-foreground">Showing the first 50. Type more of the name.</p>}
+              </div>}
+          </div>}
+          <div className="space-y-2">
+            <Label htmlFor="location-label">Name for this location (optional)</Label>
+            <Input id="location-label" className="min-h-11 text-base lg:text-sm" placeholder="Downtown" value={label} onChange={event => setLabel(event.target.value)} data-testid="input-location-name" />
+          </div>
+          {save.isError && <p role="alert" className="text-sm text-destructive">{humanErrorMessage(save.error, "The location was not added. Try again.")}</p>}
+        </form>
+        <DialogFooter className="crm-dialog-footer gap-2">
+          <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose} data-testid="button-cancel-link">Cancel</Button>
+          <Button type="submit" form="link-location-form" disabled={!chosen || save.isPending} data-testid="button-confirm-link">{save.isPending ? "Adding…" : "Add location"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-  const [showLinkDialog, setShowLinkDialog] = useState(false);
-  const [linkContactId, setLinkContactId] = useState("");
-  const [linkLocationName, setLinkLocationName] = useState("");
-  const [locationSearch, setLocationSearch] = useState("");
+/** This contact is itself one location of a larger business. The server allows only one level, so nothing can be added under it. */
+function MainBusiness({ contact }: { contact: Contact }) {
+  const read = useQuery<(Contact & { restricted?: boolean }) | null>({ queryKey: [`/api/contacts/${contact.id}/parent`] });
+  if (read.isError) return <LoadProblem what="The main business" onRetry={() => void read.refetch()} testId="parent-error" />;
+  if (read.isPending) return <SectionLoading label="Loading the main business" />;
+  return (
+    <Panel title="Part of a larger business" testId="location-parent">
+      <p className="text-sm">{contact.locationName ? `This is the ${contact.locationName} location of ` : "This is one location of "}
+        {read.data?.restricted ? <span className="font-medium">{nameOf(read.data)}</span> : read.data ? <Link href={`/dashboard/contacts/${read.data.id}?section=locations`} className={`-my-3 inline-block break-words py-3 font-medium ${textLink}`} data-testid="link-parent-business">{nameOf(read.data)}</Link> : "a business that is no longer in the CRM"}.
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">Add or remove locations from the main business.</p>
+    </Panel>
+  );
+}
 
-  const { data: locations = [], isLoading: locationsLoading, isError: locationsError, refetch: retryLocations } = useQuery<Contact[]>({
+export function LocationsTab({ contact }: { contact: Contact }) {
+  return <div className="space-y-4" data-testid="locations-tab">{contact.parentContactId ? <MainBusiness contact={contact} /> : <LocationList contact={contact} />}</div>;
+}
+
+function LocationList({ contact }: { contact: Contact }) {
+  const { toast } = useToast(), queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false), [removing, setRemoving] = useState<Contact | null>(null);
+  const read = useQuery<Contact[]>({
     queryKey: ["/api/contacts", contact.id, "locations"],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/contacts/${contact.id}/locations`, { credentials: "include", signal });
@@ -58,291 +105,66 @@ export function LocationsTab({ contact }: LocationsTabProps) {
     },
     enabled: !!contact.id,
   });
-
-  const { data: kpis, isLoading: kpisLoading, isError: kpisError, refetch: retryKpis } = useQuery<GroupKpis>({
+  const locations = read.data ?? [];
+  const totals = useQuery<GroupTotals>({
     queryKey: ["/api/contacts", contact.id, "group-kpis"],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/contacts/${contact.id}/group-kpis`, { credentials: "include", signal });
-      if (!res.ok) throw new Error("Group metrics could not be loaded.");
+      if (!res.ok) throw new Error("Group totals could not be loaded.");
       return res.json();
     },
-    enabled: !!contact.id,
+    enabled: !!contact.id && locations.length > 0,
   });
-
-  // Search is an authorized, actor-scoped paged Records read. Do not model the
-  // first 500 contacts as the complete population available to link.
-  const contactSearch = useContacts({ limit: 50, offset: 0, search: locationSearch.trim() || undefined });
-
-  const linkMutation = useMutation({
-    mutationFn: async () => {
-      const id = parseInt(linkContactId, 10);
-      if (!id || isNaN(id)) throw new Error("Select a contact");
-      const res = await apiRequest("POST", `/api/contacts/${contact.id}/locations`, {
-        contactId: id,
-        locationName: linkLocationName.trim() || undefined,
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "locations"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "group-kpis"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "detail"] });
-      setShowLinkDialog(false);
-      setLinkContactId("");
-      setLinkLocationName("");
-      toast({ title: "Location linked" });
-    },
-    onError: (err: Error) => toast({ title: err.message, variant: "destructive" }),
+  const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id] }); };
+  const remove = useMutation({
+    mutationFn: async (location: Contact) => { await apiRequest("DELETE", `/api/contacts/${contact.id}/locations/${location.id}`); },
+    onSuccess: () => { refresh(); setRemoving(null); toast({ title: "Location removed from this business" }); },
   });
-
-  const unlinkMutation = useMutation({
-    mutationFn: async (locationId: number) => {
-      await apiRequest("DELETE", `/api/contacts/${contact.id}/locations/${locationId}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "locations"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "group-kpis"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "detail"] });
-      toast({ title: "Location unlinked" });
-    },
-    onError: () => toast({ title: "Failed to unlink location", variant: "destructive" }),
+  const several = useMutation({
+    mutationFn: async (isParentAccount: boolean) => { await apiRequest("PUT", `/api/contacts/${contact.id}`, { isParentAccount, expectedVersion: contact.editVersion, expectedValues: { isParentAccount: contact.isParentAccount ?? null } }); },
+    onSuccess: (_, on) => { refresh(); toast({ title: on ? "Marked as having several locations" : "Marked as a single location" }); },
+    onError: error => { refresh(); toast({ title: "This was not saved", description: humanErrorMessage(error), variant: "destructive" }); },
   });
+  const addButton = <Button size="sm" variant="outline" className={sectionButton} onClick={() => setAdding(true)} data-testid="button-link-location"><Plus className="h-4 w-4" aria-hidden="true" />Add a location</Button>;
 
-  const markParentMutation = useMutation({
-    mutationFn: async (isParent: boolean) => {
-      const res = await apiRequest("PUT", `/api/contacts/${contact.id}`, {
-        isParentAccount: isParent,expectedVersion:contact.editVersion,
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id, "detail"] });
-      toast({ title: contact.isParentAccount ? "Parent account status removed" : "Marked as parent account" });
-    },
-    onError: () => toast({ title: "Failed to update account type", variant: "destructive" }),
-  });
-
-  const locationIdSet = new Set(locations.map(l => l.id));
-  const availableContacts = (contactSearch.data?.data ?? []).filter(c =>
-    c.id !== contact.id &&
-    !locationIdSet.has(c.id) &&
-    !c.parentContactId &&
-    !c.archivedAt
-  );
-
-  return (
-    <div className="space-y-4" data-testid="locations-tab">
-      {/* Parent Account Toggle */}
-      {!contact.parentContactId && (
-        <Card>
-          <CardContent className="flex items-center justify-between py-4">
-            <div>
-              <p className="text-sm font-medium">Parent Account</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {contact.isParentAccount
-                  ? "This contact manages multiple locations."
-                  : "Enable to track linked child locations under this account."}
-              </p>
-            </div>
-            <Switch
-              checked={!!contact.isParentAccount}
-              onCheckedChange={(v) => markParentMutation.mutate(v)}
-              disabled={markParentMutation.isPending}
-              data-testid="switch-parent-account"
-              aria-label="Mark as parent account"
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Group KPI Summary */}
-      {(kpisLoading || (kpis && (kpis.locationCount > 0 || kpis.totalDeals > 0))) && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="group-kpi-summary">
-          {kpisLoading ? (
-            Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)
-          ) : kpis ? (
-            <>
-              <Card>
-                <CardContent className="pt-4 pb-3 text-center">
-                  <Store className="h-5 w-5 mx-auto text-primary mb-1" />
-                  <div className="text-2xl font-bold" data-testid="kpi-locations">{kpis.locationCount}</div>
-                  <div className="text-xs text-muted-foreground">Locations</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="pt-4 pb-3 text-center">
-                  <TrendingUp className="h-5 w-5 mx-auto text-blue-500 mb-1" />
-                  <div className="text-2xl font-bold" data-testid="kpi-deals">{kpis.totalDeals}</div>
-                  <div className="text-xs text-muted-foreground">Group Deals</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="pt-4 pb-3 text-center">
-                  <CheckCircle2 className="h-5 w-5 mx-auto text-green-500 mb-1" />
-                  <div className="text-2xl font-bold" data-testid="kpi-closed-won">{kpis.closedWonCount}</div>
-                  <div className="text-xs text-muted-foreground">Closed Won</div>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="pt-4 pb-3 text-center">
-                  <DollarSign className="h-5 w-5 mx-auto text-emerald-500 mb-1" />
-                  <div className="text-2xl font-bold" data-testid="kpi-volume">{fmtCurrency(kpis.totalVolume)}</div>
-                  <div className="text-xs text-muted-foreground">Total Volume</div>
-                </CardContent>
-              </Card>
-            </>
-          ) : null}
-        </div>
-      )}
-      {kpisError && <CrmDataState state="unavailable" message="Group metrics are unavailable; linked locations remain available." onRetry={() => void retryKpis()} />}
-
-      {/* Header */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <MapPin className="h-4 w-4" />
-            Linked Locations
-            {locations.length > 0 && (
-              <Badge variant="secondary" className="ml-1" data-testid="badge-location-count">{locations.length}</Badge>
-            )}
-          </CardTitle>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setShowLinkDialog(true)}
-            data-testid="button-link-location"
-          >
-            <Plus className="h-4 w-4 mr-1" /> Link Location
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {locationsError ? (
-            <div className="crm-state-panel" role="alert" data-testid="locations-error">
-              <span className="crm-state-kicker">Locations unavailable</span><p>Authorized linked-location details could not be loaded.</p>
-              <button type="button" className="crm-inline-retry" onClick={() => void retryLocations()}>Try again</button>
-            </div>
-          ) : locationsLoading ? (
-            <div className="space-y-3">
-              {[1, 2].map(i => <Skeleton key={i} className="h-16 w-full" />)}
-            </div>
-          ) : locations.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground" data-testid="empty-locations">
-              <Store className="h-10 w-10 mx-auto mb-2 opacity-30" />
-              <p className="text-sm">No locations linked yet.</p>
-              <p className="text-xs mt-1">Link individual location contacts to this parent account to track group performance.</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {locations.map(loc => (
-                  <div
-                    key={loc.id}
-                    className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3"
-                    data-testid={`location-row-${loc.id}`}
-                  >
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Building2 className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <button
-                          className="font-medium text-sm hover:underline text-primary"
-                          onClick={() => navigate(`/dashboard/contacts/${loc.id}`)}
-                          data-testid={`link-location-name-${loc.id}`}
-                        >
-                          {loc.companyName || `${loc.firstName} ${loc.lastName}`}
-                        </button>
-                        {loc.locationName && (
-                          <Badge variant="outline" className="text-xs" data-testid={`badge-location-label-${loc.id}`}>
-                            <MapPin className="h-2.5 w-2.5 mr-1" />
-                            {loc.locationName}
-                          </Badge>
-                        )}
-                        {loc.vertical && (
-                          <span className="text-xs text-muted-foreground">{loc.vertical}</span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                        {loc.city && loc.state && (
-                          <span>{loc.city}, {loc.state}</span>
-                        )}
-                        <span className="crm-record-id">Contact #{loc.id}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Open location contact"
-                        onClick={() => navigate(`/dashboard/contacts/${loc.id}`)}
-                        data-testid={`button-open-location-${loc.id}`}
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Unlink location"
-                        onClick={() => unlinkMutation.mutate(loc.id)}
-                        disabled={unlinkMutation.isPending}
-                        data-testid={`button-unlink-location-${loc.id}`}
-                      >
-                        <Unlink className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Link Dialog */}
-      <Dialog open={showLinkDialog} onOpenChange={setShowLinkDialog}>
-        <DialogContent data-testid="dialog-link-location">
-          <DialogHeader>
-            <DialogTitle>Link a Location</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div>
-              <Label>Contact to link as a location</Label>
-              <Input className="mt-1" value={locationSearch} onChange={event => setLocationSearch(event.currentTarget.value)}
-                placeholder="Search authorized contacts" aria-label="Search contacts for a location" data-testid="input-link-contact-search" />
-              <div className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-md border p-1">
-                {contactSearch.isError ? <div className="p-3 text-sm text-destructive" role="alert">
-                  Contact search unavailable. <button type="button" className="underline" onClick={() => void contactSearch.refetch()}>Retry</button>
-                </div> : contactSearch.isLoading ? <p className="p-3 text-sm text-muted-foreground" role="status">Searching authorized records…</p> :
-                  availableContacts.length === 0 ? <p className="p-3 text-sm text-muted-foreground" role="status">{locationSearch.trim() ? "No matching available contacts." : "Search by name or company to find a contact."}</p> :
-                  availableContacts.map(c => <button key={c.id} type="button" onClick={() => setLinkContactId(String(c.id))}
-                    aria-pressed={linkContactId === String(c.id)} data-testid={`option-contact-${c.id}`}
-                    className={`flex min-h-11 w-full items-center justify-between rounded px-3 text-left text-sm ${linkContactId === String(c.id) ? "bg-accent text-accent-foreground" : "hover:bg-muted"}`}>
-                    <span>{c.companyName || `${c.firstName} ${c.lastName}`}{c.city ? ` — ${c.city}` : ""}</span>
-                    <span className="crm-record-id">#{c.id}</span>
-                  </button>)}
+  if (read.isError) return <LoadProblem what="Locations" onRetry={() => void read.refetch()} testId="locations-error" />;
+  if (!read.data) return <SectionLoading label="Loading locations" />;
+  return <>
+    {locations.length === 0 ? <EmptyPanel title="No other locations yet" testId="empty-locations" action={addButton}>If this business has more than one shop, add the contact for each one. You can then see their deals together.</EmptyPanel>
+      : <Panel title={<>Locations <span className="font-normal text-muted-foreground" data-testid="badge-location-count">{locations.length}</span></>} action={addButton}>
+        <ul className="divide-y">{locations.map(location => {
+          const name = nameOf(location), person = [location.firstName, location.lastName].filter(Boolean).join(" ").trim(), place = placeOf(location);
+          return (
+            <li key={location.id} className="flex items-start justify-between gap-2 py-3 text-sm" data-testid={`location-row-${location.id}`}>
+              <div className="min-w-0 flex-1 space-y-1">
+                <Link href={`/dashboard/contacts/${location.id}`} className={`-my-3 inline-block break-words py-3 font-medium ${textLink}`} data-testid={`link-location-name-${location.id}`}>{name}</Link>
+                {location.locationName && <p className="break-words" data-testid={`badge-location-label-${location.id}`}>{location.locationName}</p>}
+                <p className="break-words text-muted-foreground">{[person && person !== name ? person : "", place || "No city recorded"].filter(Boolean).join(", ")}</p>
               </div>
-              {linkContactId && <p className="text-xs text-muted-foreground">Selected record #{linkContactId}</p>}
-            </div>
-            <div>
-              <Label>Location label (optional)</Label>
-              <Input
-                className="mt-1"
-                placeholder="e.g. Downtown, Airport, North Miami"
-                value={linkLocationName}
-                onChange={e => setLinkLocationName(e.target.value)}
-                data-testid="input-location-name"
-              />
-            </div>
-            <div className="flex gap-2 justify-end">
-              <Button variant="outline" onClick={() => setShowLinkDialog(false)} data-testid="button-cancel-link">Cancel</Button>
-              <Button
-                onClick={() => linkMutation.mutate()}
-                disabled={linkMutation.isPending || !linkContactId}
-                data-testid="button-confirm-link"
-              >
-                {linkMutation.isPending ? "Linking…" : "Link Location"}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+              <RowMenu label={`Actions for ${name}`} testId={`button-location-menu-${location.id}`}>
+                <DropdownMenuItem asChild data-testid={`button-open-location-${location.id}`}><Link href={`/dashboard/contacts/${location.id}`}>Open contact</Link></DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { remove.reset(); window.setTimeout(() => setRemoving(location), 0); }} data-testid={`button-unlink-location-${location.id}`}>Remove from this business</DropdownMenuItem>
+              </RowMenu>
+            </li>
+          );
+        })}</ul>
+      </Panel>}
+    {locations.length > 0 && (totals.isError ? <LoadProblem what="Totals for all locations" onRetry={() => void totals.refetch()} testId="group-kpi-error" />
+      : !totals.data ? <SectionLoading label="Loading totals" />
+      : <Panel title="All locations together" note="This contact and its locations." testId="group-kpi-summary">
+        <Facts className="lg:grid-cols-3">
+          <FactItem label="Deals" testId="kpi-deals">{totals.data.totalDeals}</FactItem>
+          <FactItem label="Deals won" testId="kpi-closed-won">{totals.data.closedWonCount}</FactItem>
+          {/* Zero is also what an unrecorded amount adds up to, so it is never shown as a real total. */}
+          <FactItem label="Card volume written on deals" testId="kpi-volume">{totals.data.totalVolume > 0 ? formatMoney(totals.data.totalVolume) : NOT_RECORDED}</FactItem>
+        </Facts>
+      </Panel>)}
+    {(locations.length === 0 || !contact.isParentAccount) && <div className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4">
+      <div className="min-w-0"><Label htmlFor="several-locations" className="text-sm font-medium">This business has several locations</Label><p className="text-sm text-muted-foreground">Turns on by itself when you add a location.</p></div>
+      <span className="flex min-h-11 min-w-11 items-center justify-end"><Switch id="several-locations" checked={!!contact.isParentAccount} disabled={several.isPending} onCheckedChange={on => several.mutate(on)} data-testid="switch-parent-account" /></span>
+    </div>}
+    {adding && <LinkLocationDialog contact={contact} linked={locations} onClose={() => setAdding(false)} onLinked={refresh} />}
+    <ConfirmDialog open={!!removing} title={removing ? `Remove ${nameOf(removing)} from this business?` : ""} description="The contact stays in the CRM with its deals and notes. It just stops being listed as a location here." confirmLabel="Remove location" destructive
+      busy={remove.isPending} problem={remove.isError ? humanErrorMessage(remove.error, "The location was not removed. Try again.") : undefined} onConfirm={() => { if (removing) remove.mutate(removing); }} onClose={() => setRemoving(null)} testId="dialog-unlink-location" />
+  </>;
 }

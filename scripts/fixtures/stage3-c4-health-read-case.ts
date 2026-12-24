@@ -13,24 +13,25 @@ export async function runC4HealthReadCase(
     churnScore:80,riskTier:"High",computedAt:new Date("2026-10-01T00:00:00Z")}).returning();
   await h.db.delete(churnScoreWeights); // owned private config case only
   await b.navigate("/dashboard/merchant-risk?tab=health&healthView=churn-risk");
-  await b.waitFor(/Stored Churn Observation/);await b.waitFor(/Signal weights are not configured/);
+  await b.waitFor(/Stored Churn Observation/);await b.waitFor(/No custom score weights are saved/);
   const count=()=>b.evaluate('document.querySelector("[data-testid=text-churn-risk-count]").innerText');
-  assert.equal(await count(),"1");
-  assert.match(await b.evaluate('document.querySelector("[data-testid=churn-summary-provenance]").innerText'),/merchant_health_scores.*UTC/s);
-  assert.match(await b.evaluate('document.querySelector("[data-testid=churn-record-provenance]").innerText'),/1 stored model score records/);
+  // The count and the list are separate reads and can finish in either order.
+  const settles=async(expected:string)=>{for(let i=0;i<80&&await count()!==expected;i++)await new Promise(done=>setTimeout(done,100));assert.equal(await count(),expected);};
+  await settles("1");
+  assert.match(await b.evaluate('document.querySelector("[data-testid=churn-record-provenance]").innerText'),/Scores saved (Sep 30|Oct 1), 2026/);
   assert.equal(Number((await h.pool.query("SELECT count(*) FROM churn_score_weights")).rows[0].count),0);
   b.failRead("/api/churn-scores/summary",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Independent churn tier summary unavailable/);assert.equal(await count(),"Unavailable");
+  await b.waitFor(/The risk totals could not be loaded/);assert.equal(await count(),"—");
   await b.waitFor(/Stored Churn Observation/);
-  await b.click('[data-testid="button-churn-filter-low"]');
-  await b.waitFor(/No stored model score records in this authorized selection/);
+  await b.click('[data-testid="card-churn-tier-low"]');
+  await b.waitFor(/No saved scores match/);
   assert.equal((await b.text()).includes("No churn scores computed yet"),false);
-  assert.equal(await count(),"Unavailable");
-  await b.click('[data-testid="button-churn-filter-all"]');await b.waitFor(/Stored Churn Observation/);
+  assert.equal(await count(),"—");
+  await b.click('[data-testid="card-churn-tier-low"]');await b.waitFor(/Stored Churn Observation/);
   b.failRead(null);b.failRead("/api/churn-scores",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Churn worklist unavailable/);await b.waitFor(/0 critical · 1 high/);assert.equal(await count(),"1");
+  await b.waitFor(/Saved risk scores could not be loaded/);await settles("1");
   b.failRead(null);b.failRead("/api/churn-score-weights",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Signal weights unavailable; no default multiplier/);await b.waitFor(/Stored Churn Observation/);
+  await b.waitFor(/The score weights could not be loaded/);await b.waitFor(/Stored Churn Observation/);
   await b.screenshot("health-independent-score-config-fault");b.failRead(null);
   for(const path of ["/api/churn-scores/summary","/api/churn-scores","/api/churn-score-weights"]){
     assert.ok(b.readFaults.some(f=>f.path===path&&f.status===503),`Actual fault interception: ${path}`);

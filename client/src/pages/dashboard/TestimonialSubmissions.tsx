@@ -162,9 +162,9 @@ export default function TestimonialSubmissions() {
         </TabsList>
       </Tabs>
 
-      <p className="text-xs text-muted-foreground">Counts describe returned story records in the selected status, not the merchant population. Publish counts are recorded flags, not an independent public-page receipt. Source: submitted-story store; period, timezone, shared snapshot clock and contact-class completeness are not supplied.</p>
-      {viewState.issues.length?<CrmDataState state="unavailable" message="Invalid/conflicting testimonial view; no default story read was requested."/>
-      :isError?<CrmDataState state={/^403:/.test(error?.message||"")?"denied":"unavailable"} message="Story records unavailable; this is not a no-submissions result." onRetry={()=>void refetch()}/>
+      <p className="text-xs text-muted-foreground">Counts cover the status you picked. Published means the story is marked to show on the website.</p>
+      {viewState.issues.length?<CrmDataState state="unavailable" message="This link has conflicting filters. Pick Pending, Approved, Rejected or All."/>
+      :isError?<CrmDataState state={/^403:/.test(error?.message||"")?"denied":"unavailable"} message="Stories could not be loaded. This does not mean there are none." onRetry={()=>void refetch()}/>
       :isLoading ? (
         <div className="flex items-center justify-center py-20">
           <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
