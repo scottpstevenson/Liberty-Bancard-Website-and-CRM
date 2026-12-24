@@ -114,6 +114,7 @@ export function classifyGhlOperation(methodInput: string, pathInput: string, bod
   const method = methodInput.toUpperCase();
   const path = pathInput.split("?")[0].replace(/\/+$/, "") || "/";
   if (method === "GET" && DIAGNOSTIC_PATHS.some(pattern => pattern.test(path))) return "diagnostic_read";
+  if (method === "GET" && /^\/conversations\/(?:search|[\w-]{1,128}\/messages|messages\/email\/[\w-]{1,128})$/.test(path)) return "crm_read";
   if (COMMUNICATION_PATHS.some(pattern => pattern.test(path))) return "communication";
   const segments = path.split("/").filter(Boolean);
   const resource = segments[0]?.toLowerCase();

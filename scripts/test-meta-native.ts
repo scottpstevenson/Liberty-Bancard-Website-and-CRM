@@ -41,8 +41,9 @@ async function main() {
     for(const monthly_card_volume of [undefined,"garbage"]) {
       assert.equal((await send({...sample,form_id:v2[0],monthly_card_volume})).status,400);
     }
+    await pool.query("INSERT INTO users(id,email,role,account_state) VALUES('meta-reviewer','scott@libertybancard.com','admin','active')");
     for(let i=1;i<=6;i++){
-      const body={...sample,form_id:v2[i-4]??String(100000+i),monthly_card_volume:codes[i-4],lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][(i-1)%3]};
+      const body={...sample,quote_interest:i===4?"Choose a terminal or POS":sample.quote_interest,form_id:v2[i-4]??String(100000+i),monthly_card_volume:codes[i-4],lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][(i-1)%3]};
       const r=await send(body);const receipt=await r.json();
       assert.equal(r.status,201,JSON.stringify(receipt));
       const replay=await send(body);assert.equal((await replay.json()).requestReceipt,receipt.requestReceipt);
@@ -58,6 +59,15 @@ async function main() {
       assert.equal(rows[0].lifecycle_state,"review_required");
       const refs=rows[0].attribution_refs;
       assert.equal(refs.smsPermissionRequested,false);
+      const {rows:[profile]}=await pool.query(`SELECT c.monthly_volume,c.need_terminal,c.assigned_to,d.owner,r.caller_scope,
+        r.submitted_email,r.lifecycle_state,t.status FROM inbound_requests r JOIN contacts c ON c.id=r.contact_id
+        JOIN deals d ON d.id=r.deal_id JOIN inbound_request_work_links w ON w.request_id=r.id JOIN tasks t ON t.id=w.task_id WHERE r.id=$1`,[receipt.requestReceipt]);
+      assert.equal(profile.assigned_to,"scott@libertybancard.com",JSON.stringify({profile,refs}));
+      assert.equal(profile.owner,profile.assigned_to);
+      assert.equal(profile.need_terminal,i===4);
+      assert.equal(profile.monthly_volume,i>3?labels[i-4]:null);
+      assert.equal(profile.status,"pending");
+      if(i===4)await (await import("./test-meta-history")).exerciseHistory(receipt.requestReceipt);
       if(i>3)assert.ok(refs.note.includes("Monthly card volume: "+labels[i-4]));
       else assert.ok(!refs.note.includes("Monthly card volume:"));
       for(const value of [body.business_type,body.payment_channel,body.quote_interest,body.lead_id,body.form_id])assert.ok(refs.note.includes(value));

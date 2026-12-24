@@ -11,7 +11,7 @@ const volumeForms = new Map([
   ["1507617477964722", "RESTAURANT"],
   ["1854277899155289", "AUTO_REPAIR"],
 ]);
-const volumeLabels = new Map([
+export const volumeLabels = new Map([
   ["under_10k", "Under $10,000"],
   ["10k_to_25k", "$10,000 to under $25,000"],
   ["25k_to_50k", "$25,000 to under $50,000"],
