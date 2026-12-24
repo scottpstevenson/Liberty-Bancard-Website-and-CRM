@@ -1,7 +1,6 @@
 import { readDeadline } from "@/lib/read-deadline";
 import {formatBusinessDateTime,businessZoneNote} from '@shared/business-time';
 import {ReadStatus} from "@/components/ui/data-state";
-import {CrmDataState} from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { operationsReportCsv } from "@/lib/operations-report-export";
@@ -412,7 +411,7 @@ export default function OperationsReport() {
   const [adSpendApplied, setAdSpendApplied] = useState(0);
   const [spendError, setSpendError] = useState<string | null>(null);
 
-  const { data, isPending:isLoading, isError, error, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
+  const { data, isPending:isLoading, isError, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
     queryKey: ["/api/reporting/operations", days, adSpendApplied],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({ days, adSpend: String(adSpendApplied) });
@@ -443,16 +442,24 @@ export default function OperationsReport() {
     );
   }
 
-  if (!data || !data.meta?.exact) {
-    return <div role="alert" className="py-8 text-center text-destructive">Operations report unavailable. No empty or zero outcome is assumed. <ReadStatus query={{data,isError:true,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days`}/>
-      <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="ml-3">Retry</Button>
-    </div>;
+  // A failed refresh may mean the viewer lost access. Never leave cached
+  // rows or export actions on screen while the current grant is unknown.
+  if (isError || !data?.meta?.exact) {
+    return (
+      <div role="alert" className="space-y-3 py-8 text-center">
+        <p className="font-medium">Operations report unavailable</p>
+        <p className="text-sm text-muted-foreground">
+          We couldn’t confirm the latest figures for the last {days} days. Results and downloads are hidden until you retry.
+        </p>
+        {dataUpdatedAt > 0 && <p className="text-sm text-muted-foreground">Last successful refresh: {formatBusinessDateTime(dataUpdatedAt)}</p>}
+        <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="min-h-11">Retry</Button>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
       <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/>
-      {isError&&<CrmDataState state="stale" message={`Refresh failed. Showing the last successful Operations snapshot from ${formatBusinessDateTime(dataUpdatedAt)}. Scope: ${data.meta.scope}. Sources: ${Object.keys(data.meta.sourceCapture).join(', ')}.`} onRetry={()=>void refetch()}/>}
       {/* Filters */}
       <Card>
         <CardContent className="pt-4 pb-4">
