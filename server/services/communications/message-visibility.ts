@@ -3,9 +3,9 @@ import {parseInboxSourceIdentity} from '../../storage/inbox';
 import {WorkCommandError} from '../work-item-command';
 /** An additional content fence. Existing contact/deal ownership is still
  * required; an explicit message share never grants record ownership. */
-export async function assertTimelineVisibility(executor:{execute:(query:SQL)=>Promise<any>},contactId:number,eventId:number,actorId:string){
+export async function assertTimelineVisibility(executor:{execute:(query:SQL)=>Promise<any>},contactId:number|null,eventId:number,actorId:string){
  const result=await executor.execute(sql`SELECT e.id FROM communication_events e
-  WHERE e.id=${eventId} AND e.contact_id=${contactId}
+  WHERE e.id=${eventId} AND e.contact_id IS NOT DISTINCT FROM ${contactId}
   AND ${communicationVisibilityPredicate(sql`e`,actorId)} FOR SHARE OF e`);
  if(!result.rows?.length)throw new WorkCommandError('Message unavailable',404);
 }
@@ -18,13 +18,14 @@ export async function assertInboxVisibility(executor:{execute:(query:SQL)=>Promi
    OR coalesce(i.source_projection->'allowedUserIds','[]'::jsonb) ? p.id)`);
  if(!result.rows?.length)throw new WorkCommandError('Message unavailable',404);
  // Direct reads and generic commands (including replays) must recheck the original mailbox.
- if(source.sourceNamespace==='timeline'){
-  const eventId=Number(source.sourceItemId);
+ if(source.sourceNamespace==='timeline'||source.sourceNamespace==='canonical:local'){
+  const format=source.sourceNamespace==='timeline'?/^([1-9]\d{0,9})$/:/^event:([1-9]\d{0,9})$/;
+  const eventId=Number(format.exec(source.sourceItemId)?.[1]);
   if(!Number.isSafeInteger(eventId)||eventId<1||eventId>2147483647)throw new WorkCommandError('Message unavailable',404);
   await assertTimelineVisibility(executor,result.rows[0].contact_id,eventId,actorId);
  }
 }
-export function communicationVisibilityPredicate(event:SQL,actorId:string):SQL {
+export function communicationVisibilityPredicate(event:SQL,actorId:string|SQL):SQL {
  return sql`EXISTS(SELECT 1 FROM users viewer WHERE viewer.id=${actorId} AND viewer.account_state='active'
   AND viewer.role IN ('admin','manager','agent')
   AND (coalesce(${event}.provider,'')<>'gmail' OR viewer.role='admin' AND lower(viewer.email)='scott@libertybancard.com')

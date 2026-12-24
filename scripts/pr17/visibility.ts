@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import {mkdir,writeFile,rm} from 'node:fs/promises';
 import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
-import {applyCertificationProviderDenyBoundary} from '../certification-provider-deny';
+import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
-const h=await stage3BHttpFixture(async app=>{(await import('../../server/routes/inbox')).registerInboxRoutes(app);(await import('../../server/routes/sent-email')).registerSentEmailRoutes(app);},undefined,{backgroundProfile:'off'});
+const h=await stage3BHttpFixture(async app=>{(await import('../../server/routes/inbox')).registerInboxRoutes(app);(await import('../../server/routes/documents')).registerDocumentsRoutes(app);(await import('../../server/routes/sent-email')).registerSentEmailRoutes(app);},undefined,{backgroundProfile:'off'});
 try{
  const [contact]=(await h.pool.query("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Synthetic','Restricted','+15555550198',$1,'production') RETURNING id",[h.email('agent')])).rows;
- const [event]=(await h.pool.query("INSERT INTO communication_events(contact_id,direction,channel,provider,body,status,metadata) VALUES($1,'inbound','email','ghl','synthetic private content','received',$2) RETURNING id",[contact.id,{visibility:'Restricted',allowedUserIds:[h.userId('agent')]}])).rows;
+ const [event]=(await h.pool.query("INSERT INTO communication_events(contact_id,direction,channel,provider,body,status,metadata) VALUES($1,'inbound','email','ghl','synthetic private content','received',$2) RETURNING id",[contact.id,{visibility:'Restricted',allowedUserIds:[h.userId('agent')],nativeThreadId:'ac05-thread',nativeAccountId:'ac05-local'}])).rows;
  const id='canonical:local::event:'+event.id;
  assert.equal((await h.request('manager','GET','/api/inbox/items/'+encodeURIComponent(id))).status,404,'Restricted detail cannot bypass the queue visibility scope');
  assert.equal((await h.request('agent','GET','/api/inbox/items/'+encodeURIComponent(id))).status,200);
@@ -13,9 +14,30 @@ try{
  const identityResponse=await fetch(h.base+'/api/inbox/items/'+encodeURIComponent(id)+'/reply-identity',{headers:{Cookie:h.sessions.get('agent')!.cookie}});assert.equal(identityResponse.status,200,'Composer must show the server-selected reply identity');const identity=await identityResponse.json();assert.equal(identity.from,'support@libertybancard.com');assert.equal(identity.canSend,false);
  const denied=await h.request('manager','GET','/api/inbox/contacts/'+contact.id+'/thread');assert.equal(denied.status,200);assert.ok(!JSON.stringify(denied.body).includes('synthetic private content'));
  const allowed=await h.request('agent','GET','/api/inbox/contacts/'+contact.id+'/thread');assert.ok(JSON.stringify(allowed.body).includes('synthetic private content'));assert.ok(JSON.stringify(allowed.body).includes('Restricted'));
- await h.pool.query("UPDATE inbox_items SET source_projection=jsonb_set(source_projection,'{allowedUserIds}','[]') WHERE source_namespace='canonical:local' AND source_item_id=$1",['event:'+event.id]);
+ const search=async(role:string,expected:number)=>{
+  const list=await h.request(role,'GET','/api/inbox/items?q=synthetic');
+  const count=await h.request(role,'GET','/api/inbox/count?q=synthetic');
+  assert.equal(list.status,200,JSON.stringify(list.body));assert.equal(count.status,200);
+  assert.equal(count.body.count,expected,role+' must not learn a restricted match through a count');
+  assert.deepEqual(list.body.items.map((m:any)=>m.id),expected?[id]:[]);
+  if(!expected)assert.ok(!JSON.stringify(list.body).includes('synthetic private content'));
+ };
+ await search('manager',0);await search('agent',1);await search('other',0);
+ // A hidden reply must not change another user's count or last-reply marker.
+ await h.pool.query("INSERT INTO communication_events(contact_id,direction,channel,provider,body,status,created_at,metadata) VALUES($1,'outbound','email','ghl','hidden staff reply','sent',now()+interval '1 second',$2)",[contact.id,{visibility:'Restricted',nativeThreadId:'ac05-thread',nativeAccountId:'ac05-local'}]);
+ const needsReply='/api/inbox/items?q=synthetic&filter=needs_reply';
+ const waiting=await h.request('agent','GET',needsReply);
+ assert.equal(waiting.status,200);assert.equal(waiting.body.knownFilteredCount,1);
+ assert.equal(waiting.body.items[0].lastReply.direction,'inbound');
+ const answered=await h.request('admin','GET',needsReply);
+ assert.equal(answered.status,200);assert.equal(answered.body.knownFilteredCount,0);
+ const full=await h.request('admin','GET','/api/inbox/items?q=synthetic');
+ assert.equal(full.body.items[0].lastReply.direction,'outbound');
+ // Only revoke the canonical event. A stale projection must never extend the old grant.
  await h.pool.query("UPDATE communication_events SET metadata=metadata-'allowedUserIds' WHERE id=$1",[event.id]);
  assert.equal((await h.request('agent','GET','/api/inbox/items/'+encodeURIComponent(id))).status,404);
+ await search('agent',0);
+ assert.equal((await h.request('agent','POST','/api/inbox/reply',{sourceItemId:id,body:'Synthetic unsent draft'})).status,404);
  const after=await h.request('agent','GET','/api/inbox/contacts/'+contact.id+'/thread');assert.ok(!JSON.stringify(after.body).includes('synthetic private content'));
  const [seq]=(await h.pool.query("INSERT INTO follow_up_sequences(name,status,trigger_type,created_by) VALUES('Synthetic restricted export','paused','manual',$1) RETURNING id",[h.userId('manager')])).rows;
  const [attempt]=(await h.pool.query("INSERT INTO outbound_send_log(idempotency_key,sequence_id,contact_id,channel,status,to_address,sent_at) VALUES('synthetic:restricted:export',$1,$2,'email_smtp','sent','restricted@fixture.test',now()) RETURNING id",[seq.id,contact.id])).rows;
@@ -23,5 +45,39 @@ try{
  const raw=async(role:string)=>{const res=await fetch(h.base+'/api/inbox/sent-email?mode=export&from='+encodeURIComponent(new Date(Date.now()-86400000).toISOString())+'&until='+encodeURIComponent(new Date(Date.now()+86400000).toISOString())+'&sequenceId='+seq.id,{headers:{Cookie:h.sessions.get(role)!.cookie}});return {status:res.status,raw:await res.text()};};
  const exports=await raw('manager');assert.equal(exports.status,200);assert.ok(!exports.raw.includes('restricted@fixture.test'),'Export must retain the same Restricted fence as detail');
  const adminExport=await raw('admin');assert.ok(adminExport.raw.includes('restricted@fixture.test'));assert.ok(adminExport.raw.includes('Restricted'));
+ const one=async(text:string,params:unknown[]=[]) =>(await h.pool.query(text,params)).rows[0];
+ const second=await one("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Second','Tenant','+15555550199',$1,'production') RETURNING id",[h.email('other')]);
+ await one("INSERT INTO merchant_profiles(user_id,contact_id) VALUES($1,$2)",[h.userId('merchant'),contact.id]);
+ const directory=h.prefix+'-ac05';
+ await mkdir('uploads/'+directory,{recursive:true});
+ try{
+  const bytes=Buffer.from('AC05 synthetic attachment');
+  await writeFile('uploads/'+directory+'/proof.txt',bytes);
+  const doc=(cid:number,scope:string,name:string)=>one("INSERT INTO documents(contact_id,type,category,access_scope,status,file_name,mime_type,storage_key) VALUES($1,'statement','Processing Statement',$2,'approved',$3,'text/plain',$4) RETURNING id",[cid,scope,name,directory+'/proof.txt']);
+  const visible=await doc(contact.id,'merchant','proof.txt'),hidden=await doc(contact.id,'internal','internal-only.txt'),foreign=await doc(second.id,'merchant','other-tenant.txt');
+  const root='/api/merchant-documents';
+  const issue=(role:string,id:number)=>h.request(role,'GET',root+'/'+id+'/access-token');
+  const catalog=await h.request('merchant','GET',root+'/contact/'+contact.id);
+  assert.equal(catalog.status,200);assert.match(catalog.headers.get('cache-control')??'',/no-store/);
+  assert.deepEqual(catalog.body.map((d:any)=>d.id),[visible.id]);
+  assert.equal((await h.request('merchant','GET',root+'/contact/'+second.id)).status,403);
+  for(const id of [hidden.id,foreign.id])assert.equal((await issue('merchant',id)).status,403);
+  const serve=(role:string,path:string)=>fetch(h.base+path,{headers:{Cookie:h.sessions.get(role)!.cookie}});
+  const token=await issue('merchant',visible.id),rep=await issue('agent',visible.id);
+  assert.equal(token.status,200);assert.equal(rep.status,200);
+  const file=await serve('merchant',token.body.url);assert.equal(file.status,200);
+  assert.match(file.headers.get('cache-control')??'',/no-store/);
+  assert.match(file.headers.get('content-disposition')??'',/attachment/);
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()),bytes);
+  assert.equal((await serve('other',token.body.url)).status,403);
+  await one("UPDATE contacts SET assigned_to=$1 WHERE id=$2",[h.email('other'),contact.id]);
+  assert.equal((await serve('agent',rep.body.url)).status,403);
+  assert.equal((await issue('agent',visible.id)).status,403);
+  await one("UPDATE documents SET access_scope='internal' WHERE id=$1",[visible.id]);
+  assert.equal((await serve('merchant',token.body.url)).status,403);
+  assert.deepEqual((await h.request('merchant','GET',root+'/contact/'+contact.id)).body,[]);
+ }finally{await rm('uploads/'+directory,{recursive:true,force:true})}
+ assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
+ console.log('PASS AC05 exact restricted search, snippets, counts, source-only revocation, export isolation, hidden and cross-tenant documents, attachment bytes and revoked shared URLs');
  assert.equal(h.externalCalls(),0);console.log('PASS Restricted detail/timeline share current explicit scope; revocation hides previously accessible bodies without provider reads');
 }finally{await h.close();}

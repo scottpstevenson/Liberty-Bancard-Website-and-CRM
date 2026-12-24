@@ -1,3 +1,6 @@
+import {sql} from 'drizzle-orm';
+import {PgDialect} from 'drizzle-orm/pg-core';
+import {communicationVisibilityPredicate} from './message-visibility';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import type {Pool} from 'pg';
@@ -22,6 +25,16 @@ export async function readStoredInbox(pool:Pool,actor:WorkActor,raw:Record<strin
  const terms=[`i.source_item_type IN('email','sms','ghl_chat','voicemail','site')`,`(i.source_item_type<>'site' OR lc.id IS NOT NULL) AND (CASE WHEN i.source_item_type='site' THEN lc.contact_id ELSE i.contact_id END IS NULL OR (c.id IS NOT NULL AND c.archived_at IS NULL))`];
  if(p.role==='agent')terms.push(`c.assigned_to=${bind(p.email)}`);
  terms.push(`(coalesce(i.source_projection->>'visibility','Team')<>'Restricted' OR ${bind(p.role==='admin')} OR i.owner_id=${bind(p.id)} OR coalesce(i.source_projection->'allowedUserIds','[]'::jsonb) ? ${bind(p.id)})`);
+ // The stored snippet is an immutable observation. Recheck its current source before
+ // counting, searching or paginating. Only fixed aliases and a bound parameter enter SQL.
+ const viewerParam=bind(p.id);
+ const visible=(alias:'original'|'reply'|'e')=>new PgDialect().sqlToQuery(
+  communicationVisibilityPredicate(sql.raw(alias),sql.raw(viewerParam))).sql;
+ terms.push(`(coalesce(i.source_namespace,'') NOT IN ('canonical:local','timeline') OR EXISTS(
+  SELECT 1 FROM communication_events original
+  WHERE original.id=CASE WHEN i.source_namespace='timeline' THEN substring(i.source_item_id FROM '^([1-9][0-9]{0,9})$')::bigint
+    ELSE substring(i.source_item_id FROM '^event:([1-9][0-9]{0,9})$')::bigint END
+  AND original.contact_id IS NOT DISTINCT FROM i.contact_id AND ${visible('original')}))`);
  if(q.channel!=='all')terms.push(`i.source_item_type=${bind(q.channel)}`);
  if(work.source!=='all')terms.push(`${channelSource}=${bind(work.source)}`);
  if(work.owner==='me')terms.push(`i.owner_id=${bind(p.id)}`);if(work.owner==='unassigned')terms.push('i.owner_id IS NULL');
@@ -30,7 +43,7 @@ export async function readStoredInbox(pool:Pool,actor:WorkActor,raw:Record<strin
  if(work.companyId)terms.push(`EXISTS(SELECT 1 FROM contact_companies cc WHERE cc.contact_id=c.id AND cc.company_id=${bind(work.companyId)})`);
  if(q.q)terms.push(`to_tsvector('simple',coalesce(i.source_body,'')||' '||coalesce(i.source_projection->>'subject','')||' '||coalesce(i.source_projection->>'sender','')) @@ websearch_to_tsquery('simple',${bind(q.q)})`);
  if(q.filter!=='all')terms.push(`i.status='new' AND coalesce(i.source_projection->>'isRead','false')<>'true'`);
- if(q.filter==='needs_reply')terms.push(`NOT EXISTS(SELECT 1 FROM communication_events reply WHERE reply.direction='outbound' AND reply.status IN('sent','delivered','opened','clicked','replied') AND reply.contact_id=i.contact_id AND (reply.created_at AT TIME ZONE 'UTC')>=i.source_received_at AND i.provider_conversation_id IS NOT NULL AND reply.metadata->>'nativeThreadId'=i.provider_conversation_id AND coalesce(reply.metadata->>'nativeAccountId',reply.metadata->>'providerAccountId',reply.metadata->>'locationId','')=coalesce(i.source_projection->>'accountId',''))`);
+ if(q.filter==='needs_reply')terms.push(`NOT EXISTS(SELECT 1 FROM communication_events reply WHERE ${visible('reply')} AND reply.direction='outbound' AND reply.status IN('sent','delivered','opened','clicked','replied') AND reply.contact_id=i.contact_id AND (reply.created_at AT TIME ZONE 'UTC')>=i.source_received_at AND i.provider_conversation_id IS NOT NULL AND reply.metadata->>'nativeThreadId'=i.provider_conversation_id AND coalesce(reply.metadata->>'nativeAccountId',reply.metadata->>'providerAccountId',reply.metadata->>'locationId','')=coalesce(i.source_projection->>'accountId',''))`);
  const where=terms.join(' AND '),from=`FROM inbox_items i LEFT JOIN live_chats lc ON i.source_item_type='site' AND lc.session_id=i.provider_conversation_id LEFT JOIN contacts c ON c.id=CASE WHEN i.source_item_type='site' THEN lc.contact_id ELSE i.contact_id END`,baseParams=[...params];
  const {rows:[totals]}=await client.query(`SELECT count(*)::int AS count ${from} WHERE ${where}`,baseParams);
  const href='/dashboard/comms-hub?'+new URLSearchParams({channel:q.channel,filter:q.filter,...(q.q?{q:q.q}:{}),...Object.fromEntries(Object.entries(work).filter(([,v])=>v!==undefined).map(([k,v])=>[k,String(v)]))});
@@ -40,7 +53,7 @@ export async function readStoredInbox(pool:Pool,actor:WorkActor,raw:Record<strin
  coalesce(i.source_received_at,i.created_at AT TIME ZONE 'UTC') AS received,
  r.created_at AT TIME ZONE 'UTC' AS last_reply_at,r.direction AS last_reply_direction
  FROM selected i LEFT JOIN deals d ON d.id=i.deal_id AND d.archived_at IS NULL AND (${bind(p.role!=='agent')} OR d.owner=${bind(p.email)})
- LEFT JOIN LATERAL(SELECT e.created_at,e.direction FROM communication_events e WHERE e.contact_id=i.contact_id AND i.provider_conversation_id IS NOT NULL AND e.metadata->>'nativeThreadId'=i.provider_conversation_id AND coalesce(e.metadata->>'nativeAccountId',e.metadata->>'providerAccountId',e.metadata->>'locationId','')=coalesce(i.source_projection->>'accountId','') AND (e.direction='inbound' OR e.status IN('sent','delivered','opened','clicked','replied')) ORDER BY e.created_at DESC,e.id DESC LIMIT 1) r ON true
+ LEFT JOIN LATERAL(SELECT e.created_at,e.direction FROM communication_events e WHERE ${visible('e')} AND e.contact_id=i.contact_id AND i.provider_conversation_id IS NOT NULL AND e.metadata->>'nativeThreadId'=i.provider_conversation_id AND coalesce(e.metadata->>'nativeAccountId',e.metadata->>'providerAccountId',e.metadata->>'locationId','')=coalesce(i.source_projection->>'accountId','') AND (e.direction='inbound' OR e.status IN('sent','delivered','opened','clicked','replied')) ORDER BY e.created_at DESC,e.id DESC LIMIT 1) r ON true
  ORDER BY ${order}`,params);
  const page=rows.slice(0,q.limit),last=page.at(-1);let nextCursor=null;if(rows.length>q.limit&&last){const body=Buffer.from(JSON.stringify({query:queryKey,actor:actorKey,id:last.id,time:last.received.toISOString()})).toString('base64url');nextCursor=body+'.'+sign(body)}
  const {rows:health}=await client.query("SELECT source,max(last_read_at) AS observed FROM crm_communication_accounts GROUP BY source");

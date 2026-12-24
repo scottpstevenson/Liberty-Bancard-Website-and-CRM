@@ -108,6 +108,12 @@ try{
  }
  await q('UPDATE users SET email=$1 WHERE id=$2',[h.email('admin'),h.userId('admin')]);
  assert.equal((await post()).status,404);
+ for(const role of ['manager','admin']){
+  const rows=await h.request(role,'GET','/api/inbox/items?q=timeline');
+  assert.equal(rows.status,200);
+  assert.equal(rows.body.knownFilteredCount,0);
+  assert.deepEqual(rows.body.items,[]);
+ }
  const item='/api/inbox/items/'+encodeURIComponent('timeline::'+id);
  for(const role of ['admin','manager']){
   assert.equal((await h.request(role,'GET',item+'/ownership')).status,404);

@@ -206,6 +206,7 @@ export function registerDocumentsRoutes(app: Express) {
 
   // GET /api/merchant-documents/contact/:contactId - get docs for a specific merchant
   app.get("/api/merchant-documents/contact/:contactId", isAuthenticated, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const user = req.user as any;
       const cid = parseId(req.params.contactId);
