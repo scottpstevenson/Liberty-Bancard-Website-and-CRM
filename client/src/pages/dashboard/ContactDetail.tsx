@@ -1,3 +1,4 @@
+import { useIsMobile } from "@/hooks/use-mobile";
 import {RecordSectionNavigation} from "@/components/crm/RecordSectionNavigation";
 import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import {ContactFieldHistory} from "@/components/crm/ContactFieldHistory";
@@ -1314,6 +1315,7 @@ export default function ContactDetail() {
 }
 
 function ContactDetailRecord() {
+  const mobileHeader = useIsMobile();
   const outbound=useOutboundPauseObservation();
   const employeeCrm = useEmployeeCrm();
   const params = useParams<{ id: string }>();
@@ -2053,8 +2055,9 @@ function ContactDetailRecord() {
                 </div>
 
               </div>
+              {mobileHeader && <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" />}
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
-                <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="menu-action-edit"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
+                <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
                   <Phone className="mr-1.5 h-4 w-4" /> Log Call
                 </Button>
@@ -2142,6 +2145,7 @@ function ContactDetailRecord() {
           </div>
         )}
       </RecordHeader>
+      {!mobileHeader && <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>}
       {isManagerOrAdmin&&<section className="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Contact retention"><span>{contact.archivedAt?retentionLabel(retentionStates[contactId]):"Local record actions"}</span><RecoveryActions record kind="contact" ids={[contactId]} operations={contact.archivedAt?["restore"]:["archive","trash"]}/></section>}
 
 
@@ -2154,7 +2158,6 @@ function ContactDetailRecord() {
         initialVertical={contact.vertical ?? undefined}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
       />
-      <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}

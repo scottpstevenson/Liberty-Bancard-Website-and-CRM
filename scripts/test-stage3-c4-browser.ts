@@ -264,23 +264,28 @@ try {
     assert.equal(await b.evaluate(visibleRecord),true,"actually visible hydrated business, not shell/offscreen text");
     const hydratedMs=performance.now()-started;
     await b.evaluate(`document.documentElement.classList.toggle("dark",${theme==="dark"})`);
-    const geometry=await b.evaluate(`(()=>{const panel=document.querySelector(".crm-merchant-ops-content");
-      const rail=document.querySelector(".crm-merchant-ops-rail"),select=document.querySelector(".crm-merchant-ops-mobile select");
-      const r=panel.getBoundingClientRect();
+    // Merchant tools share the Liberty workspace strip at all widths. Check the live navigation,
+    // including its current destination, usable touch targets and contained scrolling.
+    const geometry=await b.evaluate(`(()=>{
+      const panel=document.querySelector("main .crm-account-workspace");
+      const strip=document.querySelector('nav[aria-label="Merchants views"]');
+      const active=strip.querySelector('a[aria-current="page"]');
+      const links=Array.from(strip.querySelectorAll('a'));
+      const r=panel.getBoundingClientRect(),bar=strip.getBoundingClientRect(),a=active.getBoundingClientRect();
       return {allocatedWidth:r.width,h1:document.querySelectorAll("main h1").length,
         overflow:document.documentElement.scrollWidth>innerWidth+1,
-        railVisible:!!rail&&getComputedStyle(rail).display!=="none",
-        railWidth:rail?.getBoundingClientRect().width,selectVisible:!!select&&select.getBoundingClientRect().height>0,
-      usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
-        const r=e.getBoundingClientRect();return /C4 Useful Business/.test(e.textContent||"")&&r.width>0&&r.height>0&&r.top<innerHeight&&r.bottom>0;
-      }).length,
-        measuredSelectHeight:select?.getBoundingClientRect().height,
-        context:document.querySelector(".crm-merchant-ops-layout")?.getBoundingClientRect().width};})()`);
+        destinations:links.map(link=>link.pathname),current:active.pathname,
+        stripVisible:bar.width>0&&bar.height>0&&bar.left>=0&&bar.right<=innerWidth+1&&a.left>=bar.left-1&&a.right<=bar.right+1,
+        minimumHeight:Math.min(...links.map(link=>link.getBoundingClientRect().height)),
+        usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
+          const r=e.getBoundingClientRect();return /C4 Useful Business/.test(e.textContent||"")&&r.width>0&&r.height>0&&r.top<innerHeight&&r.bottom>0;
+        }).length};})()`);
     assert.equal(geometry.h1,1,"one main page H1");
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
-    assert.ok(geometry.railVisible || geometry.selectVisible,"a usable allocated-container navigation alternative");
-    if(geometry.railVisible)assert.equal(Math.round(geometry.railWidth),200);
-    if(geometry.selectVisible)assert.ok(geometry.measuredSelectHeight>=44);
+    assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
+    assert.equal(geometry.current,"/dashboard/portfolio");
+    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/document-vault","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
     await b.screenshot(`portfolio-${theme}-${width}`);

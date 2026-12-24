@@ -189,23 +189,21 @@ try {
     assert.ok(scheduled.status===200 || scheduled.status===201,JSON.stringify(scheduled));
     await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
     checks.push("relocated follow-up scheduler invokes actual contact-bound task handler; focus returns; no floating scheduler overlays");
-    // Every non-send overflow command is opened through its real menu handler.
-    await b!.click('[data-testid="contact-more-actions"]');
-    await b!.click('[data-testid="menu-action-edit"]');
+    // Edit is now a primary header action. Verify the same record write and focus on its actual opener.
+    await b!.click('[data-testid="contact-edit-profile"]');
     await until("!!document.querySelector('[data-testid=\"input-edit-firstname\"]')");
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"input-edit-firstname\"]').value"),"Header");
     await b!.click('[data-testid="button-cancel-edit"]');
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
-    await b!.click('[data-testid="contact-more-actions"]');
-    await b!.click('[data-testid="menu-action-edit"]');
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-edit-profile'");
+    await b!.click('[data-testid="contact-edit-profile"]');
     await until("!!document.querySelector('[data-testid=\"input-edit-firstname\"]')");
     await b!.set('[data-testid="input-edit-firstname"]',"Header edited");
     await b!.click('[data-testid="button-save-edit"]');
     const edited=await mutation(`/api/contacts/${contact}`);
     assert.ok(edited.status===200 || edited.status===201,JSON.stringify(edited));
     assert.equal((await h.pool.query("SELECT first_name FROM contacts WHERE id=$1",[contact])).rows[0].first_name,"Header edited");
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
-    checks.push("Edit actual record-bound save and cancellation restore More focus");
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-edit-profile'");
+    checks.push("Edit actual record-bound save and cancellation restore Edit focus");
     await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="menu-action-deal"]');
     await until("!!document.querySelector('[data-testid=\"dialog-create-deal\"]')");

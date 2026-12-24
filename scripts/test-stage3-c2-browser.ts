@@ -137,7 +137,9 @@ try{
     await browser.evaluate("history.forward()");await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('section')"),"notes");
     await browser.navigate(`/dashboard/tasks-appointments?tab=tasks&contactId=${contactId}#work`);await wait();
-    await browser.click('[data-testid="tab-calendar"]');await wait();
+    const calendarLink='nav[aria-label="Work views"] a[href*="tab=calendar"]';
+    await waitForDom(`!!document.querySelector('${calendarLink}')`);
+    await browser.click(calendarLink);await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('contactId')"),String(contactId));
     assert.equal(await browser.evaluate("location.hash"),"#work");
     await browser.evaluate("history.back()");await wait();

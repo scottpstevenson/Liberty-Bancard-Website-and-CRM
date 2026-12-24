@@ -68,3 +68,13 @@
   .crm-domain-design [data-testid="contact-primary-actions"] > :last-child { grid-column: 1 / -1; }
 }
 .crm-domain-design .crm-record-name { text-wrap: pretty; }
+
+@media (max-width: 767px) {
+  .crm-contact-record [data-testid="contact-compact-header"] .crm-contact-area-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scroll-padding-inline: 4px;
+  }
+}

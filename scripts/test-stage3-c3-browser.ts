@@ -40,6 +40,8 @@ const until=async(fn:()=>Promise<boolean>,label:string,tries=80)=>{for(let i=0;i
 const base=()=>h.base;
 try{
   await mkdir(dir,{recursive:true});
+  // Exercise a returning staff session. C4 separately verifies the first-login tour.
+  await h.pool.query("UPDATE users SET tour_completed_at=NOW() WHERE id LIKE $1",[h.prefix+"%"]);
   const tag=`c3b${randomUUID().replaceAll("-","").slice(0,8)}`;
   await h.pool.query(`INSERT INTO prospects(company_name,vertical) SELECT $1||'-'||lpad(g::text,4,'0'),'Automotive' FROM generate_series(1,620) g`,[tag]);
   b=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,dir,{realInput:true,startupTimeoutMs:30000});
