@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {and,asc,eq,inArray,sql} from "drizzle-orm";
+import {and,asc,eq,inArray,sql,type SQL} from "drizzle-orm";
 import {users,contacts,deals,tasks,tickets,companies,inboxItems} from "@shared/schema";
 import {db} from "../db";
 import {commandAccount} from "./account-lifecycle";
@@ -7,14 +7,29 @@ import {operationsPrincipal,type OperationsTx} from "./operations-authority";
 import {commandWorkItems,resolveWorkAssignee,WorkCommandError,type WorkActor} from "./work-item-command";
 import {auditChange} from "./audit-change";
 type HandoffReceipt={userId:string;replacementId:string;sessionsInvalidated:number;ids:{contacts:number[];deals:number[];tasks:number[];tickets:number[];companies:number[];inbox:number[]};providerEffects:boolean;replayed:boolean};
+// Legacy ownership fields hold email addresses, while work can also reference
+// an exact login ID. Never turn an empty address into an unassigned-row filter.
+async function ownerIdentity(tx:OperationsTx,user:{id:string;email:string|null}){
+ const email=user.email?.trim()||null;
+ if(!user.id.trim()||user.id.trim().toLowerCase()==='unassigned'||(email&&!/^[^\s@]+@[^\s@]+$/.test(email)))
+  throw new WorkCommandError("Review this account's owner identity before handing off work.",409);
+ // Include inactive accounts. Reusing an old alias must never take over its work.
+ const conflicts=await tx.select({id:users.id}).from(users).where(sql`${users.id}<>${user.id} AND (
+  lower(btrim(${users.email}))=lower(${email}::text)
+  OR lower(btrim(${users.id}))=lower(${email}::text)
+  OR lower(btrim(${users.email}))=lower(${user.id}::text))`).limit(1);
+ if(conflicts.length)throw new WorkCommandError("This owner identity matches another account. Resolve the duplicate before handing off work.",409);
+ const byEmail=(column:SQL)=>sql`lower(nullif(btrim(${column}),''))=lower(${email}::text)`;
+ return {byEmail,byWork:(column:SQL)=>sql`(${column}=${user.id} OR ${byEmail(column)})`};
+}
 async function snapshot(tx:OperationsTx,userId:string){
  const [u]=await tx.select({id:users.id,email:users.email,version:users.accountVersion,state:users.accountState}).from(users).where(eq(users.id,userId)).for("update");
  if(!u)throw new WorkCommandError("User unavailable.",404);
- const email=u.email??"";
- const people=await tx.select({id:contacts.id,version:contacts.lifecycleVersion,recordClass:contacts.recordClass}).from(contacts).where(and(eq(contacts.assignedTo,email),sql`${contacts.archivedAt} IS NULL`)).orderBy(asc(contacts.id)).for("update");
- const opportunities=await tx.select({id:deals.id,updatedAt:deals.updatedAt,recordClass:deals.recordClass,contactId:deals.contactId}).from(deals).where(and(eq(deals.owner,email),sql`${deals.archivedAt} IS NULL`)).orderBy(asc(deals.id)).for("update");
- const work=await tx.select().from(tasks).where(sql`coalesce(${tasks.canonicalAssignee},${tasks.assignedTo}) IN (${email},${u.id}) AND ${tasks.authorityState} IN ('open','in_progress') AND ${tasks.deletedAt} IS NULL`).orderBy(asc(tasks.id)).for("update");
- const service=await tx.select().from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id}) AND coalesce(${tickets.canonicalAssignee},${tickets.assignedTo}) IN (${email},${u.id}) AND ${tickets.authorityState} IN ('open','in_progress')`).orderBy(asc(tickets.id)).for("update");
+ const owner=await ownerIdentity(tx,u);
+ const people=await tx.select({id:contacts.id,version:contacts.lifecycleVersion,recordClass:contacts.recordClass}).from(contacts).where(and(owner.byEmail(sql`${contacts.assignedTo}`),sql`${contacts.archivedAt} IS NULL`)).orderBy(asc(contacts.id)).for("update");
+ const opportunities=await tx.select({id:deals.id,updatedAt:deals.updatedAt,recordClass:deals.recordClass,contactId:deals.contactId}).from(deals).where(and(owner.byEmail(sql`${deals.owner}`),sql`${deals.archivedAt} IS NULL`)).orderBy(asc(deals.id)).for("update");
+ const work=await tx.select().from(tasks).where(sql`${owner.byWork(sql`coalesce(${tasks.canonicalAssignee},${tasks.assignedTo})`)} AND ${tasks.authorityState} IN ('open','in_progress') AND ${tasks.deletedAt} IS NULL`).orderBy(asc(tasks.id)).for("update");
+ const service=await tx.select().from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id}) AND ${owner.byWork(sql`coalesce(${tickets.canonicalAssignee},${tickets.assignedTo})`)} AND ${tickets.authorityState} IN ('open','in_progress')`).orderBy(asc(tickets.id)).for("update");
  const company=await tx.select({id:companies.id}).from(companies).where(eq(companies.stewardUserId,u.id)).orderBy(asc(companies.id)).for("update");
  const inbox=await tx.select({id:inboxItems.id,contactId:inboxItems.contactId,dealId:inboxItems.dealId,version:inboxItems.version}).from(inboxItems).where(eq(inboxItems.ownerId,u.id)).orderBy(asc(inboxItems.id)).for("update");
  const safeWork=work.map(t=>({id:t.id,expectedFence:t.authorityFence,contactId:t.contactId,dealId:t.dealId,ticketId:t.ticketId}));
@@ -44,6 +59,8 @@ export async function transferAndDeactivate(actor:WorkActor,input:{userId:string
   const prior=(await tx.execute(sql`SELECT fingerprint,receipt FROM crm_operations_receipts WHERE actor_id=${actor.id} AND command_id=${input.commandId}::uuid`)).rows[0];
   const intent=JSON.stringify(input);
   if(prior){if(prior.fingerprint!==intent)throw new WorkCommandError("Command already has a different handoff.",409);return {...prior.receipt as HandoffReceipt,replayed:true};}
+  if(replacement.id!==input.replacementId)throw new WorkCommandError("Choose a replacement by current login ID.",409);
+  await ownerIdentity(tx,replacement);
   const before=await snapshot(tx,input.userId);
   if(before.fingerprint!==input.fingerprint||before.user.version!==input.expectedVersion)throw new WorkCommandError("Owned work changed. Refresh the impact preview before confirming.",409);
   if(before.contacts.some(c=>c.recordClass!=="production")||before.deals.some(d=>d.recordClass!=="production"))throw new WorkCommandError("Non-production work needs a separate review. Nothing changed.",409);
