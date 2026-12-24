@@ -26,6 +26,7 @@ try {
   }
   // Simulate a schema-only publication with empty reference tables.
   await client.query("TRUNCATE crm_movement_baseline_progress,crm_movement_coverage,crm_attribution_coverage,crm_inbox_backfill_progress");
+  const deal = (await client.query("INSERT INTO deals(stage) VALUES('New Lead') RETURNING id")).rows[0].id;
   await client.query("COMMIT");
   await client.query("ALTER TABLE contacts RENAME COLUMN edit_version TO absent_fixture");
   assert.equal(await run(),"prerequisites_missing");
@@ -37,7 +38,11 @@ try {
   assert.equal(results.filter(s=>s==="installed").length,1);
   assert(results.every(s=>["installed","already_current","skipped_locked"].includes(s)));
   assert.equal(await run(),"already_current");
+  // Between trigger installation and the initial reporting boundary, the
+  // old replica may still accept edits. The baseline must include them.
+  await client.query("UPDATE deals SET stage='Review In Progress' WHERE id=$1",[deal]);
   await preparePublishedCrm(client);
+  assert.equal((await client.query("SELECT after_state->>'stage' AS stage FROM crm_deal_movements WHERE deal_id=$1 AND event_kind='baseline'",[deal])).rows[0]?.stage,"Review In Progress");
   const counts = async()=> (await client.query(`SELECT m.started_at::text, p.complete,
     (SELECT count(*)::int FROM crm_attribution_coverage) AS attribution,
     (SELECT count(*)::int FROM crm_inbox_backfill_progress) AS sources
@@ -47,11 +52,14 @@ try {
   assert.equal(first[0].complete,true);
   assert.equal(first[0].sources,3);
   assert.equal(first[0].attribution,1);
+  await client.query("DELETE FROM crm_inbox_backfill_progress WHERE source='site'");
   await preparePublishedCrm(client);
   assert.deepEqual(await counts(),first);
   await client.query("ALTER TABLE contacts DISABLE TRIGGER crm_contact_edit_version");
   assert.equal(await run(),"drift_refused");
   await client.query("ALTER TABLE contacts ENABLE TRIGGER crm_contact_edit_version");
   assert.equal(await run(),"already_current");
+  await client.query("DELETE FROM crm_movement_coverage");
+  await assert.rejects(preparePublishedCrm(client),/Missing CRM movement coverage/);
   console.log("PASS CRM Publish guards, absent prerequisites, contention, replicas, replay and drift");
 } finally { await client.end(); }

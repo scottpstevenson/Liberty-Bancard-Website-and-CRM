@@ -816,4 +816,9 @@ app.use((req, _res, next) => {
       }
     },
   );
-})();
+})().catch((error:unknown) => {
+  // Startup failed before readiness. Do not let open pools mask a failed release.
+  console.error("[Startup] Initialization failed", error instanceof Error ? error.name : "Unknown error");
+  if (process.env.SENTRY_DSN) Sentry.captureException(error);
+  process.exit(1);
+});

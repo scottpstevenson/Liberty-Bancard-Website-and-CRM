@@ -23,12 +23,14 @@ export async function preparePublishedCrm(client:pg.ClientBase) {
         await client.query("INSERT INTO crm_movement_coverage(singleton,started_at) VALUES(true,clock_timestamp())");
         await client.query("INSERT INTO crm_movement_baseline_progress(singleton,high_water) SELECT true,coalesce(max(id),0) FROM deals");
       }
+      if (state && !(await client.query("SELECT FROM crm_movement_coverage WHERE singleton")).rowCount)
+        throw new Error("Missing CRM movement coverage with existing checkpoint");
+      await client.query("INSERT INTO crm_attribution_coverage(singleton) VALUES(true) ON CONFLICT DO NOTHING");
+      await client.query("INSERT INTO crm_inbox_backfill_progress(source) VALUES('canonical'),('audit'),('site') ON CONFLICT DO NOTHING");
       if (state?.complete) {
         await client.query("COMMIT");
         return;
       }
-      await client.query("INSERT INTO crm_attribution_coverage(singleton) VALUES(true) ON CONFLICT DO NOTHING");
-      await client.query("INSERT INTO crm_inbox_backfill_progress(source) VALUES('canonical'),('audit'),('site') ON CONFLICT DO NOTHING");
       // Complete the same bounded stewardship backfill before marking the
       // movement checkpoint complete. Later intentional unassignments persist.
       const stewards=await client.query(`WITH batch AS (
