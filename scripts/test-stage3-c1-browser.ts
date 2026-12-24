@@ -249,10 +249,15 @@ try {
      assert.equal(await browser.evaluate("fetch('/api/auth/user').then(r=>r.json()).then(u=>u.role)"),role,
        "portal isolation requires the actual authenticated fixture role");
     await browser.navigate("/dashboard/contacts");await wait();await wait();
-    assert.equal(await browser.evaluate("document.querySelector('.crm-theme')"),null,"nonemployee branding isolated");
-    assert.ok(!browser.requests.some(r=>/^\/api\/contacts(?:\\?|$)/.test(r.url)),"no People request for nonemployee portal");
+    // Merchants share Liberty color tokens, but neither portal gets the staff shell or its data.
+    const portalPath=role==="merchant"?"/dashboard/merchant-portal":"/partner-portal";
+    for(let attempt=0;attempt<100 && await browser.evaluate("location.pathname")!==portalPath;attempt++)await wait();
+    assert.equal(await browser.evaluate("location.pathname"),portalPath);
+    assert.equal(await browser.evaluate("!!document.querySelector('.crm-theme')"),role==="merchant","Only merchant portal shares the branded dashboard tokens");
+    assert.equal(await browser.evaluate("document.querySelectorAll('.liberty-rail,.liberty-area,.liberty-tabs,[data-testid=button-add-contact]').length"),0,"Employee navigation and contact controls are isolated");
+    assert.ok(!browser.requests.some(r=>/^\/api\/contacts(?:[/?]|$)/.test(r.url)),"no contact list or record request for nonemployee portal");
     await browser.screenshot(`${role}-isolation`);
-    receipt(role,"portal-isolation",{actualLogin:true,noEmployeeTheme:true,noPeopleRead:true});
+    receipt(role,"portal-isolation",{actualLogin:true,portalPath,noEmployeeNavigation:true,noPeopleRead:true});
     requestReceipts.push({role,requests:browser.requests});
     await browser.close();browser=undefined;
   }
