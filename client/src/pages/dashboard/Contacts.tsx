@@ -687,6 +687,17 @@ export default function Contacts() {
   });
   // Retain the same command ID until this precise selection has a validated receipt.
   // Recovery refreshes records only. No background retry can rescore contacts.
+  const clearSubmittedSelection = () => {
+    setSelectedIds(current => new Set(Array.from(current).filter(id => !selectedIds.has(id))));
+  };
+  const settleSelectedEdits = async (edit: (id: number) => Promise<unknown>) => {
+    const results = await Promise.allSettled(Array.from(selectedIds, async id => edit(id)));
+    if (results.some(result => result.status === "rejected")) {
+      clearSubmittedSelection();
+      refreshContactWork();
+      throw new Error("One or more contact changes are unconfirmed");
+    }
+  };
   const scoreIntents = useRef(new Map<string, string>());
   const scoring = useRef(false);
   const scoreSelected = async () => {
@@ -711,9 +722,10 @@ export default function Contacts() {
         || returned.some((id, i) => id !== contactIds[i])) throw new Error("Score receipt mismatch");
       scoreIntents.current.delete(key);
       refreshContactWork();
-      setSelectedIds(current => current === selectedIds ? new Set<number>() : current);
+      clearSubmittedSelection();
       toast({ title: `Lead scores confirmed for ${receipt.scored} selected contact${receipt.scored === 1 ? "" : "s"}` });
     } catch {
+      clearSubmittedSelection();
       toast({
         title: "Lead scores couldn’t be confirmed",
         description: "Refresh the list and check that every selected contact is active before scoring again.",
@@ -779,15 +791,29 @@ export default function Contacts() {
   const [bulkMessage, setBulkMessage] = useState("");
   const [bulkResults, setBulkResults] = useState<BulkMessageResult | null>(null);
 
+  const [deliveryUnknown, setDeliveryUnknown] = useState(false);
   const bulkSendMutation = useMutation({
+    retry: false,
     mutationFn: async () => {
+      const contactIds = Array.from(selectedIds);
       const res = await apiRequest("POST", "/api/bulk-message", {
-        contactIds: Array.from(selectedIds),
+        contactIds,
         channel: bulkChannel,
         subject: bulkChannel === "email" ? bulkSubject : undefined,
         message: bulkMessage,
       });
-      return res.json() as Promise<BulkMessageResult>;
+      const receipt = z.object({
+        total: z.number().int(), sent: z.number().int(), skipped: z.number().int(), errors: z.number().int(),
+        results: z.array(z.object({ contactId: z.number().int(), status: z.enum(["sent", "skipped", "denied", "not_configured", "error"]) })),
+      }).parse(await res.json());
+      const received = new Set(receipt.results.map(row => row.contactId));
+      const count = (status: string) => receipt.results.filter(row => row.status === status).length;
+      if (receipt.total !== contactIds.length || receipt.results.length !== contactIds.length
+        || !contactIds.every(id => received.has(id)) || receipt.sent !== count("sent")
+        || receipt.errors !== count("error") || receipt.skipped !== count("skipped")) {
+        throw new Error("Incomplete delivery receipt");
+      }
+      return receipt;
     },
     onSuccess: (data) => {
       setBulkResults(data);
@@ -796,7 +822,9 @@ export default function Contacts() {
         description: `Sent: ${data.sent}, Skipped: ${data.skipped}, Errors: ${data.errors}`,
       });
     },
-    onError: (err: any) => {
+    onError: () => {
+      setDeliveryUnknown(true);
+      setSelectedIds(new Set());
       toast({
         title: "Delivery couldn’t be confirmed",
         description: "Some messages may have been sent. Check conversations before sending again.",
@@ -917,6 +945,8 @@ export default function Contacts() {
       }
       setSelectedIds(new Set());
     } catch (err) {
+      clearSubmittedSelection();
+      refreshContactWork();
       verifyContactStatus();
     } finally {
       setBulkUpdating(false);
@@ -924,6 +954,8 @@ export default function Contacts() {
   };
 
   const openBulkDialog = (channel: "email" | "sms") => {
+    if (bulkSendMutation.isPending || !selectedIds.size) return;
+    setDeliveryUnknown(false);
     setBulkChannel(channel);
     setBulkSubject("");
     setBulkMessage("");
@@ -1152,9 +1184,9 @@ export default function Contacts() {
                         onClick={async () => {
                           setBulkUpdating(true);
                           try {
-                            await Promise.all(Array.from(selectedIds).map(id =>
+                            await settleSelectedEdits(id =>
                               apiRequest("PATCH", `/api/contacts/${id}/assign`, { assignedTo: null }).then(r => r.json())
-                            ));
+                            );
                             queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                             toast({ title: "Unassigned", description: `${selectedIds.size} contacts unassigned` });
                             setSelectedIds(new Set());
@@ -1173,9 +1205,9 @@ export default function Contacts() {
                           onClick={async () => {
                             setBulkUpdating(true);
                             try {
-                              await Promise.all(Array.from(selectedIds).map(id =>
+                              await settleSelectedEdits(id =>
                                 apiRequest("PATCH", `/api/contacts/${id}/assign`, { assignedTo: agent.email }).then(r => r.json())
-                              ));
+                              );
                               queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                               toast({ title: "Reassigned", description: `${selectedIds.size} contacts assigned to ${agent.firstName} ${agent.lastName}` });
                               setSelectedIds(new Set());
@@ -1201,9 +1233,9 @@ export default function Contacts() {
                         <DropdownMenuItem key={state} onClick={async () => {
                           setBulkUpdating(true);
                           try {
-                            await Promise.all(Array.from(selectedIds).map(id =>
+                            await settleSelectedEdits(id =>
                               apiRequest("PUT", `/api/contacts/${id}/lifecycle-override`, { targetState: state }).then(r => r.json())
-                            ));
+                            );
                             queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                             toast({ title: "Lifecycle updated", description: `Set ${selectedIds.size} contacts to ${state}` });
                             setSelectedIds(new Set());
@@ -1229,9 +1261,9 @@ export default function Contacts() {
                       if (!v?.trim()) return;
                       setBulkUpdating(true);
                       try {
-                        await Promise.all(Array.from(selectedIds).map(id =>
+                        await settleSelectedEdits(id =>
                           apiRequest("PUT", `/api/contacts/${id}`, { vertical: v.trim(),expectedVersion:filteredContacts?.find(c=>c.id===id)?.editVersion }).then(r => r.json())
-                        ));
+                        );
                         queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                         toast({ title: "Vertical applied", description: `Tagged ${selectedIds.size} contacts as "${v.trim()}"` });
                         setSelectedIds(new Set());
@@ -2299,14 +2331,17 @@ export default function Contacts() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground" data-testid="text-bulk-recipient-count">
+            {deliveryUnknown ? (
+              <p role="alert">Delivery couldn’t be confirmed. Check conversations in Inbox before composing another message.</p>
+            ) : <p className="text-sm text-muted-foreground" data-testid="text-bulk-recipient-count">
               Sending to {selectedContacts.length} contact{selectedContacts.length !== 1 ? "s" : ""} via {bulkChannel}
-            </p>
+            </p>}
 
             {bulkChannel === "email" && (
               <div>
                 <label className="text-sm font-medium">Subject</label>
                 <Input
+                  disabled={deliveryUnknown || bulkSendMutation.isPending}
                   value={bulkSubject}
                   onChange={(e) => setBulkSubject(e.target.value)}
                   placeholder="Email subject line"
@@ -2318,6 +2353,7 @@ export default function Contacts() {
             <div>
               <label className="text-sm font-medium">Message</label>
               <Textarea
+                disabled={deliveryUnknown || bulkSendMutation.isPending}
                 value={bulkMessage}
                 onChange={(e) => setBulkMessage(e.target.value)}
                 placeholder="Type your message here..."
@@ -2359,12 +2395,12 @@ export default function Contacts() {
 
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setBulkDialogOpen(false)} data-testid="button-bulk-cancel">
-                {bulkResults ? "Close" : "Cancel"}
+                {bulkResults || deliveryUnknown ? "Close" : "Cancel"}
               </Button>
-              {!bulkResults && (
+              {!bulkResults && !deliveryUnknown && (
                 <Button
                   onClick={() => bulkSendMutation.mutate()}
-                  disabled={!bulkMessage || bulkSendMutation.isPending}
+                  disabled={!bulkMessage || !selectedIds.size || bulkSendMutation.isPending}
                   data-testid="button-bulk-send"
                 >
                   {bulkSendMutation.isPending ? "Sending..." : `Send ${bulkChannel === "email" ? "Email" : "SMS"}`}
