@@ -342,6 +342,12 @@ app.use((req, _res, next) => {
     const { shouldReconcileNativeObjects, reconcileNativeObjects } = await import("./native-objects/reconciler");
     if (shouldReconcileNativeObjects(process.env.NODE_ENV)) await reconcileNativeObjects();
     else console.log("[NativeObjects] Reconciliation disabled by NATIVE_OBJECT_RECONCILE=off.");
+    // A competing replica may still be installing the guards. Confirm the
+    // actual installed definitions before serving CRM writes or starting jobs.
+    const { preparePublishedCrm } = await import("./services/crm-publication");
+    const publishedClient = await (await import("./db")).pool.connect();
+    try { await preparePublishedCrm(publishedClient); }
+    finally { publishedClient.release(); }
   }
   const { reconcileEnrichmentState, reconcileScoringState, seedAutomationRegistry } = await import("./services/startup-reconcile");
   await reconcileEnrichmentState();

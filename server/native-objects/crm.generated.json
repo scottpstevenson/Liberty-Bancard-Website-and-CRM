@@ -1,0 +1,496 @@
+{
+  "tables": [
+    "crm_deal_changes",
+    "crm_collaborations",
+    "crm_delegations",
+    "crm_collaboration_commands",
+    "crm_business_company_links",
+    "crm_company_relationship_reviews",
+    "crm_company_relationships",
+    "crm_work_ownership_reviews",
+    "crm_intake_accountability",
+    "crm_saved_view_grants",
+    "crm_merchant_handoff_reviews",
+    "crm_records_commands",
+    "crm_communication_accounts",
+    "crm_communication_receipts",
+    "crm_communication_outbox",
+    "crm_communication_reviews",
+    "crm_communication_commands",
+    "crm_communication_audit",
+    "crm_communication_identity_links",
+    "crm_campaign_future_revisions",
+    "crm_communication_upkeep_policy",
+    "crm_communication_upkeep_receipts",
+    "crm_campaign_revision_reviews",
+    "crm_campaign_revision_commands",
+    "crm_communication_native_links",
+    "crm_gmail_metadata_recovery",
+    "crm_campaign_future_adoptions",
+    "crm_portal_replies",
+    "crm_service_actions",
+    "crm_merchant_milestones",
+    "crm_movement_coverage",
+    "crm_deal_movements",
+    "crm_report_requests",
+    "crm_movement_baseline_progress",
+    "crm_finance_batches",
+    "crm_finance_lines",
+    "crm_finance_reviews",
+    "crm_attribution_touches",
+    "crm_staff_directory",
+    "crm_operations_receipts",
+    "crm_recovery_state",
+    "crm_frozen_selections",
+    "crm_partner_workspace_links",
+    "crm_service_reply_documents",
+    "crm_report_runs",
+    "crm_report_periods",
+    "crm_attribution_coverage",
+    "crm_attribution_occurrences",
+    "crm_master_record_retention",
+    "crm_work_trash",
+    "crm_work_trash_receipts",
+    "crm_draft_trash",
+    "crm_campaign_step_trash",
+    "crm_saved_view_team_grants",
+    "crm_inbox_backfill_progress",
+    "crm_deletion_holds",
+    "crm_deletion_audit",
+    "crm_user_trash",
+    "crm_bulk_review_jobs",
+    "agent_split_approvals"
+  ],
+  "functions": [
+    {
+      "name": "crm_append_attribution_occurrence",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_append_attribution_occurrence(kind text, key text, checkpoint text, deal integer, inquiry uuid, occurred timestamp with time zone, basis text, is_valid boolean, facts jsonb)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nDECLARE prior crm_attribution_occurrences%ROWTYPE;\nBEGIN\n PERFORM pg_advisory_xact_lock(hashtextextended(kind||':'||key||':'||checkpoint,0));\n SELECT * INTO prior FROM crm_attribution_occurrences WHERE source_kind=kind AND source_id=key AND stage=checkpoint ORDER BY revision DESC LIMIT 1;\n IF prior.id IS NOT NULL AND prior.deal_id IS NOT DISTINCT FROM deal AND prior.inquiry_id IS NOT DISTINCT FROM inquiry AND prior.occurred_at IS NOT DISTINCT FROM occurred AND prior.valid=is_valid AND prior.details=facts THEN RETURN; END IF;\n INSERT INTO crm_attribution_occurrences(source_kind,source_id,stage,revision,deal_id,inquiry_id,occurred_at,time_basis,valid,details,replaces_id)\n VALUES(kind,key,checkpoint,coalesce(prior.revision,0)+1,deal,inquiry,occurred,basis,is_valid,facts,prior.id);\nEND $function$\n"
+    },
+    {
+      "name": "crm_bump_company_version",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_bump_company_version()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN NEW.edit_version=OLD.edit_version+1; RETURN NEW; END $function$\n"
+    },
+    {
+      "name": "crm_capture_attribution_occurrence",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_capture_attribution_occurrence()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE n jsonb:=to_jsonb(NEW); o jsonb; d integer; i uuid; t timestamptz;\nBEGIN\n IF TG_OP='UPDATE' THEN o:=to_jsonb(OLD); END IF;\n IF TG_TABLE_NAME='inbound_requests' THEN\n  PERFORM crm_append_attribution_occurrence('inquiry',n->>'id','inquiry',(n->>'deal_id')::integer,(n->>'id')::uuid,(n->>'source_received_at')::timestamptz,'source_timestamp',true,jsonb_build_object('source',n->>'source_category','sourceType',n->>'source_type','sourceClass',n->>'source_class'));\n ELSIF TG_TABLE_NAME='deals' THEN\n  d:=(n->>'id')::integer;i:=(n->>'inbound_request_id')::uuid;\n  IF TG_OP='INSERT' OR n->>'inbound_request_id' IS DISTINCT FROM o->>'inbound_request_id' THEN\n   PERFORM crm_append_attribution_occurrence('deal',d::text,'opportunity_created',d,i,((n->>'created_at')::timestamp AT TIME ZONE 'UTC'),'source_timestamp',true,'{}');\n  END IF;\n  IF coalesce(n->>'boarding_status','not_submitted')<>'not_submitted' AND NOT EXISTS(SELECT 1 FROM crm_attribution_occurrences WHERE source_kind='deal' AND source_id=d::text AND stage='boarding') THEN\n   PERFORM crm_append_attribution_occurrence('deal',d::text,'boarding',d,i,clock_timestamp(),'recorded_transition',coalesce(n->>'boarding_status','not_submitted')<>'not_submitted',jsonb_build_object('status',n->>'boarding_status'));\n  END IF;\n ELSIF TG_TABLE_NAME='merchant_applications' THEN\n  IF n->>'submitted_at' IS NOT NULL OR o->>'submitted_at' IS NOT NULL THEN\n   PERFORM crm_append_attribution_occurrence('application',n->>'id','application',(n->>'deal_id')::integer,NULL,((n->>'submitted_at')::timestamp AT TIME ZONE 'UTC'),'source_timestamp',n->>'submitted_at' IS NOT NULL,'{}');\n  END IF;\n ELSIF TG_TABLE_NAME='merchant_mids' THEN\n  IF n->>'activated_at' IS NOT NULL OR o->>'activated_at' IS NOT NULL THEN\n   PERFORM crm_append_attribution_occurrence('merchant_mid',n->>'id','live_merchant',(n->>'deal_id')::integer,NULL,((n->>'activated_at')::timestamp AT TIME ZONE 'UTC'),'source_timestamp',n->>'activated_at' IS NOT NULL,'{}');\n  END IF;\n ELSIF TG_TABLE_NAME='crm_finance_reviews' THEN\n  PERFORM crm_append_attribution_occurrence('finance_review',n->>'line_id','residual_reconciled',(n->>'deal_id')::integer,NULL,(n->>'reviewed_at')::timestamptz,'source_timestamp',true,jsonb_build_object('lineId',n->>'line_id'));\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_capture_deal_movement",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_capture_deal_movement()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE b jsonb; a jsonb;\nBEGIN\n a=jsonb_build_object('stage',NEW.stage,'owner',NEW.owner,'pipeline',NEW.pipeline,'recordClass',NEW.record_class,'archived',NEW.archived_at IS NOT NULL);\n IF TG_OP='UPDATE' THEN\n b=jsonb_build_object('stage',OLD.stage,'owner',OLD.owner,'pipeline',OLD.pipeline,'recordClass',OLD.record_class,'archived',OLD.archived_at IS NOT NULL);\n IF a=b THEN RETURN NEW; END IF;\n END IF;\n INSERT INTO crm_deal_movements(deal_id,event_kind,before_state,after_state) VALUES(NEW.id,CASE WHEN TG_OP='INSERT' THEN 'created' ELSE 'changed' END,b,a);\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_capture_first_party_receipt",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_capture_first_party_receipt()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE j jsonb:=to_jsonb(NEW);src text;account text;direction text:='inbound';kind text;happened timestamptz;event jsonb;receipt uuid;\nBEGIN\n IF TG_TABLE_NAME='live_chat_messages' THEN\n  src:='site_chat';account:='first_party:site_chat';kind:=CASE WHEN j->>'sender_type' IN ('visitor','agent') THEN 'message' ELSE 'internal_note' END;\n  direction:=CASE WHEN j->>'sender_type'='visitor' THEN 'inbound' ELSE 'outbound' END;\n  happened:=(j->>'created_at')::timestamp AT TIME ZONE 'UTC';\n ELSIF TG_TABLE_NAME='inbound_requests' THEN\n  IF coalesce(j->>'caller_scope','') NOT LIKE 'public:%' OR coalesce(j->>'source_category','')<>'website_form' THEN RETURN NEW;END IF;\n  src:='form';account:='first_party:website_forms';kind:='form_activity';happened:=(j->>'source_received_at')::timestamptz;\n ELSE RAISE EXCEPTION 'UNSUPPORTED_FIRST_PARTY_RECEIPT';END IF;\n event:=jsonb_build_object('source',src,'accountId',account,'providerEventId',TG_TABLE_NAME||':'||(j->>'id'),\n   'providerMessageId',j->>'id','nativeThreadId',coalesce(j->>'chat_id',j->>'id'),'occurredAt',to_char(happened AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),\n   'direction',direction,'kind',kind,'participants','[]'::jsonb,'nativeTable',TG_TABLE_NAME,'nativeId',j->>'id');\n INSERT INTO crm_communication_accounts(source,account_id,direction,state) VALUES(src,account,'read','active') ON CONFLICT DO NOTHING;\n INSERT INTO crm_communication_receipts(source,account_id,provider_event_id,provider_message_id,native_thread_id,kind,direction,occurred_at,payload,payload_hash)\n  VALUES(src,account,event->>'providerEventId',j->>'id',event->>'nativeThreadId',kind,direction,happened,event,md5(event::text))\n  ON CONFLICT(source,account_id,provider_event_id) DO NOTHING RETURNING id INTO receipt;\n IF receipt IS NOT NULL THEN INSERT INTO crm_communication_outbox(receipt_id) VALUES(receipt);END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_capture_native_communication",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_capture_native_communication()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE j jsonb:=to_jsonb(NEW); m jsonb:=coalesce(j->'metadata','{}'::jsonb); src text; account text;\n event_id text; message_id text; thread_id text; happened timestamptz; event_kind text:='message'; direction text:='inbound';\n canonical integer; observation uuid; native uuid; payload jsonb; prior jsonb; existing integer;\nBEGIN\n IF TG_TABLE_NAME='communication_events' AND TG_OP='UPDATE' AND EXISTS(\n   SELECT 1 FROM crm_communication_receipts c WHERE c.payload ? 'canonicalEventId' AND c.payload->>'canonicalEventId'=j->>'id') THEN RETURN NEW;END IF;\n IF TG_TABLE_NAME='communication_events' THEN\n  canonical:=(j->>'id')::integer;\n  src:=CASE WHEN j->>'channel'='form' THEN 'form' WHEN j->>'channel'='call' THEN 'call'\n    WHEN j->>'provider'='gmail' THEN 'gmail' WHEN j->>'provider'='smtp' THEN 'sales'\n    WHEN j->>'provider'='ghl' THEN 'ghl' WHEN j->>'channel' IN ('chat','portal') AND j->>'provider' IN ('internal','manual') THEN 'site_chat' ELSE NULL END;\n  IF src IS NULL THEN RETURN NEW;END IF;\n  account:=coalesce(m->>'nativeAccountId',m->>'providerAccountId',m->>'mailboxId',m->>'locationId');\n  -- The warm Gmail writer retains a fingerprint. Recover the actual mailbox\n  -- from its durable evidence, never from an environment credential.\n  IF src='gmail' AND m#>>'{websiteLifecycle,evidenceId}' ~ '^[0-9]+$' AND to_regclass('website_inbound_evidence') IS NOT NULL THEN\n   EXECUTE 'SELECT account_email FROM website_inbound_evidence WHERE id=$1' INTO account USING (m#>>'{websiteLifecycle,evidenceId}')::integer;\n  END IF;\n  account:=coalesce(account,'unresolved:canonical:'||coalesce(j->>'provider','local'));\n  event_id:='canonical:'||canonical;\n  message_id:=coalesce(m->>'nativeMessageId',m#>>'{sfp,salesMessageId}',j->>'ghl_message_id',j->>'external_message_id',event_id);\n  thread_id:=coalesce(m->>'nativeThreadId',m->>'threadId',m#>>'{sfp,threadId}');\n  direction:=j->>'direction';\n  event_kind:=CASE WHEN j->>'channel'='form' THEN 'form_activity' WHEN m->>'kind'='internal_note' THEN 'internal_note' ELSE 'message' END;\n  happened:=(j->>'created_at')::timestamp AT TIME ZONE 'UTC';\n ELSIF TG_TABLE_NAME='website_inbound_evidence' THEN\n  src:='gmail';account:=j->>'account_email';event_id:='gmail-evidence:'||(j->>'id');\n  message_id:=j->>'provider_message_id';thread_id:=j->>'thread_id';\n  happened:=coalesce((j->>'received_at')::timestamptz,(j->>'created_at')::timestamptz);\n  event_kind:=CASE WHEN j->>'kind'='bounce' THEN 'delivery' ELSE 'message' END;\n ELSIF TG_TABLE_NAME='ghl_provider_event_receipts' THEN\n  src:='ghl';account:=coalesce(j->>'location_id','unresolved:ghl');event_id:=j->>'event_key';\n  message_id:=coalesce(j->>'remote_event_id',event_id);happened:=coalesce((j->>'event_at')::timestamptz,(j->>'received_at')::timestamp AT TIME ZONE 'UTC');\n  event_kind:=CASE WHEN lower(j->>'event_type') LIKE '%message%' THEN 'message' ELSE 'form_activity' END;\n ELSE\n  PERFORM crm_quarantine_native_receipt('ghl','unresolved:'||TG_TABLE_NAME,coalesce(j->>'event_key',j->>'id',md5(j::text)),'UNSUPPORTED_NATIVE_RECEIPT',jsonb_build_object('nativeTable',TG_TABLE_NAME));RETURN NEW;\n END IF;\n IF TG_TABLE_NAME='ghl_provider_event_receipts' AND lower(coalesce(j->>'event_type','')) !~ '(message|sms|email|chat|voicemail|form)' THEN\n  PERFORM crm_quarantine_native_receipt(src,account,event_id,'UNSUPPORTED_NATIVE_RECEIPT',jsonb_build_object('nativeTable',TG_TABLE_NAME,'eventType',j->>'event_type'));RETURN NEW;\n END IF;\n payload:=jsonb_build_object('source',src,'accountId',account,'providerEventId',event_id,'providerMessageId',message_id,\n   'nativeThreadId',thread_id,'occurredAt',to_char(happened AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),\n   'direction',direction,'kind',event_kind,'participants','[]'::jsonb);\n IF canonical IS NOT NULL THEN payload:=payload||jsonb_build_object('canonicalEventId',canonical);END IF;\n INSERT INTO crm_communication_accounts(source,account_id,direction,state)\n  VALUES(src,account,'read','active') ON CONFLICT DO NOTHING;\n INSERT INTO crm_communication_receipts(source,account_id,provider_event_id,provider_message_id,native_thread_id,kind,direction,occurred_at,payload,payload_hash)\n  VALUES(src,account,event_id,message_id,thread_id,event_kind,direction,happened,payload,md5(payload::text))\n  ON CONFLICT(source,account_id,provider_event_id) DO NOTHING RETURNING id INTO observation;\n IF observation IS NULL THEN\n  SELECT c.id,c.payload INTO observation,prior FROM crm_communication_receipts c WHERE source=src AND account_id=account AND provider_event_id=event_id;\n  IF prior<>payload THEN\n   PERFORM crm_quarantine_native_receipt(src,account,event_id,'NATIVE_RECEIPT_CONTENT_CONFLICT',jsonb_build_object('receiptId',observation,'retainedPayloadHash',md5(prior::text),'incomingObservation',payload));RETURN NEW;\n  END IF;\n END IF;\n INSERT INTO crm_communication_outbox(receipt_id) VALUES(observation) ON CONFLICT DO NOTHING;\n -- Last observation health is refreshed by the bounded background tick, never per webhook.\n -- Bind other retained observations of exactly this native message. A second\n -- canonical contact association is reviewable, never silently overwritten.\n IF canonical IS NOT NULL AND EXISTS(SELECT 1 FROM crm_communication_accounts WHERE source=src AND account_id=account AND state='active' FOR SHARE) THEN\n  FOR native IN SELECT id FROM crm_communication_receipts WHERE source=src AND account_id=account AND provider_message_id=message_id LOOP\n   SELECT canonical_event_id INTO existing FROM crm_communication_identity_links WHERE observation_id=native;\n   IF existing IS NOT NULL AND existing<>canonical THEN\n    INSERT INTO crm_communication_reviews(source,account_id,kind,record_key,reason,expected_version,details)\n     VALUES(src,account,'identity',native::text,'CANONICAL_ASSOCIATION_CONFLICT',1,jsonb_build_object('receiptId',native,'canonicalEventId',canonical))\n     ON CONFLICT(source,account_id,kind,record_key) WHERE state='open' DO NOTHING;\n   ELSE\n    INSERT INTO crm_communication_identity_links(observation_id,canonical_event_id,reviewed_by,command_id)\n     VALUES(native,canonical,'native_transaction',native) ON CONFLICT DO NOTHING;\n    PERFORM crm_project_local_receipt(native);\n    -- The bounded local projector completes outbox/optional enabled upkeep.\n   END IF;\n  END LOOP;\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_clear_restored_recovery_state",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_clear_restored_recovery_state()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n DELETE FROM crm_recovery_state WHERE kind=CASE WHEN TG_TABLE_NAME='contacts' THEN 'contact' ELSE 'deal' END AND record_id=NEW.id;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_company_creator_and_steward",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_company_creator_and_steward()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF TG_OP='INSERT' THEN\n  NEW.steward_user_id := coalesce(NEW.steward_user_id,NEW.created_by_user_id);\n ELSIF NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id THEN\n  RAISE EXCEPTION 'COMPANY_CREATOR_IS_IMMUTABLE';\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_contact_edit_version",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_contact_edit_version()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n NEW.edit_version := OLD.edit_version + 1;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_deletion_protection",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_deletion_protection()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF TG_TABLE_NAME='crm_deletion_audit' THEN\n  RAISE EXCEPTION 'Deletion audit cannot be changed' USING ERRCODE='23514';\n END IF;\n IF EXISTS(SELECT 1 FROM crm_deletion_audit WHERE kind='user' AND record_key=OLD.id) THEN\n  RAISE EXCEPTION 'Deleted identity is retained for attribution only' USING ERRCODE='23514';\n END IF;\n IF NEW.account_state='active' AND EXISTS(SELECT 1 FROM crm_user_trash WHERE user_id=OLD.id) THEN\n  RAISE EXCEPTION 'Restore the user from Trash before reactivation' USING ERRCODE='23514';\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_end_collaboration",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_end_collaboration()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF TG_TABLE_NAME='deals' THEN\n   UPDATE crm_collaborations SET revoked_at=now(),reason='deal_changed' WHERE deal_id=NEW.id AND revoked_at IS NULL;\n ELSIF TG_TABLE_NAME='companies' THEN\n   UPDATE crm_collaborations SET revoked_at=now(),reason='company_changed' WHERE company_id=NEW.id AND revoked_at IS NULL;\n ELSE\n   UPDATE crm_collaborations SET revoked_at=now(),reason='account_changed' WHERE (member_id=NEW.id OR owner_id=NEW.id) AND revoked_at IS NULL;\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_end_contact_sharing",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_end_contact_sharing()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n UPDATE crm_collaborations g SET revoked_at=now(),reason='contact_changed'\n FROM deals d WHERE d.id=g.deal_id AND d.contact_id=NEW.id AND g.revoked_at IS NULL;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_end_marked_test_sharing",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_end_marked_test_sharing()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF NEW.source_kind='contacts' THEN\n  -- A grant takes a shared lock on this contact. Wait for it before revoking.\n  PERFORM id FROM contacts WHERE id::text=NEW.source_id FOR UPDATE;\n  UPDATE crm_collaborations g SET revoked_at=now(),reason='contact_test'\n  FROM deals d WHERE d.id=g.deal_id AND d.contact_id::text=NEW.source_id AND g.revoked_at IS NULL;\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_fence_revocation",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_fence_revocation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF OLD.revoked_at IS NOT NULL THEN RAISE EXCEPTION 'Retired shares are immutable'; END IF;\n NEW.version=OLD.version+1;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_future_package_admitted",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_future_package_admitted(package_id uuid, contact_id integer, generation integer, email_hash text)\n RETURNS boolean\n LANGUAGE sql\n STABLE\nAS $function$\n SELECT EXISTS(\n  SELECT 1 FROM crm_campaign_future_adoptions a JOIN crm_campaign_future_revisions r ON r.id=a.revision_id\n  JOIN campaigns c ON c.id=r.campaign_id AND c.status='draft'\n  JOIN follow_up_sequences s ON s.id=r.sequence_id AND s.status='paused' AND s.retired_at IS NULL\n  JOIN sfp_campaign_package_versions p ON p.id=r.package_version_id AND p.content_hash=a.content_hash\n  CROSS JOIN LATERAL jsonb_array_elements(a.audience_bindings) binding\n  WHERE r.package_version_id=package_id AND a.state='adopted_held'\n   -- Preview expiry closes new adoption admission, without invalidating an\n   -- already-released immutable journey. This pin is recorded-fact evidence;\n   -- the canonical owner still requires its finite live release at every send.\n   AND (a.expires_at>now() OR EXISTS(\n    SELECT 1 FROM sequence_enrollments e WHERE e.sequence_id=r.sequence_id AND e.contact_id=$2\n     AND e.status IN ('active','paused')\n     AND e.metadata->'canonicalRelease'->'binding'->>'packageVersionId'=package_id::text\n     AND e.metadata->'canonicalRelease'->'binding'->>'emailHash'=email_hash\n     AND e.metadata->'canonicalRelease'->'binding'->>'emailGeneration'=generation::text\n     AND coalesce(e.metadata->'canonicalRelease'->>'endedReason','')=''\n   ))\n   AND binding->>'contactId'=contact_id::text AND binding->>'generation'=generation::text\n   AND binding->>'emailTokenHash'=email_hash\n );\n$function$\n"
+    },
+    {
+      "name": "crm_guard_campaign_step_removal",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_campaign_step_removal()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF NOT EXISTS(SELECT 1 FROM crm_campaign_step_trash WHERE step_id=OLD.id AND campaign_id=OLD.campaign_id AND state='trashed' AND snapshot=to_jsonb(OLD)) THEN\n  RAISE EXCEPTION 'STEP_REMOVAL_REQUIRES_RETAINED_TRASH_SNAPSHOT' USING ERRCODE='23514';\n END IF;\n RETURN OLD;\nEND $function$\n"
+    },
+    {
+      "name": "crm_guard_draft_trash_child",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_draft_trash_child()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE row_data jsonb;k text;parent_id integer;old_parent integer;related_parent integer;enrollment integer;old_data jsonb;\nBEGIN\n row_data:=CASE WHEN TG_OP='DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;\n k:=TG_ARGV[0];parent_id:=(row_data->>TG_ARGV[1])::integer;\n IF TG_OP<>'INSERT' THEN old_data:=to_jsonb(OLD);old_parent:=(old_data->>TG_ARGV[1])::integer; END IF;\n IF TG_TABLE_NAME='campaign_queue_items' THEN SELECT campaign_id INTO parent_id FROM campaign_queue_runs WHERE id=(row_data->>'queue_run_id')::uuid; SELECT campaign_id INTO old_parent FROM campaign_queue_runs WHERE id=(old_data->>'queue_run_id')::uuid; END IF;\n IF TG_TABLE_NAME='outbound_send_log' THEN SELECT sequence_id INTO related_parent FROM sequence_enrollments WHERE id=(row_data->>'sequence_enrollment_id')::integer; END IF;\n IF k='campaign' THEN PERFORM id FROM campaigns WHERE id IN(parent_id,old_parent,related_parent) ORDER BY id FOR KEY SHARE;\n ELSE PERFORM id FROM follow_up_sequences WHERE id IN(parent_id,old_parent,related_parent) ORDER BY id FOR KEY SHARE; END IF;\n IF EXISTS(SELECT 1 FROM crm_draft_trash WHERE kind=k AND object_id IN(parent_id,old_parent,related_parent) AND state='trashed') THEN\n  RAISE EXCEPTION 'DRAFT_IN_TRASH_WORK_REFUSED' USING ERRCODE='23514';\n END IF;\n IF TG_TABLE_NAME IN ('sequence_enrollments','outbound_messages') AND old_data->'metadata' ? 'draftTrashHold' THEN\n  IF TG_OP='DELETE' OR row_data->'metadata'->'draftTrashHold' IS DISTINCT FROM old_data->'metadata'->'draftTrashHold' OR\n   (TG_TABLE_NAME='sequence_enrollments' AND (row_data->>'status' IS DISTINCT FROM 'paused' OR row_data->>'next_action_at' IS NOT NULL)) OR\n   (TG_TABLE_NAME='outbound_messages' AND (row_data->>'status' IS DISTINCT FROM 'cancelled' OR row_data->>'scheduled_for' IS NOT NULL)) THEN\n   RAISE EXCEPTION 'TRASHED_SCHEDULE_REQUIRES_NEW_REVIEWED_WORK' USING ERRCODE='23514';\n  END IF;\n END IF;\n IF TG_TABLE_NAME='campaign_queue_runs' AND old_data->>'failure_code'='DRAFT_IN_TRASH' AND\n  (TG_OP='DELETE' OR row_data->>'state' IS DISTINCT FROM 'cancelled' OR row_data->>'failure_code' IS DISTINCT FROM 'DRAFT_IN_TRASH' OR row_data->>'claim_token' IS NOT NULL) THEN\n  RAISE EXCEPTION 'TRASHED_QUEUE_CANNOT_RESUME' USING ERRCODE='23514';\n END IF;\n IF TG_TABLE_NAME='campaign_queue_items' AND EXISTS(SELECT 1 FROM campaign_queue_runs WHERE id=(row_data->>'queue_run_id')::uuid AND failure_code='DRAFT_IN_TRASH') THEN\n  RAISE EXCEPTION 'TRASHED_QUEUE_ITEM_RETAINED' USING ERRCODE='23514';\n END IF;\n IF TG_TABLE_NAME='post_enrichment_enrollment_intents' AND old_data->>'last_error_code'='DRAFT_IN_TRASH' AND (TG_OP='DELETE' OR row_data->>'status' IS DISTINCT FROM 'cancelled' OR row_data->>'last_error_code' IS DISTINCT FROM 'DRAFT_IN_TRASH') THEN\n  RAISE EXCEPTION 'TRASHED_INTAKE_INTENT_CANNOT_RESUME' USING ERRCODE='23514';\n END IF;\n IF TG_TABLE_NAME='outbound_send_log' AND TG_OP<>'DELETE' THEN\n  enrollment:=(row_data->>'sequence_enrollment_id')::integer;\n  IF EXISTS(SELECT 1 FROM sequence_enrollments WHERE id=enrollment AND metadata ? 'draftTrashHold') THEN\n   RAISE EXCEPTION 'TRASHED_SCHEDULE_DISPATCH_REFUSED' USING ERRCODE='23514';\n  END IF;\n END IF;\n IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_guard_draft_trash_parent",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_draft_trash_parent()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE k text;\nBEGIN\n k:=CASE WHEN TG_TABLE_NAME='campaigns' THEN 'campaign' ELSE 'sequence' END;\n IF TG_OP='DELETE' AND EXISTS(SELECT 1 FROM crm_draft_trash WHERE kind=k AND object_id=OLD.id) THEN\n  RAISE EXCEPTION 'DRAFT_TRASH_HISTORY_RETAINED' USING ERRCODE='23514';\n END IF;\n IF TG_OP='UPDATE' AND EXISTS(SELECT 1 FROM crm_draft_trash WHERE kind=k AND object_id=OLD.id AND state='trashed') THEN\n  RAISE EXCEPTION 'DRAFT_IN_TRASH_RESTORE_REQUIRED' USING ERRCODE='23514';\n END IF;\n IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_guard_trashed_case_child",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_trashed_case_child()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n PERFORM id FROM tickets WHERE id=NEW.ticket_id FOR SHARE;\n IF NOT crm_work_is_active('ticket',NEW.ticket_id) THEN\n  RAISE EXCEPTION 'Case is in local Trash. Restore it before adding linked effects.' USING ERRCODE='55000';\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_guard_trashed_rfi_review",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_trashed_rfi_review()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF NEW.source_type='rfi' THEN\n  PERFORM id FROM rfis WHERE id=NEW.source_id FOR SHARE;\n  IF NOT crm_work_is_active('rfi',NEW.source_id) THEN\n   RAISE EXCEPTION 'RFI is in local Trash. Restore it before linked review actions.' USING ERRCODE='55000';\n  END IF;\n END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_guard_trashed_work",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_guard_trashed_work()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF EXISTS(SELECT 1 FROM crm_work_trash WHERE object_kind=TG_ARGV[0] AND object_id=OLD.id AND restored_at IS NULL)\n AND (TG_OP='DELETE' OR current_setting('crm.work_trash_command',true) IS DISTINCT FROM 'on') THEN\n  RAISE EXCEPTION 'Work is in local Trash. Restore it before changing it.' USING ERRCODE='55000';\n END IF;\n IF TG_OP='DELETE' THEN RETURN OLD; END IF;\n RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_keep_operations_evidence",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_keep_operations_evidence()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$ BEGIN RAISE EXCEPTION 'Operations evidence is append only'; END $function$\n"
+    },
+    {
+      "name": "crm_preserve_reviewed_audience",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_preserve_reviewed_audience()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE preview integer;\nBEGIN\n preview:=CASE WHEN TG_OP='DELETE' THEN OLD.preview_id ELSE NEW.preview_id END;\n IF TG_OP='UPDATE' AND NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW;END IF;\n IF EXISTS(SELECT 1 FROM crm_campaign_revision_reviews WHERE preview_id=preview)\n    OR (TG_OP='UPDATE' AND EXISTS(SELECT 1 FROM crm_campaign_revision_reviews WHERE preview_id=OLD.preview_id)) THEN\n  IF TG_OP='INSERT' AND EXISTS(SELECT 1 FROM campaign_preview_members WHERE preview_id=NEW.preview_id AND contact_id=NEW.contact_id) THEN RETURN NEW;END IF;\n  RAISE EXCEPTION 'REVIEWED_AUDIENCE_IMMUTABLE';\n END IF;\n IF TG_OP='DELETE' THEN RETURN OLD;ELSE RETURN NEW;END IF;\nEND $function$\n"
+    },
+    {
+      "name": "crm_project_local_receipt",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_project_local_receipt(receipt uuid)\n RETURNS text\n LANGUAGE plpgsql\nAS $function$\nDECLARE r crm_communication_receipts;contact integer;found_native boolean:=false;\nBEGIN\n SELECT * INTO r FROM crm_communication_receipts WHERE id=receipt;\n IF NOT FOUND THEN RAISE EXCEPTION 'RECEIPT_UNAVAILABLE';END IF;\n IF NOT (r.payload ? 'nativeTable') THEN RETURN crm_project_canonical_receipt(receipt);END IF;\n IF NOT EXISTS(SELECT 1 FROM crm_communication_accounts WHERE source=r.source AND account_id=r.account_id AND state='active' FOR SHARE) THEN RETURN 'paused';END IF;\n IF r.source='site_chat' AND r.account_id='first_party:site_chat' AND r.payload->>'nativeTable'='live_chat_messages' THEN\n  SELECT c.contact_id,true INTO contact,found_native FROM live_chat_messages m JOIN live_chats c ON c.id=m.chat_id\n   WHERE m.id=(r.payload->>'nativeId')::integer AND m.id::text=r.provider_message_id;\n ELSIF r.source='form' AND r.account_id='first_party:website_forms' AND r.payload->>'nativeTable'='inbound_requests' THEN\n  SELECT i.contact_id,true INTO contact,found_native FROM inbound_requests i\n   WHERE i.id=(r.payload->>'nativeId')::uuid AND i.id::text=r.provider_message_id AND i.caller_scope LIKE 'public:%' AND i.source_category='website_form';\n END IF;\n IF NOT coalesce(found_native,false) THEN RAISE EXCEPTION 'NATIVE_RECORD_UNAVAILABLE';END IF;\n INSERT INTO crm_communication_native_links(observation_id,native_table,native_id,contact_id)\n  VALUES(receipt,r.payload->>'nativeTable',r.payload->>'nativeId',contact) ON CONFLICT DO NOTHING;\n RETURN 'native_record_linked';\nEND $function$\n"
+    },
+    {
+      "name": "crm_protect_movement_baseline_deletion",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_protect_movement_baseline_deletion()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF NOT (SELECT complete FROM crm_movement_baseline_progress WHERE singleton) THEN\n  RAISE EXCEPTION 'Movement baseline is being installed. Retry deletion after it completes.' USING ERRCODE='55P03';\n END IF;\n RETURN OLD;\nEND $function$\n"
+    },
+    {
+      "name": "crm_quarantine_native_receipt",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_quarantine_native_receipt(src text, account text, event_id text, reason text, details jsonb)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n INSERT INTO crm_communication_accounts(source,account_id,direction,state) VALUES(src,account,'read','closed') ON CONFLICT DO NOTHING;\n INSERT INTO crm_communication_reviews(source,account_id,kind,record_key,reason,expected_version,details)\n VALUES(src,account,'repair',event_id,reason,1,details)\n ON CONFLICT(source,account_id,kind,record_key) WHERE state='open' DO NOTHING;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_audit",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_audit(e audit_logs)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nDECLARE d jsonb:=coalesce(e.details,'{}');\nBEGIN\n IF e.action NOT IN('inbound_message_processed','inbound_email_received','email_inbound') OR (e.action='inbound_message_processed' AND d->>'channel'<>'email') THEN RETURN;END IF;\n -- A canonical writer already retains the same exact event; never duplicate it.\n IF d->>'communicationEventId' ~ '^[0-9]+$' AND EXISTS(SELECT 1 FROM communication_events WHERE id=(d->>'communicationEventId')::bigint AND provider='ghl') THEN RETURN;END IF;\n INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,source_body,source_received_at,contact_id,source_projection)\n VALUES('audit:local','email:'||e.id,'email',coalesce(d->>'body',d->>'message',d->>'text',d->>'snippet',''),e.created_at AT TIME ZONE 'UTC',CASE WHEN e.entity_type='contact' AND EXISTS(SELECT 1 FROM contacts WHERE id=e.entity_id) THEN e.entity_id END,\n jsonb_build_object('source','email_audit','subject',d->>'subject','sender',d->>'senderEmail','isRead',CASE WHEN d->>'isRead'='true' THEN true ELSE false END,'visibility',CASE WHEN d->>'visibility'='Restricted' THEN 'Restricted' ELSE 'Team' END,'observedAt',clock_timestamp())) ON CONFLICT DO NOTHING;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_chat",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_chat(c live_chats)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nDECLARE m live_chat_messages;\nBEGIN\n SELECT * INTO m FROM live_chat_messages WHERE chat_id=c.id AND sender_type='visitor' ORDER BY created_at DESC,id DESC LIMIT 1;\n IF NOT FOUND THEN RETURN;END IF;\n INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,provider_conversation_id,source_body,source_received_at,contact_id,source_projection)\n VALUES('live_chat:local','session:'||c.id,'site',c.session_id,m.content,m.created_at AT TIME ZONE 'UTC',c.contact_id,\n jsonb_build_object('source','live_chat','sender',coalesce(c.visitor_name,c.visitor_email),'liveChatSessionId',c.session_id,'liveChatStatus',c.status,'visibility','Team','observedAt',clock_timestamp()))\n ON CONFLICT((coalesce(source_namespace,'legacy')),source_item_id) DO UPDATE SET\n source_body=excluded.source_body,source_received_at=excluded.source_received_at,contact_id=excluded.contact_id,source_projection=excluded.source_projection,\n status=CASE WHEN excluded.source_received_at>inbox_items.source_received_at THEN 'new' ELSE inbox_items.status END,version=inbox_items.version+1,updated_at=now()\n WHERE excluded.source_received_at>inbox_items.source_received_at OR excluded.contact_id IS DISTINCT FROM inbox_items.contact_id;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_chat_trigger",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_chat_trigger()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE c live_chats;\nBEGIN\n IF NEW.sender_type='visitor' THEN SELECT * INTO c FROM live_chats WHERE id=NEW.chat_id;PERFORM crm_store_inbox_chat(c);END IF;RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_event",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_event(e communication_events)\n RETURNS void\n LANGUAGE plpgsql\nAS $function$\nDECLARE channel_key text;source_key text;m jsonb:=coalesce(e.metadata,'{}');\nBEGIN\n IF e.direction<>'inbound' OR e.provider<>'ghl' OR e.channel NOT IN('email','sms','chat') THEN RETURN;END IF;\n channel_key:=CASE WHEN e.channel='chat' THEN 'ghl_chat' ELSE e.channel END;\n source_key:=CASE WHEN e.channel='email' THEN 'ghl_email' WHEN e.channel='sms' THEN 'ghl_sms' ELSE 'ghl_chat' END;\n INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,provider_conversation_id,source_body,source_received_at,contact_id,deal_id,source_projection)\n VALUES('canonical:local','event:'||e.id,channel_key,coalesce(m->>'nativeThreadId',m->>'threadId',m->>'conversationId'),e.body,e.created_at AT TIME ZONE 'UTC',e.contact_id,e.deal_id,\n jsonb_build_object('source',source_key,'subject',e.subject,'sender',coalesce(m->>'from',m->>'sender'),'provider','ghl','accountId',coalesce(m->>'nativeAccountId',m->>'providerAccountId',m->>'locationId'),'visibility',CASE WHEN m->>'visibility'='Restricted' THEN 'Restricted' ELSE 'Team' END,'allowedUserIds',coalesce(m->'allowedUserIds','[]'),'observedAt',clock_timestamp()))\n ON CONFLICT DO NOTHING;\nEND $function$\n"
+    },
+    {
+      "name": "crm_store_inbox_trigger",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_store_inbox_trigger()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n IF TG_TABLE_NAME='communication_events' THEN PERFORM crm_store_inbox_event(NEW);ELSE PERFORM crm_store_inbox_audit(NEW);END IF;RETURN NEW;\nEND $function$\n"
+    },
+    {
+      "name": "crm_work_is_active",
+      "ddl": "CREATE OR REPLACE FUNCTION public.crm_work_is_active(kind text, work_id integer)\n RETURNS boolean\n LANGUAGE sql\n STABLE\nAS $function$\n SELECT NOT EXISTS(SELECT 1 FROM crm_work_trash WHERE object_kind=kind AND object_id=work_id AND restored_at IS NULL)\n$function$\n"
+    },
+    {
+      "name": "enforce_agent_split_approval",
+      "ddl": "CREATE OR REPLACE FUNCTION public.enforce_agent_split_approval()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE approval agent_split_approvals%ROWTYPE;\nBEGIN\n IF NEW.commission_split_percent IS NOT DISTINCT FROM OLD.commission_split_percent THEN RETURN NEW; END IF;\n SELECT * INTO approval FROM agent_split_approvals\n WHERE id::text=current_setting('crm.agent_split_approval',true) AND agent_id=OLD.id FOR UPDATE;\n IF NOT FOUND OR approval.approved_by IS NULL OR approval.approved_by=approval.requested_by\n OR approval.consumed_at IS NOT NULL OR approval.expires_at<=now()\n OR approval.expected_updated_at IS DISTINCT FROM OLD.updated_at\n OR approval.old_percent IS DISTINCT FROM OLD.commission_split_percent\n OR approval.proposed_percent IS DISTINCT FROM NEW.commission_split_percent\n OR NOT EXISTS(SELECT 1 FROM users WHERE id=approval.requested_by AND role='admin' AND account_state='active' AND account_version=approval.requester_version)\n OR NOT EXISTS(SELECT 1 FROM users WHERE id=approval.approved_by AND role='admin' AND account_state='active') THEN\n RAISE EXCEPTION 'Commission split requires a current second administrator approval' USING ERRCODE='23514';\n END IF;\n UPDATE agent_split_approvals SET consumed_at=now() WHERE id=approval.id;\n RETURN NEW;\nEND $function$\n"
+    }
+  ],
+  "triggers": [
+    {
+      "name": "agents_split_second_approval",
+      "relation": "agents",
+      "ddl": "CREATE TRIGGER agents_split_second_approval BEFORE UPDATE OF commission_split_percent ON public.agents FOR EACH ROW EXECUTE FUNCTION enforce_agent_split_approval()"
+    },
+    {
+      "name": "crm_campaign_trash_approvals",
+      "relation": "campaign_approvals",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_approvals BEFORE INSERT OR DELETE OR UPDATE OF campaign_id, revision, scope_hash ON public.campaign_approvals FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'campaign_id')"
+    },
+    {
+      "name": "crm_campaign_trash_messages",
+      "relation": "outbound_messages",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_messages BEFORE INSERT OR DELETE OR UPDATE OF campaign_id, step_id, status, scheduled_for, sending_at, sent_at, metadata, ghl_message_id, to_email, to_phone, subject, body, personalized_subject, personalized_body, contact_id, prospect_id, channel ON public.outbound_messages FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'campaign_id')"
+    },
+    {
+      "name": "crm_campaign_trash_parent",
+      "relation": "campaigns",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_parent BEFORE DELETE OR UPDATE ON public.campaigns FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_parent()"
+    },
+    {
+      "name": "crm_campaign_trash_previews",
+      "relation": "campaign_previews",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_previews BEFORE INSERT OR DELETE OR UPDATE OF campaign_id, status, targeting_hash, expires_at, consumed_at ON public.campaign_previews FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'campaign_id')"
+    },
+    {
+      "name": "crm_campaign_trash_queue_items",
+      "relation": "campaign_queue_items",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_queue_items BEFORE INSERT OR DELETE OR UPDATE OF queue_run_id, step_id, contact_id, disposition, outbound_message_id ON public.campaign_queue_items FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'unused_parent')"
+    },
+    {
+      "name": "crm_campaign_trash_queues",
+      "relation": "campaign_queue_runs",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_queues BEFORE INSERT OR DELETE OR UPDATE OF campaign_id, state, failure_code, claim_token, lease_expires_at ON public.campaign_queue_runs FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'campaign_id')"
+    },
+    {
+      "name": "crm_campaign_trash_steps",
+      "relation": "campaign_steps",
+      "ddl": "CREATE TRIGGER crm_campaign_trash_steps BEFORE INSERT OR DELETE OR UPDATE OF campaign_id, step_order, step_type, delay_days, subject, body_template, channel ON public.campaign_steps FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('campaign', 'campaign_id')"
+    },
+    {
+      "name": "crm_capture_application",
+      "relation": "merchant_applications",
+      "ddl": "CREATE TRIGGER crm_capture_application AFTER INSERT OR UPDATE ON public.merchant_applications FOR EACH ROW EXECUTE FUNCTION crm_capture_attribution_occurrence()"
+    },
+    {
+      "name": "crm_capture_communication_event",
+      "relation": "communication_events",
+      "ddl": "CREATE TRIGGER crm_capture_communication_event AFTER INSERT OR UPDATE ON public.communication_events FOR EACH ROW EXECUTE FUNCTION crm_capture_native_communication()"
+    },
+    {
+      "name": "crm_capture_deal_movement",
+      "relation": "deals",
+      "ddl": "CREATE TRIGGER crm_capture_deal_movement AFTER INSERT OR UPDATE ON public.deals FOR EACH ROW EXECUTE FUNCTION crm_capture_deal_movement()"
+    },
+    {
+      "name": "crm_capture_deal_occurrence",
+      "relation": "deals",
+      "ddl": "CREATE TRIGGER crm_capture_deal_occurrence AFTER INSERT OR UPDATE ON public.deals FOR EACH ROW EXECUTE FUNCTION crm_capture_attribution_occurrence()"
+    },
+    {
+      "name": "crm_capture_ghl_receipt",
+      "relation": "ghl_provider_event_receipts",
+      "ddl": "CREATE TRIGGER crm_capture_ghl_receipt AFTER INSERT ON public.ghl_provider_event_receipts FOR EACH ROW EXECUTE FUNCTION crm_capture_native_communication()"
+    },
+    {
+      "name": "crm_capture_gmail_evidence",
+      "relation": "website_inbound_evidence",
+      "ddl": "CREATE TRIGGER crm_capture_gmail_evidence AFTER INSERT ON public.website_inbound_evidence FOR EACH ROW EXECUTE FUNCTION crm_capture_native_communication()"
+    },
+    {
+      "name": "crm_capture_inquiry",
+      "relation": "inbound_requests",
+      "ddl": "CREATE TRIGGER crm_capture_inquiry AFTER INSERT OR UPDATE ON public.inbound_requests FOR EACH ROW EXECUTE FUNCTION crm_capture_attribution_occurrence()"
+    },
+    {
+      "name": "crm_capture_live_merchant",
+      "relation": "merchant_mids",
+      "ddl": "CREATE TRIGGER crm_capture_live_merchant AFTER INSERT OR UPDATE ON public.merchant_mids FOR EACH ROW EXECUTE FUNCTION crm_capture_attribution_occurrence()"
+    },
+    {
+      "name": "crm_capture_public_form",
+      "relation": "inbound_requests",
+      "ddl": "CREATE TRIGGER crm_capture_public_form AFTER INSERT ON public.inbound_requests FOR EACH ROW EXECUTE FUNCTION crm_capture_first_party_receipt()"
+    },
+    {
+      "name": "crm_capture_residual_review",
+      "relation": "crm_finance_reviews",
+      "ddl": "CREATE TRIGGER crm_capture_residual_review AFTER INSERT ON public.crm_finance_reviews FOR EACH ROW EXECUTE FUNCTION crm_capture_attribution_occurrence()"
+    },
+    {
+      "name": "crm_capture_site_chat",
+      "relation": "live_chat_messages",
+      "ddl": "CREATE TRIGGER crm_capture_site_chat AFTER INSERT ON public.live_chat_messages FOR EACH ROW EXECUTE FUNCTION crm_capture_first_party_receipt()"
+    },
+    {
+      "name": "crm_clear_restored_contact_state",
+      "relation": "contacts",
+      "ddl": "CREATE TRIGGER crm_clear_restored_contact_state AFTER UPDATE OF archived_at ON public.contacts FOR EACH ROW WHEN (((old.archived_at IS NOT NULL) AND (new.archived_at IS NULL))) EXECUTE FUNCTION crm_clear_restored_recovery_state()",
+      "install": "CREATE TRIGGER crm_clear_restored_contact_state AFTER UPDATE OF archived_at ON contacts\n FOR EACH ROW WHEN (OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL) EXECUTE FUNCTION crm_clear_restored_recovery_state();"
+    },
+    {
+      "name": "crm_clear_restored_deal_state",
+      "relation": "deals",
+      "ddl": "CREATE TRIGGER crm_clear_restored_deal_state AFTER UPDATE OF archived_at ON public.deals FOR EACH ROW WHEN (((old.archived_at IS NOT NULL) AND (new.archived_at IS NULL))) EXECUTE FUNCTION crm_clear_restored_recovery_state()",
+      "install": "CREATE TRIGGER crm_clear_restored_deal_state AFTER UPDATE OF archived_at ON deals\n FOR EACH ROW WHEN (OLD.archived_at IS NOT NULL AND NEW.archived_at IS NULL) EXECUTE FUNCTION crm_clear_restored_recovery_state();"
+    },
+    {
+      "name": "crm_collaboration_version",
+      "relation": "crm_collaborations",
+      "ddl": "CREATE TRIGGER crm_collaboration_version BEFORE UPDATE ON public.crm_collaborations FOR EACH ROW EXECUTE FUNCTION crm_fence_revocation()"
+    },
+    {
+      "name": "crm_company_creator_and_steward",
+      "relation": "companies",
+      "ddl": "CREATE TRIGGER crm_company_creator_and_steward BEFORE INSERT OR UPDATE ON public.companies FOR EACH ROW EXECUTE FUNCTION crm_company_creator_and_steward()"
+    },
+    {
+      "name": "crm_company_edit_version",
+      "relation": "companies",
+      "ddl": "CREATE TRIGGER crm_company_edit_version BEFORE UPDATE ON public.companies FOR EACH ROW EXECUTE FUNCTION crm_bump_company_version()"
+    },
+    {
+      "name": "crm_contact_edit_version",
+      "relation": "contacts",
+      "ddl": "CREATE TRIGGER crm_contact_edit_version BEFORE UPDATE ON public.contacts FOR EACH ROW EXECUTE FUNCTION crm_contact_edit_version()"
+    },
+    {
+      "name": "crm_deleted_user_guard",
+      "relation": "users",
+      "ddl": "CREATE TRIGGER crm_deleted_user_guard BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION crm_deletion_protection()"
+    },
+    {
+      "name": "crm_deletion_audit_guard",
+      "relation": "crm_deletion_audit",
+      "ddl": "CREATE TRIGGER crm_deletion_audit_guard BEFORE DELETE OR UPDATE ON public.crm_deletion_audit FOR EACH ROW EXECUTE FUNCTION crm_deletion_protection()"
+    },
+    {
+      "name": "crm_end_account_sharing",
+      "relation": "users",
+      "ddl": "CREATE TRIGGER crm_end_account_sharing AFTER UPDATE ON public.users FOR EACH ROW WHEN (((((old.role)::text IS DISTINCT FROM (new.role)::text) OR ((old.email)::text IS DISTINCT FROM (new.email)::text)) OR ((old.account_state)::text IS DISTINCT FROM (new.account_state)::text))) EXECUTE FUNCTION crm_end_collaboration()",
+      "install": "CREATE TRIGGER crm_end_account_sharing AFTER UPDATE ON users FOR EACH ROW WHEN\n ((OLD.role,OLD.email,OLD.account_state) IS DISTINCT FROM (NEW.role,NEW.email,NEW.account_state)) EXECUTE FUNCTION crm_end_collaboration();"
+    },
+    {
+      "name": "crm_end_company_sharing",
+      "relation": "companies",
+      "ddl": "CREATE TRIGGER crm_end_company_sharing AFTER UPDATE ON public.companies FOR EACH ROW WHEN ((((old.created_by_user_id)::text IS DISTINCT FROM (new.created_by_user_id)::text) OR (old.record_class IS DISTINCT FROM new.record_class))) EXECUTE FUNCTION crm_end_collaboration()",
+      "install": "CREATE TRIGGER crm_end_company_sharing AFTER UPDATE ON companies FOR EACH ROW WHEN\n ((OLD.created_by_user_id,OLD.record_class) IS DISTINCT FROM (NEW.created_by_user_id,NEW.record_class)) EXECUTE FUNCTION crm_end_collaboration();"
+    },
+    {
+      "name": "crm_end_contact_sharing",
+      "relation": "contacts",
+      "ddl": "CREATE TRIGGER crm_end_contact_sharing AFTER UPDATE ON public.contacts FOR EACH ROW WHEN ((((old.archived_at IS DISTINCT FROM new.archived_at) OR (old.record_class IS DISTINCT FROM new.record_class)) OR ((lower(btrim(((COALESCE(new.first_name, ''::text) || ' '::text) || COALESCE(new.last_name, ''::text)))) = 'liberty qatest'::text) AND (lower(COALESCE(new.email, ''::text)) ~ '^no-email-[0-9a-f-]+@no-email[.]libertybancard[.]internal$'::text) AND (\"right\"(regexp_replace(COALESCE(new.phone, ''::text), '[^0-9]'::text, ''::text, 'g'::text), 7) ~ '^55501[0-9]{2}$'::text)))) EXECUTE FUNCTION crm_end_contact_sharing()",
+      "install": "CREATE TRIGGER crm_end_contact_sharing AFTER UPDATE ON contacts FOR EACH ROW WHEN\n ((OLD.archived_at,OLD.record_class) IS DISTINCT FROM (NEW.archived_at,NEW.record_class)\n OR (lower(btrim(coalesce(NEW.first_name,'')||' '||coalesce(NEW.last_name,'')))='liberty qatest'\n AND lower(coalesce(NEW.email,'')) ~ '^no-email-[0-9a-f-]+@no-email[.]libertybancard[.]internal$'\n AND right(regexp_replace(coalesce(NEW.phone,''),'[^0-9]','','g'),7) ~ '^55501[0-9]{2}$')) EXECUTE FUNCTION crm_end_contact_sharing();"
+    },
+    {
+      "name": "crm_end_deal_sharing",
+      "relation": "deals",
+      "ddl": "CREATE TRIGGER crm_end_deal_sharing AFTER UPDATE ON public.deals FOR EACH ROW WHEN ((((((old.owner IS DISTINCT FROM new.owner) OR (old.contact_id IS DISTINCT FROM new.contact_id)) OR (old.company_id IS DISTINCT FROM new.company_id)) OR (old.record_class IS DISTINCT FROM new.record_class)) OR (old.archived_at IS DISTINCT FROM new.archived_at))) EXECUTE FUNCTION crm_end_collaboration()",
+      "install": "CREATE TRIGGER crm_end_deal_sharing AFTER UPDATE ON deals FOR EACH ROW WHEN\n ((OLD.owner,OLD.contact_id,OLD.company_id,OLD.record_class,OLD.archived_at) IS DISTINCT FROM\n (NEW.owner,NEW.contact_id,NEW.company_id,NEW.record_class,NEW.archived_at)) EXECUTE FUNCTION crm_end_collaboration();"
+    },
+    {
+      "name": "crm_end_marked_test_sharing",
+      "relation": "staff_test_records",
+      "ddl": "CREATE TRIGGER crm_end_marked_test_sharing AFTER INSERT OR UPDATE ON public.staff_test_records FOR EACH ROW EXECUTE FUNCTION crm_end_marked_test_sharing()"
+    },
+    {
+      "name": "crm_keep_attribution",
+      "relation": "crm_attribution_touches",
+      "ddl": "CREATE TRIGGER crm_keep_attribution BEFORE DELETE OR UPDATE ON public.crm_attribution_touches FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_attribution_coverage",
+      "relation": "crm_attribution_coverage",
+      "ddl": "CREATE TRIGGER crm_keep_attribution_coverage BEFORE DELETE OR UPDATE ON public.crm_attribution_coverage FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_attribution_occurrence",
+      "relation": "crm_attribution_occurrences",
+      "ddl": "CREATE TRIGGER crm_keep_attribution_occurrence BEFORE DELETE OR UPDATE ON public.crm_attribution_occurrences FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_finance_line",
+      "relation": "crm_finance_lines",
+      "ddl": "CREATE TRIGGER crm_keep_finance_line BEFORE DELETE OR UPDATE ON public.crm_finance_lines FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_finance_review",
+      "relation": "crm_finance_reviews",
+      "ddl": "CREATE TRIGGER crm_keep_finance_review BEFORE DELETE OR UPDATE ON public.crm_finance_reviews FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_movement",
+      "relation": "crm_deal_movements",
+      "ddl": "CREATE TRIGGER crm_keep_movement BEFORE DELETE OR UPDATE ON public.crm_deal_movements FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_keep_report_run",
+      "relation": "crm_report_runs",
+      "ddl": "CREATE TRIGGER crm_keep_report_run BEFORE DELETE OR UPDATE ON public.crm_report_runs FOR EACH ROW EXECUTE FUNCTION crm_keep_operations_evidence()"
+    },
+    {
+      "name": "crm_preserve_reviewed_audience",
+      "relation": "campaign_preview_members",
+      "ddl": "CREATE TRIGGER crm_preserve_reviewed_audience BEFORE INSERT OR DELETE OR UPDATE ON public.campaign_preview_members FOR EACH ROW EXECUTE FUNCTION crm_preserve_reviewed_audience()"
+    },
+    {
+      "name": "crm_protect_movement_baseline_deletion",
+      "relation": "deals",
+      "ddl": "CREATE TRIGGER crm_protect_movement_baseline_deletion BEFORE DELETE ON public.deals FOR EACH ROW EXECUTE FUNCTION crm_protect_movement_baseline_deletion()"
+    },
+    {
+      "name": "crm_retain_removed_campaign_step",
+      "relation": "campaign_steps",
+      "ddl": "CREATE TRIGGER crm_retain_removed_campaign_step BEFORE DELETE ON public.campaign_steps FOR EACH ROW EXECUTE FUNCTION crm_guard_campaign_step_removal()"
+    },
+    {
+      "name": "crm_rfi_review_trash_guard",
+      "relation": "review_queue",
+      "ddl": "CREATE TRIGGER crm_rfi_review_trash_guard BEFORE INSERT OR UPDATE ON public.review_queue FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_rfi_review()"
+    },
+    {
+      "name": "crm_rfi_trash_guard",
+      "relation": "rfis",
+      "ddl": "CREATE TRIGGER crm_rfi_trash_guard BEFORE DELETE OR UPDATE ON public.rfis FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_work('rfi')"
+    },
+    {
+      "name": "crm_sequence_trash_claims",
+      "relation": "outbound_send_log",
+      "ddl": "CREATE TRIGGER crm_sequence_trash_claims BEFORE INSERT OR UPDATE OF sequence_id, sequence_enrollment_id, contact_id, channel, status, idempotency_key ON public.outbound_send_log FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('sequence', 'sequence_id')"
+    },
+    {
+      "name": "crm_sequence_trash_intakes",
+      "relation": "post_enrichment_enrollment_intents",
+      "ddl": "CREATE TRIGGER crm_sequence_trash_intakes BEFORE INSERT OR DELETE OR UPDATE OF sequence_id, status, last_error_code, claim_token, lease_expires_at ON public.post_enrichment_enrollment_intents FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('sequence', 'sequence_id')"
+    },
+    {
+      "name": "crm_sequence_trash_members",
+      "relation": "sequence_enrollments",
+      "ddl": "CREATE TRIGGER crm_sequence_trash_members BEFORE INSERT OR DELETE OR UPDATE OF sequence_id, contact_id, deal_id, current_step, status, next_action_at, metadata, website_admission_id ON public.sequence_enrollments FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('sequence', 'sequence_id')"
+    },
+    {
+      "name": "crm_sequence_trash_parent",
+      "relation": "follow_up_sequences",
+      "ddl": "CREATE TRIGGER crm_sequence_trash_parent BEFORE DELETE OR UPDATE ON public.follow_up_sequences FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_parent()"
+    },
+    {
+      "name": "crm_sequence_trash_steps",
+      "relation": "sequence_steps",
+      "ddl": "CREATE TRIGGER crm_sequence_trash_steps BEFORE INSERT OR DELETE OR UPDATE OF sequence_id, step_order, action_type, delay_days, delay_hours, subject, body, config, template_id, variant_b_subject, variant_b_body ON public.sequence_steps FOR EACH ROW EXECUTE FUNCTION crm_guard_draft_trash_child('sequence', 'sequence_id')"
+    },
+    {
+      "name": "crm_store_inbox_audit",
+      "relation": "audit_logs",
+      "ddl": "CREATE TRIGGER crm_store_inbox_audit AFTER INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION crm_store_inbox_trigger()"
+    },
+    {
+      "name": "crm_store_inbox_canonical",
+      "relation": "communication_events",
+      "ddl": "CREATE TRIGGER crm_store_inbox_canonical AFTER INSERT ON public.communication_events FOR EACH ROW EXECUTE FUNCTION crm_store_inbox_trigger()"
+    },
+    {
+      "name": "crm_store_inbox_chat_message",
+      "relation": "live_chat_messages",
+      "ddl": "CREATE TRIGGER crm_store_inbox_chat_message AFTER INSERT ON public.live_chat_messages FOR EACH ROW EXECUTE FUNCTION crm_store_inbox_chat_trigger()"
+    },
+    {
+      "name": "crm_task_case_trash_guard",
+      "relation": "tasks",
+      "ddl": "CREATE TRIGGER crm_task_case_trash_guard BEFORE INSERT OR UPDATE OF ticket_id ON public.tasks FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_case_child()"
+    },
+    {
+      "name": "crm_task_trash_guard",
+      "relation": "tasks",
+      "ddl": "CREATE TRIGGER crm_task_trash_guard BEFORE DELETE OR UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_work('task')"
+    },
+    {
+      "name": "crm_ticket_action_trash_guard",
+      "relation": "crm_service_actions",
+      "ddl": "CREATE TRIGGER crm_ticket_action_trash_guard BEFORE INSERT OR UPDATE ON public.crm_service_actions FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_case_child()"
+    },
+    {
+      "name": "crm_ticket_comment_trash_guard",
+      "relation": "ticket_comments",
+      "ddl": "CREATE TRIGGER crm_ticket_comment_trash_guard BEFORE INSERT OR UPDATE ON public.ticket_comments FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_case_child()"
+    },
+    {
+      "name": "crm_ticket_reply_trash_guard",
+      "relation": "crm_portal_replies",
+      "ddl": "CREATE TRIGGER crm_ticket_reply_trash_guard BEFORE INSERT OR UPDATE ON public.crm_portal_replies FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_case_child()"
+    },
+    {
+      "name": "crm_ticket_trash_guard",
+      "relation": "tickets",
+      "ddl": "CREATE TRIGGER crm_ticket_trash_guard BEFORE DELETE OR UPDATE ON public.tickets FOR EACH ROW EXECUTE FUNCTION crm_guard_trashed_work('ticket')"
+    }
+  ]
+}
