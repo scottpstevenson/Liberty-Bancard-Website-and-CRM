@@ -1,3 +1,5 @@
+import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
+import {scoreSelectedContacts,selectedScoreRequest} from "../services/selected-contact-scoring";
 import {readSnapshot} from '../services/read-snapshot';
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -1053,8 +1055,24 @@ Guidelines:
   });
 
 
+  app.post("/api/contacts/score-selected", requireRole("admin", "manager"), async (req,res) => {
+    try {
+      const body=selectedScoreRequest.parse(req.body);
+      const actor=bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion);
+      res.set("Cache-Control","no-store").json(await scoreSelectedContacts(actor,body));
+    } catch (error) {
+      if(error instanceof z.ZodError)return res.status(400).json({message:"Choose 1–100 distinct contacts with a valid command and account."});
+      if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});
+      serverError(res,error);
+    }
+  });
+
   // === MASS SCORING ===
   app.post("/api/contacts/mass-score", requireRole("admin", "manager"), async (req, res) => {
+    // A selected-action caller must never silently fall back to a global scan.
+    if (!z.object({}).strict().safeParse(req.body ?? {}).success || Object.keys(req.query).length) {
+      return res.status(400).json({message:"Use the selected-contact scoring action for a selection."});
+    }
     const batchSize = 500;
     let totalScored = 0;
     const tierCounts = { hot: 0, warm: 0, cold: 0, unqualified: 0 };
