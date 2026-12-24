@@ -105,6 +105,9 @@ try {
   }).returning())[0];
   await h.db.update(merchantResiduals).set({importId:confirmedImport.id,dealId:capturedPartnerDeal.id,netRevenue:null,partnerCommission:null})
     .where(eq(merchantResiduals.merchantMid,`${h.prefix}-0`));
+  // Measure against the freshly seeded businesses before interactive edits.
+  await runC4MatchedPerformance(h,identity,root=>{clientRoot=root;});
+  await runC4BundledRollback(h,identity);
   b=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,
     "docs/certification/stage3-c4/browser",{realInput:true});
   await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
@@ -1036,8 +1039,6 @@ try {
   finishedContexts.push({role:browserRole,requests:b.requests,exceptions:b.exceptions});
   b=undefined;
   await runC4Accessibility(h,rows);
-  await runC4MatchedPerformance(h,identity,root=>{clientRoot=root;});
-  await runC4BundledRollback(h,identity);
   rows.push({phase:"Actual retained route/panel mounted inventory",surfaces:surfaces.length,
     qualification:"39 route references across six fixture roles plus 70 historical panels in admin context; nested selector absent/denied/loading explicitly retained; no action acceptance or full state-space proof"});
   assert.equal(h.externalCalls(),0);
