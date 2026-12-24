@@ -646,7 +646,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
  const key=privileged(user)?JSON.stringify({kind:'pipeline-count:v3',user:{role:principal.role,email:principal.email,id:principal.id,accountVersion:principal.accountVersion},population,revision:await crmFactRevision(),utcDay:startedAt.slice(0,10)}):null;
  const loadCohort=async()=>{
   const signal=filters.processingSignal==='trending_down'?"p.known AND p.total_volume>0 AND p.trend_pct<0":"p.known AND p.total_volume=0";
-  const query=filters.processingSignal?`WITH scoped AS MATERIALIZED(SELECT d.* FROM deals d WHERE ${predicate}),${pipelineProcessingCtes},matched AS(SELECT d.id,d.stage,p.trend_pct FROM scoped d JOIN processing_facts p ON p.deal_id=d.id WHERE ${signal})
+  const query=filters.processingSignal?`WITH scoped AS MATERIALIZED(SELECT d.id,d.mid,d.stage FROM deals d WHERE ${predicate}),${pipelineProcessingCtes},matched AS(SELECT p.deal_id AS id,p.stage,p.trend_pct FROM processing_facts p WHERE ${signal})
    SELECT count(*)::int total,(SELECT coalesce(jsonb_object_agg(stage,n),'{}'::jsonb) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s) stages,coalesce(jsonb_agg(jsonb_build_object('id',id,'trend',trend_pct)),'[]'::jsonb) members,CURRENT_TIMESTAMP observed_at FROM matched`:
    `WITH matched AS MATERIALIZED(SELECT d.stage FROM deals d WHERE ${predicate}) SELECT count(*)::int total,(SELECT coalesce(jsonb_object_agg(stage,n),'{}'::jsonb) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s) stages,NULL::jsonb members,CURRENT_TIMESTAMP observed_at FROM matched`;
   return (await pool.query(query,values)).rows[0] as {total:number;stages:Record<string,number>;members:Array<{id:number;trend:number|null}>|null;observed_at:Date};
