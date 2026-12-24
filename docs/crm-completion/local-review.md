@@ -5,9 +5,11 @@ The earlier 68/68 claim is withdrawn. The supplied code review counted 19 comple
 | Reviewed set | Passed | Partly | Unverified | Changed by decision |
 | --- | ---: | ---: | ---: | ---: |
 | 56 UX and 12 Word items | 5 | 55 | 6 | 2 |
-| 17 acceptance scenarios | 16 | 1 | 0 | 0 |
+| 17 acceptance scenarios | 17 | 0 | 0 | 0 |
 
 ## Follow-up evidence
+
+The independent AC17 review at `72d092f4` confirmed all five role journeys and 25 department-access responses. The local walkthrough covered 13 workspaces, 82 tools and 104 responsive views. The 17 scenario passes span multiple revisions and do not establish that all 68 broader requirements were met.
 
 The independent review through `7770c93b` closed LB-UX-08 with the migration interruption, reconciliation and rollback test and LB-UX-15 with exact attempt, reply and late bounce totals. See [the scenario records](acceptance.json) for the narrower claims. The two-tab test used a seeded synthetic acceptance and proved no repeated request. It sent no live mail.
 

@@ -212,12 +212,12 @@
     "Tickets": "LB-UX-35, LB-UX-53, LB-UX-56",
     "Fixture": "Five real role sessions, mapped screens and legacy links",
     "Pass condition": "Record journey traces, suppression, evidence and unresolved exceptions per role",
-    "Evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
-    "Status": "Partly",
-    "Remaining": "68940fde checks five authenticated roles, saved Tasks redirects, portal task-read suppression and five department requests per role. The rel315 browser walk was still in progress at review. A successful final trace is required.",
+    "Evidence": "Admin, manager and agent opened Work from saved Tasks and made two task reads each. Merchant and partner opened their own portals with zero task reads. All five departments returned 200 for admin and manager and 403 for all other roles. No exceptions in any session.",
+    "Status": "Passed",
+    "Remaining": "",
     "External verification": "None required for local fake-provider acceptance; live/historical verification remains separate.",
-    "Reviewed revision": "7770c93b",
+    "Reviewed revision": "72d092f4",
     "Follow-up": "",
-    "Independent review": "Partly"
+    "Independent review": "Passed"
   }
 ]
