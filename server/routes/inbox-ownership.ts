@@ -13,6 +13,7 @@ import {getInboxItem,updateInboxItem} from "../storage/inbox";
 import {serverError} from "../utils/server-error";
 import {authorizeContactAccess,authorizeInboxItemAccess} from "../services/crm-object-access";
 import {bindWorkActor,resolveWorkAssignee,workPrincipalFields,WorkCommandError} from "../services/work-item-command";
+import {assertTimelineVisibility} from "../services/communications/message-visibility";
 import {commandInboxWork,inboxWorkFields} from "../services/inbox-work-command";
 
 export function registerInboxOwnershipRoutes(app:Express) {
@@ -24,6 +25,7 @@ export function registerInboxOwnershipRoutes(app:Express) {
       const actor=bindWorkActor(req.user,fields.expectedActorId,fields.expectedAccountVersion);
       const contact=await authorizeContactAccess(req,res,contactId);
       if(!contact)return;
+      await assertTimelineVisibility(db,contactId,id,actor.id);
       const {timelineWork}=await import("../services/communications/timeline-work");
       if(contact.recordClass!=="production"||contact.archivedAt||!(await timelineWork(contactId,[id])).has(id))return res.sendStatus(404);
       const sourceKey="timeline::"+id;

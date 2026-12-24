@@ -3,14 +3,26 @@ import {parseInboxSourceIdentity} from '../../storage/inbox';
 import {WorkCommandError} from '../work-item-command';
 /** An additional content fence. Existing contact/deal ownership is still
  * required; an explicit message share never grants record ownership. */
+export async function assertTimelineVisibility(executor:{execute:(query:SQL)=>Promise<any>},contactId:number,eventId:number,actorId:string){
+ const result=await executor.execute(sql`SELECT e.id FROM communication_events e
+  WHERE e.id=${eventId} AND e.contact_id=${contactId}
+  AND ${communicationVisibilityPredicate(sql`e`,actorId)} FOR SHARE OF e`);
+ if(!result.rows?.length)throw new WorkCommandError('Message unavailable',404);
+}
 export async function assertInboxVisibility(executor:{execute:(query:SQL)=>Promise<any>},key:string,actorId:string){
  const source=parseInboxSourceIdentity(key);
- const result=await executor.execute(sql`SELECT i.id FROM inbox_items i JOIN users p ON p.id=${actorId}
+ const result=await executor.execute(sql`SELECT i.id,i.contact_id FROM inbox_items i JOIN users p ON p.id=${actorId}
   WHERE coalesce(i.source_namespace,'legacy')=${source.sourceNamespace} AND i.source_item_id=${source.sourceItemId}
   AND p.account_state='active' AND p.role IN ('admin','manager','agent')
   AND (coalesce(i.source_projection->>'visibility','Team')<>'Restricted' OR p.role='admin' OR i.owner_id=p.id
    OR coalesce(i.source_projection->'allowedUserIds','[]'::jsonb) ? p.id)`);
  if(!result.rows?.length)throw new WorkCommandError('Message unavailable',404);
+ // Direct reads and generic commands (including replays) must recheck the original mailbox.
+ if(source.sourceNamespace==='timeline'){
+  const eventId=Number(source.sourceItemId);
+  if(!Number.isSafeInteger(eventId)||eventId<1||eventId>2147483647)throw new WorkCommandError('Message unavailable',404);
+  await assertTimelineVisibility(executor,result.rows[0].contact_id,eventId,actorId);
+ }
 }
 export function communicationVisibilityPredicate(event:SQL,actorId:string):SQL {
  return sql`EXISTS(SELECT 1 FROM users viewer WHERE viewer.id=${actorId} AND viewer.account_state='active'

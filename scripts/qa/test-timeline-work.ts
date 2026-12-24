@@ -8,7 +8,6 @@ import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAtt
 applyCertificationProviderDenyBoundary({fatal:true});
 process.env.APP_URL='https://liberty.example.test';
 const h=await stage3BHttpFixture(async app=>{
- (await import('../../server/routes/inbox-ownership')).registerInboxOwnershipRoutes(app);
   (await import("../../server/routes/tickets-tasks")).registerTicketsTasksRoutes(app);
   (await import("../../server/routes/templates-settings")).registerTemplatesSettingsRoutes(app);
   (await import("../../server/routes/admin")).registerAdminRoutes(app);
@@ -25,6 +24,7 @@ const h=await stage3BHttpFixture(async app=>{
   (await import("../../server/routes/notifications")).registerNotificationsRoutes(app);
   (await import("../../server/routes/training")).registerTrainingRoutes(app);
   (await import("../../server/routes/inbox")).registerInboxRoutes(app);
+  (await import("../../server/routes/inbox-ownership")).registerInboxOwnershipRoutes(app);
   (await import("../../server/routes/residuals")).registerResidualsRoutes(app);
   (await import("../../server/routes/statement-review")).registerStatementReviewRoutes(app);
   (await import("../../server/routes/toolkit")).registerToolkitRoutes(app);
@@ -54,27 +54,37 @@ try{
   const different=await recordCommunicationEvent({...event,externalMessageId:message+'-two',metadata:{...event.metadata,nativeMessageId:message+'-two',nativeThreadId:'thread-two'}} as never);
   assert.notEqual(different,id,'same subject is never a deduplication key');
  const path='/api/contacts/'+person.id+'/communication-timeline';
- const read=()=>h.request('manager','GET',path);
+ const read=()=>h.request('admin','GET',path);
+ const url='/api/inbox/timeline/'+person.id+'/'+id+'/review';
+ // Staff access to the contact alone must never authorize the private Gmail message.
+ for(const role of ['manager','admin']){
+  const hidden=await h.request(role,'GET',path);
+  assert.equal(hidden.status,200);
+  assert.deepEqual(hidden.body.events,[]);
+  assert.equal((await h.request(role,'POST',url,{expectedActorId:h.userId(role),expectedAccountVersion:1,commandId:randomUUID()})).status,404);
+ }
+ assert.equal((await q("SELECT id FROM inbox_items WHERE source_namespace='timeline' AND contact_id=$1",[person.id])).length,0);
+ // Bind the disposable admin to the restricted mailbox only inside this isolated fixture.
+ await q('UPDATE users SET email=$1 WHERE id=$2',['scott@libertybancard.com',h.userId('admin')]);
  const before=await read();
  assert.equal(before.status,200,JSON.stringify(before.body));
  const events=before.body.events;
  assert.equal(events.filter((e:any)=>e.subject==='Same subject').length,2);
  assert.equal(events.find((e:any)=>e.id===id).review.references.length,2);
  assert.equal(events.find((e:any)=>e.id===different).review,undefined);
- const command={expectedActorId:h.userId('manager'),expectedAccountVersion:1,commandId:randomUUID()};
- const url='/api/inbox/timeline/'+person.id+'/'+id+'/review';
- const post=()=>h.request('manager','POST',url,command);
+ const command={expectedActorId:h.userId('admin'),expectedAccountVersion:1,commandId:randomUUID()};
+ const post=()=>h.request('admin','POST',url,command);
  const pair=await Promise.all([post(),post()]);
  assert.ok(pair.every(r=>r.status===200),JSON.stringify(pair.map(r=>r.body)));
  const task=pair[0].body.taskId;
  assert.ok(task);assert.equal(task,pair[1].body.taskId);
  assert.equal((await h.request('agent','POST',url,command)).status,403);
- assert.equal((await h.request('manager','POST',url,{...command,commandId:randomUUID()})).status,409);
+ assert.equal((await h.request('admin','POST',url,{...command,commandId:randomUUID()})).status,409);
  assert.equal((await read()).body.events.find((e:any)=>e.id===id).review.taskId,task);
  assert.equal(Number((await one("select count(*) n from tasks where contact_id=$1",[person.id])).n),1);
  if(process.argv.includes('--browser')){
-  await one("UPDATE users SET tour_completed_at=now() WHERE id=$1",[h.userId("manager")]);
-  const b=await privateStage3Browser(h.base,h.sessions.get('manager')!.cookie,h.originalFetch,'.local/timeline-work',{realInput:true,startupTimeoutMs:30000});
+  await one("UPDATE users SET tour_completed_at=now() WHERE id=$1",[h.userId("admin")]);
+  const b=await privateStage3Browser(h.base,h.sessions.get('admin')!.cookie,h.originalFetch,'.local/timeline-work',{realInput:true,startupTimeoutMs:30000});
   try {
    const href='/dashboard/contacts/'+person.id+'?area=conversations&section=comm-timeline';
    await b.navigate(href);
@@ -96,6 +106,18 @@ try{
    console.log("PASS same-subject messages and source evidence open the single review task in Chromium");
   } finally {await b.close()}
  }
+ await q('UPDATE users SET email=$1 WHERE id=$2',[h.email('admin'),h.userId('admin')]);
+ assert.equal((await post()).status,404);
+ const item='/api/inbox/items/'+encodeURIComponent('timeline::'+id);
+ for(const role of ['admin','manager']){
+  assert.equal((await h.request(role,'GET',item+'/ownership')).status,404);
+  assert.equal((await h.request(role,'POST',item+'/escalate',{...command,expectedActorId:h.userId(role),expectedVersion:1,contactId:person.id,reason:'Manager review of timeline message #'+id})).status,404);
+ }
+ const {commandInboxWork}=await import('../../server/services/inbox-work-command');
+ const user=await one('SELECT auth_epoch FROM users WHERE id=$1',[h.userId('admin')]);
+ await assert.rejects(commandInboxWork({actor:{id:h.userId('admin'),authEpoch:user.auth_epoch,accountVersion:1},sourceKey:'timeline::'+id,operation:'escalate',fields:{...command,expectedVersion:1,contactId:person.id,reason:'Manager review of timeline message #'+id}}),{status:404,message:'Message unavailable'});
+ assert.deepEqual((await read()).body.events,[]);
+ assert.equal(Number((await one("select count(*) n from tasks where contact_id=$1",[person.id])).n),1);
  assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
  console.log("PASS duplicate Gmail + CRM receipts, two same-subject timeline events, one review task, retry, role denial");
 }finally{await h.close()}
