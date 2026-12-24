@@ -75,6 +75,10 @@ try{
   assert.equal(linkedSite.contactId,own);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts")).rows[0].n,beforeSiteContacts);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM inbox_items")).rows[0].n,beforeSiteObservations);
+  await h.pool.query("UPDATE contacts SET archived_at=now() WHERE id=$1",[own]);
+  await check("agent","GET",siteHref(siteIds[1]),undefined,404,"archived assigned contact cannot expose an unprojected chat");
+  await h.pool.query("UPDATE contacts SET archived_at=NULL WHERE id=$1",[own]);
+  await check("agent","GET",siteHref(siteIds[1]),undefined,200,"restored assigned chat remains readable");
   // Once projected, even an owner must pass the stored visibility fence.
   const restricted=await h.pool.query(`INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,contact_id,source_projection)
     VALUES('live_chat:local',$1,'site',$2,'{"visibility":"Restricted"}') RETURNING id`,["session:"+siteIds[1],own]);

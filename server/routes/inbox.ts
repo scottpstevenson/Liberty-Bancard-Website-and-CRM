@@ -19,7 +19,7 @@ import { sql } from "drizzle-orm";
 import { classifyIntent, mapIntentToAction } from "../services/sdr/reply-intelligence";
 import { resolvePolicy } from "../services/sender-policy";
 import { serverError, safeMessage } from "../utils/server-error";
-import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, denyCrmObject } from "../services/crm-object-access";
+import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { getInboxItem, getInboxAccessMetadata, rememberInboxSourceItem } from "../storage/inbox";
 import { applyConsentCommand } from "../services/consent-authority";
 import { normalizeGhlMessage, readGhlConversationEmail } from "../services/ghl-message-normalization";
@@ -297,6 +297,11 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         const authorized = await authorizeLiveChatAccess(req, res, chat);
         if (!authorized) return;
         const contact = authorized.contactId ? await storage.getContact(authorized.contactId) : undefined;
+        // A contact may be archived or reassigned after the initial session authorization.
+        if (authorized.contactId != null && (!contact || contact.archivedAt ||
+            !canAccessOwner(req.user as {role?:string;email?:string},contact.assignedTo,true))) {
+          return void denyCrmObject(res);
+        }
         const contactName = contact
           ? [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim()
             || contact.companyName || contact.email || contact.phone || "Unidentified contact"
