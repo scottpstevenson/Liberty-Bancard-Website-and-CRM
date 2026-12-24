@@ -54,13 +54,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import { Send, Plus, Play, Pause, Trash2, Mail, Clock, Pencil, Eye, Users, List, BarChart2, AlertTriangle, X } from "lucide-react";
+import { Send, Plus, Play, Pause, Trash2, Mail, Clock, Pencil, Eye, Users, List, AlertTriangle, X } from "lucide-react";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import EmailPreviewModal, { EmailPreviewContent } from "@/components/EmailPreviewModal";
 import ReadinessIntelligencePanel from "@/components/ReadinessIntelligencePanel";
@@ -1076,6 +1070,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [audienceSource, setAudienceSource] = useState<"prospect" | "crm">("prospect");
+  const [campaignView, setCampaignView] = useState("campaigns");
   const [stuckBannerDismissed, setStuckBannerDismissed] = useState(false);
 
   const { data: campaigns, isLoading, isError, refetch } = useCrmQuery<Campaign[]>({
@@ -1147,11 +1142,16 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
         <StuckSendingBanner onDismiss={() => setStuckBannerDismissed(true)} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        {embedded?<h2 className="font-semibold text-lg">Drafts and sends</h2>:<div>
+        {!embedded && <div>
           <h2 className="text-2xl font-bold" data-testid="text-campaigns-title">Campaigns</h2>
           <p className="text-sm text-muted-foreground">Manage outbound email campaigns for lead generation</p>
         </div>}
 
+        <select aria-label="Email campaign view" className="min-h-11 max-w-full rounded-md border bg-card px-3 text-sm"
+          value={campaignView} onChange={event => setCampaignView(event.currentTarget.value)}>
+          <option value="campaigns">Campaign list</option>
+          <option value="readiness">Delivery readiness</option>
+        </select>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2" data-testid="button-create-campaign">
@@ -1412,21 +1412,8 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
         </Dialog>
       </div>
 
-      <Tabs defaultValue="campaigns" data-testid="tabs-campaigns-page">
-        <TabsList className="mb-4" aria-label="Email campaign view">
-          <TabsTrigger value="campaigns" className="gap-1.5" data-testid="tab-campaigns">
-            <Mail className="w-3.5 h-3.5" /> {embedded?"Campaign list":"Campaigns"}
-          </TabsTrigger>
-          <TabsTrigger value="readiness" className="gap-1.5" data-testid="tab-readiness">
-            <BarChart2 className="w-3.5 h-3.5" /> Delivery readiness
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="readiness">
-          <ReadinessIntelligencePanel />
-        </TabsContent>
-
-        <TabsContent value="campaigns">
+      {campaignView === "readiness" ? <ReadinessIntelligencePanel /> : (
+        <>
       {isError ? (
         <DashboardErrorState title="Failed to load campaigns" onRetry={() => refetch()} />
       ) : isLoading ? (
@@ -1612,8 +1599,8 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
           </CardContent>
         </Card>
       )}
-        </TabsContent>
-      </Tabs>
+        </>
+      )}
     </div>
   );
 }

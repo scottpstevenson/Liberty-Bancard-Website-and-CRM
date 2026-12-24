@@ -173,14 +173,23 @@ export function ProvenanceNote({ summary, children, className, testId, detailsLa
   );
 }
 
-export function CrmAreaNav({ entries, current, className,label="CRM areas" }: {
+export function CrmAreaNav({ entries, current, className,label="CRM areas", onSelectArea }: {
   entries: Array<{ label: string; href: string; allowed: boolean; reason?: string }>;
   current: string;
   className?: string;
   label?:string;
+  onSelectArea?: (href: string) => void;
 }) {
   const rail=useRef<HTMLElement>(null);
   useEffect(()=>{const node=rail.current,selected=node?.querySelector<HTMLElement>('[aria-current="page"]');if(node&&selected&&node.scrollWidth>node.clientWidth)node.scrollLeft=Math.max(0,selected.offsetLeft-node.clientWidth/2+selected.offsetWidth/2)},[current]);
+  if (onSelectArea) return (
+    <select className={cn("min-h-11 max-w-full rounded-md border bg-card px-3 text-sm", className)}
+      aria-label={label} value={current} onChange={event => onSelectArea(event.currentTarget.value)}>
+      {entries.map(entry => <option key={entry.href} value={entry.href} disabled={!entry.allowed}>
+        {entry.label}{entry.allowed || !entry.reason ? "" : " — " + entry.reason}
+      </option>)}
+    </select>
+  );
   return (
     <nav ref={rail} aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (

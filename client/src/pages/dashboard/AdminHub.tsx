@@ -92,11 +92,11 @@ export default function AdminHub() {
   return (
     <CrmPage className="space-y-4" data-testid="page-administration">
       <CrmPageHeader headingLevel={1} title="Settings"
+        primaryAction={<CrmAreaNav label="Settings area" entries={entries} current={current} onSelectArea={href => navigate(href)} />}
         description="Users, integrations, operational controls, audit data and release readiness." />
       {selector.issues.length > 0 && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="admin-selection-issue">{selector.issues[0].reason}</p>
       )}
-      <CrmAreaNav entries={entries} current={current} />
       <Tabs value={tab} onValueChange={goTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto gap-1" aria-label={`${AREA_LABEL[area]} tools`}>
           {areaChildren.map(t => (

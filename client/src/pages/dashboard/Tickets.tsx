@@ -350,7 +350,8 @@ function TicketConversation({
   );
 }
 
-export default function Tickets() {
+export default function Tickets({ embedded = false }: { embedded?: boolean } = {}) {
+  const pageTitle = embedded ? "Support Hub" : "Support Tickets";
   const { toast } = useToast();
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
@@ -576,8 +577,8 @@ export default function Tickets() {
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
       <PageHeader
-      title={ticketCreation.uncertain.includes("create")?"Support Tickets · Intent unconfirmed":
-        `Support Tickets${ticketsResult ? ` (${ticketsResult.total})` : ""}`}
+      title={ticketCreation.uncertain.includes("create")?`${pageTitle} · Intent unconfirmed`:
+        `${pageTitle}${ticketsResult ? ` (${ticketsResult.total})` : ""}`}
         testId="text-tickets-title"
         actions={
           <>
