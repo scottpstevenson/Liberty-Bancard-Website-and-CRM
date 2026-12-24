@@ -1021,6 +1021,7 @@ export function registerDealsRoutes(app: Express) {
         status:tasks.status,authorityFence:tasks.authorityFence,terminalReason:tasks.terminalReason})
         .from(tasks).where(and(underwritingTaskPredicate(dealId),taskReadPredicate({
           actor:req.user as Parameters<typeof taskReadPredicate>[0]["actor"],asOf:new Date(),timezone:"UTC",
+          requireDealContactAccess:true,
         }))).orderBy(asc(tasks.dueDate),asc(tasks.id));
       res.set("Cache-Control","private, no-store").json(rows.map(({terminalReason,...row}) =>
         ({...row,status:row.status==="cancelled" && terminalReason==="underwriting_skipped" ? "skipped" : row.status})));

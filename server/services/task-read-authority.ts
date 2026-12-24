@@ -13,6 +13,8 @@ export type TaskReadScope = {
   timezone: string;
   dueFrom?: Date; dueBefore?: Date;
   dealId?: number; source?: "sla" | "manual";
+  /** Checklist tasks may link only the deal. Mirror validateLinks for its contact. */
+  requireDealContactAccess?: boolean;
   /** Retained command receipt authorization only; never exposed by list APIs. */
   includeDeletedForCommand?: boolean;
 };
@@ -54,6 +56,10 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
     sql`(${tasks.dealId} IS NULL OR EXISTS(SELECT 1 FROM deals td WHERE td.id=${tasks.dealId}
       AND td.archived_at IS NULL
       ${recordClass !== "all" ? sql`AND (td.record_class=${recordClass} OR ${review})` : sql``}
+      ${scope.requireDealContactAccess ? sql`
+        AND (${tasks.contactId} IS NULL OR ${tasks.contactId}=td.contact_id)
+        AND (td.contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts tdc
+          WHERE tdc.id=td.contact_id AND ${contactFilter("tdc")}))` : sql``}
       ${agent ? sql`AND td.owner=${owner}` : sql``}))`,
     sql`(${tasks.ticketId} IS NULL OR EXISTS(SELECT 1 FROM tickets tt JOIN contacts ttc ON ttc.id=tt.contact_id
       WHERE tt.id=${tasks.ticketId} AND ${contactFilter("ttc")}))`,

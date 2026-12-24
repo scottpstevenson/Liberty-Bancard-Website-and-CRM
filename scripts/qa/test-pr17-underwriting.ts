@@ -21,6 +21,17 @@ try{
  const command={expectedActorId:h.userId('agent'),expectedAccountVersion:1,expectedFence:0,commandId:randomUUID(),status:'completed'};
  const update=(body:object=command,id=task.id,d=deal.id,role='agent')=>h.request(role,'PATCH',base(d)+'/'+id,body);
  assert.equal((await read('other')).status,404);
+ // Generated tasks have no direct contact. The linked deal's contact still
+ // controls access, even when the agent is the assigned deal owner.
+ assert.equal(task.contact_id,null);
+ const [contact]=await q("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Jordan','Casey','',$1,'production') RETURNING id",[h.email('other')]);
+ await q('UPDATE deals SET contact_id=$1 WHERE id=$2',[contact.id,deal.id]);
+ assert.equal((await update()).status,404);
+ const hidden=await read();
+ assert.equal(hidden.status,200);
+ assert.deepEqual(hidden.body,[]);
+ assert.ok((await read('manager')).body.some((t:any)=>t.id===task.id));
+ await q('UPDATE contacts SET assigned_to=$1 WHERE id=$2',[h.email('agent'),contact.id]);
  const initial=await read();
  assert.equal(initial.status,200);
  assert.ok(initial.body.some((t:any)=>t.id===task.id&&t.authorityFence===0));
@@ -65,5 +76,5 @@ try{
  assert.equal((await update({...command,commandId:randomUUID(),expectedFence:1},skip.id)).status,404);
  assert.equal((await q('SELECT status FROM tasks WHERE id=$1',[other.id]))[0].status,'pending');
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
- console.log('PASS underwriting scope, source, command replay, authority, stale edits, reopen, Trash and blocked replay');
+ console.log('PASS underwriting scope, linked contact mismatch, source, command replay, authority, stale edits, reopen, Trash and blocked replay');
 }finally{await h.close()}

@@ -3283,7 +3283,7 @@ function PipelineWorkspace() {
                     </div>
                   ) : uwTasksLoading ? <p role="status">Loading underwriting work…</p> : uwTasks.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No checklist items yet. Items are auto-created when this deal enters an underwriting stage.
+                      No checklist items are visible for this opportunity.
                     </p>
                   ) : (
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
