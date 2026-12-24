@@ -41,6 +41,8 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { exportToCSV } from "@/lib/export-csv";
+import { RowActions } from "@/components/crm/StaffTable";
+import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
@@ -625,6 +627,13 @@ export default function Contacts() {
       void queryClient.invalidateQueries({queryKey:[key]});
     }
   };
+  // A missing receipt can follow a successful write. Retry the read only.
+  const verifyContactStatus = () => toast({
+    title: "We couldn't confirm this contact’s status",
+    description: "Refresh the contact list before trying the change again.",
+    variant: "destructive",
+    action: <ToastAction altText="Retry loading contact status" onClick={() => { refreshContactWork(); }}>Refresh list</ToastAction>,
+  });
   const archiveContactMutation = useMutation({
     mutationFn: async (id: number) => {
       if(!await archiveReview.review({kind:"contact",ids:[id],action:"archive"}))return null;
@@ -636,9 +645,7 @@ export default function Contacts() {
       refreshContactWork();
       toast({ title: "Contact archived" });
     },
-    onError: (err: Error) => {
-      toast({ title: "Failed to archive contact", description: err.message, variant: "destructive" });
-    },
+    onError: verifyContactStatus,
   });
 
   const restoreContactMutation = useMutation({
@@ -652,9 +659,7 @@ export default function Contacts() {
       refreshContactWork();
       toast({ title: "Contact restored" });
     },
-    onError: (err: Error) => {
-      toast({ title: "Failed to restore contact", description: err.message, variant: "destructive" });
-    },
+    onError: verifyContactStatus,
   });
 
   // #422 — Agents query for quick-assign
@@ -2159,7 +2164,7 @@ export default function Contacts() {
                       </div>
                       <div className="text-xs text-muted-foreground break-words">{contact.companyName}</div>
                       <div className="text-xs text-muted-foreground break-all">{contact.email}</div>
-                      {isManagerOrAdmin&&<div className="mt-3 flex flex-wrap gap-2" onClick={e=>e.stopPropagation()}>{isArchived?<><span>{retentionLabel(retentionStates[contact.id])}</span><Button variant="outline" data-testid={`mobile-restore-contact-${contact.id}`} onClick={()=>trashReview.review("restore",[contact.id])}>Restore</Button></>:<><Button variant="outline" onClick={()=>archiveContactMutation.mutate(contact.id)}>Archive</Button><Button variant="outline" data-testid={`mobile-trash-contact-${contact.id}`} onClick={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</Button></>}</div>}
+                      {isManagerOrAdmin&&<div className="mt-3 flex flex-wrap gap-2" onClick={e=>e.stopPropagation()}><RowActions>{isArchived?<><span>{retentionLabel(retentionStates[contact.id])}</span><Button variant="outline" data-testid={`mobile-restore-contact-${contact.id}`} onClick={()=>trashReview.review("restore",[contact.id])}>Restore</Button></>:<><Button variant="outline" onClick={()=>archiveContactMutation.mutate(contact.id)}>Archive</Button><Button variant="outline" data-testid={`mobile-trash-contact-${contact.id}`} onClick={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</Button></>}</RowActions></div>}
                     </div>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium shrink-0
                       ${contact.status === 'New' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :

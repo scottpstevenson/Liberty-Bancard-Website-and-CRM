@@ -318,6 +318,7 @@
   .crm-page [data-testid="comms-hub"] { min-height: 480px; height: calc(100dvh - 210px); }
 }
 @container (max-width: 767px) {
+  .crm-table-scroll:has(> .crm-worklist-cards) > .crm-table-scroll-cue { display: none; }
   .crm-worklist-cards { display: block; }
   .crm-worklist-table { display: none; }
 }
@@ -929,13 +930,18 @@
 .crm-table-scroll :is(time,[data-column="updated"],[data-column="follow-up"],[data-column="created-at"],[data-column="due-date"],[data-testid^="badge-"]) { white-space: nowrap; overflow-wrap: normal; }
 @media(max-width:767px) {
  .crm-staff-table .crm-record-table { min-width: 0; display: block; }
- .crm-staff-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+ .crm-staff-table thead { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
  .crm-staff-table tbody { display: grid; gap: 12px; padding: 12px; }
  .crm-staff-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; border: 1px solid hsl(var(--border)); border-radius: var(--crm-surface-radius); padding: 12px; }
- .crm-staff-table tbody td { display: block !important; min-width: 0; height: auto; padding: 0; text-align: left; overflow-wrap: anywhere; }
+ .crm-staff-table > .crm-table-scroll-cue, .crm-table-scroll:has(> .md\:hidden) > .crm-table-scroll-cue { display: none; }
+ .crm-staff-table tbody td:not(.hidden) { display: block; }
+ .crm-staff-table tbody td { min-width: 0; height: auto; padding: 0; text-align: left; overflow-wrap: anywhere; }
  .crm-staff-table tbody td::before { content: attr(data-label); display: block; color: hsl(var(--muted-foreground)); font-size: 12px; margin-bottom: 3px; }
- .crm-staff-table tbody td:is([data-label="Title"],[data-label="Subject"],[data-label="Organization"],[data-label="Actions"],[data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[colspan]) { grid-column: 1 / -1; }
- .crm-staff-table tbody td[data-column="actions"] { position: static; box-shadow: none; }
+ .crm-staff-table tbody td:is([data-label="Title"],[data-label="Company / Contact"],[data-label="Commission"],[data-label="Email"],[data-label="Affiliate Code"],[data-label="Subject"],[data-label="Organization"],[data-label="Actions"],[data-label*="Date"],[data-label*="Deadline"],[data-label="Created"],[colspan]) { grid-column: 1 / -1; }
+ .crm-staff-table tbody td[data-column="actions"] { position: static; box-shadow: none; border: none; }
+
+ .crm-staff-table thead tr { display: grid; }
+ .crm-staff-table thead th[data-column] { position: static; min-width: 0; }
 }
 
 .liberty-stat > a:first-child { display: flex; flex-direction: column; gap: 8px; }

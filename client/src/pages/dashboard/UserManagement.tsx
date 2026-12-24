@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/business-time";
 import {RepInvitationForm} from "@/components/crm/RepInvitationForm";
 import {StaffTable} from "@/components/crm/StaffTable";
 import {CrmPageHeader} from "@/components/crm/CrmPresentation";
@@ -460,7 +461,7 @@ export default function UserManagement() {
                           <Badge variant="outline" className="text-xs text-muted-foreground">Retired</Badge>
                         </TableCell>
                         <TableCell data-testid={`text-joined-${u.id}`}>
-                          {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-"}
+                          {u.createdAt ? formatBusinessDateTime(u.createdAt) : "-"}
                         </TableCell>
                         <TableCell data-testid={`cell-actions-${u.id}`}><UserOperationsActions user={u}/><details className="mt-2"><summary className="min-h-11 cursor-pointer text-sm">Login lifecycle</summary>                          <div className="mt-2 flex flex-wrap gap-2">
                             <Badge variant="outline">{u.accountState === "deactivated" ? "Login deactivated · history retained" : "Login active"}</Badge>
