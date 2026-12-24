@@ -194,7 +194,7 @@ export async function settleAcceptedInTx(
     externalMessageId: receipt.rfc_message_id,
     metadata: {
       websiteLifecycle: { admissionId: Number(receipt.admission_id), step: Number(receipt.step_order), program: admission?.program ?? null, receiptId: Number(receipt.id) },
-      providerMessageId: provider.messageId ?? null, providerThreadId: provider.threadId ?? null, accepted: true, deliveryConfirmed: false,
+      providerAccountId: receipt.provider_account, providerMessageId: provider.messageId ?? null, providerThreadId: provider.threadId ?? null, accepted: true, deliveryConfirmed: false,
     },
   });
   await advanceAfterAcceptedInTx(tx, { admissionId: Number(receipt.admission_id), stepOrder: Number(receipt.step_order) }, now);

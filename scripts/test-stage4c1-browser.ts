@@ -136,8 +136,17 @@ try{
   const pkgState=async()=>(await h.pool.query(`SELECT (SELECT count(*)::int FROM sfp_campaign_package_versions) versions,(SELECT string_agg(body,'|' ORDER BY ss.id) FROM sequence_steps ss JOIN sfp_campaign_package_versions v ON v.sequence_id=ss.sequence_id AND v.package_key=$1 AND v.lifecycle_state='current') bodies,(SELECT count(*)::int FROM audit_logs WHERE action ILIKE '%package%publish%') publishes`,[KEY])).rows[0];
   const pkgBefore=await pkgState();
   const editorUrl=`/dashboard/ghl-integration?tab=settings&content=current_sfp&package=${KEY}`;
+  const openContent=async()=>{
+    const tab=await b!.evaluate(`document.querySelector('[data-testid="package-editor-${KEY}"]')?.closest('[role="tabpanel"]')?.getAttribute('aria-labelledby')`);
+    assert.ok(tab,"The editor belongs to the Content tab panel");
+    const selector='[role="tab"][id='+JSON.stringify(tab)+']';
+    assert.equal(await b!.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent?.trim()`),"Content");
+    await b!.click(selector);
+    await until(async()=>await b!.evaluate(`document.querySelector('[data-testid="input-step-body"]')?.getBoundingClientRect().width>0`),"visible editor after selecting Content");
+  };
   await b.navigate(editorUrl);
   await until(async()=>await count(`[data-testid="package-editor-${KEY}"]`)>0,"package editor",160);
+  await openContent();
   check((await count('[data-testid="package-step-rail"] li'))>=3,"The package editor opens on the current package and lists its touches");
   await b.set('[data-testid="input-step-body"]',"Hello {{firstName}}, edited in the browser for a preview only.");
   await until(async()=>await count('[data-testid="badge-package-dirty"]')>0,"dirty badge");
@@ -156,6 +165,7 @@ try{
     await b.evaluate("localStorage.setItem('prefer_desktop','true')");
     await b.navigate(editorUrl);
     await until(async()=>await count(`[data-testid="package-editor-${KEY}"]`)>0,`package editor at ${width}`,160);
+    await openContent();
     const fit=await b.evaluate(`(()=>{const w=window.innerWidth;const r=(s)=>{const e=document.querySelector(s);if(!e)return null;const b=e.getBoundingClientRect();return {l:b.left,r:b.right,h:b.height}};const ids=['[data-testid="input-step-body"]','[data-testid="button-preview-step"]','[data-testid="button-package-close"]'];return {w,sw:document.documentElement.scrollWidth,boxes:ids.map(r)}})()`) as {w:number;sw:number;boxes:Array<{l:number;r:number;h:number}|null>};
     check(fit.boxes.every(x=>x&&x.l>=0&&x.r<=fit.w+1)&&fit.sw<=fit.w+1,`At ${width}px the package editor controls sit inside the viewport and the page does not scroll sideways`);
     check(fit.boxes.every(x=>x&&x.h>=40),`At ${width}px the editor's buttons and fields keep a touch-sized height`);

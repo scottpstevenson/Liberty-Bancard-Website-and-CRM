@@ -25,7 +25,7 @@ async function pinActor(tx:Tx,actor:WorkActor) {
 async function pinTarget(tx:Tx,principal:Awaited<ReturnType<typeof pinActor>>,kind:string,id:number) {
   if(kind==="contact") {
     const [row]=await tx.select({id:contacts.id,owner:contacts.assignedTo}).from(contacts).where(eq(contacts.id,id)).for("share");
-    if(!row || !canAccessOwner(principal,row.owner,false)) throw unavailable();
+    if(!row || !canAccessOwner(principal,row.owner,true)) throw unavailable();
   } else if(kind==="deal") {
     const [row]=await tx.select({id:deals.id,owner:deals.owner,archivedAt:deals.archivedAt}).from(deals).where(eq(deals.id,id)).for("share");
     if(!row || row.archivedAt || !canAccessOwner(principal,row.owner,false)) throw unavailable();

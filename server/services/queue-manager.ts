@@ -113,6 +113,7 @@ const SLA_CHECKS_REPEAT_EVERY_MS = IS_DEV
     : SLA_CHECKS_REPEAT_DEFAULT_MS;
 
 export const QUEUE_CONFIGS: QueueConfig[] = [
+  {name:QUEUE_NAMES.CRM_LOCAL_UPKEEP,concurrency:1,attempts:3,backoffDelay:30_000,repeatEveryMs:60_000,jobName:"tick"},
   {
     // Event-owned dispatcher. Recovery is a separate bounded named schedule,
     // never a repeatable successor batch.
@@ -2994,6 +2995,11 @@ export class QueueManager {
           }
           if (priorityRequest) await recordBacklogPriorityRun(priorityRequest, priorityStartedAt, priorityRun);
           break;
+        }
+        case QUEUE_NAMES.CRM_LOCAL_UPKEEP: {
+          const {runCommunicationUpkeepTick}=await import("./communications/upkeep-worker");
+          const {pool}=await import("../db");
+          await runCommunicationUpkeepTick(pool);break;
         }
         case QUEUE_NAMES.SCHEDULED_DISCOVERY: {
           const {processDiscoveryTick}=await import("./scheduled-discovery/service");

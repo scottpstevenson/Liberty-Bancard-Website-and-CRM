@@ -1,3 +1,6 @@
+import {portfolioEligibility} from '../services/portfolio-eligibility';
+import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
+import {z} from 'zod';
 import type { Express } from "express";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { pool } from "../db";
@@ -14,6 +17,11 @@ import { sanitizeAuditPayload } from "../services/audit-sanitizer";
  * not on HTTP requests.
  */
 export function registerPortfolioRoutes(app: Express) {
+  app.get('/api/portfolio/eligibility',isDashboardUser,async(req,res)=>{try{
+    const q=z.string().trim().min(2).max(100).parse(req.query.q);
+    res.set('Cache-Control','no-store').json(await portfolioEligibility(bindWorkActor(req.user),q));
+  }catch(e){if(e instanceof z.ZodError)return void res.status(400).json({message:'Enter a contact or company name between 2 and 100 characters.'});if(e instanceof WorkCommandError)return void res.status(e.status).json({message:e.message});serverError(res,e)}});
+
   app.get("/api/portfolio", isDashboardUser, async (req, res) => {
     try {
       const user = req.user as any;
@@ -171,7 +179,7 @@ export function registerPortfolioRoutes(app: Express) {
         LEFT JOIN (
           SELECT contact_id, COUNT(*)::int AS open_count
           FROM tickets
-          WHERE status NOT IN ('Closed', 'Resolved')
+          WHERE crm_work_is_active('ticket',id) AND status NOT IN ('Closed', 'Resolved')
             AND contact_id IS NOT NULL
           GROUP BY contact_id
         ) tc ON tc.contact_id = c.id
@@ -210,7 +218,7 @@ export function registerPortfolioRoutes(app: Express) {
              (SELECT COUNT(*)::int FROM eligible e WHERE COALESCE((
                SELECT risk_tier FROM merchant_health_scores WHERE contact_id=e.id ORDER BY computed_at DESC LIMIT 1
              ), 'Unknown')='High') AS high,
-             (SELECT COUNT(*)::int FROM tickets t JOIN eligible e ON e.id=t.contact_id
+             (SELECT COUNT(*)::int FROM tickets t JOIN eligible e ON e.id=t.contact_id AND crm_work_is_active('ticket',t.id)
                WHERE t.status NOT IN ('Closed','Resolved')) AS open_tickets,
              (SELECT COUNT(*)::int FROM tasks t JOIN eligible e ON e.id=t.contact_id
                 WHERE t.authority_state IN ('open','in_progress') AND t.deleted_at IS NULL) AS open_tasks,

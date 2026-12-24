@@ -5,7 +5,7 @@
  * Covers:
  *  - Response contract (required properties and types)
  *  - Admin / manager full visibility
- *  - Rep owned-or-unassigned visibility
+ *  - Rep owned only visibility
  *  - Filtering and search
  *  - Totals and facets
  *  - Empty results
@@ -18,7 +18,7 @@
  */
 
 import { pool } from "../server/db";
-import { readPeople, readRevenueLeads, readRevenueDeals } from "../server/services/revenue-read-authority";
+import { readPeople, readPeopleFacets, readRevenueLeads, readRevenueDeals } from "../server/services/revenue-read-authority";
 
 type Result = { pass: boolean; name: string; detail?: string };
 const results: Result[] = [];
@@ -51,11 +51,16 @@ function hasRequiredDealFields(item: any): boolean {
 }
 
 // ── readPeople ────────────────────────────────────────────────────────────────
+async function peopleWithFacets(...args:Parameters<typeof readPeople>){
+  const [page,facets]=await Promise.all([readPeople(...args),readPeopleFacets(...args)]);
+  assert("facet reader is available",!facets.unavailable);
+  return {...page,total:facets.total,asOf:facets.asOf,facets};
+}
 async function testReadPeople() {
   console.log("\n── readPeople ──────────────────────────────────────────────────");
 
   // 1. Response contract
-  const r1 = await readPeople(ADMIN, { limit: 10, offset: 0 });
+  const r1 = await peopleWithFacets(ADMIN, { limit: 10, offset: 0 });
   assert("contract: has data array", Array.isArray(r1.data));
   assert("contract: data.length <= limit", r1.data.length <= 10);
   assert("contract: total is number", typeof r1.total === "number");
@@ -79,55 +84,55 @@ async function testReadPeople() {
   }
 
   // 4. Manager sees same total as admin
-  const rm = await readPeople(MANAGER, { limit: 1, offset: 0 });
+  const rm = await peopleWithFacets(MANAGER, { limit: 1, offset: 0 });
   assert("visibility: manager total == admin total", rm.total === r1.total, `mgr=${rm.total} admin=${r1.total}`);
   assert("visibility: manager scope='all'", rm.scope === "all");
 
-  // 5. Rep sees own-or-unassigned (total may differ; no error expected)
+  // 5. Rep sees own only (total may differ; no error expected)
   const repEmail = await getRepEmail();
-  const rr = await readPeople({ role: "agent", email: repEmail }, { limit: 10, offset: 0 });
+  const rr = await peopleWithFacets({ role: "agent", email: repEmail }, { limit: 10, offset: 0 });
   assert("visibility: rep result is array", Array.isArray(rr.data));
-  assert("visibility: rep scope='owned_or_unassigned'", rr.scope === "owned_or_unassigned");
+  assert("visibility: rep scope='owned'", rr.scope === "owned");
 
   // 6. Filtering — recordClass=production
-  const rp = await readPeople(ADMIN, { limit: 100, offset: 0, recordClass: "production" });
+  const rp = await peopleWithFacets(ADMIN, { limit: 100, offset: 0, recordClass: "production" });
   assert("filter: recordClass=production returns subset", rp.total <= r1.total);
   if (rp.data.length > 0) {
     assert("filter: all results are production", rp.data.every((c: any) => c.recordClass === "production" || c.record_class === "production"));
   }
 
   // 7. Filtering — emailHealth filter matches byEmailHealth facet key
-  const rh = await readPeople(ADMIN, { limit: 10, offset: 0, emailHealth: "valid" });
+  const rh = await peopleWithFacets(ADMIN, { limit: 10, offset: 0, emailHealth: "valid" });
   assert("filter: emailHealth=valid returns array", Array.isArray(rh.data));
   if (rh.data.length > 0) {
     assert("filter: all results have emailStatus=valid", rh.data.every((c: any) => (c.emailStatus ?? c.email_status) === "valid"));
   }
 
   // 8. Search
-  const rs = await readPeople(ADMIN, { limit: 10, offset: 0, search: "a" });
+  const rs = await peopleWithFacets(ADMIN, { limit: 10, offset: 0, search: "a" });
   assert("search: returns array", Array.isArray(rs.data));
   assert("search: total >= 0", typeof rs.total === "number" && rs.total >= 0);
 
   // 9. Empty results (archived contacts, likely none archived if DB is clean)
-  const re = await readPeople(ADMIN, { limit: 10, offset: 0, archived: true });
+  const re = await peopleWithFacets(ADMIN, { limit: 10, offset: 0, archived: true });
   assert("empty: archived result is valid contract", typeof re.total === "number" && Array.isArray(re.data));
 
   // 10. Pagination determinism — first+second page IDs must not overlap
-  const page1 = await readPeople(ADMIN, { limit: 5, offset: 0 });
-  const page2 = await readPeople(ADMIN, { limit: 5, offset: 5 });
+  const page1 = await peopleWithFacets(ADMIN, { limit: 5, offset: 0 });
+  const page2 = await peopleWithFacets(ADMIN, { limit: 5, offset: 5 });
   const ids1 = new Set(page1.data.map((c: any) => c.id));
   const ids2 = new Set(page2.data.map((c: any) => c.id));
   const overlap = [...ids1].filter((id) => ids2.has(id));
   assert("pagination: no overlap between page 1 and page 2", overlap.length === 0, `overlap ids: ${overlap.join(",")}`);
 
   // 11. Stable total across repeated calls
-  const r2 = await readPeople(ADMIN, { limit: 10, offset: 0 });
+  const r2 = await peopleWithFacets(ADMIN, { limit: 10, offset: 0 });
   assert("stability: total is same on repeated calls", r2.total === r1.total);
 
   // 12. All sort options return without error
   const sortOptions = ["name", "alpha", "createdAtAsc", "updatedAt", "leadScore", "score_desc", "activity_desc", "activity_asc"];
   for (const sort of sortOptions) {
-    const rs2 = await readPeople(ADMIN, { limit: 5, offset: 0, sort });
+    const rs2 = await peopleWithFacets(ADMIN, { limit: 5, offset: 0, sort });
     assert(`sort: ${sort} returns data array`, Array.isArray(rs2.data));
   }
 }
@@ -163,7 +168,7 @@ async function testReadRevenueLeads() {
   const repEmail = await getRepEmail();
   const rr = await readRevenueLeads({ role: "agent", email: repEmail }, { limit: 5, offset: 0 });
   assert("visibility: rep result is array", Array.isArray(rr.data));
-  assert("visibility: rep scope='owned_or_unassigned'", rr.scope === "owned_or_unassigned");
+  assert("visibility: rep scope='owned'", rr.scope === "owned");
 
   // Empty page beyond total
   if (r1.total < 1000) {
@@ -217,7 +222,7 @@ async function testReadRevenueDeals() {
   const repEmail = await getRepEmail();
   const rr = await readRevenueDeals({ role: "agent", email: repEmail }, { limit: 5, offset: 0 });
   assert("visibility: rep result is array", Array.isArray(rr.data));
-  assert("visibility: rep scope='owned_or_unassigned'", rr.scope === "owned_or_unassigned");
+  assert("visibility: rep scope='owned'", rr.scope === "owned");
 
   // Stable total
   const r2 = await readRevenueDeals(ADMIN, { limit: 10, offset: 0 });

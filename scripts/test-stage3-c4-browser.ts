@@ -105,6 +105,9 @@ try {
   }).returning())[0];
   await h.db.update(merchantResiduals).set({importId:confirmedImport.id,dealId:capturedPartnerDeal.id,netRevenue:null,partnerCommission:null})
     .where(eq(merchantResiduals.merchantMid,`${h.prefix}-0`));
+  // Measure against the freshly seeded businesses before interactive edits.
+  await runC4MatchedPerformance(h,identity,root=>{clientRoot=root;});
+  await runC4BundledRollback(h,identity);
   b=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,
     "docs/certification/stage3-c4/browser",{realInput:true});
   await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
@@ -195,7 +198,13 @@ try {
     await b.navigate(route);await b.waitFor(ready);
     assert.equal(await b.evaluate(`(async()=>{
       for(let attempt=0;attempt<120;attempt++){
-        if(document.querySelector('[data-testid="${control}"]'))return true;
+        // Settings insert the optional Response Rate tab before Close Rate and Contacts.
+        // Aiming before that insertion can activate the adjacent metric.
+        if(document.querySelector('[data-testid="${control}"]') &&
+          // The campaign cards fill the space above the tab row after the
+          // request finishes. Require that final geometry before pointer input.
+          (${parameter!=="outreachView"} || document.querySelector('[data-testid="text-total-campaigns"]')) &&
+          (${parameter!=="metric"} || document.querySelector('[data-testid="tab-metric-responseRate"]')))return true;
         await new Promise(r=>setTimeout(r,50));
       }return false;
     })()`),true,`Conditional retained selector must hydrate from actual settings: ${control}`);
@@ -264,23 +273,28 @@ try {
     assert.equal(await b.evaluate(visibleRecord),true,"actually visible hydrated business, not shell/offscreen text");
     const hydratedMs=performance.now()-started;
     await b.evaluate(`document.documentElement.classList.toggle("dark",${theme==="dark"})`);
-    const geometry=await b.evaluate(`(()=>{const panel=document.querySelector(".crm-merchant-ops-content");
-      const rail=document.querySelector(".crm-merchant-ops-rail"),select=document.querySelector(".crm-merchant-ops-mobile select");
-      const r=panel.getBoundingClientRect();
+    // Merchant tools share the Liberty workspace strip at all widths. Check the live navigation,
+    // including its current destination, usable touch targets and contained scrolling.
+    const geometry=await b.evaluate(`(()=>{
+      const panel=document.querySelector("main .crm-account-workspace");
+      const strip=document.querySelector('nav[aria-label="Merchants views"]');
+      const active=strip.querySelector('a[aria-current="page"]');
+      const links=Array.from(strip.querySelectorAll('a'));
+      const r=panel.getBoundingClientRect(),bar=strip.getBoundingClientRect(),a=active.getBoundingClientRect();
       return {allocatedWidth:r.width,h1:document.querySelectorAll("main h1").length,
         overflow:document.documentElement.scrollWidth>innerWidth+1,
-        railVisible:!!rail&&getComputedStyle(rail).display!=="none",
-        railWidth:rail?.getBoundingClientRect().width,selectVisible:!!select&&select.getBoundingClientRect().height>0,
-      usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
-        const r=e.getBoundingClientRect();return /C4 Useful Business/.test(e.textContent||"")&&r.width>0&&r.height>0&&r.top<innerHeight&&r.bottom>0;
-      }).length,
-        measuredSelectHeight:select?.getBoundingClientRect().height,
-        context:document.querySelector(".crm-merchant-ops-layout")?.getBoundingClientRect().width};})()`);
+        destinations:links.map(link=>link.pathname),current:active.pathname,
+        stripVisible:bar.width>0&&bar.height>0&&bar.left>=0&&bar.right<=innerWidth+1&&a.left>=bar.left-1&&a.right<=bar.right+1,
+        minimumHeight:Math.min(...links.map(link=>link.getBoundingClientRect().height)),
+        usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
+          const r=e.getBoundingClientRect();return /C4 Useful Business/.test(e.textContent||"")&&r.width>0&&r.height>0&&r.top<innerHeight&&r.bottom>0;
+        }).length};})()`);
     assert.equal(geometry.h1,1,"one main page H1");
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
-    assert.ok(geometry.railVisible || geometry.selectVisible,"a usable allocated-container navigation alternative");
-    if(geometry.railVisible)assert.equal(Math.round(geometry.railWidth),200);
-    if(geometry.selectVisible)assert.ok(geometry.measuredSelectHeight>=44);
+    assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
+    assert.equal(geometry.current,"/dashboard/portfolio");
+    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/document-vault","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
     await b.screenshot(`portfolio-${theme}-${width}`);
@@ -341,7 +355,10 @@ try {
     rowVolume:1,knownStoredRevenue:10.10,sourceCurrency:"not_recorded",USD:"display assumption",
     chartTable:true,fault:{path:"/api/revenue/residual-group-scope",status:503,executed:true},
     outcome:"Unavailable, not zero; export disabled",qualification:"Not all financial children/payee/native or action proof"});
-  const [source]=await h.db.insert(deals).values({contactId:preparationContactId,pipeline:"sales",
+  // Kickoff requires a confirmed merchant relationship, not just a contact's free-text business name.
+  const business=(await h.pool.query("INSERT INTO companies(legal_name,record_class) VALUES ($1,'production') RETURNING id",[h.prefix+" C4 kickoff"])).rows[0];
+  await h.pool.query("INSERT INTO contact_companies(contact_id,company_id) VALUES ($1,$2)",[preparationContactId,business.id]);
+  const [source]=await h.db.insert(deals).values({contactId:preparationContactId,companyId:business.id,pipeline:"sales",
     stage:"Closed Won",owner:h.email("agent"),recordClass:"production",updatedAt:new Date("2026-10-01T13:14:15Z")}).returning();
   const kickoff=`/dashboard/onboarding-kickoff?contactId=${preparationContactId}&dealId=${source.id}`;
   await b.navigate(kickoff);
@@ -401,7 +418,9 @@ try {
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=operations`});
   await b.waitFor(/Estimated Cost Per Lead/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.body.innerText.includes('UTC window:')"),true);
+  const timing=await b.evaluate("document.body.innerText");
+  assert.match(timing,/Window in business time: .+ E[DS]T inclusive to .+ E[DS]T exclusive\./);
+  assert.match(timing,/Times use America\/New York business time \(E[DS]T\)/);
   await b.set('[data-testid="input-operations-spend"]',"-10");
   const beforeInvalid=b.requests.filter(request=>request.url.includes("/api/reporting/operations")).length;
   await b.click('[data-testid="button-apply-operations"]');
@@ -438,10 +457,22 @@ try {
   await b.waitFor(/Operations report unavailable/);
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll("main button")).some(button=>button.textContent.trim()==="CSV")'),false);
   assert.ok(b.readFaults.some(f=>f.path==="/api/reporting/operations"&&f.status===503));
+  await b.waitFor(/Last successful refresh/);
   await b.screenshot("operations-unavailable");
   b.failRead(null);
   await b.click('[data-testid="button-retry-operations"]');
   await b.waitFor(/Estimated Cost Per Lead/);
+  // A previously unseen spend amount has no prior authorized snapshot.
+  await b.set('[data-testid="input-operations-spend"]',"13.11");
+  b.failRead("/api/reporting/operations");
+  const beforeUncached=b.readFaults.length;
+  await b.click('[data-testid="button-apply-operations"]');
+  await b.waitFor(/Operations report unavailable/);
+  assert.ok(b.readFaults.slice(beforeUncached).some(f=>f.path==="/api/reporting/operations"&&f.status===503));
+  assert.equal(await b.evaluate('!!document.querySelector("[data-testid=button-export-operations-cpl]") || document.querySelector("main").innerText.includes("Last successful refresh")'),false);
+  b.failRead(null);
+  await b.click('[data-testid="button-retry-operations"]');
+  await b.waitFor(/13.11 user-entered spend/);
   rows.push({phase:"Operations compiled model input/CSV/read fault/retry",
     modelInput:"10.01 user-supplied USD, not observed spend",invalidInput:"physical -10 input denied before request",
     export:"actual mounted handler; UTC/period/model/source/precision metadata retained",
@@ -1008,8 +1039,6 @@ try {
   finishedContexts.push({role:browserRole,requests:b.requests,exceptions:b.exceptions});
   b=undefined;
   await runC4Accessibility(h,rows);
-  await runC4MatchedPerformance(h,identity,root=>{clientRoot=root;});
-  await runC4BundledRollback(h,identity);
   rows.push({phase:"Actual retained route/panel mounted inventory",surfaces:surfaces.length,
     qualification:"39 route references across six fixture roles plus 70 historical panels in admin context; nested selector absent/denied/loading explicitly retained; no action acceptance or full state-space proof"});
   assert.equal(h.externalCalls(),0);

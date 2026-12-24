@@ -356,8 +356,10 @@ async function main() {
         assert("no GHL mutation fetch attempted by createGhlTask", ghlFetchCount === preMut, `delta=${ghlFetchCount - preMut}`);
       } finally {
         if (taskId) await pool.query(`DELETE FROM tasks WHERE id = $1`, [taskId]);
-        if (dealId) await pool.query(`DELETE FROM deals WHERE id = $1`, [dealId]);
-        await pool.query(`DELETE FROM contacts WHERE id = $1`, [syncContactId]);
+        // A deal has immutable movement history. Retire only our fixture
+        // cohort locally and let the disposable database own its lifetime.
+        if (dealId) await pool.query(`UPDATE deals SET archived_at=now() WHERE id=$1 AND contact_id=$2`, [dealId,syncContactId]);
+        await pool.query(`UPDATE contacts SET archived_at=now() WHERE id=$1`, [syncContactId]);
       }
     }
 

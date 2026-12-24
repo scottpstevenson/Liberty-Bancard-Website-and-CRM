@@ -230,10 +230,10 @@ function Phase2TestContact({
       apiRequest("DELETE", `/api/wizard/test-contact/${contactId}`),
     onSuccess: () => {
       setTestContactId(null);
-      toast({ title: "Test contact deleted" });
+      toast({ title: "Test contact archived" });
     },
     onError: (err: any) => {
-      toast({ title: "Failed to delete", description: err.message, variant: "destructive" });
+      toast({ title: "Unable to archive test contact", description: err.message, variant: "destructive" });
     },
   });
 
@@ -262,7 +262,7 @@ function Phase2TestContact({
             data-testid="button-delete-test-contact"
           >
             {deleteMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-            <span className="ml-1">Delete</span>
+            <span className="ml-1">Archive test contact</span>
           </Button>
         </div>
       ) : (

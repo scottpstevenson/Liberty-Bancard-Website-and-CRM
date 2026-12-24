@@ -153,20 +153,20 @@ try {
   ok(!visible.includes(dealQa), "a production-class deal on a legacy QA-signature contact is excluded from production reads");
   ok(!visible.includes(dealTest), "a test-class deal is excluded from production reads");
 
-  // Applications: production scope hides only authoritative non-production links; unlinked stays visible; all shows everything labelled.
+  // Applications: production requires a qualified contact. Explicit history retains unlinked originals.
   const pendingBefore = await countPendingMerchantApplications();
   const appProd = await insertApplication(productionContact);
   const appTest = await insertApplication(testContact);
   const appUnlinked = await insertApplication(null);
   const scoped = await listMerchantApplicationsPage({ search: tag, recordScope: "production" });
-  eq(scoped.rows.map(r => String(r.id)).sort(), [appProd, appUnlinked].sort(), "production scope lists production-linked and unlinked applications");
-  eq([scoped.total, scoped.hiddenByRecordClass], [2, 1], "the hidden count is the exact number the class rule removed");
+  eq(scoped.rows.map(r => String(r.id)).sort(), [appProd], "production scope requires a production-linked application");
+  eq([scoped.total, scoped.hiddenByRecordClass], [1, 2], "the hidden count is the exact number the class rule removed");
   const everything = await listMerchantApplicationsPage({ search: tag, recordScope: "all" });
   eq([everything.total, everything.hiddenByRecordClass], [3, 0], "the all scope shows every application and hides none");
   eq(everything.rows.find(r => String(r.id) === appTest)?.contactRecordClass, "test", "a test-linked application carries its authoritative class");
   eq(everything.rows.find(r => String(r.id) === appUnlinked)?.contactRecordClass, null, "an unlinked application has no class and is not called test");
-  eq((await listMerchantApplicationsPage({ search: tag })).total, 2, "production is the default scope");
-  eq(await countPendingMerchantApplications(), pendingBefore + 2, "the pending count uses the same production rule as the list");
+  eq((await listMerchantApplicationsPage({ search: tag })).total, 1, "production is the default scope");
+  eq(await countPendingMerchantApplications(), pendingBefore + 1, "the pending count uses the same production rule as the list");
 
   // Review cohorts: read-only, bounded, each section available, and the fixtures are found.
   const cohorts = await getRecordClassReviewCohorts();
@@ -185,7 +185,11 @@ try {
   ok(!JSON.stringify(cohorts).includes("@"), "no email address appears in the cohort payload");
 } finally {
   await db.execute(sql`DELETE FROM merchant_applications WHERE legal_business_name=${`${tag} Co`}`);
-  await db.execute(sql`DELETE FROM deals WHERE name=${tag}`);
+  // The installation retains an append-only movement for every new deal.
+  // Keep its FK intact until teardown of the private database.
+  const retained = rows(await db.execute(sql`SELECT d.id FROM deals d JOIN crm_deal_movements m ON m.deal_id=d.id WHERE d.name=${tag} GROUP BY d.id`));
+  ok(retained.length===3,"all test opportunities retain movement evidence through fixture teardown");
+  await db.execute(sql`UPDATE deals SET archived_at=now() WHERE name=${tag}`);
   // Contact rows referenced by immutable journey evidence live until the launcher drops this private database.
   await db.execute(sql`DELETE FROM canonical_source_links WHERE stable_key LIKE ${`${tag}-%`}`);
   await db.execute(sql`DELETE FROM businesses WHERE canonical_name LIKE ${`${tag} %`}`);

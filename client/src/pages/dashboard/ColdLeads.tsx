@@ -1,3 +1,5 @@
+import { readDeadline } from "@/lib/read-deadline";
+import {ReadStatus} from "@/components/ui/data-state";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -53,10 +55,10 @@ export default function ColdLeads() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
-  const { data, isLoading, isError, refetch } = useQuery<ColdLeadsResult>({
+  const { data, isLoading, isError, refetch,dataUpdatedAt,isFetching } = useQuery<ColdLeadsResult>({
     queryKey: ["/api/contacts/cold-leads", page],
-    queryFn: async () => {
-      const res = await fetch(`/api/contacts/cold-leads?page=${page}`, { credentials: "include" });
+    queryFn: async ({signal}) => {
+      const res = await fetch(`/api/contacts/cold-leads?page=${page}`, { credentials: "include",signal:readDeadline(signal, 10000) });
       if (!res.ok) throw new Error("Failed to load cold leads");
       return res.json();
     },
@@ -129,6 +131,7 @@ export default function ColdLeads() {
 
   return (
     <div className="space-y-6">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Cold-lead audience" scope={`Authorized dormant sourced contacts · page ${page+1}`}/>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <PageTitle className="text-2xl font-bold tracking-tight">Cold Lead Re-engagement</PageTitle>

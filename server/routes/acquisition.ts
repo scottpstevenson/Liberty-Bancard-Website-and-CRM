@@ -1218,6 +1218,7 @@ export function registerAcquisitionRoutes(app: Express): void {
         meta: {
           exact: true,
           asOf: responseAsOf,
+          historyStart: null,
           scope: "production records in the requested date window; operational facts are independently counted",
           snapshotConsistency: "unavailable",
           period: {

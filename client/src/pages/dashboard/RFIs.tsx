@@ -1,3 +1,4 @@
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
 import { PageTitle } from "@/components/ui/page-header";
 import { useState,useEffect } from "react";
 import {useCrmQuery as useQuery,useCrmActorIdentity} from "@/hooks/use-crm-query";
@@ -172,7 +173,7 @@ export default function RFIs() {
       <Dialog open={!!selectedContext.data && !selectedContext.isError && selectedContext.id!==null} onOpenChange={open=>{if(!open) navigateRfi(rfiUrl(window.location.search,window.location.hash,undefined,true));}}>
         <DialogContent><DialogHeader><DialogTitle>{selectedContext.data?.subject}</DialogTitle></DialogHeader>
           <p className="whitespace-pre-wrap">{selectedContext.data?.description}</p>
-          <p>Status: {selectedContext.data?.status}</p>
+          <p>Status: {selectedContext.data?.status}</p>{selectedContext.data&&<WorkTrashAction kind="rfi" items={()=>[selectedContext.data!]} onComplete={()=>navigateRfi(rfiUrl(window.location.search,window.location.hash,undefined,true))}/>}
           <p className="text-sm text-muted-foreground">Authorized record context. No reply or workflow was executed.</p>
         </DialogContent>
       </Dialog>
@@ -421,7 +422,7 @@ export default function RFIs() {
                       {rfi.createdAt ? new Date(rfi.createdAt).toLocaleDateString() : "-"}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1"><WorkTrashAction kind="rfi" items={()=>[rfi]}/>
                         {rfi.status !== "Closed" && rfi.status !== "Responded" && (
                           <Button
                             variant="outline"

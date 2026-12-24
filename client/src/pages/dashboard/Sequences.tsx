@@ -1,3 +1,5 @@
+import { Link as DashboardLink } from "wouter";
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useEffect, useRef } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -713,9 +715,9 @@ export default function Sequences() {
               <div className="p-2 rounded-md bg-indigo-500/10"><Mail className="w-5 h-5 text-indigo-600" /></div>
               <div>
                 <p className="text-2xl font-bold">
-                  {(sequences || []).reduce((sum: number, s: any) => sum + (s.totalSent ?? 0), 0).toLocaleString()}
+                  {sequences?.every((s:any)=>Number.isSafeInteger(s.totalSent)) ? sequences.reduce((sum:number,s:any)=>sum+s.totalSent,0).toLocaleString() : "Unavailable"}
                 </p>
-                <p className="text-xs text-muted-foreground">Emails Sent</p>
+                <p className="text-xs text-muted-foreground">Sequence emails sent</p>
               </div>
             </div>
           </CardContent>
@@ -857,7 +859,7 @@ export default function Sequences() {
             const enriched = sequences.map((seq: any) => {
               const meta = groupingMetaById.get(seq.id);
               const bucket: SequenceBucket = meta?.bucket || (groupingMetaError ? "unknown" : "uncategorized");
-              const wiring = meta?.wiring || { status: (groupingMetaError ? "not_applicable" : "missing") as WiringStatus, workflowId: null };
+              const wiring = meta?.wiring || { status: "not_applicable" as WiringStatus, workflowId: null };
               return { seq, bucket, wiring };
             });
             const filtered = enriched.filter(({ seq, bucket, wiring }) => {
@@ -927,7 +929,7 @@ export default function Sequences() {
                             <Tag className="w-3 h-3 mr-1" />{seq.sequenceFamily}
                           </Badge>
                         )}
-                        <WiringBadge status={wiring.status} />
+                        {groupingMetaById.get(seq.id)?.wiring ? <WiringBadge status={wiring.status} /> : <span>Workflow status unavailable</span>}
                       {/* #986 — Enrolled contacts count badge */}
                       {seqEnrollments.length > 0 && (
                         <Badge variant="outline" className="text-xs border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-900/20" data-testid={`badge-enrolled-${seq.id}`}>
@@ -947,6 +949,17 @@ export default function Sequences() {
                         )}
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "active").length} active</span>
                         <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "completed").length} completed</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid={`sequence-runtime-${seq.id}`}>
+                        <span>Enrolled history: {(seq as any).runtimeFacts?.historicalEnrollments ?? "Unavailable"}</span>
+                        <span>Held/paused history: {(seq as any).runtimeFacts?.heldEnrollments ?? "Unavailable"}</span>
+                        <span>Held now (observed): {(seq as any).runtimeFacts?.heldNow ?? "Not observed"}</span>
+                        {Object.entries((seq as any).runtimeFacts?.holdReasons??{}).map(([reason,count])=><span key={reason}>{reason}: {String(count)}</span>)}
+                        <span>Eligible now (read-only preflight): {(seq as any).runtimeFacts?.eligibleNow ?? "Not observed"}</span>
+                        <span>Readiness: {(seq as any).runtimeFacts?.eligibilityState??"unavailable"} · dispatch gates revalidate at claim</span>
+                        <span>Revision: {(seq as any).runtimeFacts?.packageRevision?.slice(0,8) ?? "Not package-pinned"}</span>
+                        <span>Next recorded action: {(seq as any).runtimeFacts?.nextActionAt ? new Date((seq as any).runtimeFacts.nextActionAt).toLocaleString() : "None recorded"}</span>
+                        <span>Last accepted send: {(seq as any).runtimeFacts?.lastSentAt ? new Date((seq as any).runtimeFacts.lastSentAt).toLocaleString() : "Not observed"}</span>
                       </div>
                       {(() => {
                         const lanes = sequenceLaneStates({
@@ -1025,6 +1038,7 @@ export default function Sequences() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
+                      <RecordChangeActions kind="sequence" ids={[seq.id]}/>
                       <Button
                         size="icon"
                         variant="ghost"
@@ -1115,12 +1129,12 @@ export default function Sequences() {
               <Button className="mt-3" variant="outline" onClick={() => editingSeq && hydrateEditSteps(editingSeq)} data-testid="button-retry-hydration">Reload steps</Button>
             </div>
           )}
-          {!isEditMode && createIntent && !partialCreate && (
+          {!isEditMode && !createMutation.isPending && createIntent && !partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-create-unconfirmed">
               A previous create of "{createIntent.fields.name}" was not confirmed. The sequence fields are locked; Create Sequence replays the same request, so it is created once.
             </div>
           )}
-          {!isEditMode && partialCreate && (
+          {!isEditMode && !createMutation.isPending && partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-partial-create">
               Sequence "{partialCreate.name}" (ID {partialCreate.id}) was created paused, but some steps were not confirmed saved.
               Create Sequence will read its steps back and save only the missing ones; it will not create a second sequence.
@@ -1363,7 +1377,7 @@ export default function Sequences() {
                         {supportsABTest(step.actionType) && <div className="mt-3 border-t pt-3 space-y-2">
                           <p className="text-sm font-medium">Governed subject experiments</p>
                           <p className="text-xs text-muted-foreground">Experimental fields and results are managed by the reviewed design. Sequence edits cannot change an arm or select a winner.</p>
-                          <a className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</a>
+                          <DashboardLink className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</DashboardLink>
                           {step.variantBEnabled&&<details><summary className="min-h-11 cursor-pointer text-sm">Legacy variants · read-only history</summary><p className="text-sm whitespace-pre-wrap break-words">{step.variantBSubject}</p><pre className="text-xs whitespace-pre-wrap break-words">{step.variantBBody}</pre></details>}
                         </div>}
                       </CardContent>
@@ -1499,9 +1513,9 @@ export default function Sequences() {
                     <p className="text-xs text-muted-foreground mt-1">
                       No contacts have been classified into verticals yet. Enrich your contacts first.{" "}
                       {canAccessOutreachHub ? (
-                        <a href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
+                        <DashboardLink href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
                           Open Outreach Command Center
-                        </a>
+                        </DashboardLink>
                       ) : (
                         "Ask an admin to run enrichment from the Outreach Command Center."
                       )}
@@ -1886,14 +1900,14 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                 <div key={e.id} className="flex items-center justify-between py-1 text-sm" data-testid={`enrollment-${e.id}`}>
                   <div className="flex items-center gap-2 min-w-0">
                     {/* #546 — Link to contact profile from enrollment */}
-                    <a
+                    <DashboardLink
                       href={`/dashboard/contacts/${e.contactId}`}
                       className="font-medium truncate hover:underline text-primary"
                       data-testid={`link-enrollment-contact-${e.id}`}
                       onClick={ev => { ev.stopPropagation(); }}
                     >
                       {contact ? `${contact.firstName} ${contact.lastName}` : `Contact #${e.contactId}`}
-                    </a>
+                    </DashboardLink>
                     <Badge variant={e.status === "active" ? "default" : e.status === "completed" ? "secondary" : "outline"} className="text-xs">
                       {e.status}
                     </Badge>

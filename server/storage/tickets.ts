@@ -104,14 +104,14 @@ import { coerceDateFields } from "../utils/date-coerce";
   export class TicketsStorage {
     async getTickets(params?: PaginationParams) {
     const { limit, offset } = normalizePagination(params);
-    const [totalResult] = await db.select({ count: count() }).from(tickets);
-    const data = await db.select().from(tickets).orderBy(desc(tickets.createdAt)).limit(limit).offset(offset);
+    const [totalResult] = await db.select({ count: count() }).from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id})`);
+    const data = await db.select().from(tickets).where(sql`crm_work_is_active('ticket',${tickets.id})`).orderBy(desc(tickets.createdAt)).limit(limit).offset(offset);
     return { data, total: totalResult.count, limit, offset };
   }
 
 
   async getTicket(id: number) {
-    const [ticket] = await db.select().from(tickets).where(eq(tickets.id, id));
+    const [ticket] = await db.select().from(tickets).where(and(eq(tickets.id,id),sql`crm_work_is_active('ticket',${tickets.id})`));
     return ticket;
   }
 
@@ -129,7 +129,7 @@ import { coerceDateFields } from "../utils/date-coerce";
       updates as Record<string, unknown>,
       ["slaDeadline", "firstResponseAt", "resolvedAt"],
     );
-    const [updated] = await db.update(tickets).set({ ...coercedUpdates, updatedAt: new Date() } as typeof tickets.$inferInsert).where(eq(tickets.id, id)).returning();
+    const [updated] = await db.update(tickets).set({ ...coercedUpdates, updatedAt: new Date() } as typeof tickets.$inferInsert).where(and(eq(tickets.id,id),sql`crm_work_is_active('ticket',${tickets.id})`)).returning();
     return updated;
   }
 
@@ -138,7 +138,7 @@ import { coerceDateFields } from "../utils/date-coerce";
     const now = new Date();
     return await db.select().from(tickets)
       .where(and(
-        lt(tickets.slaDeadline!, now),
+        sql`crm_work_is_active('ticket',${tickets.id})`,lt(tickets.slaDeadline!, now),
         isNull(tickets.resolvedAt),
         ne(tickets.status!, "Resolved"),
         ne(tickets.status!, "Closed")

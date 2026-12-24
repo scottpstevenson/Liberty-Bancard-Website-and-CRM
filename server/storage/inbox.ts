@@ -117,16 +117,21 @@ export async function getInboxItemsWithSlaBreaches(): Promise<InboxItemRow[]> {
 
 // Statement reviews
 export async function createStatementReview(data: InsertStatementReview): Promise<StatementReview> {
+  function replay(row:StatementReview) {
+    if (row.contactId!==(data.contactId??null) || row.documentId!==(data.documentId??null) || row.dealId!==(data.dealId??null))
+      throw Object.assign(new Error("Statement review identity conflict"),{code:"STATEMENT_COMMAND_CONFLICT"});
+    return row;
+  }
   const created = await db.insert(statementReviews).values(data).onConflictDoNothing().returning();
   if (created[0]) return created[0];
   if (data.createCommandKey) {
     const [byCommand] = await db.select().from(statementReviews)
       .where(eq(statementReviews.createCommandKey, data.createCommandKey)).limit(1);
-    if (byCommand) return byCommand;
+    if (byCommand) return replay(byCommand);
   }
   if (data.documentId) {
     const existing = await getStatementReviewByDocument(data.documentId);
-    if (existing) return existing;
+    if (existing) return replay(existing);
   }
   throw new Error("Statement review create command could not be resolved");
 }

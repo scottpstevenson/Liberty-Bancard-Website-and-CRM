@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { IntakeRecordActions } from "@/components/intake/IntakeRecordActions";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -198,9 +199,9 @@ function Links({ row }: { row: InboundRequestRow }) {
           Open statement review
         </a>
       )}
-      {row.contactId && <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/contacts/${row.contactId}`}>Open contact</a>}
-      {row.dealId && <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/pipeline?id=${row.dealId}`}>Open deal</a>}
-      {row.ticketId && <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/tickets?id=${row.ticketId}`}>Open ticket</a>}
+      {row.contactId && <DashboardLink className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/contacts/${row.contactId}`}>Open contact</DashboardLink>}
+      {row.dealId && <DashboardLink className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/pipeline?id=${row.dealId}`}>Open deal</DashboardLink>}
+      {row.ticketId && <DashboardLink className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={`/dashboard/tickets?id=${row.ticketId}`}>Open ticket</DashboardLink>}
       {!row.work?.taskId && !row.contactId && !row.dealId && !row.ticketId && <span className="text-muted-foreground">No linked records</span>}
     </div>
   );

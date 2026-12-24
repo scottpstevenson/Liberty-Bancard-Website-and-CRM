@@ -1,3 +1,6 @@
+import {PortfolioEligibility} from '@/components/crm/PortfolioEligibility';
+import {ReadStatus} from "@/components/ui/data-state";
+import "@/styles/crm-domain-design.css";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState, useMemo, useEffect } from "react";
 import {portfolioFollowupDay,portfolioFollowupDays,portfolioFollowupCarrier} from "@/lib/portfolio-followup-date";
@@ -260,7 +263,7 @@ export default function MerchantPortfolio() {
 
   const ownerParam = role === "agent" ? "" : ownerFilter !== "all" ? `&owner=${encodeURIComponent(ownerFilter)}` : "";
 
-  const { data, isLoading, isError, refetch } = useQuery<PortfolioResponse>({
+  const { data, isPending:isLoading, isError, refetch,dataUpdatedAt,isFetching } = useQuery<PortfolioResponse>({
     queryKey: ["/api/portfolio", apiSort, ownerFilter, pageSize, offset],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/portfolio?sort=${apiSort}${ownerParam}&limit=${pageSize}&offset=${offset}`, { credentials: "include", signal });
@@ -377,15 +380,17 @@ export default function MerchantPortfolio() {
   const summary = data?.summary;
 
   return (
-    <CrmPage className="p-6 space-y-6">
+    <CrmPage className="space-y-4 crm-domain-design crm-account-workspace">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="min-w-0">
         <CrmPageHeader title="My Portfolio" icon={<Briefcase className="w-5 h-5" />}
           description={role === "agent"
             ? "Your assigned merchants — health signals and open actions at a glance"
             : "All merchants — health signals and open actions across your team"} />
       </div>
 
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Merchant portfolio" scope="Current authorized merchant population"/>
+      <PortfolioEligibility/>
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Card>
@@ -397,7 +402,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.total ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.total}</p>
             )}
           </CardContent>
         </Card>
@@ -410,7 +415,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-16" />
             ) : (
-              <p className="text-3xl font-bold">
+              isError||!summary?<p className="text-sm font-medium text-muted-foreground">Unavailable</p>:<p className="text-3xl font-bold">
                 <span className="text-red-600 dark:text-red-400">{summary?.critical ?? 0}</span>
                 <span className="text-muted-foreground text-xl"> / </span>
                 <span className="text-orange-600 dark:text-orange-400">{summary?.high ?? 0}</span>
@@ -427,7 +432,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.totalOpenTickets ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTickets}</p>
             )}
           </CardContent>
         </Card>
@@ -440,7 +445,7 @@ export default function MerchantPortfolio() {
             {isLoading ? (
               <Skeleton className="h-8 w-12" />
             ) : (
-              <p className="text-3xl font-bold">{summary?.totalOpenTasks ?? 0}</p>
+              <p className={isError||!summary?"text-sm font-medium text-muted-foreground":"text-3xl font-bold"}>{isError||!summary?"Unavailable":summary.totalOpenTasks}</p>
             )}
           </CardContent>
         </Card>
@@ -517,8 +522,8 @@ export default function MerchantPortfolio() {
                   onSave={handleSaveFollowUp} saving={row.editableDealId!==null&&savingDealId===row.editableDealId}/></div>
               </article>)}
           </div>
-          <div className="crm-portfolio-table overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+          <div className="crm-portfolio-table overflow-x-auto rounded-lg border" role="region" aria-label="Merchant account worklist" tabIndex={0}>
+            <table className="w-full text-sm crm-data-table"><caption className="sr-only">Merchant health, assigned work and follow-up dates</caption>
               <thead>
                 <tr className="bg-muted/50 border-b">
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground w-[220px]">Merchant</th>

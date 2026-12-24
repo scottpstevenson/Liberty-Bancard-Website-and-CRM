@@ -1,3 +1,4 @@
+import {knowledgeExcerpt} from "@/lib/knowledge-excerpt";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -130,7 +131,7 @@ export default function KnowledgeBase() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Search articles..."
+              aria-label="Search knowledge articles" placeholder="Search articles…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9 w-64"
@@ -228,6 +229,7 @@ export default function KnowledgeBase() {
         {ALL_CATEGORIES.map((cat) => (
           <Button
             key={cat}
+            aria-pressed={selectedCategory===cat}
             variant={selectedCategory === cat ? "default" : "outline"}
             size="sm"
             onClick={() => setSelectedCategory(cat)}
@@ -259,8 +261,7 @@ export default function KnowledgeBase() {
             return (
               <Card
                 key={article.id}
-                className="cursor-pointer hover-elevate transition-all"
-                onClick={() => setExpandedId(isExpanded ? null : article.id)}
+                className="hover-elevate transition-colors"
                 data-testid={`card-article-${article.id}`}
               >
                 <CardHeader className="flex flex-row items-start justify-between gap-2 pb-2">
@@ -269,7 +270,7 @@ export default function KnowledgeBase() {
                       {article.category}
                     </Badge>
                     <CardTitle className="text-base" data-testid={`text-title-${article.id}`}>
-                      {article.title}
+                      <button type="button" id={`knowledge-title-${article.id}`} aria-expanded={isExpanded} aria-controls={`knowledge-content-${article.id}`} className="min-h-11 w-full break-words text-left rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={()=>setExpandedId(isExpanded?null:article.id)} data-testid={`button-read-article-${article.id}`}>{article.title}</button>
                     </CardTitle>
                   </div>
                   {isExpanded ? (
@@ -280,10 +281,11 @@ export default function KnowledgeBase() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p
-                    className={`text-sm text-muted-foreground ${isExpanded ? "whitespace-pre-line" : "line-clamp-3"}`}
+                    id={`knowledge-content-${article.id}`}
+                    className={`break-words text-sm text-muted-foreground ${isExpanded ? "whitespace-pre-line" : "line-clamp-3"}`}
                     data-testid={`text-content-${article.id}`}
                   >
-                    {isExpanded ? article.content : article.content.slice(0, 150) + (article.content.length > 150 ? "..." : "")}
+                    {isExpanded ? article.content : knowledgeExcerpt(article.content)}
                   </p>
 
                   {article.tags && article.tags.length > 0 && (

@@ -1,3 +1,8 @@
+import {readOperationalDocuments} from '../services/records-identity-scope';
+import {db} from "../db";
+import {eq} from "drizzle-orm";
+import {contacts,merchantProfiles} from "@shared/schema";
+import {merchantCanReadDocument} from "@shared/merchant-document-access";
 import type { Express } from "express";
 import { authStorage, isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -29,31 +34,28 @@ export function registerDocumentsRoutes(app: Express) {
   // === MERCHANT DOCUMENT VAULT ===
 
   // Permission helper: controls who can view/download documents for a contact.
-  // admin/manager: all. agent: only their assigned contacts. merchant: own contact by email.
+  // admin/manager: all. agent: only their assigned contacts. merchant: own linked profile.
   // partner: only docs explicitly shared (accessScope = 'partner') on their org's contacts.
   async function canAccessContactDocs(user: any, contactId: number | null): Promise<boolean> {
     const role = user?.role;
     if (!role) return false;
     if (['admin', 'manager'].includes(role)) return true;
     if (!contactId) return false;
-    const contact = await storage.getContact(contactId);
+    const [contact] = await db.select({id:contacts.id,archivedAt:contacts.archivedAt,assignedTo:contacts.assignedTo,partnerOrgId:contacts.partnerOrgId}).from(contacts).where(eq(contacts.id,contactId));
     if (!contact) return false;
-    if (user.email && contact.email && user.email === contact.email) return true;
-    if (role === 'partner') {
-      return !!(user.partnerOrgId && contact.partnerOrgId && user.partnerOrgId === contact.partnerOrgId);
+    if (contact.archivedAt) return false;
+    if (role === "merchant") {
+      const profiles=await db.select({contactId:merchantProfiles.contactId}).from(merchantProfiles).where(eq(merchantProfiles.userId,user.id)).limit(2);
+      return profiles.length===1&&profiles[0].contactId===contactId;
     }
-    const userDisplay = `${user.firstName || ''} ${user.lastName || ''}`.trim();
-    return (
-      (contact as any).assignedTo === user.email ||
-      (!!userDisplay && (contact as any).assignedTo === userDisplay)
-    );
+    if (role === "partner") return !!user.partnerOrgId && user.partnerOrgId===contact.partnerOrgId;
+    return role==="agent" && !!user.email?.trim() && contact.assignedTo?.trim().toLowerCase()===user.email.trim().toLowerCase();
   }
 
   // Document-level permission check — called AFTER canAccessContactDocs passes.
   // Enforces scope, category, and status restrictions per role.
   // admin/manager: all. agent: all docs on their contacts. partner: scope='partner' only.
   // merchant: scope='merchant', allowed categories only, no archived docs.
-  const MERCHANT_ALLOWED_CATEGORIES = ['Application', 'Voided Check', 'Photo ID', 'Bank Statement', 'Signed Proposal', 'Processing Statement'];
 
   function canAccessDocument(user: any, doc: any): boolean {
     const role = user?.role;
@@ -63,11 +65,7 @@ export function registerDocumentsRoutes(app: Express) {
     if (role === 'partner') return doc.accessScope === 'partner';
     if (role === 'merchant') {
       // Merchants may only view documents that have been explicitly approved
-      return (
-        doc.accessScope === 'merchant' &&
-        MERCHANT_ALLOWED_CATEGORIES.includes(doc.category || '') &&
-        doc.status === 'approved'
-      );
+      return merchantCanReadDocument(doc);
     }
     return false;
   }
@@ -78,11 +76,7 @@ export function registerDocumentsRoutes(app: Express) {
     if (['admin', 'manager', 'agent'].includes(role)) return docs;
     if (role === 'partner') return docs.filter(d => d.accessScope === 'partner');
     if (role === 'merchant') {
-      return docs.filter(d =>
-        d.accessScope === 'merchant' &&
-        MERCHANT_ALLOWED_CATEGORIES.includes(d.category || '') &&
-        d.status === 'approved'
-      );
+      return docs.filter(merchantCanReadDocument);
     }
     return docs;
   }
@@ -198,29 +192,21 @@ export function registerDocumentsRoutes(app: Express) {
       if (!['admin', 'manager'].includes(user?.role)) {
         return res.status(403).json({ message: "Admin/Manager only" });
       }
-      const allDocs = await storage.getDocuments();
-      const category = req.query.category as string | undefined;
-      const contactId = req.query.contactId ? parseId(req.query.contactId as string) : undefined;
-      const status = req.query.status as string | undefined;
-
-      let docs = allDocs;
-      if (category && category !== "all") {
-        docs = docs.filter(d => d.category === category);
-      }
-      if (contactId) {
-        docs = docs.filter(d => d.contactId === contactId);
-      }
-      if (status && status !== "all") {
-        docs = docs.filter(d => (d.status || 'pending') === status);
-      }
+      const recordScope=z.enum(['production','all']).default('production').parse(req.query.recordScope);
+      const contactId=req.query.contactId?z.coerce.number().int().positive().parse(req.query.contactId):undefined;
+      const docs=await readOperationalDocuments(user,{recordScope,contactId,
+        category:z.string().max(100).optional().parse(req.query.category),status:z.string().max(100).optional().parse(req.query.status)});
+      res.set('Cache-Control','private, no-store');
       res.json(docs);
     } catch (err: any) {
+      if(err instanceof z.ZodError)return res.status(400).json({message:'Choose a valid record scope or filter'});
       serverError(res, err);
     }
   });
 
   // GET /api/merchant-documents/contact/:contactId - get docs for a specific merchant
   app.get("/api/merchant-documents/contact/:contactId", isAuthenticated, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     try {
       const user = req.user as any;
       const cid = parseId(req.params.contactId);
@@ -710,117 +696,20 @@ export function registerDocumentsRoutes(app: Express) {
     }
   });
 
-  // POST /api/documents/bulk-delete - delete multiple documents independently
-  app.post("/api/documents/bulk-delete", requireRole("admin", "manager"), async (req, res) => {
-    try {
-      const { ids } = req.body;
-      if (!Array.isArray(ids) || ids.length === 0) {
-        return res.status(400).json({ message: "ids must be a non-empty array" });
-      }
-      const numIds = ids.map(Number).filter(n => !isNaN(n));
-      if (numIds.length === 0) {
-        return res.status(400).json({ message: "No valid document IDs" });
-      }
-
-      const user = req.user as any;
-      const uploadsDir = path.join(process.cwd(), "uploads");
-
-      const succeeded: { id: number; filename?: string }[] = [];
-      const failed: { id: number; filename?: string; reason: string }[] = [];
-
-      for (const id of numIds) {
-        let filename: string | undefined;
-        try {
-          const doc = await storage.getDocumentById(id);
-          if (!doc) {
-            failed.push({ id, reason: "Document not found" });
-            continue;
-          }
-          filename = doc.fileName;
-
-          if (doc.storageKey) {
-            const tryPaths = [
-              path.join(uploadsDir, doc.storageKey.replace(/^uploads\//, "")),
-              path.join(uploadsDir, "merchant_docs", path.basename(doc.storageKey)),
-              path.join(uploadsDir, path.basename(doc.storageKey)),
-            ];
-            for (const p of tryPaths) {
-              if (fs.existsSync(p)) {
-                fs.unlinkSync(p);
-                break;
-              }
-            }
-          }
-
-          await storage.deleteDocument(id);
-          logDocumentAccess(String(user?.id || ''), id, 'bulk_delete', user?.role);
-          succeeded.push({ id, filename });
-        } catch (err: any) {
-          console.error(`[bulk-delete] failed to delete document ${id}:`, err);
-          failed.push({ id, filename, reason: err?.message || "Unknown error" });
-        }
-      }
-
-      storage.createAuditLog({
-        userId: String(user?.id || ''),
-        action: 'document_bulk_delete',
-        entityType: 'document',
-        entityId: null as any,
-        actorType: 'user',
-        actorId: String(user?.id || ''),
-        details: { documentIds: numIds, succeededCount: succeeded.length, failedCount: failed.length },
-      }).catch(err => console.error('[doc-audit] bulk delete log failed:', err));
-
-      const attempted = numIds.length;
-      const result = { attempted, succeeded, failed };
-
-      if (failed.length === 0) {
-        return res.status(200).json(result);
-      }
-      if (succeeded.length === 0) {
-        return res.status(500).json(result);
-      }
-      return res.status(207).json(result);
-    } catch (err: any) {
-      serverError(res, err);
-    }
+  // Retained evidence cannot be permanently deleted, singly or in bulk.
+  app.post('/api/documents/bulk-delete',requireRole('admin','manager'),async(req,res)=>{
+    res.status(409).json({message:'Documents are retained evidence. Use the reviewed local status change to Archive, or restore an archived file to pending review. Linked applications, analyst work and original bytes are preserved.',code:'RETAINED_DOCUMENT_ARCHIVE_REQUIRED'});
   });
-
-  // DELETE /api/merchant-documents/:id - delete a document
-  app.delete("/api/merchant-documents/:id", isAuthenticated, async (req, res) => {
-    try {
-      const user = req.user as any;
-      const deleteDocId = parseId(req.params.id);
-      if (deleteDocId === null) return res.status(404).json({ message: "Document not found" });
-      const doc = await storage.getDocumentById(deleteDocId);
-      if (!doc) return res.status(404).json({ message: "Document not found" });
-      if (!await canAccessContactDocs(user, doc.contactId)) {
-        return res.status(403).json({ message: "Access denied" });
-      }
-
-      if (doc.storageKey) {
-        const uploadsDir = path.join(process.cwd(), "uploads");
-        const tryPaths = [
-          path.join(uploadsDir, doc.storageKey.replace(/^uploads\//, "")),
-          path.join(uploadsDir, "merchant_docs", path.basename(doc.storageKey)),
-          path.join(uploadsDir, path.basename(doc.storageKey)),
-        ];
-        for (const p of tryPaths) {
-          if (fs.existsSync(p)) { fs.unlinkSync(p); break; }
-        }
-      }
-
-      await storage.deleteDocument(doc.id);
-      res.json({ success: true });
-    } catch (err: any) {
-      serverError(res, err);
-    }
+  app.delete('/api/merchant-documents/:id',isAuthenticated,async(req,res)=>{
+    res.status(409).json({message:'This document is retained evidence. An authorized manager can archive it through the reviewed local status change. Permanent deletion is disabled.',code:'RETAINED_DOCUMENT_ARCHIVE_REQUIRED'});
   });
 
   // === LEGACY DOCUMENTS (restricted to admin/manager — no per-role filtering applied) ===
   app.get("/api/documents", requireRole("admin", "manager"), async (req, res) => {
-    const documents = await storage.getDocuments();
-    res.json(documents);
+    try {
+      const recordScope=z.enum(['production','all']).default('production').parse(req.query.recordScope);
+      res.set('Cache-Control','private, no-store').json(await readOperationalDocuments(req.user as any,{recordScope}));
+    } catch(error) { if(error instanceof z.ZodError)return res.status(400).json({message:'Choose production or all record scope'});serverError(res,error); }
   });
 
   app.post("/api/documents", requireRole("admin", "manager"), async (req, res) => {

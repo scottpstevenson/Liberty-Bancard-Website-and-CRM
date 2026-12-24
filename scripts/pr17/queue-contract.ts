@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {decodeQueuePage} from '../../client/src/lib/communication-queue';
+const sync='2026-12-22T01:02:03.000Z';
+const page=decodeQueuePage('crm',{items:[{id:'canonical:local::event:1',channel:'email',contactName:'Synthetic Sender',receivedAt:sync,isRead:false,visibility:'Restricted',deal:{id:9,name:'Synthetic opportunity'},lastReply:{at:sync,direction:'inbound'}}],nextCursor:null,complete:true,sourceStatus:[{source:'ghl_email',status:'ok',lastSyncAt:sync}]});
+assert.equal((page as any).lastSyncAt,sync,'Source sync time must survive decoding; a browser read time is not a sync checkpoint');
+assert.deepEqual((page.items[0] as any).deal,{id:9,name:'Synthetic opportunity'});
+assert.deepEqual((page.items[0] as any).lastReply,{at:sync,direction:'inbound'});
+assert.equal((page.items[0] as any).visibility,'Restricted');
+const native=decodeQueuePage('gmail',{items:[{id:'native1',from:'Synthetic Sender',subject:'Hello',receivedAt:sync,unread:true,context:{dealId:9,lastReplyAt:sync,lastReplyDirection:'inbound'}}],nextPage:null,lastSyncAt:sync});
+assert.equal((native as any).lastSyncAt,sync);assert.equal((native.items[0] as any).deal.id,9);assert.equal((native.items[0] as any).visibility,'Restricted');
+assert.equal((decodeQueuePage('sales',{items:[],nextPage:null}) as any).lastSyncAt,null);
+console.log('PASS queue decoders preserve source checkpoint, deal, exact reply and visibility; absent sync remains unknown');

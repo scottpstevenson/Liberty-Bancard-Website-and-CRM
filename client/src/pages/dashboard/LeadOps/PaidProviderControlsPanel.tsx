@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ export function PaidProviderControlsPanel() {
         {!outscraperBudgetQuery.data.enrichmentPricingReady&&<p>Leads &amp; Contacts purchases require a verified endpoint-specific price.</p>}
       </>}
       <p className="text-xs text-muted-foreground">Searches, previews and existing enrichment share this allowance. This is reserved liability, not an invoice total.</p>
-      <a className="underline underline-offset-2" href="/dashboard/lead-ops?tab=imports">Manage the shared Outscraper allowance</a>
+      <DashboardLink className="underline underline-offset-2" href="/dashboard/lead-ops?tab=imports">Manage the shared Outscraper allowance</DashboardLink>
     </section>
     {/* Full telemetry snapshot */}
     <div className="rounded-lg border bg-card p-4 space-y-3">

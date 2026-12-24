@@ -1,3 +1,5 @@
+import type {SalesMailboxReadDeps} from '../services/sfp-sales-imap-reader';
+import {nativeWorkFilters} from '@shared/native-mailbox-work';
 import type { Express, Response } from "express";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -18,6 +20,7 @@ import { isSfpColdSmtpConfigured, sendSalesInboxEmail } from "../services/smtp-e
 
 const messageId = z.string().regex(SALES_INBOX_MESSAGE_ID);
 const listQuery = z.object({
+  ...nativeWorkFilters.shape,
   search: z.string().trim().max(160).regex(/^[^\r\n\0]*$/).default(""),
   category: z.enum(["inbox","all","warmup","bounce","auto_reply","prospect","other"]).default("all"),
   before: messageId.optional(),
@@ -55,7 +58,7 @@ function fail(res: Response, error: unknown, fallback: string) {
   return res.status(503).json({ message: fallback });
 }
 
-export function registerSalesInboxRoutes(app: Express) {
+export function registerSalesInboxRoutes(app: Express, readDependencies?:SalesMailboxReadDeps) {
   const admin = requireRole("admin");
 
   app.get("/api/inbox/sales/status", admin, async (_req, res) => {
@@ -71,9 +74,10 @@ export function registerSalesInboxRoutes(app: Express) {
     const query = listQuery.safeParse(req.query);
     if (!query.success) return res.status(400).json({ message: "Invalid Sales inbox filters." });
     try {
-      const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder, query.data.category);
+      const page = await listSalesInbox(query.data.search, query.data.before, query.data.folder, query.data.category,{filter:query.data,actorId:(req.user as any).id},readDependencies);
       res.setHeader("Cache-Control", "private, no-store");
-      return res.json(page);
+      const checkpoint=await readSalesImapStatus();
+      return res.json({...page,lastSyncAt:checkpoint.lastSuccessAt});
     } catch (error) {
       return fail(res, error, "The Sales inbox could not be loaded. Try again.");
     }

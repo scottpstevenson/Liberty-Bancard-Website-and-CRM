@@ -168,6 +168,9 @@ export async function writeContact(args: {
   provenance: ProvenanceInput;
   actor: ActorCtx;
   hookPolicy?: ContactWriterHookPolicy;
+  /** Dashboard-only scope. A matched contact must be authorized before any
+   * source event, projection or audit is written, including concurrent retries. */
+  authorizeManualTarget?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], existing?: Contact) => Promise<void>;
   /** Caller-owned transaction for compound local-only mutations. All hooks
    * must be deferred, because they cannot run before the caller commits. */
   transaction?: any;
@@ -336,6 +339,7 @@ export async function writeContact(args: {
         ? await tx.select().from(contacts).where(and(eq(contacts.email, email), isNull(contacts.archivedAt)))
         : [];
     const existing = replayedSourceContact ? candidates[0] : selectMailboxContact(candidates, mutation);
+    await args.authorizeManualTarget?.(tx, existing);
     if (existing) {
       const sourceEventResult = await tx.execute(sql`
         INSERT INTO contact_source_events
@@ -565,7 +569,8 @@ export async function updateContactLocalFirst(
     field: keyof Contact;
     expectedValue: unknown;
     expectedEmailGeneration?: number;
-    authorityCheck?: (tx: any) => Promise<boolean>;
+    beforeLockCheck?: (tx:any) => Promise<void>;
+    authorityCheck?: (tx: any, before:Contact) => Promise<boolean>;
   },
   hookPolicy?: ContactWriterHookPolicy,
   transaction?: any,
@@ -584,6 +589,7 @@ export async function updateContactLocalFirst(
   const changedKeys = Object.keys(safeUpdates) as Array<keyof typeof safeUpdates>;
   const hasReadinessChange = changedKeys.some(k => READINESS_DEPENDENT_FIELDS.includes(k as any));
   const updateInsideTransaction = async (tx: any) => {
+    await compareAndSet?.beforeLockCheck?.(tx);
     // Mailbox lock protocol: any email change takes the per-mailbox advisory lock (address being left and address
     // being taken, sorted) BEFORE the contact row lock, the same order as writeContact, storage.updateContact and
     // Data Health apply. The current address is read without a lock first; if it changed while we waited, the new
@@ -601,7 +607,7 @@ export async function updateContactLocalFirst(
       await lockContactMailboxes(tx, [before.email]);
     }
     if (compareAndSet) {
-      if (compareAndSet.authorityCheck && !(await compareAndSet.authorityCheck(tx))) {
+      if (compareAndSet.authorityCheck && !(await compareAndSet.authorityCheck(tx,before))) {
         throw new ContactWriteConflictError();
       }
       const actual = (before as any)[compareAndSet.field];
@@ -641,7 +647,7 @@ export async function updateContactLocalFirst(
     await auditChange({
       userId: auditCtx?.userId ?? null, actorType: (auditCtx?.actorType as any) ?? "system",
       actorId: auditCtx?.actorId ?? null, action: "contact_updated", entityType: "contact",
-      entityId: contactId, before: null, after: safeUpdates as Record<string, unknown>,
+      entityId: contactId, before:Object.fromEntries(changedKeys.map(key=>[key,(before as any)[key]])), after: safeUpdates as Record<string, unknown>,
     }, tx);
     return local;
   };

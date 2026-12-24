@@ -1,3 +1,7 @@
+import {assertInboxVisibility,communicationVisibility} from '../services/communications/message-visibility';
+import {readStoredInbox} from '../services/communications/stored-inbox';
+import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
+import {z} from 'zod';
 /**
  * AI Inbox Routes — /api/inbox/*
  *
@@ -15,8 +19,8 @@ import { sql } from "drizzle-orm";
 import { classifyIntent, mapIntentToAction } from "../services/sdr/reply-intelligence";
 import { resolvePolicy } from "../services/sender-policy";
 import { serverError, safeMessage } from "../utils/server-error";
-import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, denyCrmObject } from "../services/crm-object-access";
-import { getInboxItem, rememberInboxSourceItem } from "../storage/inbox";
+import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
+import { getInboxItem, getInboxAccessMetadata, rememberInboxSourceItem } from "../storage/inbox";
 import { applyConsentCommand } from "../services/consent-authority";
 import { normalizeGhlMessage, readGhlConversationEmail } from "../services/ghl-message-normalization";
 import { getPauseState } from "../services/outbound-pause-authority";
@@ -61,56 +65,6 @@ async function ghlFetch(path: string, options: RequestInit = {}): Promise<any> {
   }
 }
 
-const INBOX_CURSOR_VERSION = 2;
-const MAX_INBOX_CURSOR_BYTES = 48 * 1024;
-const MAX_INBOX_CURSOR_REMAINDER = 10;
-type SourceCursor = { offset?: number; afterId?: string; afterCreatedAt?:string; highWater?: string; exhausted?: boolean };
-type InboxCursorPayload = {
-  v: number;
-  query: string;
-  actor: string;
-  sort: "receivedAt:desc,source:asc,id:asc";
-  merge?: { timestamp: string; source: string; id: string };
-  sources: Record<string, SourceCursor>;
-  remainder?: InboxItem[];
-  sourceStatus?:Array<{source:string;status:"ok"|"failed"|"not_configured";fetched:number;truncated:boolean;errorCode?:string}>;
-  snapshotAt?:string;
-};
-function inboxCursorSecret(): string {
-  const secret = process.env.SESSION_SECRET || process.env.GHL_PRIVATE_INTEGRATION_TOKEN;
-  if (!secret) throw new Error("INBOX_CURSOR_SECRET_UNAVAILABLE");
-  return secret;
-}
-function fingerprint(value: string): string {
-  return crypto.createHash("sha256").update(value).digest("base64url");
-}
-function encodeInboxCursor(payload: InboxCursorPayload): string {
-  if ((payload.remainder?.length || 0) > MAX_INBOX_CURSOR_REMAINDER) throw new Error("INBOX_CURSOR_REMAINDER_TOO_LARGE");
-  const serialized = JSON.stringify(payload);
-  if (Buffer.byteLength(serialized) > MAX_INBOX_CURSOR_BYTES) throw new Error("INBOX_CURSOR_TOO_LARGE");
-  const encoded = Buffer.from(serialized).toString("base64url");
-  const signature = crypto.createHmac("sha256", inboxCursorSecret()).update(encoded).digest("base64url");
-  return `${encoded}.${signature}`;
-}
-function decodeInboxCursor(raw: string): InboxCursorPayload | null {
-  try {
-    if (raw.length > Math.ceil(MAX_INBOX_CURSOR_BYTES * 4 / 3) + 128) return null;
-    const [encoded, signature] = raw.split(".");
-    if (!encoded || !signature) return null;
-    const expected = crypto.createHmac("sha256", inboxCursorSecret()).update(encoded).digest();
-    const actual = Buffer.from(signature, "base64url");
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    return parsed?.v === INBOX_CURSOR_VERSION
-      && parsed?.sources
-      && (!parsed.remainder || (Array.isArray(parsed.remainder) && parsed.remainder.length <= MAX_INBOX_CURSOR_REMAINDER))
-      && parsed?.sort === "receivedAt:desc,source:asc,id:asc"
-      ? parsed as InboxCursorPayload : null;
-  } catch {
-    return null;
-  }
-}
-
 export interface InboxItem {
   id: string;
   contactId: number | null;
@@ -126,6 +80,7 @@ export interface InboxItem {
   confidence: number | null;
   isRead: boolean;
   assignedTo?: string | null;
+  work?:{ownerId:string|null;department:string|null};
   aiIntent?: string | null;
   phone?: string;
   ghlConversationId?: string;
@@ -163,21 +118,6 @@ export function mergeInboxPage(
     || a.id.localeCompare(b.id));
   return { page: ordered.slice(0, limit), remainder: ordered.slice(limit) };
 }
-function cursorSafeInboxItem(item: InboxItem): InboxItem {
-  return {
-    ...item,
-    contactName: item.contactName.slice(0, 256),
-    companyName: item.companyName.slice(0, 256),
-    body: item.body.slice(0, 2000),
-    subject: item.subject?.slice(0, 512),
-    preview: item.preview?.slice(0, 512),
-    phone: item.phone?.slice(0, 64),
-    voicemailUrl: item.voicemailUrl?.slice(0, 2048),
-    transcript: item.transcript?.slice(0, 4000),
-    pageUrl: item.pageUrl?.slice(0, 2048),
-  };
-}
-
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
 function intentToDepartment(intent: string): string {
@@ -302,488 +242,46 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       capability:"pause_observation_only",asOf:new Date().toISOString()});
   });
   // ─── GET /api/inbox/items — unified inbound feed ───────────────────────────
-  app.get("/api/inbox/items", isDashboardUser, async (req, res) => {
-    try {
-      const rawLimit = req.query.limit ?? "50";
-      if (typeof rawLimit !== "string" || !/^\d+$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 200) {
-        return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "limit" });
-      }
-      const limit = Number(rawLimit);
-      const channel = (req.query.channel as string) || "all";
-      const filter = (req.query.filter as string) || "all"; // "all" | "unread" | "needs_reply"
-      if (!["all", "email", "sms", "ghl_chat", "voicemail", "site"].includes(channel)) {
-        return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "channel" });
-      }
-      if (!["all", "unread", "needs_reply"].includes(filter)) {
-        return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "filter" });
-      }
-      const cursor = req.query.cursor as string | undefined;
-      const queryFingerprint = fingerprint(JSON.stringify({ channel, filter, limit }));
-      const actorFingerprint = fingerprint(JSON.stringify({
-        id: (req.user as any)?.id || null,
-        role: (req.user as any)?.role || null,
-        email: (req.user as any)?.email || null,
-        accountVersion:(req.user as any)?.accountVersion ?? null,
-        authEpoch:(req.user as any)?.authEpoch ?? null,
-      }));
-      let cursorPayload: InboxCursorPayload | null = null;
-      if (cursor) {
-        cursorPayload = decodeInboxCursor(cursor);
-        if (!cursorPayload || cursorPayload.query !== queryFingerprint || cursorPayload.actor !== actorFingerprint) {
-          // Do not reveal whether a cursor belonged to a different actor/query.
-          return res.status(400).json({ code: "INVALID_INBOX_QUERY", reason: "cursor" });
+  const storedRead=(countOnly=false)=>async(req:any,res:any)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    try{
+      const {pool}=await import('../db');
+      const result=await readStoredInbox(pool,bindWorkActor(req.user),req.query,countOnly);
+      if("items" in result && result.items && (req.user.role==="admin"||req.user.role==="manager")){
+        const location=providerConfig()?.locationId;
+        for(const row of result.items)if(row.contactId===null){
+          row.detailAccess=unlinkedInboxAccess(row.id,row.channel,location)??row.detailAccess;
         }
       }
-      const requestedSources = channel === "all"
-        ? ["email_audit", "ghl_sms", "ghl_email", "ghl_chat", "ghl_voicemail", "live_chat"]
-        : channel === "email" ? ["email_audit", "ghl_email"] : [channel === "sms" ? "ghl_sms" : channel === "ghl_chat" ? "ghl_chat" : channel === "voicemail" ? "ghl_voicemail" : "live_chat"];
-      // At most one overfetch item per source is needed for a stable merge, so
-      // the signed remainder stays small even at the maximum API limit.
-      const bufferedCount = cursorPayload?.remainder?.length || 0;
-      const drainRemainderOnly = bufferedCount >= limit;
-      const fetchBudget = Math.max(1, limit - bufferedCount);
-      const perSourceLimit = Math.max(1, Math.ceil(fetchBudget / requestedSources.length));
-      const items: InboxItem[] = [...(cursorPayload?.remainder || [])];
-      const sources: Array<{ source: string; status: "ok" | "failed" | "not_configured"; fetched: number; truncated: boolean; errorCode?: string }> = [];
-      const sourceContinuations: Record<string, SourceCursor> = { ...(cursorPayload?.sources || {}) };
-      const snapshotAt=cursorPayload?.snapshotAt ?? new Date().toISOString();
-
-      // 1. Inbound email events from audit_logs
-      if (!drainRemainderOnly && (channel === "all" || channel === "email") && sourceContinuations.email_audit?.exhausted !== true)
-      try {
-        const continuation=sourceContinuations.email_audit;
-        if(continuation?.offset && !continuation.afterCreatedAt)
-          return res.status(409).json({code:"INBOX_SOURCE_CURSOR_STALE",message:"Reload this source window before continuing."});
-        const boundary=continuation?.afterCreatedAt && continuation.afterId
-          ? sql`AND (al.created_at,al.id) < (${continuation.afterCreatedAt}::timestamp,${Number(continuation.afterId)})`
-          : sql``;
-        const emailRows = await db.execute(sql`
-          SELECT
-            al.id,
-            c.id AS contact_id, c.first_name, c.last_name, c.company_name, c.email,
-            al.details,
-            e.subject AS message_subject,
-            al.created_at,al.created_at::text AS cursor_created_at
-          FROM audit_logs al
-          LEFT JOIN contacts c ON al.entity_type = 'contact' AND c.id = al.entity_id
-          LEFT JOIN communication_events e ON al.action = 'email_inbound'
-            AND e.id = CASE WHEN al.details->>'communicationEventId' ~ '^[0-9]{1,10}$'
-              THEN (al.details->>'communicationEventId')::bigint END
-            AND e.contact_id = c.id AND e.channel = 'email' AND e.direction = 'inbound'
-          WHERE al.action IN ('inbound_message_processed', 'inbound_email_received', 'email_inbound')
-            AND al.created_at <= ${new Date(snapshotAt)}
-            AND (al.action <> 'inbound_message_processed' OR al.details->>'channel' = 'email')
-            ${boundary}
-          ORDER BY al.created_at DESC, al.id DESC
-           LIMIT ${perSourceLimit}
-        `);
-
-        for (const row of emailRows.rows as any[]) {
-          const details = row.details || {};
-          const body = details.body || details.message || details.text || details.snippet || "";
-          const rawSubject = row.message_subject ?? details.subject;
-          const subject = typeof rawSubject === "string" ? rawSubject.slice(0, 512) : undefined;
-          if (!body && !subject) continue;
-
-          const contactName = [row.first_name, row.last_name].filter(Boolean).join(" ") || row.email ||
-            (typeof details.senderEmail === "string" && details.senderEmail) || "Unknown sender";
-
-          items.push({
-            id: `audit:local::email:${row.id}`,
-            contactId: row.contact_id ? Number(row.contact_id) : null,
-            contactName,
-            companyName: row.company_name || "",
-            channel: "email",
-            direction: "inbound",
-            body: String(body).slice(0, 2000),
-            subject,
-            receivedAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-            intentLabel: details.intent || null,
-            confidence: details.confidence || null,
-            isRead: !!details.isRead,
-          });
-        }
-         const emailFetched = emailRows.rows.length;
-         const emailExhausted = emailFetched < perSourceLimit;
-          const lastEmail=emailRows.rows.at(-1) as any;
-          sourceContinuations.email_audit = {
-            afterId:lastEmail ? String(lastEmail.id) : continuation?.afterId,
-            afterCreatedAt:lastEmail?.cursor_created_at ?? continuation?.afterCreatedAt,
-           highWater: emailRows.rows[0] ? String((emailRows.rows[0] as any).created_at) : sourceContinuations.email_audit?.highWater,
-           exhausted: emailExhausted,
-         };
-          sources.push({ source: "email_audit", status: "ok", fetched: items.filter(i => i.channel === "email").length, truncated: !emailExhausted });
-       } catch (emailErr: any) {
-         console.warn("[Inbox] source_failed code=EMAIL_QUERY_FAILED");
-         sources.push({ source: "email_audit", status: "failed", fetched: 0, truncated: true, errorCode: "QUERY_FAILED" });
-      }
-
-      // 2. Inbound SMS/GHL conversation messages
-      const config = providerConfig();
-      const messageReads = new Map<string,Promise<ReturnType<typeof normalizeGhlMessage>>>();
-      const occurrence = (c:any) => {
-        if(!config || typeof c.id!=="string" || (c.locationId && c.locationId!==config.locationId)) throw new Error("GHL_CONVERSATION_SCOPE_INVALID");
-        if(!messageReads.has(c.id)) messageReads.set(c.id,(async()=>{
-          const response = await readProvider(`/conversations/${encodeURIComponent(c.id)}/messages?limit=1`);
-          const messages = response?.messages?.messages ?? response?.messages;
-          if(!Array.isArray(messages)) throw new Error("GHL_MESSAGE_SHAPE_INVALID");
-          if(!messages.length) return null;
-          const message=normalizeGhlMessage(config.locationId,messages[0]);
-          if(message && message.ghlConversationId!==c.id) throw new Error("GHL_MESSAGE_CONVERSATION_MISMATCH");
-          return message;
-        })());
-        return messageReads.get(c.id)!;
-      };
-      if (config && !drainRemainderOnly) {
-        if ((channel === "all" || channel === "sms") && sourceContinuations.ghl_sms?.exhausted!==true)
-        try {
-          const result = await readProvider(
-            `/conversations/search?locationId=${config.locationId}&limit=${perSourceLimit}&lastMessageType=TYPE_SMS&lastMessageDirection=inbound${sourceContinuations.ghl_sms?.highWater ? `&startAfterDate=${encodeURIComponent(sourceContinuations.ghl_sms.highWater)}` : ""}`
-          );
-          const conversations = result?.conversations || result?.data || [];
-          if(!Array.isArray(conversations)) throw new Error("GHL_SEARCH_SHAPE_INVALID");
-
-          for (const c of conversations) {
-            const message=await occurrence(c);
-            if(!message || message.channel!=="sms") continue;
-            const lastMsg = message.body;
-            // Only show inbound
-            if (message.direction === "inbound") {
-              let contactName = c.fullName || c.contactName || `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Unknown";
-              let contactId: number | null = null;
-
-              if (c.contactId) {
-                try {
-                  const localContacts = await db.execute(sql`
-                    SELECT id, first_name, last_name, company_name FROM contacts
-                    WHERE ghl_contact_id = ${c.contactId} LIMIT 1
-                  `);
-                  if (localContacts.rows.length > 0) {
-                    const lc = localContacts.rows[0] as any;
-                    contactId = Number(lc.id);
-                    const name = [lc.first_name, lc.last_name].filter(Boolean).join(" ");
-                    if (name) contactName = name;
-                  }
-                } catch { throw new Error("GHL_LOCAL_MAPPING_UNAVAILABLE"); }
-              }
-
-              items.push({
-                contactId,
-                contactName,
-                companyName: "",
-                intentLabel: null,
-                confidence: null,
-                isRead: c.unreadCount === 0,
-                phone: c.phone || "",
-                ...message,
-              });
-            }
-          }
-          const smsLastId = result?.lastId || conversations[conversations.length - 1]?.id;
-          const smsExhausted = conversations.length < perSourceLimit && !result?.nextPage;
-          sourceContinuations.ghl_sms = { afterId: smsLastId, highWater: conversations.at(-1)?.lastMessageDate, exhausted: smsExhausted };
-          sources.push({ source: "ghl_sms", status: "ok", fetched: items.filter(i => i.channel === "sms").length, truncated: !smsExhausted });
-        } catch (smsErr: any) {
-          console.warn("[Inbox] source_failed code=GHL_SMS_PROVIDER_FAILED");
-          sources.push({ source: "ghl_sms", status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
-        }
-
-        // Each source has its own availability and continuation. These reads do not send.
-        for (const [source, messageChannel, messageType] of [
-          ["ghl_email", "email", "TYPE_EMAIL"],
-          ["ghl_chat", "ghl_chat", "TYPE_WEBCHAT"],
-        ] as const) {
-          const previous = sourceContinuations[source];
-          if (!requestedSources.includes(source) || previous?.exhausted) continue;
-          try {
-            const sourceLimit = Math.min(perSourceLimit, 12);
-            const query = new URLSearchParams({
-              locationId: config.locationId, limit: String(sourceLimit), lastMessageDirection: "inbound", lastMessageType: messageType,
-            });
-            if (previous?.highWater) query.set("startAfterDate", previous.highWater);
-            const result = await readProvider(`/conversations/search?${query}`);
-            const conversations = result?.conversations ?? result?.data;
-            if (!Array.isArray(conversations)) throw new Error("GHL_SEARCH_SHAPE_INVALID");
-            const reads = await Promise.allSettled(conversations.map(async c => {
-              if (typeof c?.id !== "string" || !c.id || (c.locationId && c.locationId !== config.locationId)) {
-                throw new Error("GHL_CONVERSATION_SCOPE_INVALID");
-              }
-              const message = messageChannel === "email"
-                ? await readGhlConversationEmail(config.locationId, c, readProvider)
-                : await occurrence(c);
-              return { c, message };
-            }));
-            let fetched = 0;
-            for (const read of reads) {
-              if (read.status !== "fulfilled") continue;
-              const { c, message } = read.value;
-              if (message?.channel !== messageChannel) continue;
-              const lastMsg = message.body;
-
-              let contactName = c.fullName || c.contactName || `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Unknown";
-              let contactId: number | null = null;
-
-              if (c.contactId) {
-                try {
-                  const localContacts = await db.execute(sql`
-                    SELECT id, first_name, last_name FROM contacts
-                    WHERE ghl_contact_id = ${c.contactId} LIMIT 1
-                  `);
-                  if (localContacts.rows.length > 0) {
-                    const lc = localContacts.rows[0] as any;
-                    contactId = Number(lc.id);
-                    const name = [lc.first_name, lc.last_name].filter(Boolean).join(" ");
-                    if (name) contactName = name;
-                  }
-                } catch { throw new Error("GHL_LOCAL_MAPPING_UNAVAILABLE"); }
-              }
-
-              items.push({
-                contactId,
-                contactName,
-                companyName: "",
-                preview: String(lastMsg).slice(0, 120),
-                intentLabel: null,
-                confidence: null,
-                isRead: c.unreadCount === 0,
-                ...message,
-              });
-              fetched++;
-            }
-            const last = conversations.at(-1);
-            const exhausted = conversations.length < sourceLimit && !result?.nextPage;
-            const highWater = last?.lastMessageDate != null ? String(last.lastMessageDate) : undefined;
-            const hasContinuation = !!highWater && highWater !== previous?.highWater;
-            const errorCode = reads.some(read => read.status === "rejected") ? "MESSAGE_READ_FAILED"
-              : !exhausted && !hasContinuation ? "CURSOR_UNAVAILABLE" : undefined;
-            sourceContinuations[source] = { highWater, exhausted };
-            sources.push({
-              source, status: errorCode ? "failed" : "ok", fetched,
-              truncated: !!errorCode || !exhausted,
-              ...(errorCode ? { errorCode } : {}),
-            });
-          } catch {
-            console.warn(`[Inbox] source_failed source=${source} code=PROVIDER_FAILED`);
-            sources.push({ source, status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
-          }
-        }
-
-        // 4. Voicemail items from GHL (TYPE_VOICE conversations)
-        if ((channel === "all" || channel === "voicemail") && process.env.VOICEMAIL_SYNC_ENABLED !== "false"
-          && sourceContinuations.ghl_voicemail?.exhausted!==true) {
-          try {
-            const result = await readProvider(
-              `/conversations/search?locationId=${config.locationId}&limit=${perSourceLimit}&lastMessageType=TYPE_CAMPAIGN_VOICEMAIL&lastMessageDirection=inbound${sourceContinuations.ghl_voicemail?.highWater ? `&startAfterDate=${encodeURIComponent(sourceContinuations.ghl_voicemail.highWater)}` : ""}`
-            );
-            const conversations = result?.conversations || result?.data || [];
-            if(!Array.isArray(conversations)) throw new Error("GHL_SEARCH_SHAPE_INVALID");
-            for (const c of conversations) {
-              const message=await occurrence(c);
-              if(!message || message.channel!=="voicemail") continue;
-              const lastMsg = c.lastMessage || c.lastMessageBody || c.transcriptText || "";
-              let contactName = c.fullName || c.contactName || `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Unknown";
-              let contactId: number | null = null;
-
-              if (c.contactId) {
-                try {
-                  const localContacts = await db.execute(sql`
-                    SELECT id, first_name, last_name, company_name FROM contacts
-                    WHERE ghl_contact_id = ${c.contactId} LIMIT 1
-                  `);
-                  if (localContacts.rows.length > 0) {
-                    const lc = localContacts.rows[0] as any;
-                    contactId = Number(lc.id);
-                    const name = [lc.first_name, lc.last_name].filter(Boolean).join(" ");
-                    if (name) contactName = name;
-                  }
-                } catch { throw new Error("GHL_LOCAL_MAPPING_UNAVAILABLE"); }
-              }
-
-              items.push({
-                contactId,
-                contactName,
-                companyName: "",
-                preview: lastMsg ? String(lastMsg).slice(0, 120) : "Voicemail received",
-                intentLabel: null,
-                confidence: null,
-                isRead: c.unreadCount === 0,
-                phone: c.phone || "",
-                voicemailDuration: c.duration || c.lastMessageDuration || null,
-                voicemailUrl: c.mediaUrl || c.recordingUrl || c.lastMessageMedia?.url || null,
-                transcript: c.transcriptText || null,
-                ...message,
-              });
-            }
-            const vmLastId = result?.lastId || conversations[conversations.length - 1]?.id;
-            const vmExhausted = conversations.length < perSourceLimit && !result?.nextPage;
-            sourceContinuations.ghl_voicemail = { afterId: vmLastId, highWater: conversations.at(-1)?.lastMessageDate, exhausted: vmExhausted };
-            sources.push({ source: "ghl_voicemail", status: "ok", fetched: items.filter(i => i.channel === "voicemail").length, truncated: !vmExhausted });
-          } catch (vmErr: any) {
-            console.warn("[Inbox] source_failed code=GHL_VOICEMAIL_PROVIDER_FAILED");
-            sources.push({ source: "ghl_voicemail", status: "failed", fetched: 0, truncated: true, errorCode: "PROVIDER_FAILED" });
-          }
-        }
-        if ((channel === "all" || channel === "voicemail") && process.env.VOICEMAIL_SYNC_ENABLED === "false") {
-          sourceContinuations.ghl_voicemail = { ...sourceContinuations.ghl_voicemail, exhausted: false };
-          sources.push({ source: "ghl_voicemail", status: "not_configured", fetched: 0, truncated: true });
-        }
-      }
-
-      // 5. Live-chat sessions as "site" channel items
-      if (!drainRemainderOnly && (channel === "all" || channel === "site") && sourceContinuations.live_chat?.exhausted !== true) {
-        try {
-          const liveChatLimit = perSourceLimit;
-          const previous=sourceContinuations.live_chat;
-          if(previous?.offset && !previous.afterCreatedAt)
-            return res.status(409).json({code:"INBOX_CURSOR_STALE",reason:"Reload for stable local-session pagination"});
-          const liveChats = await storage.getAllLiveChats({ limit: liveChatLimit, snapshotAt,
-            before:previous?.afterCreatedAt && previous.afterId ?
-              {at:previous.afterCreatedAt,id:Number(previous.afterId)} : undefined });
-          for (const chat of liveChats) {
-            const contactName = chat.visitorName || chat.visitorEmail || "Site Visitor";
-            const preview = `${chat.status === "active" ? "Active" : "Closed"} chat${chat.pageUrl ? ` from ${chat.pageUrl}` : ""}`;
-            items.push({
-              id: `live_chat:local::session:${chat.id}`,
-              contactId: chat.contactId || null,
-              contactName,
-              companyName: "",
-              channel: "site",
-              direction: "inbound",
-              body: "",
-              preview,
-              receivedAt: chat.lastMessageAt instanceof Date ? chat.lastMessageAt.toISOString() : String(chat.lastMessageAt),
-              intentLabel: null,
-              confidence: null,
-              isRead: chat.status !== "active",
-              pageUrl: chat.pageUrl || null,
-              liveChatSessionId: chat.sessionId,
-              liveChatStatus: chat.status,
-            });
-          }
-          const liveChatExhausted = liveChats.length < liveChatLimit;
-          sourceContinuations.live_chat = {
-            afterId:liveChats.at(-1)?.id.toString() ?? previous?.afterId,
-            afterCreatedAt:liveChats.at(-1)?.inboxCursorAt ?? previous?.afterCreatedAt,
-            highWater: liveChats[0] ? String(liveChats[0].lastMessageAt) : sourceContinuations.live_chat?.highWater,
-            exhausted: liveChatExhausted,
-          };
-          sources.push({ source: "live_chat", status: "ok", fetched: items.filter(i => i.channel === "site").length, truncated: !liveChatExhausted });
-        } catch (lcErr: any) {
-          console.warn("[Inbox] source_failed code=LIVE_CHAT_QUERY_FAILED");
-          sources.push({ source: "live_chat", status: "failed", fetched: 0, truncated: true, errorCode: "QUERY_FAILED" });
-        }
-      }
-      if (!config) {
-        const unavailableProviderSources = requestedSources.filter(source => source.startsWith("ghl_"));
-        for (const providerSource of unavailableProviderSources) {
-          sourceContinuations[providerSource] = { ...sourceContinuations[providerSource], exhausted: false };
-          sources.push({ source: providerSource, status: "not_configured", fetched: 0, truncated: true });
-        }
-      }
-      for (const source of sources) {
-        if (source.status !== "ok") sourceContinuations[source.source] = { ...sourceContinuations[source.source], exhausted: false };
-      }
-      if (drainRemainderOnly && sources.length === 0) {
-        for (const source of requestedSources) {
-            const previous=cursorPayload?.sourceStatus?.find(s=>s.source===source);
-            sources.push({
-            source,
-              status:previous?.status ?? "ok",
-            fetched: 0,
-            truncated: sourceContinuations[source]?.exhausted !== true,
-              ...(previous?.errorCode?{errorCode:previous.errorCode}:{}),
-          });
-        }
-      }
-      for(const source of requestedSources) if(!sources.some(s=>s.source===source)) {
-        const previous=cursorPayload?.sourceStatus?.find(s=>s.source===source);
-        sources.push(previous?{...previous,fetched:0}:{source,status:"ok",fetched:0,truncated:sourceContinuations[source]?.exhausted!==true});
-      }
-      // Persist a source-scoped, immutable server observation before exposing it.
-      // No mutation can rely on a browser-provided contact, channel, or body.
-      // Do not materialize foreign source observations during an agent read.
-      const role = (req.user as any)?.role;
-      const canReadShared = role === "admin" || role === "manager";
-      if (role === "agent") {
-        const agentEmail = (req.user as any)?.email;
-        const visibility = await Promise.all(items.map(async (item) => {
-          if (!item.contactId) return false;
-          const contact = await storage.getContact(item.contactId);
-          return !!contact && (!contact.assignedTo || contact.assignedTo === agentEmail);
-        }));
-        for (let i = items.length - 1; i >= 0; i--) if (!visibility[i]) items.splice(i, 1);
-      }
-      for (const item of items) {
-        item.detailAccess = item.channel === "site" || item.contactId !== null
-          ? "authorized_read"
-          : (canReadShared ? unlinkedInboxAccess(item.id, item.channel, config?.locationId) : undefined) ?? "unmapped_contact";
-      }
-      await Promise.all(items
-        .filter((item) => item.contactId !== null || item.detailAccess === "unlinked_email_read" || item.detailAccess === "unlinked_chat_read")
-        .map((item) => rememberInboxSourceItem({
-          sourceItemId: item.id,
-          sourceItemType: item.channel,
-          sourceNamespace: item.id.split("::")[0],
-          providerConversationId: item.ghlConversationId ?? item.liveChatSessionId ?? null,
-          sourceBody: item.body,
-          sourceReceivedAt: new Date(item.receivedAt),
-          contactId: item.contactId,
-        })));
-
-      // Apply smart filters
-      let filtered = items;
-      if (filter === "unread") {
-        filtered = items.filter(i => !i.isRead);
-      } else if (filter === "needs_reply") {
-        // Items that are unread and have an intent that warrants a reply
-        filtered = items.filter(i => !i.isRead && i.intentLabel !== "stop" && i.intentLabel !== "not_interested");
-      }
-
-      const merged = mergeInboxPage([], filtered, limit);
-      const page = merged.page;
-      if (merged.remainder.length > MAX_INBOX_CURSOR_REMAINDER) {
-        throw new Error("INBOX_CURSOR_REMAINDER_TOO_LARGE");
-      }
-      const hasMoreKnown = merged.remainder.length > 0;
-      const sourcesComplete = requestedSources.every(source => sourceContinuations[source]?.exhausted === true);
-      const complete = sourcesComplete && !hasMoreKnown;
-      const hasNextSourcePage = sources.some(source => source.status === "ok" && !sourceContinuations[source.source]?.exhausted);
-      const nextCursor = (hasMoreKnown || hasNextSourcePage)
-        ? encodeInboxCursor({
-            v: INBOX_CURSOR_VERSION,
-            query: queryFingerprint,
-            actor: actorFingerprint,
-            sort: "receivedAt:desc,source:asc,id:asc",
-            merge: page.length ? {
-              timestamp: page[page.length - 1].receivedAt,
-              source: page[page.length - 1].id.split("::")[0],
-              id: page[page.length - 1].id.split("::")[1] || page[page.length - 1].id,
-            } : cursorPayload?.merge,
-            sources: sourceContinuations,
-             sourceStatus:sources,
-             snapshotAt,
-            remainder: merged.remainder.map(cursorSafeInboxItem),
-          })
-        : null;
-
-      res.json({
-        items: page,
-        knownFilteredCount: filtered.length,
-        totalIsExact: complete && !cursor,
-        resultScope: complete ? "all_sources_exhausted" : "partial_source_pages",
-        complete,
-        partial: !complete,
-        incompleteSources: sources.filter(source => source.status !== "ok" || source.truncated).map(source => source.source),
-        hasMoreKnown,
-        sourceStatus: sources,
-        nextCursor,
-        ghlConfigured: !!config,
-        sourceScope:"latest_inbound_message_conversation_projections_and_local_receipts",
-      });
-    } catch (err: any) {
-      console.error("[Inbox] request_failed code=INBOX_ITEMS_FAILED");
-      serverError(res, err);
+      res.json(result);
     }
+    catch(error){if(error instanceof z.ZodError)return res.status(400).json({code:'INVALID_INBOX_QUERY',message:'Check the selected Inbox filters.'});if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});return res.status(503).json({message:'Stored Inbox messages could not be read. Retry to check for messages.'});}
+  };
+  app.get('/api/inbox/items',isDashboardUser,storedRead());
+  app.get('/api/inbox/count',isDashboardUser,storedRead(true));
+
+  // Apply to detail and every item action before any body/provider access.
+  app.use('/api/inbox/items/:id',isDashboardUser,async(req,res,next)=>{
+    try{
+      const id=String(req.params.id);
+      // Native session summaries may predate any stored message. The GET handler
+      // still enforces live-chat ownership. All stored messages and actions need the visibility fence.
+      const summary=req.method==="GET" && req.path==="/" && /^live_chat:local::session:[1-9]\d*$/.test(id);
+      if(!summary || await getInboxAccessMetadata(id))await assertInboxVisibility(db,id,(req.user as any).id);
+      next();
+    }
+    catch(error){if(error instanceof WorkCommandError)return void res.status(error.status).json({message:'Message unavailable'});next(error);}
+  });
+
+  app.get('/api/inbox/items/:id/reply-identity',isDashboardUser,async(req,res)=>{
+    try{
+      const resolved=await authorizeInboxItemAccess(req,res,String(req.params.id));if(!resolved)return;
+      const email=resolved.channel==='email'||resolved.channel==='ghl_chat',policy=resolvePolicy('support');
+      res.set('Cache-Control','private, no-store');
+      return res.json({channel:email?'email':resolved.channel,from:email?policy.from:null,
+        displayName:email?policy.displayName:resolved.channel==='site'?'Signed-in staff · website chat':'Provider sender not observed',
+        state:email?'Reply policy selected; transport readiness unverified':'Sender not verified for external delivery',canSend:false});
+    }catch(error){serverError(res,error);}
   });
 
   // A thread read uses the same immutable source/object authority as classify;
@@ -799,6 +297,11 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         const authorized = await authorizeLiveChatAccess(req, res, chat);
         if (!authorized) return;
         const contact = authorized.contactId ? await storage.getContact(authorized.contactId) : undefined;
+        // A contact may be archived or reassigned after the initial session authorization.
+        if (authorized.contactId != null && (!contact || contact.archivedAt ||
+            !canAccessOwner(req.user as {role?:string;email?:string},contact.assignedTo,true))) {
+          return void denyCrmObject(res);
+        }
         const contactName = contact
           ? [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim()
             || contact.companyName || contact.email || contact.phone || "Unidentified contact"
@@ -1381,7 +884,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       if (!await authorizeContactAccess(req, res, contactId)) return;
 
       const { getContactCommunicationEvents } = await import("../services/communication-events");
-      const events = await getContactCommunicationEvents(contactId, 100);
+      const events = await getContactCommunicationEvents(contactId, 100, (req.user as any).id);
 
       // Also pull live-chat messages if any sessions are linked to this contact
       const chatRows = await db.execute(sql`
@@ -1392,7 +895,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         WHERE lc.contact_id = ${contactId}
         ORDER BY lcm.created_at DESC
         LIMIT 50
-      `).catch(() => ({ rows: [] }));
+      `);
 
       const chatEvents = (chatRows.rows as any[])
         .filter(r => r.msg_id)
@@ -1405,12 +908,14 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           subject: null,
           status: "received",
           createdAt: r.msg_at,
+          visibility: "Team",
           metadata: { sessionId: r.session_id, chatStatus: r.status, senderName: r.sender_name },
         }));
 
       // Normalize comm events
       const normalized = events.map(e => ({
         id: `comm-${e.id}`,
+        visibility: communicationVisibility(e),
         direction: e.direction,
         channel: e.channel,
         provider: e.provider,
@@ -1450,6 +955,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       if (!sourceItemId || typeof sourceItemId !== "string") {
         return res.status(400).json({ message: "sourceItemId is required" });
       }
+      try{await assertInboxVisibility(db,sourceItemId,(req.user as any).id);}catch(error){if(error instanceof WorkCommandError)return res.status(error.status).json({message:'Message unavailable'});throw error;}
       const resolved = await authorizeInboxItemAccess(req, res, sourceItemId, { exactAssignment: true });
       if (!resolved) return;
       if (resolved.channel !== "email" && resolved.channel !== "ghl_chat") {

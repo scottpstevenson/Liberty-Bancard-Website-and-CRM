@@ -78,12 +78,18 @@ const publicContinuationCommands = new Set([
   "/api/public/proposal/:token/accept",
   "/api/public/co-branded-proposal/:token/accept",
 ]);
+// Consent-gated measurement is neither contact intake nor a chat continuation.
+// Its real HTTP privacy/receipt/replay contract is test-public-measurement-boundary.
+const publicMeasurementCommands=new Map([['/api/public/meta-events','public.ts']]);
+const measurement=source('server/services/meta-capi.ts');
+assert.match(publicRoutes,/app\.post\("\/api\/public\/meta-events", metaLimit\([^;]+metaEvent\)/);
+assert.doesNotMatch(measurement,/writeContact|processExistingPublicFormSubmission|inbound_requests|sequence_enrollments/,'Measurement may not silently become an intake/enrollment writer');
 
 check("every public POST route is enumerated and every intake is authority-owned", () => {
   const discovered = new Set(publicPostRoutes.map(entry => entry.route));
   for (const entry of publicPostRoutes) {
     assert.ok(
-      certifiedPublicIntakes.has(entry.route) || publicContinuationCommands.has(entry.route),
+      certifiedPublicIntakes.has(entry.route) || publicContinuationCommands.has(entry.route) || publicMeasurementCommands.get(entry.route)===entry.file,
       `unclassified public POST route ${entry.file}:${entry.route}`,
     );
   }

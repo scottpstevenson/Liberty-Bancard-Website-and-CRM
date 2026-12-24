@@ -11,11 +11,35 @@ import {users} from "@shared/schema";
 import {storage} from "../storage";
 import {getInboxItem,updateInboxItem} from "../storage/inbox";
 import {serverError} from "../utils/server-error";
-import {authorizeInboxItemAccess} from "../services/crm-object-access";
+import {authorizeContactAccess,authorizeInboxItemAccess} from "../services/crm-object-access";
 import {bindWorkActor,resolveWorkAssignee,workPrincipalFields,WorkCommandError} from "../services/work-item-command";
+import {assertTimelineVisibility} from "../services/communications/message-visibility";
 import {commandInboxWork,inboxWorkFields} from "../services/inbox-work-command";
 
 export function registerInboxOwnershipRoutes(app:Express) {
+  app.post("/api/inbox/timeline/:contact/:event/review",requireRole("admin","manager"),async(req,res)=>{
+    try {
+      const contactId=Number(req.params.contact), id=Number(req.params.event);
+      if(!Number.isSafeInteger(id)||id<1||id>2147483647)return res.sendStatus(400);
+      const fields=inboxWorkFields.pick({commandId:true,expectedActorId:true,expectedAccountVersion:true}).strict().parse(req.body);
+      const actor=bindWorkActor(req.user,fields.expectedActorId,fields.expectedAccountVersion);
+      const contact=await authorizeContactAccess(req,res,contactId);
+      if(!contact)return;
+      await assertTimelineVisibility(db,contactId,id,actor.id);
+      const {timelineWork}=await import("../services/communications/timeline-work");
+      if(contact.recordClass!=="production"||contact.archivedAt||!(await timelineWork(contactId,[id])).has(id))return res.sendStatus(404);
+      const sourceKey="timeline::"+id;
+      const {rememberInboxSourceItem}=await import("../storage/inbox");
+      await rememberInboxSourceItem({sourceItemId:sourceKey,contactId,sourceItemType:"email",sourceBody:"Contact timeline message #"+id});
+      // One review per canonical message. Retries reuse the receipt. A second
+      // command racing the first cannot advance from version one again.
+      res.json(await commandInboxWork({actor,sourceKey,operation:"escalate",fields:{...fields,expectedVersion:1,contactId,reason:"Manager review of timeline message #"+id}}));
+    } catch(error) {
+      if(error instanceof z.ZodError)return res.sendStatus(400);
+      if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});
+      serverError(res,error);
+    }
+  });
   app.get("/api/inbox/staff",isDashboardUser,async(req,res)=>{
     try {
       const staff=await db.transaction(async tx=>{

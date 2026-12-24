@@ -1,3 +1,6 @@
+import { Link as DashboardLink } from "wouter";
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useEffect } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
 import { useAuth } from "@/hooks/use-auth";
@@ -51,13 +54,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import { Send, Plus, Play, Pause, Trash2, Mail, Clock, Pencil, Eye, Users, List, BarChart2, AlertTriangle, X } from "lucide-react";
+import { Send, Plus, Play, Pause, Trash2, Mail, Clock, Pencil, Eye, Users, List, AlertTriangle, X } from "lucide-react";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import EmailPreviewModal, { EmailPreviewContent } from "@/components/EmailPreviewModal";
 import ReadinessIntelligencePanel from "@/components/ReadinessIntelligencePanel";
@@ -334,6 +331,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
 
   return (
     <div className="space-y-4 pt-4 border-t">
+      <RecordChangeActions kind="campaign" ids={[campaign.id]}/>
       {isCrmMode && (
         <div className="rounded-md border bg-blue-50/50 dark:bg-blue-950/20 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -465,7 +463,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
         </div>
       )}
 
-      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign is a content projection of the current SFP package. Review its paired sequence and use <a className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</a> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
+      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign is a content projection of the current SFP package. Review its paired sequence and use <DashboardLink className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</DashboardLink> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!currentPackage && (campaign.status === "draft" || campaign.status === "paused") && isAdmin && !approvalStatus?.approved && (
           <Button
@@ -1067,11 +1065,12 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-export default function Campaigns() {
+export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const { toast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [audienceSource, setAudienceSource] = useState<"prospect" | "crm">("prospect");
+  const [campaignView, setCampaignView] = useState("campaigns");
   const [stuckBannerDismissed, setStuckBannerDismissed] = useState(false);
 
   const { data: campaigns, isLoading, isError, refetch } = useCrmQuery<Campaign[]>({
@@ -1128,6 +1127,10 @@ export default function Campaigns() {
   };
   const ownershipCounts = { current: 0, historical: 0, other: 0 };
   if (catalogClassByCampaign) campaigns?.forEach((c) => { ownershipCounts[ownershipOf(c.id)]++; });
+  const missingReview=useReviewTarget("reviewCampaign",isError?undefined:campaigns,id=>{
+    setOwnershipFilter("all");
+    setExpandedId(id);
+  },id=>`[data-testid="card-campaign-${id}"]`);
   const shownCampaigns = !catalogClassByCampaign || ownershipFilter === "all"
     ? (campaigns ?? [])
     : (campaigns ?? []).filter((c) => ownershipOf(c.id) === ownershipFilter);
@@ -1139,11 +1142,16 @@ export default function Campaigns() {
         <StuckSendingBanner onDismiss={() => setStuckBannerDismissed(true)} />
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        {!embedded && <div>
           <h2 className="text-2xl font-bold" data-testid="text-campaigns-title">Campaigns</h2>
           <p className="text-sm text-muted-foreground">Manage outbound email campaigns for lead generation</p>
-        </div>
+        </div>}
 
+        <select aria-label="Email campaign view" className="min-h-11 max-w-full rounded-md border bg-card px-3 text-sm"
+          value={campaignView} onChange={event => setCampaignView(event.currentTarget.value)}>
+          <option value="campaigns">Campaign list</option>
+          <option value="readiness">Delivery readiness</option>
+        </select>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2" data-testid="button-create-campaign">
@@ -1404,21 +1412,8 @@ export default function Campaigns() {
         </Dialog>
       </div>
 
-      <Tabs defaultValue="campaigns" data-testid="tabs-campaigns-page">
-        <TabsList className="mb-4">
-          <TabsTrigger value="campaigns" className="gap-1.5" data-testid="tab-campaigns">
-            <Mail className="w-3.5 h-3.5" /> Campaigns
-          </TabsTrigger>
-          <TabsTrigger value="readiness" className="gap-1.5" data-testid="tab-readiness">
-            <BarChart2 className="w-3.5 h-3.5" /> Readiness Intelligence
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="readiness">
-          <ReadinessIntelligencePanel />
-        </TabsContent>
-
-        <TabsContent value="campaigns">
+      {campaignView === "readiness" ? <ReadinessIntelligencePanel /> : (
+        <>
       {isError ? (
         <DashboardErrorState title="Failed to load campaigns" onRetry={() => refetch()} />
       ) : isLoading ? (
@@ -1457,6 +1452,7 @@ export default function Campaigns() {
           <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">No campaigns in this group.</p>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {missingReview&&<p role="status">That campaign is unavailable in this account.</p>}
           {shownCampaigns.map((campaign) => {
             const targetList = campaign.targetListId ? listMap.get(campaign.targetListId) : null;
             const isExpanded = expandedId === campaign.id;
@@ -1603,8 +1599,8 @@ export default function Campaigns() {
           </CardContent>
         </Card>
       )}
-        </TabsContent>
-      </Tabs>
+        </>
+      )}
     </div>
   );
 }

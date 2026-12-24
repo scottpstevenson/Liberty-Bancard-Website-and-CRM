@@ -1,3 +1,4 @@
+import {communicationVisibilityPredicate} from './communications/message-visibility';
 /**
  * communication-events.ts
  *
@@ -12,10 +13,11 @@
  *   - Cross-channel suppression and arbitration signals
  */
 
+import { createHash } from "node:crypto";
 import { db, pool } from "../db";
 import { communicationEvents, type InsertCommunicationEvent } from "@shared/schema";
 import { storage } from "../storage";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { communicationContactLockKey } from "./communication-contact-lock";
 
 export type { InsertCommunicationEvent };
@@ -74,6 +76,17 @@ export async function decideReplySinceEnrollment(
   }
 }
 
+// A provider event is replayable only inside the same account, contact,
+// transport and direction. Never coalesce unkeyed messages based on body text.
+export function communicationReceipt(event:{contactId?:number|null;provider?:string|null;channel:string;direction:string;externalMessageId?:string|null;ghlMessageId?:string|null;metadata?:unknown}) {
+  const metadata=event.metadata as Record<string,unknown>|null;
+  const account=metadata?.providerAccountId??metadata?.mailboxId??metadata?.locationId;
+  const id=event.ghlMessageId?.trim()||event.externalMessageId?.trim();
+  if (!event.contactId || !event.provider || !id) return null;
+  if (!account && !["ghl","twilio"].includes(event.provider)) return null;
+  return createHash("sha256").update(JSON.stringify([event.provider,account??"default",event.contactId,event.direction,event.channel,id])).digest("hex");
+}
+
 /**
  * Record a single communication event. This is the ONLY function that should
  * write to the communication_events table — do not insert directly.
@@ -88,9 +101,11 @@ export async function recordCommunicationEvent(
       .insert(communicationEvents)
       .values({
         ...payload,
+        receiptKey:communicationReceipt(payload),
         createdAt: new Date(),
         updatedAt: new Date(),
       })
+      .onConflictDoUpdate({target:communicationEvents.receiptKey,set:{receiptKey:communicationReceipt(payload)}})
       .returning({ id: communicationEvents.id });
     return row?.id ?? null;
   } catch (err: any) {
@@ -109,13 +124,14 @@ export async function recordCommunicationEvent(
  */
 export async function getContactCommunicationEvents(
   contactId: number,
-  limit = 50
+  limit = 50,
+  actorId = ""
 ): Promise<Array<typeof communicationEvents.$inferSelect>> {
   const { eq, desc } = await import("drizzle-orm");
   return db
     .select()
     .from(communicationEvents)
-    .where(eq(communicationEvents.contactId, contactId))
+    .where(and(eq(communicationEvents.contactId, contactId),communicationVisibilityPredicate(sql`communication_events`,actorId)))
     .orderBy(desc(communicationEvents.createdAt))
     .limit(limit);
 }
@@ -190,11 +206,12 @@ export async function recordInboundEvent(opts: InboundEventOptions): Promise<num
         (contact_id, deal_id, direction, channel, provider, subject, body,
          status, sent_by, intent_classification, intent_confidence,
          automation_stopped, automation_stop_reason, ghl_message_id,
-         external_message_id, metadata, created_at, updated_at)
+         external_message_id, metadata, created_at, updated_at, receipt_key)
       VALUES
         ($1, $2, 'inbound', $3, $4, $5, $6, $7, 'human', $8, $9,
-         $10, $11, $12, $13, $14, $15, NOW())
-      RETURNING id
+         $10, $11, $12, $13, $14, $15, NOW(), $16)
+      ON CONFLICT (receipt_key) DO UPDATE SET receipt_key=excluded.receipt_key
+    RETURNING id
     `, [
       opts.contactId,
       opts.dealId ?? null,
@@ -211,6 +228,7 @@ export async function recordInboundEvent(opts: InboundEventOptions): Promise<num
       opts.externalMessageId ?? null,
       opts.metadata ?? null,
       opts.occurredAt ?? new Date(),
+      communicationReceipt({...opts,provider:opts.provider??"ghl",direction:"inbound"}),
     ]);
     if (!result.rows[0]) throw new Error("Canonical inbound communication event persistence returned no row");
     await client.query("COMMIT");
@@ -245,14 +263,16 @@ export async function recordInboundEventInTx(
         (contact_id, deal_id, direction, channel, provider, subject, body,
          status, sent_by, intent_classification, intent_confidence,
          automation_stopped, automation_stop_reason, ghl_message_id,
-         external_message_id, metadata, created_at, updated_at)
+         external_message_id, metadata, created_at, updated_at, receipt_key)
       VALUES
         (${opts.contactId}, ${opts.dealId ?? null}, 'inbound', ${opts.channel}, ${opts.provider ?? "ghl"},
          ${opts.subject ?? null}, ${opts.body ?? null}, ${opts.status ?? "received"}, 'human',
          ${opts.intentClassification ?? null}, ${opts.intentConfidence ?? null},
          ${opts.automationStopped ?? false}, ${opts.automationStopReason ?? null}, ${opts.ghlMessageId ?? null},
-         ${opts.externalMessageId ?? null}, ${metadata}::jsonb, ${occurredAt}::timestamptz AT TIME ZONE 'UTC', NOW())
-      RETURNING id
+         ${opts.externalMessageId ?? null}, ${metadata}::jsonb, ${occurredAt}::timestamptz AT TIME ZONE 'UTC', NOW(),
+         ${communicationReceipt({...opts,provider:opts.provider??"ghl",direction:"inbound"})})
+      ON CONFLICT (receipt_key) DO UPDATE SET receipt_key=excluded.receipt_key
+    RETURNING id
     `);
     const row = (result.rows as Array<{ id: number }>)[0];
     if (!row) throw new Error("Canonical inbound communication event persistence returned no row");
@@ -284,10 +304,11 @@ export async function recordOutboundSendInTx(
   const metadata = opts.metadata == null ? null : JSON.stringify(opts.metadata);
   const result = await tx.execute(sql`
     INSERT INTO communication_events
-      (contact_id, direction, channel, provider, subject, body, status, sent_by, sequence_id, external_message_id, metadata, created_at, updated_at)
+      (contact_id, direction, channel, provider, subject, body, status, sent_by, sequence_id, external_message_id, metadata, created_at, updated_at, receipt_key)
     VALUES
       (${opts.contactId}, 'outbound', ${opts.channel}, ${opts.provider}, ${opts.subject ?? null}, ${opts.body ?? null}, 'sent', 'automation',
-       ${opts.sequenceId ?? null}, ${opts.externalMessageId ?? null}, ${metadata}::jsonb, NOW(), NOW())
+       ${opts.sequenceId ?? null}, ${opts.externalMessageId ?? null}, ${metadata}::jsonb, NOW(), NOW(), ${communicationReceipt({...opts,direction:"outbound"})})
+    ON CONFLICT (receipt_key) DO UPDATE SET receipt_key=excluded.receipt_key
     RETURNING id
   `);
   const row = (result.rows as Array<{ id: number }>)[0];

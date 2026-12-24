@@ -1,7 +1,9 @@
+import {bindWorkActor} from '../services/work-item-command';
+import {assignContactOwners} from '../services/bulk-contact-ownership';
 import { registerDirectory } from "./crm-directory";
 import type { Express } from "express";
 import { coldLeadPredicate, requestColdReengagement } from "../services/cold-lead-authority";
-import { authorizeContactAccess } from "../services/crm-object-access";
+import { authorizeContactAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -32,7 +34,7 @@ import { ingestBusinessFromContact } from "../services/sdr/dedupe";
 import { isGhlConfigured } from "../services/ghl";
 import { normalizeGhlId } from "../utils/normalize";
 import { syncContactToGhl } from "../services/ghl-sync";
-import { writeContact, updateContactLocalFirst, stripProvenanceFields } from "../services/contact-writer";
+import { writeContact, updateContactLocalFirst, stripProvenanceFields, ContactWriteConflictError } from "../services/contact-writer";
 import { assignNextRep } from "./toolkit";
 import { parse } from "csv-parse/sync";
 import path from "path";
@@ -43,7 +45,7 @@ import { LifecycleService, adminOverrideTransition, LIFECYCLE_STATES } from "../
 import type { LifecycleState } from "../services/lifecycle-service";
 import { applyConsentCommand } from "../services/consent-authority";
 import { agentOwnershipEmail, invalidPagination, parseStrictPagination } from "../services/crm-object-access";
-import { contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
+import { savedPeopleOrder, contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
 import { createCro03Batch } from "../services/cro03/enrichment-factory";
 import { enrichContactBatch, isContactEnrichRunning, getContactIdsNeedingEnrichment, getEnrichmentBacklogCount } from "../services/enrichment";
 import { claimInboundRequest, orchestrateInboundRequest } from "../services/inbound-request-authority";
@@ -273,8 +275,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     if(req.query.isParentAccount!==undefined&&!["true","false"].includes(req.query.isParentAccount))
       return {error:{code:"INVALID_PARENT_ACCOUNT_FILTER",message:"isParentAccount must be true or false"}};
     const ownerEmail = agentOwnershipEmail(req.user);
+    if (req.query.assignedToMe === "true" && !req.user?.email?.trim()) {
+      return {error:{code:"NO_ASSIGNMENT_IDENTITY",message:"Your account has no assignment email."}};
+    }
     const assignedTo = req.query.assignedToMe === "true"
-      ? ownerEmail
+      ? req.user.email
       : ownerEmail ? undefined : req.query.assignedTo ? String(req.query.assignedTo) : undefined;
     const archived = req.query.archived === "true";
     const role = String(req.user?.role ?? "");
@@ -283,7 +288,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
     const sort = req.query.sort ? String(req.query.sort) : undefined;
     const allowedSorts = new Set(["activity_desc", "activity_asc", "score_desc", "alpha", "name", "createdAtAsc", "updatedAt", "leadScore"]);
-    if (sort && !allowedSorts.has(sort)) {
+    if (sort && !allowedSorts.has(sort) && !savedPeopleOrder(sort)) {
       return { error: { code: "INVALID_PEOPLE_SORT", message: "Unsupported People sort" } };
     }
     const recordClass = req.query.recordClass ?? req.query.class;
@@ -410,8 +415,20 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   app.post("/api/contacts", isDashboardUser, async (req, res) => {
     let committedContact: Awaited<ReturnType<typeof writeContact>> | undefined;
     let durableRequestId: string | undefined;
+    const dashboardUser = req.user as Parameters<typeof canAccessOwner>[0];
+    const agent = dashboardUser?.role === "agent";
+    const visible = async (id: number) => {
+      const current = await storage.getContact(id);
+      return current && !current.archivedAt && canAccessOwner(dashboardUser, current.assignedTo, true) ? current : undefined;
+    };
     try {
       const input = insertContactSchema.parse(req.body);
+      if (agent && (!dashboardUser?.email?.trim() || (input.assignedTo != null && input.assignedTo !== dashboardUser?.email))) {
+        return res.status(403).json({message:"Contact assignment is unavailable."});
+      }
+      // Keep ownership out of the idempotency payload for ordinary header
+      // submissions. Only a new row receives the authenticated agent's email.
+      const mutation = agent ? {...input, assignedTo:dashboardUser!.email!} : input;
       const userId = (req.user as any)?.id ?? null;
       const idempotencyKey = req.header("Idempotency-Key");
       if (!idempotencyKey) {
@@ -434,34 +451,45 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       }
       durableRequestId = inboundClaim.request.id;
       if (inboundClaim.outcome === "replay" && inboundClaim.request.contactId) {
-        const existing = await storage.getContact(inboundClaim.request.contactId);
-        if (existing) {
-          if (!await authorizeContactAccess(req, res, existing.id)) return;
-          committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
-          const request = ["accepted", "completed"].includes(inboundClaim.request.lifecycleState)
-            ? inboundClaim.request
-            : await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: existing.id });
-          // Authoritative row: the open projection if one exists, otherwise the most recent closed one.
-          const projection = await pool.query<{ state: string; export_disposition: string }>(
-            `SELECT state, export_disposition FROM contact_provider_projections
-             WHERE contact_id=$1 AND provider='ghl' AND state <> 'superseded'
-             ORDER BY (state IN ('pending','retry','processing')) DESC, updated_at DESC, id DESC LIMIT 1`, [existing.id],
-          );
-          const projectionRow = projection.rows[0];
-          const exportable = projectionRow?.export_disposition === "current_intake" || projectionRow?.export_disposition === "linked_update";
-          const projectionState = !projectionRow ? "not_observed"
-            : !exportable && ["pending", "retry", "processing"].includes(projectionRow.state) ? `held:${projectionRow.export_disposition}`
-            : projectionRow.state;
-          const projectionPending = !!projectionRow && exportable && ["pending", "retry", "processing"].includes(projectionRow.state);
-          return res.status(!projectionPending && ["accepted", "completed"].includes(request.lifecycleState) ? 200 : 202)
-            .json({ ...existing, _ghlSyncPending: projectionPending,
-              _handoff: { requestId: request.id, state: request.lifecycleState, replay: true,
-                providerProjection: projectionState, providerDelivery: "not_observed" } });
-        }
+        const existing = await visible(inboundClaim.request.contactId);
+        if (!existing) return denyCrmObject(res);
+        committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
+        const request = ["accepted", "completed"].includes(inboundClaim.request.lifecycleState)
+          ? inboundClaim.request
+          : await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: existing.id });
+        // Authoritative row: the open projection if one exists, otherwise the most recent closed one.
+        const projection = await pool.query<{ state: string; export_disposition: string }>(
+          `SELECT state, export_disposition FROM contact_provider_projections
+           WHERE contact_id=$1 AND provider='ghl' AND state <> 'superseded'
+           ORDER BY (state IN ('pending','retry','processing')) DESC, updated_at DESC, id DESC LIMIT 1`, [existing.id],
+        );
+        const projectionRow = projection.rows[0];
+        const exportable = projectionRow?.export_disposition === "current_intake" || projectionRow?.export_disposition === "linked_update";
+        const projectionState = !projectionRow ? "not_observed"
+          : !exportable && ["pending", "retry", "processing"].includes(projectionRow.state) ? `held:${projectionRow.export_disposition}`
+          : projectionRow.state;
+        const projectionPending = !!projectionRow && exportable && ["pending", "retry", "processing"].includes(projectionRow.state);
+        const current = await visible(existing.id);
+        if (!current) return denyCrmObject(res);
+        return res.status(!projectionPending && ["accepted", "completed"].includes(request.lifecycleState) ? 200 : 202)
+          .json({ ...current, _ghlSyncPending: projectionPending,
+            _handoff: { requestId: request.id, state: request.lifecycleState, replay: true,
+              providerProjection: projectionState, providerDelivery: "not_observed" } });
       }
       const contact = await createLocalContact({
         mode: "local_first",
-        mutation: input as any,
+        mutation,
+        authorizeManualTarget: async (tx, existing) => {
+          const {pinActor}=await import("../services/company-authority");
+          const principal=await pinActor(tx,bindWorkActor(req.user));
+          if (principal.role !== dashboardUser?.role || (agent && principal.email !== dashboardUser?.email))
+            throw new Error("MANUAL_CONTACT_UNAVAILABLE");
+          if (!existing) return;
+          const [target]=await tx.select({owner:contactsTable.assignedTo}).from(contactsTable)
+            .where(and(eq(contactsTable.id,existing.id),isNull(contactsTable.archivedAt))).for("share");
+          if (!target || !canAccessOwner(principal,target.owner,true))
+            throw new Error("MANUAL_CONTACT_UNAVAILABLE");
+        },
         provenance: {
           sourceCategory: "manual_crm",
           sourceType: "dashboard",
@@ -476,9 +504,12 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // external effects remain held in its frozen manifest.
       const handoff = await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: contact.id });
 
+      const current = await visible(contact.id);
+      if (!current) return denyCrmObject(res);
       const statusCode = contact._ghlSyncPending || !["accepted", "completed"].includes(handoff.lifecycleState) ? 202 : 201;
-      res.status(statusCode).json({ ...contact, _handoff: { requestId: handoff.id, state: handoff.lifecycleState, replay: false } });
+      res.status(statusCode).json({ ...contact, ...current, _handoff: { requestId: handoff.id, state: handoff.lifecycleState, replay: false } });
     } catch (err: any) {
+      if (err?.message === "MANUAL_CONTACT_UNAVAILABLE" || err?.status === 404) return denyCrmObject(res);
       // A writer can commit before its caller observes a timeout. Recover only
       // this claimed occurrence's source-event identity, never an email guess.
       if (!committedContact && durableRequestId) {
@@ -488,13 +519,15 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         ).catch(() => undefined);
         const contactId = persisted?.rows[0]?.contact_id;
         if (contactId) {
-          const existing = await authorizeContactAccess(req, res, contactId);
-          if (!existing) return;
+          const existing = await visible(contactId);
+          if (!existing) return denyCrmObject(res);
           committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
         }
       }
       if (committedContact) {
-        return res.status(202).json({ ...committedContact,
+        const current = await visible(committedContact.id);
+        if (!current) return denyCrmObject(res);
+        return res.status(202).json({ ...committedContact, ...current,
           _handoff: { requestId: durableRequestId, state: "degraded", retryable: true },
           message: "Contact saved locally. Handoff is incomplete; retry with the same Idempotency-Key." });
       }
@@ -505,7 +538,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         const existing = await storage.getContactByEmail(req.body?.email || "").catch(() => undefined);
         return res.status(409).json({
           message: "A contact with this email address already exists.",
-          existingContactId: existing?.id ?? null,
+          existingContactId: existing && await visible(existing.id) ? existing.id : null,
         });
       }
       serverError(res, err);
@@ -570,7 +603,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         avgDaysDormant,
         meta: { contractVersion: 1, asOf: asOf.toISOString(), unit: "contacts",
           population: "Production sourced contacts dormant over 45 days with no active deal",
-          actorScope: (req.user as any)?.role === "agent" ? "owned_or_unassigned_or_owned_deal" : "management",
+          actorScope: (req.user as any)?.role === "agent" ? "owned" : "management",
           revenue: "unavailable", eligibility: "audience_membership_is_not_send_permission" },
         page,
         pageSize,
@@ -618,7 +651,12 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // Deduplicate before querying
       const unique = Array.from(new Set(parsed.data.contactIds));
       const { getContactConfirmationStatusBatch } = await import("../services/confirmation-status");
-      const result = await getContactConfirmationStatusBatch(unique);
+      const actor=req.user as {role?:string;email?:string};
+      if (actor.role==="agent" && !actor.email?.trim()) return res.json({});
+      const visible = actor.role==="agent" ? (await db.select({id:contactsTable.id}).from(contactsTable)
+        .where(and(inArray(contactsTable.id,unique),isNull(contactsTable.archivedAt),eq(contactsTable.assignedTo,actor.email!))))
+        .map(row=>row.id) : unique;
+      const result = visible.length ? await getContactConfirmationStatusBatch(visible) : {};
       res.json(result);
     } catch (err: any) {
       console.error("[confirmation-status batch POST]", err.message);
@@ -1068,12 +1106,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Not found" });
       // Agent-scope ownership guard: mirrors the write-path guard on PUT /contacts/:id.
-      // Only fires when assigned_to is explicitly set to a different rep — unassigned
-      // contacts remain readable by all agents (common state for in-flight leads).
+      // Unassigned contacts are management-only; exact ownership is required.
       const _getRole = (req.user as any)?.role;
       const _getEmail = (req.user as any)?.email;
       const _assignedTo = (contact as any).assignedTo as string | null | undefined;
-      if (_getRole === "agent" && _assignedTo && _assignedTo !== _getEmail) {
+      if (_getRole === "agent" && (!_assignedTo || _assignedTo.trim().toLowerCase() !== _getEmail?.trim().toLowerCase())) {
         return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_CONTACT" });
       }
       res.json(contact);
@@ -1082,9 +1119,14 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
   });
 
+  app.get('/api/contacts/:id/field-history',isDashboardUser,async(req,res)=>{
+    try{const {readContactFieldHistory}=await import('../services/contact-field-history');res.set('Cache-Control','no-store').json(await readContactFieldHistory(bindWorkActor(req.user),z.coerce.number().int().positive().parse(req.params.id),z.coerce.number().int().nonnegative().default(0).parse(req.query.before)))}catch(error:any){if(error instanceof z.ZodError)return res.status(400).json({message:'Choose a valid contact history page.'});if(error?.status===404)return res.status(404).json({message:'Contact history unavailable.'});serverError(res,error)}
+  });
+
   app.put("/api/contacts/:id", isDashboardUser, async (req, res) => {
     try {
-      const contactId = Number(req.params.id);
+      const contactId = z.coerce.number().int().positive().parse(req.params.id);
+      const expectedVersion=z.number().int().positive().parse(req.body?.expectedVersion);
       const existing = await storage.getContact(contactId);
       if (!existing) return res.status(404).json({ message: "Not found" });
 
@@ -1092,8 +1134,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const _putRole = (req.user as any)?.role;
       const _putEmail = (req.user as any)?.email;
       const _assignedTo = (existing as any).assignedTo as string | null | undefined;
-      if (_putRole === "agent" && _assignedTo && _assignedTo !== _putEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_CONTACT" });
+      if (_putRole === "agent" && (!_assignedTo || _assignedTo.trim().toLowerCase() !== _putEmail?.trim().toLowerCase())) {
+        return res.status(404).json({message:"Contact unavailable"});
       }
 
       const contactDateSchema = z.object({
@@ -1116,6 +1158,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // assignedTo is a privileged field — only the role-guarded PATCH /assign endpoint
       // may write it. Strip it here so agents/reps cannot bypass the guard via PUT.
       delete (strippedBody as any).assignedTo;
+      delete (strippedBody as any).expectedVersion;
+      delete (strippedBody as any).editVersion;
+      delete (strippedBody as any).expectedActorId;
+      delete (strippedBody as any).expectedAccountVersion;
       // lifecycleState and lifecycleStateUpdatedAt are managed exclusively by
       // LifecycleService. Strip them here so no client can bypass the transition
       // guard, validation, or history insertion via this generic update path.
@@ -1138,7 +1184,17 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           ? false : !!(strippedBody as any).vertical;
       }
       const body = strippedBody;
-      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null });
+      const {pinActor}=await import('../services/company-authority');
+      const {WorkCommandError}=await import('../services/work-item-command');
+      let principal:Awaited<ReturnType<typeof pinActor>>;
+      const updated = await updateContactLocalFirst(contactId, body, { actorType: "user", userId: (req.user as any)?.id ?? null },{
+        field:'editVersion',expectedValue:expectedVersion,
+        beforeLockCheck:async tx=>{principal=await pinActor(tx,bindWorkActor(req.user,z.string().min(1).optional().parse(req.body.expectedActorId),z.number().int().positive().optional().parse(req.body.expectedAccountVersion)));},
+        authorityCheck:async(_tx,before)=>{
+          if(before.archivedAt || principal.role==='agent'&&(!before.assignedTo||before.assignedTo.trim().toLowerCase()!==principal.email?.trim().toLowerCase()))throw new WorkCommandError('Contact unavailable',404);
+          return true;
+        },
+      });
       if (!updated) return res.status(404).json({ message: "Not found" });
 
       // ── Lifecycle side-effect: status change may indicate lifecycle advance ──
@@ -1236,6 +1292,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const statusCode = updated._ghlSyncFailed ? 202 : 200;
       res.status(statusCode).json(updated);
     } catch (err: any) {
+      if(err instanceof ContactWriteConflictError||err?.status===409)return res.status(409).json({message:"This contact changed. Reload it and review your edits before saving again.",code:"CONTACT_EDIT_CONFLICT"});
+      if(err?.status===404)return res.status(404).json({message:"Contact unavailable"});
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       if (err instanceof DateValidationError) return res.status(400).json({ message: err.message, field: err.field });
       if (isUniqueEmailViolation(err)) {
@@ -1656,6 +1714,21 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
   });
 
+  app.get("/api/companies/:id/work", isDashboardUser, async (req, res) => {
+    try {
+      const {readCompanyWork}=await import("../services/company-authority");
+      const {bindWorkActor}=await import("../services/work-item-command");
+      const {strictRecordId}=await import("@shared/work-item-commands");
+      const rows=await readCompanyWork(bindWorkActor(req.user),strictRecordId.parse(req.params.id));
+      res.set("Cache-Control","no-store").json(rows);
+    } catch (err: any) {
+      if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid company ID"});
+      const {WorkCommandError}=await import("../services/work-item-command");
+      if(err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
+      serverError(res, err);
+    }
+  });
+
   app.put("/api/companies/:id", isDashboardUser, async (req, res) => {
     try {
       const {updateOwnedCompany}=await import("../services/company-authority");
@@ -1663,7 +1736,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const {strictRecordId}=await import("@shared/work-item-commands");
       const companyId = strictRecordId.parse(req.params.id);
       const input = insertCompanySchema.partial().parse(req.body);
-      const company = await updateOwnedCompany(bindWorkActor(req.user),companyId,input);
+      const company = await updateOwnedCompany(bindWorkActor(req.user),companyId,input,z.number().int().positive().parse(req.body.expectedVersion));
       // Re-extract relationships for all contacts linked to this company.
       // Uses the batched extractor: 6 total queries regardless of N linked contacts,
       // instead of N*5 queries from calling extractRelationshipsForContact per contact.
@@ -1793,7 +1866,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const {strictRecordId}=await import("@shared/work-item-commands");
       const companyId = strictRecordId.parse(req.params.id);
       const { managementType } = z.object({ managementType: z.enum(["unified", "per_location", "unknown"]) }).parse(req.body);
-      const updated = await updateOwnedCompany(bindWorkActor(req.user),companyId,{managementType});
+      const updated = await updateOwnedCompany(bindWorkActor(req.user),companyId,{managementType},z.number().int().positive().parse(req.body.expectedVersion));
       res.json(updated);
     } catch (err: any) {
       const {WorkCommandError}=await import("../services/work-item-command");
@@ -1940,12 +2013,17 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Contact not found" });
 
-      const limit = Math.min(parseInt((req.query.limit as string) || "50", 10), 200);
+      if(!await authorizeContactAccess(req,res,contactId)) return;
+      const limit = Math.max(1,Math.min(Number.parseInt(String(req.query.limit),10)||50,200));
 
       const { getContactCommunicationEvents } = await import("../services/communication-events");
-      const events = await getContactCommunicationEvents(contactId, limit);
+      const events = await getContactCommunicationEvents(contactId, limit, (req.user as any).id);
 
-      res.json({ events, total: events.length, contactId });
+      const {timelineWork}=await import("../services/communications/timeline-work");
+      const work=["admin","manager"].includes((req.user as any)?.role)
+        ? await timelineWork(contactId,events.map(e=>e.id)) : new Map();
+      res.setHeader("Cache-Control","private, no-store");
+      res.json({ events:events.map(e=>({...e,visibility:e.provider==='gmail'||(e.metadata as any)?.visibility==='Restricted'?'Restricted':'Team',review:work.get(e.id)})), total: events.length, contactId });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -3073,9 +3151,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const actorId = (req.user as any)?.id ?? null;
       for (const p of previews) {
         const expectedFingerprint = fingerprintMap[String(p.contactId)];
-        // Re-fetch under lock
+        // Snapshot only; assignContactOwners owns the transactional lock/CAS.
         const [locked] = await db.execute(
-          sql`SELECT id, assigned_to, email FROM contacts WHERE id = ${p.contactId} FOR UPDATE`
+          sql`SELECT id, assigned_to, email FROM contacts WHERE id = ${p.contactId}`
         ).then((r: any) => r.rows ?? []);
         if (!locked) {
           rejected.push({ contactId: p.contactId, name: p.name, reason: "Row disappeared during execution" });
@@ -3089,15 +3167,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
             continue;
           }
         }
-        // Write assignment
-        await db.execute(sql`UPDATE contacts SET assigned_to = ${assignTo}, updated_at = NOW() WHERE id = ${p.contactId}`);
-        await storage.createAuditLog({
-          action: "contact_bulk_assigned",
-          entityType: "contact",
-          entityId: p.contactId,
-          userId: actorId,
-          details: { assignTo, previousAssignedTo: locked.assigned_to ?? null },
-        });
+        const current=await storage.getContact(p.contactId);
+        if(!current){rejected.push({contactId:p.contactId,name:p.name,reason:'Contact unavailable'});continue;}
+        try{await assignContactOwners(bindWorkActor(req.user),{commandId:crypto.randomUUID(),owner:assignTo,items:[{id:p.contactId,owner:locked.assigned_to,email:locked.email,updatedAt:current.updatedAt?.toISOString()??null}]});}
+        catch(error){rejected.push({contactId:p.contactId,name:p.name,reason:error instanceof Error?error.message:'Ownership handoff unavailable'});continue;}
         accepted.push({ contactId: p.contactId, name: p.name });
       }
 

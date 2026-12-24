@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import React from "react";
+import ts from 'typescript';
+import {runInNewContext} from 'node:vm';
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import {
@@ -144,7 +146,18 @@ ok(mobile.includes("People · production records") && !mobile.includes("scoped t
 ok(mobile.includes("text-total-contacts-scope") && mobile.includes("Test, demo and synthetic records are not counted here"), "mobile Home says what it leaves out");
 const contacts = read("client/src/pages/dashboard/Contacts.tsx");
 ok(contacts.includes('const recordClassFilter = peopleParams.get("recordClass") ?? "production";'), "desktop People defaults to production records");
-ok(contacts.includes('"all record classes"') && contacts.includes("records`})"), "desktop People names its record class beside the total");
+// Exercise the actual label expression. The previous punctuation substring
+// failed when freshness was appended without changing the scope disclosure.
+const peopleSource=ts.createSourceFile('Contacts.tsx',contacts,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const totalLabels:ts.TemplateExpression[]=[];
+const findTotal=(node:ts.Node)=>{
+  if(ts.isTemplateExpression(node)&&node.templateSpans[0]?.expression.getText(peopleSource)==='totalContacts.toLocaleString()'&&node.getText(peopleSource).includes('recordClassFilter'))totalLabels.push(node);
+  ts.forEachChild(node,findTotal);
+};findTotal(peopleSource);
+eq(totalLabels.length,1,'one actual People total label expression');
+for(const [totalContacts,recordClassFilter,expected] of [[2,'production','2 contacts · production records'],[1,'all','1 contact · all record classes'],[0,'test','0 contacts · test records']] as const){
+  eq(runInNewContext(totalLabels[0].getText(peopleSource),{totalContacts,recordClassFilter,facetsResult:undefined},{timeout:1000}),expected,'People label retains count and exact record-class scope');
+}
 ok(read("scripts/test-stage3-c4-browser.ts").includes("/api/contacts/facets?recordClass=production"), "the browser suite reads the same scope the mobile tile displays");
 
 // ── R08: routine context first; maintenance and raw failure text behind named disclosures; no behavior change ────────────

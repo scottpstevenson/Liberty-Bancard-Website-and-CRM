@@ -43,7 +43,7 @@ const title = () => byTest("text-page-title");
 
 // 1. A deep admin route: complete trail, links where they lead, the current crumb marked and not a link.
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=pipeline&ref=a1b2c3d4" });
-assert.deepEqual(crumbText(), ["Prospecting", "Lead Operations Center", "Inbound Operations", "Request"]);
+assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Inbound Operations", "Request"]);
 const nav = document.querySelector('nav[aria-label="Breadcrumb"]')!;
 assert.ok(nav && nav.querySelector("ol"), "a labelled breadcrumb list");
 assert.equal(nav.querySelectorAll("li[aria-hidden='true']").length, 3, "separators are hidden from assistive technology");
@@ -52,12 +52,12 @@ assert.equal(current.textContent, "Request");
 assert.equal(current.getAttribute("aria-current"), "page");
 assert.equal(current.closest("a"), null, "the current crumb is not a link");
 assert.deepEqual([...nav.querySelectorAll("a")].map(a => a.getAttribute("href")),
-  ["/dashboard/lead-ops?tab=businesses", "/dashboard/lead-ops", "/dashboard/lead-ops?tab=pipeline"], "earlier crumbs link to their own areas, pages and tabs");
+  ["/dashboard/pipeline", "/dashboard/lead-ops", "/dashboard/lead-ops?tab=pipeline"], "earlier crumbs link to their own areas, pages and tabs");
 assert.equal(document.querySelectorAll("a[aria-current]").length, 0, "no link claims to be the current page");
 
 // 2. The shell title stays in the page for assistive technology while the trail is shown, as the only heading.
 assert.equal(title()?.tagName, "H1", "the shell title is the h1 when no page owns it");
-assert.equal(title()?.textContent, "Prospecting", "the shell title names the selected area");
+assert.equal(title()?.textContent, "Sales", "the shell title names the selected area");
 assert.ok(title()!.className.includes("sr-only"), "visually hidden while the trail is visible");
 assert.equal(document.querySelectorAll("h1").length, 1);
 
@@ -65,19 +65,19 @@ assert.equal(document.querySelectorAll("h1").length, 1);
 await act(async () => { (nav.querySelectorAll("a")[1] as HTMLElement).click(); });
 assert.equal(`${dom.window.location.pathname}${dom.window.location.search}`, "/dashboard/lead-ops", "the page crumb navigates");
 await show({ role: "admin", location: dom.window.location.pathname, search: dom.window.location.search.replace(/^\?/, "") });
-assert.deepEqual(crumbText(), ["Prospecting", "Lead Operations Center"], "no tab selected: no invented tab crumb");
+assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center"], "no tab selected: no invented tab crumb");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=health" });
-assert.deepEqual(crumbText(), ["Prospecting", "Lead Operations Center", "Enrichment Program Health"], "the selected tab is named");
+assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Enrichment Program Health"], "the selected tab is named");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=pipeline&ref=a1b2c3d4" });
-assert.deepEqual(crumbText(), ["Prospecting", "Lead Operations Center", "Inbound Operations", "Request"], "navigating back restores the full trail from the URL alone");
+assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Inbound Operations", "Request"], "navigating back restores the full trail from the URL alone");
 
-// 4. Today has no trail; the title is the visible h1 and names the area.
+// 4. Home has no trail; the title is the visible h1 and names the area.
 await show({ role: "admin", location: "/dashboard", search: "" });
 assert.equal(byTest("shell-breadcrumb"), null, "no breadcrumb where there is nothing below the area");
-assert.equal(title()?.textContent, "Today");
+assert.equal(title()?.textContent, "Home");
 assert.ok(!title()!.className.includes("sr-only"), "the title is visible when it is the whole location");
 await show({ role: "agent", location: "/dashboard/my-day", search: "" });
-assert.deepEqual(crumbText(), ["Today", "My Day"], "an agent's Today names its page");
+assert.deepEqual(crumbText(), ["Home", "My Day"], "an agent's Home names its page");
 
 // 5. A record page shows the area only (its own heading and Back control name the origin), never "Dashboard".
 await show({ role: "admin", location: "/dashboard/contacts/123", search: "section=notes" });
@@ -88,7 +88,10 @@ assert.equal(title()?.textContent, "Records");
 
 // 6. Routes in no sidebar area, or in an area this role does not have, keep the label the shell already computed.
 await show({ role: "admin", location: "/dashboard/notifications", search: "", fallback: "Notifications" });
-assert.equal(title()?.textContent, "Notifications");
+assert.equal(title()?.textContent, "Home", "Notifications belongs to the approved Home workspace");
+assert.deepEqual(crumbText(), ["Home", "Notifications"]);
+await show({ role: "admin", location: "/dashboard/no-such-area", search: "", fallback: "Existing fallback" });
+assert.equal(title()?.textContent, "Existing fallback");
 assert.equal(byTest("shell-breadcrumb"), null);
 await show({ role: "agent", location: "/dashboard/outbound-center", search: "tab=campaigns", fallback: "Campaigns elsewhere" });
 assert.equal(title()?.textContent, "Campaigns elsewhere", "an agent is never told it is in the Campaigns area");
@@ -97,8 +100,10 @@ assert.equal(byTest("workspace-title")?.getAttribute("data-area"), null);
 // 7. Selectors that do not validate add no crumb; a tab named like an inherited property is ignored.
 await show({ role: "manager", location: "/dashboard/reporting", search: "tab=constructor" });
 assert.deepEqual(byTest("shell-breadcrumb") ? crumbText() : [], [], "an unknown tab shows no trail below Reports");
-await show({ role: "manager", location: "/dashboard/reporting", search: "tab=financial" });
-assert.deepEqual(crumbText(), ["Reports", "Financial"]);
+await show({ role: "manager", location: "/dashboard/finance", search: "financialTab=revenue" });
+assert.deepEqual(crumbText(), ["Finance", "Revenue Dashboard"], "Financial reporting belongs to the approved Finance workspace and names its actual tab");
+await show({ role: "manager", location: "/dashboard/finance", search: "financialTab=forecasting" });
+assert.deepEqual(crumbText(), ["Finance", "Forecasting"]);
 
 // 8. When a page owns the heading, the shell title is plain text and there is exactly one h1.
 await show({ role: "admin", location: "/dashboard/tasks-appointments", search: "tab=tasks", claim: true });

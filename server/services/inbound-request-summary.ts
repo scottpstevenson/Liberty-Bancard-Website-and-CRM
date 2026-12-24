@@ -39,6 +39,11 @@ export function inboundStaffTestEvidence(id: SQL, contactId: SQL, attributionRef
   )`;
 }
 
+export function outsideRequestTrash(id: SQL) {
+  return sql<boolean>`NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed
+    WHERE removed.source_kind='forms' AND removed.source_id=${id}::text AND removed.trashed_at IS NOT NULL)`;
+}
+const VISIBLE_REQUEST = outsideRequestTrash(sql`r.id`);
 const NON_PRODUCTION = inboundStaffTestEvidence(sql`r.id`, sql`r.contact_id`, sql`r.attribution_refs`);
 const INCLUDED = sql`NOT ${NON_PRODUCTION} AND (c.id IS NULL OR c.archived_at IS NULL)`;
 
@@ -55,17 +60,17 @@ export function inboundIntakeCohortIds(cohort: InboundIntakeCohort, windowDays =
   switch (cohort) {
     case "received":
       return sql`SELECT DISTINCT r.id FROM inbound_requests r LEFT JOIN contacts c ON c.id = r.contact_id
-        WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days}) AND ${INCLUDED}`;
+        WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days}) AND ${VISIBLE_REQUEST} AND ${INCLUDED}`;
     case "needs_review":
       return sql`SELECT DISTINCT r.id FROM inbound_requests r LEFT JOIN contacts c ON c.id = r.contact_id
-        WHERE r.source_category = 'website_form' AND ${INCLUDED}
+        WHERE r.source_category = 'website_form' AND ${VISIBLE_REQUEST} AND ${INCLUDED}
           AND r.lifecycle_state NOT IN ('failed', 'cancelled', 'completed')
           AND (r.lifecycle_state = 'review_required' OR r.assignment_status IN ('review_required', 'unassigned_policy_missing'))`;
     case "statement_attention":
       return sql`SELECT DISTINCT r.id FROM inbound_requests r
         JOIN inbound_request_effects e ON e.request_id = r.id AND e.effect_key = 'statement_review'
         LEFT JOIN contacts c ON c.id = r.contact_id
-        WHERE r.source_type = 'statement_upload' AND ${INCLUDED} AND e.state IN ('held', 'failed')
+        WHERE r.source_type = 'statement_upload' AND ${VISIBLE_REQUEST} AND ${INCLUDED} AND e.state IN ('held', 'failed')
           AND r.lifecycle_state NOT IN ('cancelled')`;
   }
 }
@@ -116,9 +121,9 @@ export async function getInboundRequestSummary(windowDays = 7): Promise<InboundR
     countOf(inboundTaskCohortIds("due_today")),
     countOf(inboundTaskCohortIds("overdue")),
     count(sql`SELECT count(*)::int AS n FROM inbound_requests r
-      WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days}) AND ${NON_PRODUCTION}`),
+      WHERE ${VISIBLE_REQUEST} AND r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days}) AND ${NON_PRODUCTION}`),
     count(sql`SELECT count(*)::int AS n FROM inbound_requests r JOIN contacts c ON c.id = r.contact_id
-      WHERE r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days})
+      WHERE ${VISIBLE_REQUEST} AND r.source_category = 'website_form' AND r.created_at >= now() - make_interval(days => ${days})
         AND c.archived_at IS NOT NULL AND NOT ${NON_PRODUCTION}`),
   ]);
   return {

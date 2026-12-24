@@ -1,11 +1,15 @@
+import { tasks } from "@shared/schema";
+import { strictRecordId } from "@shared/work-item-commands";
+import { taskReadPredicate, underwritingTaskPredicate } from "../services/task-read-authority";
+import { bindWorkActor, commandWorkItems, WorkCommandError } from "../services/work-item-command";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { statementProposals, documents } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, isNull, asc } from "drizzle-orm";
 import { z } from "zod";
-import { contacts, deals, insertDealCompetitorSchema, insertDealSchema, insertPipelineStageSchema, insertStageAutomationRuleSchema } from "@shared/schema";
+import { users, contacts, deals, insertDealCompetitorSchema, insertDealSchema, insertPipelineStageSchema, insertStageAutomationRuleSchema } from "@shared/schema";
 import { autoEnrollFromTrigger } from "../services/sequence-worker";
 import { triggerWorkflowsByEvent } from "../services/workflow-executor";
 import { scoreContact } from "../services/lead-scoring";
@@ -27,7 +31,7 @@ import { serverError } from "../utils/server-error";
 import { GO_LIVE_GATE_STAGES, checkGoLiveReadiness, GoLiveGateError } from "../services/go-live-gate";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { agentOwnershipEmail, authorizeContactAccess, authorizeDealAccess, denyCrmObject, parseStrictPagination } from "../services/crm-object-access";
-import { readRevenueDeals } from "../services/revenue-read-authority";
+import { savedPipelineOrder, readRevenueDeals, revenuePredicateSql, dealReadPredicate } from "../services/revenue-read-authority";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 
 export function registerDealsRoutes(app: Express) {
@@ -38,10 +42,13 @@ export function registerDealsRoutes(app: Express) {
     try {
       const contactId = Number(req.params.id);
       if (isNaN(contactId)) return res.status(400).json({ message: "Invalid contact ID" });
+      if (!await (await import("../services/crm-object-access")).authorizeContactAccess(req,res,contactId)) return;
+      const actor=req.user as {role:string;email?:string};
       const rows = await db
         .select()
         .from(deals)
-        .where(eq(deals.contactId, contactId))
+        .where(and(eq(deals.contactId, contactId),isNull(deals.archivedAt),
+          actor.role==="agent"?revenuePredicateSql(actor,"deal"):undefined))
         .orderBy(desc(deals.createdAt));
       // REV-05A: Serialize each deal — masks mid and sanitizes boardingLog.
       const { serializeDeal: _serializeDeal1 } = await import("../utils/mask-mid");
@@ -49,6 +56,17 @@ export function registerDealsRoutes(app: Express) {
     } catch (err: any) {
       serverError(res, err);
     }
+  });
+
+  app.get("/api/pipeline-owner-options", requireRole("admin","manager"), async (req,res)=>{
+    try {
+      const values:unknown[]=[];
+      const predicate=dealReadPredicate(req.user as any,{pipeline:"sales",includeArchived:req.query.archived==="true"},values);
+      const {pool}=await import("../db");
+      const result=await pool.query(`SELECT DISTINCT lower(trim(d.owner)) AS owner FROM deals d
+        LEFT JOIN contacts c ON c.id=d.contact_id WHERE ${predicate} AND nullif(trim(d.owner),'') IS NOT NULL ORDER BY owner`,values);
+      res.set("Cache-Control","no-store").json(result.rows.map(row=>row.owner));
+    }catch(error){serverError(res,error)}
   });
 
   app.get("/api/deals", isDashboardUser, async (req, res) => {
@@ -77,10 +95,11 @@ export function registerDealsRoutes(app: Express) {
       const { limit, offset } = pagination;
       const parsedFilters=z.object({
         includeArchived:z.enum(["true","false"]).optional(),
+        processingSignal:z.enum(["trending_down","no_activity"]).optional(),
         noFollowUp:z.enum(["true","false"]).optional(),
         unassigned:z.enum(["true","false"]).optional(),
         pastGoLive:z.enum(["true","false"]).optional(),
-        createdLast7Days:z.enum(["true","false"]).optional(),
+        wonLast30Days:z.enum(["true","false"]).optional(),createdLast7Days:z.enum(["true","false"]).optional(),
         assignedTo:z.string().trim().min(1).max(320).optional(),
         vertical:z.string().trim().min(1).max(160).optional(),
         offerPath:z.string().trim().min(1).max(160).optional(),
@@ -92,10 +111,13 @@ export function registerDealsRoutes(app: Express) {
           ctx.addIssue({code:"custom",message:"followUpFrom and followUpTo must both be given with from < to"});
       }).safeParse(req.query);
       if(!parsedFilters.success)return res.status(400).json({message:"Invalid deal scope filters",code:"INVALID_DEAL_FILTERS",correlationId});
-      const {includeArchived,noFollowUp,unassigned,pastGoLive,createdLast7Days,...dealFilters}=parsedFilters.data;
+      const {includeArchived,noFollowUp,unassigned,pastGoLive,createdLast7Days,wonLast30Days,...dealFilters}=parsedFilters.data;
       if(dealFilters.groupContactId && !await authorizeContactAccess(req,res,dealFilters.groupContactId))return;
-      const result = await readRevenueDeals(req.user as any, { pipeline, limit, offset,...dealFilters,includeArchived:includeArchived==="true",
-        noFollowUp:noFollowUp==="true",unassigned:unassigned==="true",pastGoLive:pastGoLive==="true",createdLast7Days:createdLast7Days==="true" });
+      const savedSort=req.query.savedSort;
+      if(savedSort!==undefined && (typeof savedSort!=="string" || !savedPipelineOrder(savedSort)))
+        return res.status(400).json({code:"INVALID_DEAL_SORT",message:"Unsupported saved order",correlationId});
+      const result = await readRevenueDeals(req.user as any, { pipeline, limit, offset,...dealFilters,sort:typeof savedSort==="string"?savedSort:undefined,includeArchived:includeArchived==="true",
+        noFollowUp:noFollowUp==="true",unassigned:unassigned==="true",pastGoLive:pastGoLive==="true",wonLast30Days:wonLast30Days==="true",createdLast7Days:createdLast7Days==="true" });
       // REV-05A: Serialize each deal — masks mid and sanitizes boardingLog.
       const { serializeDeal: _serializeDeal2 } = await import("../utils/mask-mid");
       const maskedResult = {
@@ -122,18 +144,36 @@ export function registerDealsRoutes(app: Express) {
 
   app.post("/api/deals", isDashboardUser, async (req, res) => {
     try {
-      const input = insertDealSchema.parse(req.body);
-      const deal = await storage.createDeal(input, { userId: (req.user as any)?.id ?? null });
+      const input = insertDealSchema.pick({contactId:true,companyId:true,pipeline:true,stage:true,name:true,
+        owner:true,offerPath:true,vertical:true,notes:true,totalVolume:true}).strict().parse(req.body);
+      input.pipeline??="sales";
+      input.stage??="New Lead";
+      if(!["sales","onboarding","retention"].includes(input.pipeline)||
+        (input.pipeline==="sales"&&input.stage!=="New Lead")||
+        (input.pipeline==="onboarding"&&!["Application Started","Contract Sent"].includes(input.stage))||
+        (input.pipeline==="retention"&&input.stage!=="New Lead")){
+        return res.status(400).json({message:"Create sales deals at New Lead. Use the deal stage controls for later transitions."});
+      }
+      const actor=req.user as {role:string;id:string;email?:string;authEpoch:number;accountVersion:number};
+      const audit={userId:actor.id};
+      const deal=actor.role!=="agent"?await storage.createDeal(input,audit):await db.transaction(async tx=>{
+        const [rep]=await tx.select().from(users).where(and(eq(users.id,actor.id),eq(users.role,"agent"),
+          eq(users.accountState,"active"),eq(users.accountVersion,actor.accountVersion),eq(users.authEpoch,actor.authEpoch))).for("share");
+        if(!rep?.email||!input.contactId||rep.email!==actor.email||input.companyId||input.pipeline!=="sales")return null;
+        const [contact]=await tx.select({id:contacts.id}).from(contacts).where(and(eq(contacts.id,input.contactId),
+          revenuePredicateSql(actor,"contact",{recordClass:"production"}))).for("share");
+        if(!contact)return null;
+        return storage.createDeal({owner:rep.email,contactId:contact.id,pipeline:"sales",stage:input.stage,
+          name:input.name,totalVolume:input.totalVolume,notes:input.notes,offerPath:input.offerPath,vertical:input.vertical},audit,tx);
+      });
+      if(!deal)return res.status(409).json({message:"Choose an assigned, verified contact for this sales deal."});
       await storage.createAuditLog({ action: "deal_created", entityType: "deal", entityId: deal.id, userId: (req.user as any)?.id ?? null, details: { pipeline: deal.pipeline, stage: deal.stage } });
       if (deal.contactId) {
         scoreContact(deal.contactId).catch(err => console.error("Lead scoring error:", err));
         // Backfill contact.assignedTo from deal owner when contact is unassigned.
-        if (deal.owner) {
-          storage.getContact(deal.contactId).then(async (c) => {
-            if (c && !(c as any).assignedTo) {
-              await storage.updateContact(deal.contactId!, { assignedTo: deal.owner } as any);
-            }
-          }).catch(err => console.warn("[Deals] assignedTo backfill failed:", err));
+        if (deal.owner && actor.role!=="agent") {
+          await db.update(contacts).set({assignedTo:deal.owner}).where(and(eq(contacts.id,deal.contactId),
+            isNull(contacts.archivedAt),isNull(contacts.assignedTo))).catch(err=>console.warn("[Deals] assignment backfill unavailable",err));
         }
       }
       generateDealBlueprint(deal.id).catch(err => console.error("Blueprint generation error:", err));
@@ -971,82 +1011,50 @@ export function registerDealsRoutes(app: Express) {
     }
   });
 
-  /**
-   * GET /api/deals/:id/underwriting-tasks
-   * #1445 — Return all underwriting checklist tasks for a deal.
-   * Tasks are auto-created by initUnderwritingChecklist when a deal enters an underwriting stage.
-   * Applies the same agent-ownership guard as GET /api/deals/:id.
-   */
+  // Pipeline is a projection of Tasks. A deal ID alone never grants authority
+  // over a related task, and retained rows must stay hidden even on replay.
   app.get("/api/deals/:id/underwriting-tasks", isDashboardUser, async (req, res) => {
     try {
-      const dealId = Number(req.params.id);
-      if (!Number.isFinite(dealId) || dealId <= 0) {
-        return res.status(400).json({ message: "Invalid deal ID" });
-      }
-      // Ownership guard: agents may only view tasks for their own deals.
-      const deal = await storage.getDeal(dealId);
-      if (!deal || deal.archivedAt) return res.status(404).json({ message: "Not found" });
-      const role = (req.user as any)?.role;
-      const userEmail = (req.user as any)?.email;
-      if (role === "agent" && deal.owner && deal.owner !== userEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_DEAL" });
-      }
-      const { db: dbConn } = await import("../db");
-      const { tasks: tasksTable } = await import("../../shared/schema");
-      const { eq, and, asc } = await import("drizzle-orm");
-      const rows = await dbConn
-        .select()
-        .from(tasksTable)
-        .where(and(eq(tasksTable.dealId, dealId), eq((tasksTable as any).source, "underwriting")))
-        .orderBy(asc(tasksTable.dueDate));
-      res.json(rows);
-    } catch (err: any) {
-      serverError(res, err);
+      const dealId = strictRecordId.parse(req.params.id);
+      if (!await authorizeDealAccess(req,res,dealId)) return;
+      const rows = await db.select({id:tasks.id,title:tasks.title,dueDate:tasks.dueDate,
+        status:tasks.status,authorityFence:tasks.authorityFence,terminalReason:tasks.terminalReason})
+        .from(tasks).where(and(underwritingTaskPredicate(dealId),taskReadPredicate({
+          actor:req.user as Parameters<typeof taskReadPredicate>[0]["actor"],asOf:new Date(),timezone:"UTC",
+          requireDealContactAccess:true,
+        }))).orderBy(asc(tasks.dueDate),asc(tasks.id));
+      res.set("Cache-Control","private, no-store").json(rows.map(({terminalReason,...row}) =>
+        ({...row,status:row.status==="cancelled" && terminalReason==="underwriting_skipped" ? "skipped" : row.status})));
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({message:"Invalid deal ID"});
+      serverError(res,err);
     }
   });
 
-  /**
-   * PATCH /api/deals/:id/underwriting-tasks/:taskId
-   * #1445 — Toggle the status of an underwriting checklist task (pending ↔ completed).
-   * Applies the same agent-ownership guard as PUT /api/deals/:id.
-   */
+  const checklistChange = z.object({
+    status:z.enum(["pending","completed","skipped"]),commandId:z.string().uuid(),
+    expectedFence:z.number().int().nonnegative().safe(), expectedActorId:z.string().min(1),
+    expectedAccountVersion:z.number().int().positive().safe(),
+  }).strict();
   app.patch("/api/deals/:id/underwriting-tasks/:taskId", isDashboardUser, async (req, res) => {
     try {
-      const dealId = Number(req.params.id);
-      const taskId = Number(req.params.taskId);
-      if (!Number.isFinite(dealId) || !Number.isFinite(taskId)) {
-        return res.status(400).json({ message: "Invalid ID" });
-      }
-      // Ownership guard: agents may only modify tasks on their own deals.
-      const deal = await storage.getDeal(dealId);
-      if (!deal || deal.archivedAt) return res.status(404).json({ message: "Not found" });
-      const role = (req.user as any)?.role;
-      const userEmail = (req.user as any)?.email;
-      if (role === "agent" && deal.owner && deal.owner !== userEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_DEAL" });
-      }
-      const { status } = req.body as { status?: string };
-      const allowed = ["pending", "completed", "skipped"];
-      if (!status || !allowed.includes(status)) {
-        return res.status(400).json({ message: `status must be one of: ${allowed.join(", ")}` });
-      }
-      const { db: dbConn } = await import("../db");
-      const { tasks: tasksTable } = await import("../../shared/schema");
-      const { eq, and } = await import("drizzle-orm");
-      const [updated] = await dbConn
-        .update(tasksTable)
-        .set({
-          status,
-          ...(status === "completed"
-            ? { completedAt: new Date() }
-            : { completedAt: null }),
-        } as any)
-        .where(and(eq(tasksTable.id, taskId), eq(tasksTable.dealId, dealId)))
-        .returning();
-      if (!updated) return res.status(404).json({ message: "Task not found on this deal" });
-      res.json(updated);
-    } catch (err: any) {
-      serverError(res, err);
+      const dealId = strictRecordId.parse(req.params.id);
+      const taskId = strictRecordId.parse(req.params.taskId);
+      const body = checklistChange.parse(req.body);
+      if (!await authorizeDealAccess(req,res,dealId)) return;
+      const skipped = body.status==="skipped";
+      const command = await commandWorkItems({
+        kind:"task",underwritingDealId:dealId,items:[{id:taskId,expectedFence:body.expectedFence}],
+        actor:bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion),
+        commandId:body.commandId,updates:{status:skipped?"cancelled":body.status},
+        terminalReason:skipped?"underwriting_skipped":body.status==="completed"?"underwriting_completed":null,
+      });
+      const item = command.results[0].item;
+      res.json({id:item.id,status:body.status,authorityFence:item.authorityFence,replayed:command.replayed});
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({message:"Reload the checklist and submit a valid task change."});
+      if (err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
+      serverError(res,err);
     }
   });
 

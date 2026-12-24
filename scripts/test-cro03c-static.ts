@@ -245,7 +245,9 @@ assert.doesNotMatch(admission, /cro03c_generations|cro03c_live_v1/);
 const readiness = source("server/services/provider-readiness-control.ts");
 // fe5d6c2c replaced contact-specific receipt copies with canonical address receipts.
 // Keep positive authority checks on the current claim, selection and pre-I/O owners.
-assert.match(readiness, /currentCanonicalValidationSelection\(Number\(contact.id\),tokenHash/);
+assert.match(readiness, /const selectCurrent = intent\.purpose===proofPurpose\s*\? [^\n]+\.nationalSelection\(intentId,id,token,tx\)\s*: currentCanonicalValidationSelection;/);
+assert.match(readiness, /if \(!await selectCurrent\(Number\(contact\.id\),tokenHash!,tx\)\)/);
+assert.match(readiness, /const selected = await selectCurrent\(Number\(contact\.id\),tokenHash!,tx\);/);
 assert.match(readiness, /claimCanonicalAddressValidation/);
 assert.match(readiness, /markCanonicalAddressDispatch/);
 assert.match(readiness, /c\.command_type='initial_batch'/);

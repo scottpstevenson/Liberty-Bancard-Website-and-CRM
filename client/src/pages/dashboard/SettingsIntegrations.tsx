@@ -1,3 +1,7 @@
+import {IntegrationCardEvidence} from "@/components/crm/IntegrationCardEvidence";
+import {ProcessorCardMetadata} from "@/components/crm/ProcessorCardMetadata";
+import {processorCardMetadata,type ProcessorCardMetadata as ProcessorMetadata} from "@shared/processor-card-metadata";
+import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -100,7 +104,7 @@ function WorkflowEnvRow({ entry, onSaved, canEdit }: { entry: WorkflowEnvEntry; 
           {CATEGORY_LABELS[entry.category] || entry.category}
         </Badge>
       </TableCell>
-      <TableCell className="text-xs text-muted-foreground max-w-[250px]">{entry.description}</TableCell>
+      <TableCell className="text-xs text-muted-foreground max-w-[250px]">{entry.description}<IntegrationCardEvidence kind="ghl" configured={entry.isSet}/></TableCell>
       <TableCell>
         {entry.isSet
           ? <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 gap-1"><CheckCircle2 className="w-3 h-3" />Set</Badge>
@@ -356,7 +360,7 @@ function SendingIdentitiesAdminTab() {
       {scottExists && (
         <div className="flex items-center gap-2 p-3 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-sm text-green-800 dark:text-green-200" data-testid="banner-scott-exists">
           <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-          <span><strong>Scott@mail.libertybancard.com</strong> is active as the primary sending identity.</span>
+          <span><strong>Scott@mail.libertybancard.com</strong> is the configured primary sender reference; consult receipts for observed operation.</span>
         </div>
       )}
 
@@ -389,18 +393,18 @@ function SendingIdentitiesAdminTab() {
               {identities.map((identity) => (
                 <TableRow key={identity.id} data-testid={`row-identity-${identity.id}`}>
                   <TableCell>
-                    <div className="font-medium text-sm">{identity.label}</div>
+                    <div className="font-medium text-sm">{identity.label}</div><IntegrationCardEvidence kind="sending" configured/>
                     <div className="text-xs text-muted-foreground">{identity.emailAddress}</div>
                   </TableCell>
                   <TableCell className="text-xs font-mono text-muted-foreground">{identity.domain}</TableCell>
                   <TableCell>{warmupBadge(identity.warmupStatus)}</TableCell>
-                  <TableCell className="text-sm">{identity.dailyLimit ?? 30}</TableCell>
+                  <TableCell className="text-sm">{identity.dailyLimit ?? "Unavailable"}</TableCell>
                   <TableCell>
                     <span className={`text-sm font-medium ${(identity.healthScore ?? 100) >= 80 ? "text-green-600" : (identity.healthScore ?? 100) >= 60 ? "text-yellow-600" : "text-red-600"}`}>
-                      {(identity.healthScore ?? 100).toFixed(0)}
+                      {identity.healthScore==null?"Unavailable":identity.healthScore.toFixed(0)}
                     </span>
                   </TableCell>
-                  <TableCell className="text-sm">{identity.sentToday ?? 0}</TableCell>
+                  <TableCell className="text-sm">{identity.sentToday ?? "Unavailable"}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{identity.verticalAssignment || <span className="italic">All</span>}</TableCell>
                   <TableCell>
                     <Button
@@ -675,6 +679,7 @@ type ProcessorHealthState =
   | "held";
 
 interface AdapterStatus {
+  id?:string;metadata?:ProcessorMetadata;
   name: string;
   enabled: boolean;
   configured: boolean;
@@ -713,7 +718,7 @@ interface ProcessorAdaptersResponse {
 function ProcessorAdaptersTab() {
   const { toast } = useToast();
 
-  const { data, isLoading, refetch } = useQuery<ProcessorAdaptersResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<ProcessorAdaptersResponse>({
     queryKey: ["/api/admin/processor-adapters"],
   });
 
@@ -732,7 +737,7 @@ function ProcessorAdaptersTab() {
   const adapters = data?.adapters ?? [];
 
   function formatTimeAgo(dateStr: string | null): string {
-    if (!dateStr) return "Never";
+    if (!dateStr) return "Not observed in this process";
     const diff = Date.now() - new Date(dateStr).getTime();
     const mins = Math.floor(diff / 60000);
     if (mins < 1) return "Just now";
@@ -746,7 +751,7 @@ function ProcessorAdaptersTab() {
     <div className="space-y-4" data-testid="section-processor-adapters">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground flex-1">
-          All registered processor adapters and their live connectivity status. Add new processors by creating an adapter file and registering it — no changes to the boarding flow required.
+          Registered processor configuration and calls observed by this server process. Enabled, configured and successfully connected are separate states.
         </p>
         <Button
           size="sm"
@@ -763,7 +768,7 @@ function ProcessorAdaptersTab() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? <p role="alert">Processor status unavailable. <Button variant="outline" onClick={()=>refetch()}>Retry status</Button></p> : isLoading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
@@ -788,7 +793,7 @@ function ProcessorAdaptersTab() {
                     <div className="flex items-center gap-2">
                       <Cpu className="w-4 h-4 text-muted-foreground" />
                       <span className="font-medium text-sm">{adapter.name}</span>
-                    </div>
+                    </div><ProcessorCardMetadata metadata={adapter.metadata??processorCardMetadata(adapter.id??"")} lastSuccess={adapter.lastSuccessAt} lastError={adapter.lastErrorAt}/>
                   </TableCell>
                   <TableCell>
                     {adapter.enabled
@@ -818,7 +823,7 @@ function ProcessorAdaptersTab() {
                   <TableCell className="text-sm">{adapter.callCount}</TableCell>
                   <TableCell>
                     <span className={`text-sm font-medium ${adapter.errorRate === 0 ? "text-green-600" : adapter.errorRate < 10 ? "text-yellow-600" : "text-red-600"}`}>
-                      {adapter.errorRate}%
+                      {adapter.callCount>0?`${adapter.errorRate}%`:"No calls observed"}
                     </span>
                   </TableCell>
                 </TableRow>
@@ -842,14 +847,14 @@ function ProcessorAdaptersTab() {
 }
 
 function ProxycurlTab() {
-  const { data: status, isLoading } = useQuery<{ configured: boolean }>({
+  const { data: status, isLoading, isError, refetch, dataUpdatedAt } = useQuery<{ configured: boolean }>({
     queryKey: ["/api/proxycurl/status"],
   });
 
   const configured = status?.configured ?? false;
 
   return (
-    <div className="space-y-4" data-testid="section-proxycurl">
+    <div className="space-y-4" data-testid="section-proxycurl"><IntegrationCardEvidence kind="proxycurl" configured={status?.configured} observedAt={dataUpdatedAt?new Date(dataUpdatedAt).toISOString():null}/>{isError&&<p role="alert">Configuration unavailable. <Button onClick={()=>void refetch()}>Retry</Button></p>}
       <p className="text-sm text-muted-foreground">
         Proxycurl powers LinkedIn profile enrichment. When configured, the "Enrich from LinkedIn" button
         on contact records will fetch name, title, company, location, and more directly from LinkedIn profiles.
@@ -862,12 +867,12 @@ function ProxycurlTab() {
           <Info className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         )}
         <div className="space-y-1">
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Checking configuration…</p>
+          {isLoading||isError ? (
+            <p className="text-sm text-muted-foreground">{isError?"Configuration could not be read":"Checking configuration…"}</p>
           ) : configured ? (
             <>
               <p className="text-sm font-medium text-green-800 dark:text-green-200">Proxycurl API key is configured</p>
-              <p className="text-xs text-green-700 dark:text-green-300">LinkedIn enrichment is active. Open any contact with a LinkedIn URL and click "Enrich from LinkedIn".</p>
+              <p className="text-xs text-green-700 dark:text-green-300">Credential presence is recorded; provider connectivity is unverified. Open an intended contact with a LinkedIn URL and click "Enrich from LinkedIn".</p>
             </>
           ) : (
             <>
@@ -962,6 +967,7 @@ function ZeroBounceSafetyTab() {
 }
 
 export default function SettingsIntegrations() {
+  const {user}=useAuth();
   const pathname = typeof window !== "undefined" ? window.location.pathname : "";
   // Mounted standalone (/dashboard/settings/integrations) or inside Administration (admin-hub?tab=integrations).
   const selectorPath = pathname.startsWith("/dashboard/settings/integrations") ? "/dashboard/settings/integrations" : "/dashboard/admin-hub";
@@ -978,6 +984,10 @@ export default function SettingsIntegrations() {
         </p>
       </div>
 
+      {user?.role==="admin"&&<details className="rounded-lg border bg-card p-4" id="communication-health">
+        <summary className="cursor-pointer font-semibold py-2">Communication sync health and recovery</summary>
+        <CommunicationSyncHealth/>
+      </details>}
       {view.issues.length > 0 && (
         <p role="status" className="mb-2 text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">{view.issues[0].reason}</p>
       )}
@@ -1014,7 +1024,7 @@ export default function SettingsIntegrations() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <GhlWorkflowEnvTab />
+              <IntegrationCardEvidence kind="ghl"/><GhlWorkflowEnvTab />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1029,7 +1039,7 @@ export default function SettingsIntegrations() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <SendingIdentitiesTab />
+              <IntegrationCardEvidence kind="sending"/><SendingIdentitiesTab />
             </CardContent>
           </Card>
         </TabsContent>
@@ -1080,7 +1090,7 @@ export default function SettingsIntegrations() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <ZeroBounceSafetyTab />
+              <IntegrationCardEvidence kind="zerobounce"/><ZeroBounceSafetyTab />
             </CardContent>
           </Card>
         </TabsContent>

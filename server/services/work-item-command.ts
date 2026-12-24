@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { users, agents, tasks, tickets, contacts, deals, taskAuthorityEvents, ticketAuthorityEvents, ticketComments, notifications } from "@shared/schema";
 import { db } from "../db";
 import { auditChange } from "./audit-change";
-import { taskReadPredicate } from "./task-read-authority";
+import { taskReadPredicate, underwritingTaskPredicate } from "./task-read-authority";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus, legacyTicketStatusToAuthorityState } from "@shared/work-item-commands";
 import { ticketStatusMessage } from "./ticket-status-message";
 
@@ -61,7 +61,7 @@ export async function resolveWorkAssignee(identity: string, tx: Tx, locked?: Use
 
 /** Locks and authorizes actual/prospective endpoints, including explicit null
  * clears; classes/owners cannot change between validation and work commit. */
-export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined, recordClass: string): Promise<{
+export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined, recordClass: string, includeTrashedLinks=false): Promise<{
   contact?: { id: number; assignedTo: string | null; ghlContactId: string | null };
   dealOwner?: string | null;
 }> {
@@ -87,6 +87,7 @@ export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined
   if (row.ticketId) {
     const [ticket] = await tx.select({ id: tickets.id, contactId: tickets.contactId }).from(tickets)
       .where(eq(tickets.id, row.ticketId)).for("share");
+    if(ticket&&!includeTrashedLinks&&!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${ticket.id}) active`)).rows[0].active)throw unavailable();
     if (!ticket || (row.contactId && ticket.contactId !== row.contactId)) throw unavailable();
     const ticketLinks = await validateLinks(tx, { contactId: ticket.contactId }, actor, recordClass);
     if (contact && ticketLinks.contact && contact.id !== ticketLinks.contact.id) throw unavailable();
@@ -103,6 +104,7 @@ export async function commandWorkItems(input: {
   operation?: "edit" | "soft_delete" | "delete" | "native_dispatch" | "native_finalize"; updates: Record<string, any>;
   terminalReason?: string | null;
   context?: Record<string, unknown>;
+  underwritingDealId?: number;
   eligible?: (tx: Tx, before: any) => Promise<boolean>;
   afterWrite?: (tx: Tx, before: any, after: any) => Promise<void>;
 }, existingTx?: Tx) {
@@ -125,7 +127,9 @@ export async function commandWorkItems(input: {
     } else if (!input.producer) throw unavailable();
     const ids = input.items.map(i => i.id).sort((a,b) => a-b);
     const rows: any[] = input.kind === "task"
-      ? await tx.select().from(tasks).where(and(inArray(tasks.id, ids), actor ? taskReadPredicate({
+      ? await tx.select().from(tasks).where(and(inArray(tasks.id, ids),
+          input.underwritingDealId !== undefined ? underwritingTaskPredicate(input.underwritingDealId) : undefined,
+          actor ? taskReadPredicate({
           actor: { role: actor.role ?? undefined, email: actor.email }, asOf: new Date(), timezone: "UTC", recordClass: scopeClass, includeDeletedForCommand: true,
         }) : undefined)).orderBy(asc(tasks.id)).for("update")
       : await tx.select().from(tickets).where(and(inArray(tickets.id, ids),
@@ -175,6 +179,7 @@ export async function commandWorkItems(input: {
         changed: events.filter(e => e.payload.result.changed).length };
     }
     for (const before of rows) {
+      if(input.kind==='ticket'&&!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${before.id}) active`)).rows[0].active)throw new WorkCommandError('Ticket is in local Trash. Restore it before editing.',409);
       if (before.authorityFence !== input.items.find(i => i.id === before.id)!.expectedFence || before.deletedAt) {
         throw new WorkCommandError("Work changed. Reload its current version before retrying; no selected work was changed.", 409);
       }
@@ -345,6 +350,7 @@ export async function createHumanTicket(input:{actor:WorkActor;commandId:string;
     if(prior){
       const [current]=await tx.select().from(tickets).where(eq(tickets.id,prior.ticketId)).for("update");
       if(!current)throw unavailable();
+      if(!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${current.id}) active`)).rows[0].active)throw new WorkCommandError('Original ticket is in local Trash. Restore it before continuing.',409);
       await validateLinks(tx,current,actor,"production");
       if((prior.payload as any)?.commandHash!==commandHash)
         throw new WorkCommandError("Creation retry differs from the original ticket intent. No new ticket was created.",409);

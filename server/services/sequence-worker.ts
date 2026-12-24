@@ -1,3 +1,4 @@
+import {withCanonicalSmtpIdentity,CanonicalSmtpIdentityError} from './communications/canonical-smtp-identity';
 import { pool as deliveryPool } from "../db";
 import { applySfpFailure, claimSfpSlot, sfpSlotAvailable, sfpRetryMinutes, type SfpFailure } from "./sfp-delivery";
 import {
@@ -256,7 +257,7 @@ async function completeNoResponseEnrollment(
   return true;
 }
 
-async function applyReplyDecision(enrollment: any, sequence: any, currentStep: number): Promise<"continue" | "stopped"> {
+export async function applyReplyDecision(enrollment: any, sequence: any, currentStep: number): Promise<"continue" | "stopped"> {
   if (!enrollment.contactId || !enrollment.createdAt) {
     await defaultSequenceWorkerDb.update(sequenceEnrollmentsTable)
       .set({
@@ -1718,6 +1719,7 @@ export async function processSequenceEnrollments(
                 contactId:            enrollment.contactId ?? undefined,
                 stepOrder:            step.stepOrder ?? undefined,
                 channel:              sendLogChannel,
+                ...(canonicalReleaseAdmitted?{fromAddress:sfpContext.agentEmail}:{}),
                 // For GHL sends the provider routes via contactId, not a direct address,
                 // but we still record the contact's stored email so the log row is queryable.
                 toAddress:            deliveryEmailTo || contact?.email || "",
@@ -1879,16 +1881,18 @@ export async function processSequenceEnrollments(
                   }
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                   const sendSequenceEmail = sequenceTransport(needsSfpColdSmtp);
-                  const result = await sendSequenceEmail({
+                  const dispatchContactId = enrollment.contactId;
+                  const deliver=()=>sendSequenceEmail({
                     to: deliveryEmailTo,
                     subject: deliverySubject,
                     html: trackedEmailBody(),
                     category: "cold_outreach",
-                    contactId: enrollment.contactId,
+                    contactId: dispatchContactId,
                     unsubscribeUrl,
                     unsubscribeMailto: needsSfpColdSmtp ? sfpContext.agentEmail : resolvePolicy("cold_outreach").replyTo,
                     ...(phase7Experiment ? { phase7Attempt: { idempotencyKey: emailIdemKey } } : {}),
                   });
+                  const result=canonicalReleaseAdmitted?await withCanonicalSmtpIdentity(emailIdemKey,deliver):await deliver();
                   if (!result.success) {
                     failureKind = result.sfpFailure;
                     if (canonicalCapacityPath) canonicalSmtpOutcome = result.outcome === "unsent" ? "unsent" : "uncertain";
@@ -1953,13 +1957,16 @@ export async function processSequenceEnrollments(
                 }
                 stepExecuted = true;
                 // Record in canonical communication_events table (Wave A3 — non-blocking)
-                import("./communication-events").then(({ recordOutboundSend }) => {
-                  recordOutboundSend({
+                import("./communication-events").then(async({ recordOutboundSend }) => {
+                  const receipt=canonicalReleaseAdmitted?await getSendLogByKey(emailIdemKey):null;
+                  if(canonicalReleaseAdmitted&&(!receipt?.providerMessageId||!receipt.fromAddress))return;
+                  await recordOutboundSend({
                     contactId: enrollment.contactId!,
                     channel: "email",
                     // Label the transport that actually carried the message; historical rows are not relabeled.
                     provider: useGmailForThisStep ? "gmail" : (useSmtpForThisStep || testRedirectTo) ? "smtp" : "ghl",
                     subject: deliverySubject,
+                    ...(receipt?.providerMessageId&&receipt.fromAddress?{externalMessageId:receipt.providerMessageId,metadata:{providerAccountId:receipt.fromAddress,nativeAccountId:receipt.fromAddress,nativeMessageId:receipt.providerMessageId,sfp:{sendId:receipt.id,enrollmentId:enrollment.id}}}:{}),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
                     status: "sent",
@@ -1968,6 +1975,7 @@ export async function processSequenceEnrollments(
               } catch (emailErr) {
                 console.error(`Sequence email failed for enrollment ${enrollment.id}:`, emailErr);
                 const failureReason = emailErr instanceof Error ? emailErr.message : String(emailErr);
+                if(emailErr instanceof CanonicalSmtpIdentityError)canonicalSmtpOutcome="unsent";
                 if (canonicalCapacityPath) {
                   // Released launch sends never turn a failure into a permanently stranded step.
                   if (!emailDispatchAuthorized) {

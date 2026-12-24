@@ -1,3 +1,6 @@
+import {sentVisibilityFacts} from '../services/communications/message-visibility';
+import {sentReportContract,sentReportCsv,sentReceiptWork} from "@shared/sent-report-contract";
+import {sentEmailPopulation,sentEmailSummary,sentEmailPageWithTotals} from "../services/communications/sent-population";
 import { traceDelivery, type TraceTarget } from "../services/mailforge-diagnostics";
 import type { Express, Request } from "express";
 import { sql } from "drizzle-orm";
@@ -12,9 +15,13 @@ const sources = ["sequence", "campaign", "seed"] as const;
 const receiptIdSchema = z.coerce.number().int().positive().max(2147483647);
 const filterSchema = z.object({
   search: z.string().trim().max(160).default(""),
-  status: z.enum(["all", "opened", "clicked", "replied", "bounced", "failed"]).default("all"),
+  status: z.enum(["all", "opened", "clicked", "replied", "bounced", "failed","accepted","delivered","uncertain"]).default("all"),
   receipt: receiptIdSchema.optional(),
   before: z.string().max(250).optional(),
+  campaignId:receiptIdSchema.optional(),sequenceId:receiptIdSchema.optional(),
+  totals:z.enum(['true','false']).default('false'),
+  mode:z.enum(['list','summary','export','work']).default('list'),
+  from:z.string().datetime({offset:true}).optional(),until:z.string().datetime({offset:true}).optional(),
 }).strict();
 const cursorSchema = z.object({
   time: z.string().datetime({ offset: true }),
@@ -38,7 +45,7 @@ type SentEmailRow = {
   openedAt: Date | null;
   clickedAt: Date | null;
   bouncedAt: string | null;
-  repliedAt: Date | null;
+  repliedAt: string | null;
   salesMessageId: string | null;
   groupName: string | null;
   step: number | null;
@@ -120,6 +127,7 @@ export function registerSentEmailRoutes(app: Express) {
           AND (l.sent_at IS NOT NULL OR l.status IN ('sent', 'delivered', 'bounced', 'failed', 'complained')
             OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
           ${ownerFilter}
+          AND (SELECT allowed FROM (${sentVisibilityFacts(sql`'sequence'::text`,sql`l.id`,actor.id??'')}) scope)
       `;
       const { rows } = await db.execute<TraceTarget & { content: SentEmailContent | null; smtpReceipt: SmtpAcceptanceReceipt | null }>(lookup);
       if (!rows.length) return res.status(404).json({ message: "Sent email could not be found." });
@@ -137,7 +145,9 @@ export function registerSentEmailRoutes(app: Express) {
   app.get("/api/inbox/sent-email", canRead, async (req, res) => {
     const parsed = filterSchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ message: "Invalid sent email filters." });
-    const { search, status, before, receipt } = parsed.data;
+    const { search, status, before, receipt,mode,from,until,totals,campaignId,sequenceId } = parsed.data;
+    if((totals==='true'||mode==='export'||mode==='work')&&(!from||!until||Date.parse(until)-Date.parse(from)>366*86400000))return res.status(400).json({message:'Dated totals require a period of at most 366 days.'});
+    if(from&&until&&Date.parse(from)>=Date.parse(until))return res.status(400).json({message:'Invalid sent email period.'});
     const actor = req.user as SentEmailActor;
     const allowedOwner = restrictToOwner(actor, sql`receipt.owner`);
     let cursor: Cursor | undefined;
@@ -154,9 +164,10 @@ export function registerSentEmailRoutes(app: Express) {
       OR strpos(lower(coalesce(receipt.subject, '')), ${term}) > 0
     )` : sql``;
     const statusClause = {
+      accepted:sql`AND receipt."sentAt" IS NOT NULL`,delivered:sql`AND (receipt."deliveredAt" IS NOT NULL OR receipt.status='delivered')`,uncertain:sql`AND receipt.status='dispatching' AND receipt."sentAt" IS NULL`,
       all: sql``, replied: sql`AND receipt."repliedAt" IS NOT NULL`,
-      opened: sql`AND coalesce(receipt."openedAt", open_signal.observed_at) IS NOT NULL`,
-      clicked: sql`AND coalesce(receipt."clickedAt", click_signal.observed_at) IS NOT NULL`,
+      opened: sql`AND receipt."openedAt" IS NOT NULL`,
+      clicked: sql`AND receipt."clickedAt" IS NOT NULL`,
       bounced: sql`AND (receipt.status = 'bounced' OR receipt."bouncedAt" IS NOT NULL)`,
       failed: sql`AND receipt.status = 'failed'`,
     }[status];
@@ -164,88 +175,40 @@ export function registerSentEmailRoutes(app: Express) {
       < (${cursor.time}::timestamptz, ${cursor.source}, ${cursor.id})` : sql``;
 
     try {
-      const result = await db.execute<SentEmailRow>(sql`
-        SELECT receipt.id, receipt.source, receipt."contactId", receipt.recipient, receipt.sender,
-          receipt.subject, receipt.status, receipt.rejection,
-          to_char(receipt."sentAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sentAt", receipt."deliveredAt",
-          least(receipt."openedAt", open_signal.observed_at) AS "openedAt",
-          least(receipt."clickedAt", click_signal.observed_at) AS "clickedAt",
-          to_char(receipt."bouncedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "bouncedAt", receipt."repliedAt",
-          CASE WHEN ${actor.role === "admin"} THEN receipt."salesMessageId" ELSE NULL END AS "salesMessageId",
-          receipt."groupName", receipt.step,
-          to_char(receipt.sort_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sortTime"
-        FROM (
-          SELECT l.id, 'sequence'::text AS source, l.contact_id AS "contactId",
-            l.to_address AS recipient, l.from_address AS sender, l.subject, l.status,
-            coalesce(l.sent_at, l.failed_at, l.created_at) AS sort_time,
-            l.sent_at AS "sentAt", l.delivered_at AS "deliveredAt",
-            provider_engagement.opened_at AS "openedAt", provider_engagement.clicked_at AS "clickedAt",
-            CASE WHEN l.status = 'bounced' THEN l.failed_at END AS "bouncedAt",
-            (SELECT max(e.created_at) AT TIME ZONE 'UTC' FROM communication_events e
-              WHERE e.contact_id = l.contact_id AND e.direction = 'inbound' AND e.channel = 'email'
-                AND e.automation_stop_reason = 'sfp_sales_reply'
-                AND e.metadata->'sfp'->>'sendId' = l.id::text) AS "repliedAt",
-            (SELECT e.metadata->'sfp'->>'salesMessageId' FROM communication_events e
-              WHERE e.contact_id=l.contact_id AND e.direction='inbound' AND e.channel='email'
-                AND e.automation_stop_reason='sfp_sales_reply' AND e.metadata->'sfp'->>'sendId'=l.id::text
-                AND e.metadata->'sfp'->>'salesMessageId' IS NOT NULL ORDER BY e.created_at DESC,e.id DESC LIMIT 1) AS "salesMessageId",
-            CASE WHEN l.idempotency_key LIKE 'sales-inbox:%' THEN 'Sales Inbox' ELSE s.name END AS "groupName",
-            l.step_order AS step, s.created_by AS owner, NULL::text AS rejection, l.smtp_receipt->>'queueId' AS queue_id
-          FROM outbound_send_log l
-          LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
-          LEFT JOIN LATERAL (
-            SELECT min(receipt.occurred_at) FILTER (WHERE receipt.kind='open') AS opened_at,
-              min(receipt.occurred_at) FILTER (WHERE receipt.kind='click') AS clicked_at
-            FROM cro07_receipt_exposures x JOIN cro07_verified_outcomes receipt ON receipt.exposure_id=x.id
-            WHERE x.outbound_log_id=l.id AND receipt.receipt_kind='signed_provider' AND receipt.kind IN ('open','click')
-          ) provider_engagement ON true
-          WHERE l.channel IN ('email_gmail', 'email_ghl', 'email_smtp')
-            AND l.idempotency_key NOT LIKE 'scott-gmail:%'
-            AND (l.sent_at IS NOT NULL OR l.status IN ('sent', 'delivered', 'bounced', 'failed', 'complained')
-              OR (l.idempotency_key LIKE 'sales-inbox:%' AND l.status = 'dispatching'))
-
-          UNION ALL
-
-          SELECT m.id, 'campaign'::text, m.contact_id, m.to_email, NULL::text,
-            coalesce(m.personalized_subject, m.subject), coalesce(m.status, 'unknown'),
-            coalesce(m.sent_at, m.created_at) AT TIME ZONE 'UTC', m.sent_at AT TIME ZONE 'UTC',
-            NULL::timestamptz, m.opened_at AT TIME ZONE 'UTC', NULL::timestamptz, m.bounced_at AT TIME ZONE 'UTC',
-            m.replied_at AT TIME ZONE 'UTC', NULL::text, c.name, NULL::integer, c.created_by, NULL::text, NULL::text
-          FROM outbound_messages m
-          LEFT JOIN campaigns c ON c.id = m.campaign_id
-          WHERE m.channel = 'email' AND m.to_email IS NOT NULL
-            AND (m.sent_at IS NOT NULL OR m.status IN ('sent', 'delivered', 'opened', 'clicked', 'replied', 'bounced', 'failed', 'complained'))
-            AND coalesce(m.sent_at, m.created_at) IS NOT NULL
-
-          ${actor.role === "admin" ? sql`
-            UNION ALL
-            SELECT e.id, 'seed'::text, NULL::integer, e.recipient, e.sender,
-              e.subject, CASE WHEN r.value ? 'bouncedAt' THEN 'bounced' ELSE 'sent' END,
-              e.sent_at, e.sent_at, NULL::timestamptz,
-              (r.value->>'openedAt')::timestamptz, (r.value->>'clickedAt')::timestamptz,
-              (r.value->>'bouncedAt')::timestamptz, (r.value->>'replyReceivedAt')::timestamptz,
-              NULL::text, 'SFP staff test'::text, e.step, NULL::text, r.value->>'rejection', e.smtp_receipt->>'queueId'
-            FROM sfp_seed_sent_emails e
-            LEFT JOIN system_settings r ON starts_with(r.key,'sfp_seed_test_receipt:')
-              AND r.value->>'occurrenceId'=e.occurrence_id::text
-          ` : sql``}
-        ) receipt
-        LEFT JOIN email_engagement_signals open_signal ON open_signal.source=receipt.source
-          AND open_signal.message_id=receipt.id AND open_signal.signal='open'
-        LEFT JOIN email_engagement_signals click_signal ON click_signal.source=receipt.source
-          AND click_signal.message_id=receipt.id AND click_signal.signal='click'
-        WHERE TRUE ${allowedOwner} ${searchClause} ${statusClause} ${beforeClause}
-          ${receipt ? sql`AND receipt.source='sequence' AND receipt.id=${receipt}` : sql``}
-        ORDER BY receipt.sort_time DESC, receipt.source DESC, receipt.id DESC
-        LIMIT ${PAGE_SIZE + 1}
-      `);
-      const rows = result.rows.slice(0, PAGE_SIZE);
+      const population=sentEmailPopulation(actor);
+      const periodClause=sql`${from ? sql`AND receipt.sort_time>=${from}::timestamptz` : sql``} ${until ? sql`AND receipt.sort_time<${until}::timestamptz` : sql``}`;
+      const scopeClause=campaignId||sequenceId?sql`AND ((receipt.source='campaign' AND receipt.lineage->>'campaignId'=${campaignId?.toString()??''}) OR
+        (receipt.source='sequence' AND receipt.lineage->>'sequenceId'=${sequenceId?.toString()??''}))`:sql``;
+      const filters=sql`WHERE TRUE ${scopeClause} ${allowedOwner} ${searchClause} ${statusClause} ${periodClause}
+        ${receipt ? sql`AND receipt.source='sequence' AND receipt.id=${receipt}` : sql``}`;
+      res.setHeader("Cache-Control", "private, no-store");
+      const definition=(asOf:string,sampleSize:number|null)=>sentReportContract({from,until,asOf,ownerScope:actor.role==='admin'?'all permitted senders':'current creator only',sampleSize,filters:Object.fromEntries(Object.entries({from,until,status,search,campaignId:campaignId?.toString(),sequenceId:sequenceId?.toString(),receipt:receipt?.toString()}).filter((e):e is [string,string]=>e[1]!==undefined))});
+      if(mode==='summary'){
+        const summary=await db.execute(sql`SELECT statement_timestamp() AS "asOf",${sentEmailSummary} FROM (${population}) receipt ${filters}`);
+        const {asOf,...counts}=summary.rows[0] as any;return res.json({population:counts,contract:definition(new Date(asOf).toISOString(),counts.attempts),from:from??null,until:until??null,timeBasis:'sent_or_recorded_failure',delivery:'observed_or_unavailable'});
+      }
+      let allRows:Array<SentEmailRow & {sort_time:unknown;owner:unknown;queue_id:unknown}>;
+      let populationTotals:Record<string,number>|undefined;let observedAt=new Date().toISOString();
+      if(totals==='true'||mode==='work'||mode==='export'){
+        const batch=await db.execute<{items:typeof allRows;population:Record<string,number>;asOf:string}>(sentEmailPageWithTotals(population,filters,mode==='export'?sql``:beforeClause,mode==='export'?10001:PAGE_SIZE+1));
+        allRows=batch.rows[0].items;populationTotals=batch.rows[0].population;observedAt=new Date(batch.rows[0].asOf).toISOString();
+      }else{
+        const result=await db.execute<typeof allRows[number]>(sql`SELECT * FROM (${population}) receipt ${filters} ${beforeClause}
+          ORDER BY receipt.sort_time DESC,receipt.source DESC,receipt.id DESC LIMIT ${PAGE_SIZE+1}`);
+        allRows=result.rows;
+      }
+      if(mode==='export'){
+       if(allRows.length>10000)return res.status(409).json({message:'Export exceeds 10,000 attempts. Narrow the dated scope; no truncated export was produced.'});
+       res.set({'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="sent-receipts.csv"'});
+       return res.send(sentReportCsv(allRows,populationTotals!,definition(observedAt,populationTotals!.attempts)));
+      }
+      const rows = allRows.slice(0, PAGE_SIZE);
       const last = rows.at(-1);
-      const nextPage = result.rows.length > PAGE_SIZE && last
+      const nextPage = allRows.length > PAGE_SIZE && last
         ? Buffer.from(JSON.stringify({ time: last.sortTime, source: last.source, id: last.id })).toString("base64url")
         : null;
       res.setHeader("Cache-Control", "private, no-store");
-      res.json({ items: rows.map(({ sortTime, ...row }) => row), nextPage });
+      res.json({ items: rows.map(({ sortTime,sort_time,owner,queue_id, ...row }) => row), nextPage,population:populationTotals,contract:definition(observedAt,populationTotals?.attempts??null),work:rows.map(sentReceiptWork) });
     } catch (error) {
       serverError(res, error);
     }

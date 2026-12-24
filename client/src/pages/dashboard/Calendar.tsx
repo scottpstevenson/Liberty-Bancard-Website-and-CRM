@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useMemo, useEffect } from "react";
 import { useUrlParam, parseMonthParam } from "@/hooks/use-url-param";
@@ -1025,7 +1026,7 @@ function AppointmentDrawerBody({ item, contactName, contactLookupFailed, provide
         {item.description && <DetailRow label="Notes">{item.description}</DetailRow>}
         {item.contactId && (
           <DetailRow label="Handoff" testId="drawer-handoff-links">
-            <a href={`/dashboard/contacts/${item.contactId}`} className="inline-flex min-h-11 items-center text-sm text-primary underline" data-testid="link-drawer-contact">Open contact (journey and follow-ups)</a>
+            <DashboardLink href={`/dashboard/contacts/${item.contactId}`} className="inline-flex min-h-11 items-center text-sm text-primary underline" data-testid="link-drawer-contact">Open contact (journey and follow-ups)</DashboardLink>
           </DetailRow>
         )}
       </dl>

@@ -1,4 +1,3 @@
-import * as cheerio from "cheerio";
 
 const SUNBIZ_BASE = "https://search.sunbiz.org";
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -127,18 +126,19 @@ export async function searchSunbiz(
   const html = await fetchPage(url);
   if (!html) return [];
 
-  const $ = cheerio.load(html);
+  const { JSDOM } = await import("jsdom");
+  const document = JSDOM.fragment(html);
   const results: SunbizSearchResult[] = [];
 
-  $("table.search-results tbody tr, #search-results table tbody tr, .searchResultTable tbody tr").each((_, row) => {
-    const cells = $(row).find("td");
+  document.querySelectorAll("table.search-results tbody tr, #search-results table tbody tr, .searchResultTable tbody tr").forEach((row) => {
+    const cells = row.querySelectorAll("td");
     if (cells.length >= 4) {
-      const link = $(cells[0]).find("a");
-      const entityName = link.text().trim() || $(cells[0]).text().trim();
-      const detailHref = link.attr("href") || "";
-      const filingNumber = $(cells[1]).text().trim();
-      const status = $(cells[2]).text().trim();
-      const filingDate = $(cells[3]).text().trim();
+      const link = cells[0].querySelector("a");
+      const entityName = (link?.textContent ?? "").trim() || (cells[0].textContent ?? "").trim();
+      const detailHref = link?.getAttribute("href") || "";
+      const filingNumber = (cells[1].textContent ?? "").trim();
+      const status = (cells[2].textContent ?? "").trim();
+      const filingDate = (cells[3].textContent ?? "").trim();
 
       if (entityName && filingNumber) {
         results.push({
@@ -154,9 +154,9 @@ export async function searchSunbiz(
   });
 
   if (results.length === 0) {
-    $("a[href*='/Inquiry/CorporationSearch/SearchResultDetail']").each((_, el) => {
-      const entityName = $(el).text().trim();
-      const detailUrl = $(el).attr("href") || "";
+    document.querySelectorAll("a[href*='/Inquiry/CorporationSearch/SearchResultDetail']").forEach((el) => {
+      const entityName = (el.textContent ?? "").trim();
+      const detailUrl = el.getAttribute("href") || "";
       if (entityName) {
         results.push({
           entityName,
@@ -188,7 +188,10 @@ export async function getEntityDetail(detailUrl: string): Promise<SunbizDetail |
   const html = await fetchPage(detailUrl);
   if (!html) return null;
 
-  const $ = cheerio.load(html);
+  const { JSDOM } = await import("jsdom");
+  const { window } = new JSDOM(html);
+  const document = window.document;
+
   const detail: SunbizDetail = {
     entityName: "",
     filingNumber: "",
@@ -211,25 +214,25 @@ export async function getEntityDetail(detailUrl: string): Promise<SunbizDetail |
 
   const getText = (label: string): string => {
     let result = "";
-    $("label, span.detailLabel, .detailSection span").each((_, el) => {
-      const elText = $(el).text().trim().toLowerCase();
+    document.querySelectorAll("label, span.detailLabel, .detailSection span").forEach((el) => {
+      const elText = (el.textContent ?? "").trim().toLowerCase();
       if (elText.includes(label.toLowerCase())) {
-        const nextEl = $(el).next();
-        result = nextEl.text().trim() || $(el).parent().text().replace($(el).text(), "").trim();
+        const nextEl = el.nextElementSibling;
+        result = (nextEl?.textContent ?? "").trim() || (el.parentElement?.textContent ?? "").replace((el.textContent ?? ""), "").trim();
       }
     });
     return result;
   };
 
-  const pageText = $("body").text();
+  const pageText = (document.querySelector("body")?.textContent ?? "");
 
   const nameMatch = pageText.match(/(?:Entity Name|Corporation Name|LLC Name)[:\s]*([^\n]+)/i);
   if (nameMatch) detail.entityName = nameMatch[1].trim();
   if (!detail.entityName) {
-    detail.entityName = $(".detailSection .corporationName, h1.corporationName, #Detail_EntityName").first().text().trim();
+    detail.entityName = (document.querySelector(".detailSection .corporationName, h1.corporationName, #Detail_EntityName")?.textContent ?? "").trim();
   }
   if (!detail.entityName) {
-    detail.entityName = $("div.detailSection span:first-child, .searchResultDetail h1").first().text().trim();
+    detail.entityName = (document.querySelector("div.detailSection span:first-child, .searchResultDetail h1")?.textContent ?? "").trim();
   }
 
   const filingMatch = pageText.match(/(?:Document Number|Filing Number)[:\s]*([A-Z0-9]+)/i);
@@ -287,6 +290,7 @@ export async function getEntityDetail(detailUrl: string): Promise<SunbizDetail |
     }
   }
 
+  window.close();
   return detail;
 }
 

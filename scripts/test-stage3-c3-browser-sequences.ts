@@ -52,6 +52,8 @@ try{
   check(before.rows[0].n===0,"nothing is saved before the user presses Create Sequence");
   await b.click('[data-testid="button-save-sequence"]');
   await until(async()=>(await h.pool.query(`SELECT 1 FROM follow_up_sequences WHERE name=$1`,[seqName])).rowCount===1,"created row");
+  // The paused parent and its steps are separate requests. Wait for the completed save before the exact readback.
+  await until(async()=>await count('[data-testid="dialog-create-sequence"]')===0,"create dialog closes after all steps are saved");
   const created=(await h.pool.query(`SELECT id,status,total_steps FROM follow_up_sequences WHERE name=$1`,[seqName])).rows[0];
   check(created.status==="paused","created sequence is paused (server-owned status)");
   const steps=(await h.pool.query(`SELECT id,step_order,subject,body,action_type FROM sequence_steps WHERE sequence_id=$1 ORDER BY step_order`,[created.id])).rows;
@@ -216,7 +218,7 @@ try{
     check((await h.pool.query(`SELECT count(*)::int n FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].n===1,"only the first step was stored before the failure");
     await fb.set('[data-testid="input-step-subject-0"]',"Edited after save");
     await fb.click('[data-testid="button-save-sequence"]');
-    await settle(1500);
+    await until(async()=>await fb.evaluate(`document.body.innerText.includes("Step 1 was already saved and differs from the editor")`),"retry names the conflicting step");
     check((await h.pool.query(`SELECT count(*)::int n FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].n===1,"a differing saved step blocked further writes");
     check((await h.pool.query(`SELECT subject FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].subject==="First saved","the saved step was not overwritten by the retry");
     await fb.set('[data-testid="input-step-subject-0"]',"First saved");

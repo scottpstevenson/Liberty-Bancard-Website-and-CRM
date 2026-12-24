@@ -35,10 +35,10 @@ function resourceAllowed(actor:Actor,kind:string,id:SQL):SQL {
   if(kind==="deal") return deal(id);
   if(kind==="task") return sql`EXISTS(SELECT 1 FROM ${tasks} WHERE ${tasks.id}=${id} AND
     ${taskReadPredicate({actor:{...actor,role:actor.role ?? undefined},asOf:new Date(),timezone:"UTC"})})`;
-  if(kind==="ticket") return sql`EXISTS(SELECT 1 FROM ${tickets} WHERE ${tickets.id}=${id}
+  if(kind==="ticket") return sql`EXISTS(SELECT 1 FROM ${tickets} WHERE ${tickets.id}=${id} AND crm_work_is_active('ticket',${tickets.id})
     AND (${tickets.contactId} IS NOT NULL AND ${contact(sql`${tickets.contactId}`)}
       OR ${tickets.contactId} IS NULL AND ${privileged}))`;
-  if(kind==="rfi") return sql`EXISTS(SELECT 1 FROM ${rfis} WHERE ${rfis.id}=${id}
+  if(kind==="rfi") return sql`EXISTS(SELECT 1 FROM ${rfis} WHERE ${rfis.id}=${id} AND crm_work_is_active('rfi',${rfis.id})
     AND (${rfis.contactId} IS NOT NULL AND ${contact(sql`${rfis.contactId}`)}
       OR ${rfis.contactId} IS NULL AND ${privileged})
     AND (${rfis.dealId} IS NULL OR ${deal(sql`${rfis.dealId}`)}))`;

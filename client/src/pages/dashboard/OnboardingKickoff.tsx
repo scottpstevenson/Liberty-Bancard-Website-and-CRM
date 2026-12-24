@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -214,7 +215,7 @@ export default function OnboardingKickoff() {
         {visibleCommand && <><p>Sales #{visibleCommand.sourceDealId} → Onboarding #{visibleCommand.onboardingDealId}</p>
           <p>Retained target date: {visibleCommand.targetGoLiveDate} (date-only planning; not a live date)</p>
           <ul>{visibleCommand.steps.map(step=><li key={step.key}>{step.key}: {step.unavailable ? "Recorded identity unavailable—review required":step.accepted ? "Local preparation recorded":"Not yet recorded"}{step.taskId ? ` · Task #${step.taskId}`:""}{step.checklistIds ? ` · Checklist IDs ${step.checklistIds.join(", ")}`:""}</li>)}</ul>
-          <a className="underline" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open exact linked Onboarding context</a></>}
+          <DashboardLink className="underline" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open exact linked Onboarding context</DashboardLink></>}
         <Button type="button" data-testid="button-read-preparation" variant="outline" disabled={readbackMutation.isPending || submitMutation.isPending} onClick={()=>readbackMutation.mutate(false)}>Read accepted intent</Button>
         <Button type="button" data-testid="button-retry-preparation" disabled={!visibleCommand || visibleCommand.state!=="partial" || visibleCommand.steps.some(s=>s.unavailable) || readbackMutation.isPending || submitMutation.isPending}
           onClick={()=>readbackMutation.mutate(true)}>Retry unfinished local preparation</Button>

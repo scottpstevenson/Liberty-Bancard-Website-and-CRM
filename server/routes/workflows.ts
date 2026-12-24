@@ -15,6 +15,8 @@ import { WorkflowCommandError } from "../services/workflow-command-error";
 import { WorkflowSmsWordingError, getWorkflowSmsWorkspace, previewWorkflowSms, publishWorkflowSmsStep } from "../services/workflow-sms-wording";
 import { WorkflowEmailWordingError, getWorkflowEmailWorkspace, previewWorkflowEmail, publishWorkflowEmailStep } from "../services/workflow-email-wording";
 
+import { readWorkflowObservations } from "../services/communications/workflow-observation";
+
 const positiveId = z.coerce.number().int().positive().safe();
 
 export function registerWorkflowsRoutes(app: Express) {
@@ -76,8 +78,9 @@ export function registerWorkflowsRoutes(app: Express) {
   // === WORKFLOWS ===
   app.get("/api/workflows", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const wfs = await storage.getWorkflows();
-      res.json(wfs);
+      const [wfs,observations] = await Promise.all([storage.getWorkflows(),readWorkflowObservations()]);
+      res.set("Cache-Control","private, no-store");
+      res.json(wfs.map(wf=>({...wf,observation:observations.get(wf.id)})));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -271,6 +274,7 @@ export function registerWorkflowsRoutes(app: Express) {
       const result = await executeWorkflowActions(wf.id, actions, {
         entityType: entity.data.entityType,
         entityId: entity.data.entityId,
+        data:{workflowTriggerEvidence:{event:"manual",definitionVersion:wf.version,observedAt:new Date().toISOString()}},
       });
       if (result.status === "blocked") return res.status(409).json({ message: "Workflow changed or its run is unavailable; no run was started", result });
       res.json({ success: true, runId: result.runId, status: result.status, steps: result.log });

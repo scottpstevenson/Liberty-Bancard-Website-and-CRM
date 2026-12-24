@@ -46,7 +46,9 @@ export function auditWriterBoundary(source:string,file:string) {
    if(!frozen?.initializer||!ts.isObjectLiteralExpression(frozen.initializer))return false;
    // This is an ownership/replay journal, not a diagnostic snapshot: its
    // verified assignee must survive replay. No arbitrary request body is stored.
-   return keys(frozen.initializer)==="baseDate,commandId,contactId,onboardingDealId,owner,payloadHash,planning,selectedDealId,sourceDealId,sourceVersion"
+   return keys(frozen.initializer)==="baseDate,businessId,commandId,companyId,contactId,onboardingDealId,owner,payloadHash,planning,selectedDealId,sourceDealId,sourceVersion"
+     && frozen.initializer.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(sf)==="companyId"&&p.initializer.getText(sf)==="auth.source.companyId")
+     && frozen.initializer.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(sf)==="businessId"&&p.initializer.getText(sf)==="auth.contact.businessId")
      && frozen.initializer.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(sf)==="owner"&&p.initializer.getText(sf)==="auth.owner");
   }
   return action==="stepAction"&&!!detail&&ts.isObjectLiteralExpression(detail)

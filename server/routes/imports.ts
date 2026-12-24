@@ -1,3 +1,6 @@
+import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
+import {scoreSelectedContacts,selectedScoreRequest} from "../services/selected-contact-scoring";
+import {readSnapshot} from '../services/read-snapshot';
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -160,14 +163,14 @@ export function registerImportsRoutes(app: Express) {
 
   // Aggregate counts are not actor-scoped. Dashboard roles only; merchants and partners are denied before any query.
   app.get("/api/outreach/status", isAuthenticated, requireRole("admin", "manager", "agent"), async (req, res) => {
+    const snapshot=await readSnapshot('outreach-status:v2',10000,async()=>{
     let commEventsUnavailable = false;
-    const [entityStats, verticalBreakdown, prospectStats, contactStats, dealStats, ghlStatus, importProgress, cordataProgress, enrichmentProgress, lastOutreachRun, workerStatus, sourceBreakdown, commEventRows] = await Promise.all([
+    const [entityStats, verticalBreakdown, prospectStats, contactStats, dealStats, importProgress, cordataProgress, enrichmentProgress, lastOutreachRun, workerStatus, sourceBreakdown, commEventRows] = await Promise.all([
       storage.getSunbizAggregateStats(),
       storage.getSunbizVerticalBreakdown(),
       storage.getProspectAggregateStats(),
       storage.getContactAggregateStats(),
       storage.getDealAggregateStats(),
-      getGhlSyncStatus(),
       storage.getSystemSetting("corevt_import_progress"),
       storage.getSystemSetting("cordata_import_progress"),
       storage.getSystemSetting("enrichment_progress"),
@@ -193,8 +196,8 @@ export function registerImportsRoutes(app: Express) {
       }),
     ]);
 
-    const campaigns = await storage.getCampaigns();
-    const activeCampaigns = campaigns.filter(c => c.status === "active").length;
+    const [campaignCount,ghlStatus]=await Promise.all([pool.query("SELECT count(*)::int total FROM campaigns WHERE status='active'"),getGhlSyncStatus(contactStats)]);
+    const activeCampaigns=campaignCount.rows[0].total;
 
     const serperUsage = await getSerperUsage();
 
@@ -213,7 +216,7 @@ export function registerImportsRoutes(app: Express) {
       .map(([source, counts]) => ({ source, ...counts }))
       .sort((a, b) => b.total - a.total);
 
-    res.json({
+    return {
       entities: entityStats,
       prospects: prospectStats,
       contacts: contactStats,
@@ -238,7 +241,9 @@ export function registerImportsRoutes(app: Express) {
         configured: isSerperConfigured(),
         usage: serperUsage,
       },
-    });
+    };
+    },value=>!value.commEventsUnavailable);
+    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
   });
 
   app.get("/api/blog/generated", isAuthenticated, async (req, res) => {
@@ -1050,8 +1055,24 @@ Guidelines:
   });
 
 
+  app.post("/api/contacts/score-selected", requireRole("admin", "manager"), async (req,res) => {
+    try {
+      const body=selectedScoreRequest.parse(req.body);
+      const actor=bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion);
+      res.set("Cache-Control","no-store").json(await scoreSelectedContacts(actor,body));
+    } catch (error) {
+      if(error instanceof z.ZodError)return res.status(400).json({message:"Choose 1–100 distinct contacts with a valid command and account."});
+      if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});
+      serverError(res,error);
+    }
+  });
+
   // === MASS SCORING ===
   app.post("/api/contacts/mass-score", requireRole("admin", "manager"), async (req, res) => {
+    // A selected-action caller must never silently fall back to a global scan.
+    if (!z.object({}).strict().safeParse(req.body ?? {}).success || Object.keys(req.query).length) {
+      return res.status(400).json({message:"Use the selected-contact scoring action for a selection."});
+    }
     const batchSize = 500;
     let totalScored = 0;
     const tierCounts = { hot: 0, warm: 0, cold: 0, unqualified: 0 };

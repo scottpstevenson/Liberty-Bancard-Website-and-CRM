@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import {sqlUpdateSetColumns} from './lib/sql-update-assignments';
 
 type RouteManifest = { file: string; method: string; route: string; roles?: string[] };
 const ROOT = process.cwd();
@@ -193,9 +194,10 @@ for (const file of TYPESCRIPT_ROOTS.flatMap(filesUnder)) {
   walk(sf, (node) => {
     if (!ts.isTaggedTemplateExpression(node)) return;
     const sqlText = node.template.getText(sf).toLowerCase().replace(/\s+/g, " ");
-    if (/update contacts set[^;]*business_id\s*=/.test(sqlText) && !SOLE_WRITERS.businessProjection.has(file))
+    const assigned=sqlUpdateSetColumns(sqlText,'contacts');
+    if (assigned.has('business_id') && !SOLE_WRITERS.businessProjection.has(file))
       violations.push(`${file}: raw SQL contacts.business_id writer`);
-    if (/update contacts set[^;]*(is_decision_maker|decision_maker_confidence)\s*=/.test(sqlText) &&
+    if ((assigned.has('is_decision_maker')||assigned.has('decision_maker_confidence')) &&
         !SOLE_WRITERS.relationshipProjection.has(file)) violations.push(`${file}: raw SQL decision-maker writer`);
     const setClause = sqlText.split(/\bwhere\b/i, 1)[0];
     if (/update (contacts|deals|prospects|companies|businesses) set[^;]*record_class\s*=/.test(setClause) &&

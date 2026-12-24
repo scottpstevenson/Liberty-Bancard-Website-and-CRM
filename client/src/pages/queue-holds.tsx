@@ -520,11 +520,11 @@ function HoldLedgerSection() {
             )}
 
             <div data-testid="outbound-pause-facts" className="rounded-md border p-2 text-xs space-y-0.5">
-              <p className="font-medium text-sm">Canonical outbound pause</p>
+              <p className="font-medium text-sm">Outbound sending status</p>
               {live.pause ? (
                 <p className="text-muted-foreground">
                   {live.pause.state} · source {live.pause.source} · epoch {live.pause.epoch}
-                  {live.pause.reason ? ` · ${live.pause.reason}` : ""} · committed {formatWhen(live.pause.committedAt)} · as of {formatWhen(live.pause.asOf)}.
+                  {live.pause.source==="safe_default" ? " · Sending stays paused until an administrator confirms the settings." : live.pause.reason ? ` · ${live.pause.reason}` : ""} · committed {formatWhen(live.pause.committedAt)} · as of {formatWhen(live.pause.asOf)}.
                   A seed lease is a narrow per-message exception, not an unpause.
                 </p>
               ) : (

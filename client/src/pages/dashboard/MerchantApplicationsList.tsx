@@ -1166,13 +1166,13 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="application-record-scope">
         <span>
           {recordScope === "production"
-            ? "Production records only: applications linked to a test, demo or synthetic contact are not listed or counted."
-            : "Showing every application, including those linked to test, demo or synthetic contacts. Each is labelled."}
+            ? "Production records only: linked contacts must be reviewed production identities and active. Unknown, unlinked, test, demo, synthetic and archived identities are excluded."
+            : "Showing every application, including unreviewed, unlinked, test and archived identities. Linked classes are labelled."}
           {recordScope === "production" && hiddenByClass > 0 && ` ${hiddenByClass} hidden by this filter.`}
         </span>
         <Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-primary underline-offset-4 hover:underline" onClick={() => setRecordScope(v => v === "production" ? "all" : "production")}
           data-testid="button-toggle-application-record-scope">
-          {recordScope === "production" ? "Show test and history records" : "Back to production records"}
+          {recordScope === "production" ? "Show unreviewed and history records" : "Back to production records"}
         </Button>
       </div>
 

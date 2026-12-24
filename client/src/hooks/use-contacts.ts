@@ -232,6 +232,7 @@ export function useUpdateContact() {
   const { toast } = useToast();
   return useMutation({
     mutationFn: async ({ id, ...updates }: { id: number } & UpdateContactInput) => {
+      if(!Number.isInteger(updates.expectedVersion)||updates.expectedVersion<1)throw new Error("Reload the contact before editing; its saved version is unavailable.");
       const url = buildUrl(api.contacts.update.path, { id });
       const res = await apiRequest(api.contacts.update.method as "PATCH" | "PUT", url, updates);
       if (!res.ok) {

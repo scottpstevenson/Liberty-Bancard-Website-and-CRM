@@ -1,4 +1,20 @@
-import { Directory } from "@/components/crm/Directory";
+import { Link as DashboardLink } from "wouter";
+import {ContactSearchInput} from "@/components/crm/ContactSearchInput";
+import {useRecoveryReview} from "@/hooks/use-recovery-review";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
+import {SavedContactsTable} from "@/components/crm/SavedViewPresentation";
+import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+
+import {useArchiveReview} from "@/components/crm/ArchiveReview";
+import SavedFilterBar from "@/components/SavedFilterBar";
+import { savedContactKeys } from "@shared/liberty-saved-view";
+
 import React, { useState, useMemo, useEffect,useRef } from "react";
 import { useContacts, useContactsFacets, useCreateContact, useUpdateContact } from "@/hooks/use-contacts";
 import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batch";
@@ -11,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Search, Plus, MoreHorizontal, UserPlus, Mail, MessageSquare, Zap, AlertTriangle, Sparkles, Activity, ArrowRight, Clock, TrendingUp, Ticket, Download, CheckSquare, ExternalLink, Users, Merge, ChevronRight, Archive, RotateCcw, Star, UserCheck, Filter, Calendar, RefreshCw, BellOff, PhoneMissed, Trash2, ShieldAlert, X } from "lucide-react";
+import { Search, Plus, MoreHorizontal, UserPlus, Mail, MessageSquare, Zap, AlertTriangle, Sparkles, Activity, ArrowRight, Clock, TrendingUp, Ticket, Download, CheckSquare, ExternalLink, Users, Merge, ChevronRight, Archive, RotateCcw, Star, UserCheck, Filter, Calendar, RefreshCw, BellOff, PhoneMissed, ShieldAlert, X } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useLocation, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
@@ -25,6 +41,8 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { exportToCSV } from "@/lib/export-csv";
+import { RowActions } from "@/components/crm/StaffTable";
+import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
@@ -58,6 +76,8 @@ interface ActivityEvent {
 }
 
 interface BulkMessageResult {
+  denied: number;
+  unavailable: number;
   sent: number;
   skipped: number;
   errors: number;
@@ -209,6 +229,16 @@ interface DuplicateGroup {
   contacts: any[];
 }
 
+const mergeReceipt = z.object({
+  id: z.string().uuid(),
+  survivor_contact_id: z.number().int().positive(),
+  deprecated_contact_id: z.number().int().positive(),
+  status: z.enum(["previewed", "approved", "executing", "committed", "reconciliation_pending", "completed", "blocked", "undone"]),
+});
+const scoreReceipt = z.object({
+  scored: z.number().int().nonnegative(), contactIds: z.array(z.number().int().positive()), replayed: z.boolean(),
+});
+
 function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { toast } = useToast();
   const [selectedGroup, setSelectedGroup] = useState<DuplicateGroup | null>(null);
@@ -219,8 +249,27 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [previewEvidence, setPreviewEvidence] = useState<any | null>(null);
   const [isMerging, setIsMerging] = useState(false);
 
+  const previewMatchesPair = !!previewEvidence && String(previewEvidence.survivorContactId) === primaryId
+    && String(previewEvidence.deprecatedContactId) === sourceContactId;
+
+  const unresolved = ["unconfirmed", "executing", "committed", "reconciliation_pending"].includes(operationStatus ?? "");
+  const pairLocked = isMerging || unresolved;
+  const readMergeStatus = (receipt: unknown) => {
+    const operation = mergeReceipt.parse(receipt);
+    if (operation.id !== operationId || String(operation.survivor_contact_id) !== primaryId
+      || String(operation.deprecated_contact_id) !== sourceContactId) throw new Error("Merge receipt mismatch");
+    return operation.status;
+  };
+  const resetPair = () => {
+    if (pairLocked) return;
+    setSelectedGroup(null);
+    setPrimaryId("");
+    setPreviewEvidence(null);
+    setOperationId(null);
+    setOperationStatus(null);
+  };
   const handleMerge = async () => {
-    if (!sourceContactId || !primaryId) return;
+    if (!sourceContactId || !primaryId || pairLocked) return;
     setIsMerging(true);
     try {
       const response = await apiRequest("POST", "/api/contacts/merge-operations/preview", {
@@ -230,7 +279,11 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         fieldDecisions: { email: "survivor", phone: "survivor" },
       });
       const preview = await response.json();
-      setOperationId(preview.operationId ?? null);
+      if (!z.string().uuid().safeParse(preview?.operationId).success || !Array.isArray(preview.conflicts)
+        || String(preview.survivorContactId) !== primaryId || String(preview.deprecatedContactId) !== sourceContactId) {
+        throw new Error("Merge preview mismatch");
+      }
+      setOperationId(preview.operationId);
       setOperationStatus(preview.conflicts?.length ? "blocked" : "previewed");
       setPreviewEvidence(preview);
       toast({
@@ -240,13 +293,13 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           : `Operation ${preview.operationId} is ready for admin approval and execution.`,
       });
     } catch (error: any) {
-      toast({ title: "Reviewed merge unavailable", description: error.message, variant: "destructive" });
+      toast({ title: "Merge preview unavailable", description: "Check both contacts and try creating the preview again.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
   };
   const advanceOperation = async (action: "approve" | "execute" | "undo") => {
-    if (!operationId) return;
+    if (!operationId || !previewMatchesPair || isMerging) return;
     setIsMerging(true);
     try {
       const operationEndpoints = {
@@ -255,17 +308,34 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         undo: "/api/contact-merge-operations/:operationId/undo",
       } as const;
       const response = await apiRequest("POST", operationEndpoints[action].replace(":operationId", operationId));
-      const operation = await response.json();
-      setOperationStatus(operation.status);
-      toast({ title: `Merge ${action}d`, description: `Operation status: ${operation.status}` });
+      const status = readMergeStatus(await response.json());
+      const expected = { approve: ["approved"], execute: ["completed", "reconciliation_pending", "committed", "executing"], undo: ["undone"] };
+      if (!expected[action].includes(status)) throw new Error("Unexpected merge status");
+      setOperationStatus(status);
+      toast({ title: status === "completed" ? "Merge completed" : status === "approved" ? "Merge approved"
+        : status === "undone" ? "Merge undone" : "Merge still processing. Check the saved status again." });
     } catch (error: any) {
-      toast({ title: `Unable to ${action} merge`, description: error.message, variant: "destructive" });
+      setOperationStatus("unconfirmed");
+      toast({ title: "Merge status unconfirmed", description: "Check the saved status before taking another action.", variant: "destructive" });
+    } finally {
+      setIsMerging(false);
+    }
+  };
+  const checkMergeStatus = async () => {
+    if (!operationId || !previewMatchesPair || isMerging) return;
+    setIsMerging(true);
+    try {
+      const response = await apiRequest("GET", `/api/contact-merge-operations/${encodeURIComponent(operationId)}/evidence`);
+      const { operation } = await response.json();
+      setOperationStatus(readMergeStatus(operation));
+    } catch {
+      toast({ title: "Status still unavailable", description: "Try checking the saved status again later.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
   };
   const loadCandidates = async () => {
-    if (!/^\d+$/.test(sourceContactId)) return;
+    if (pairLocked || !/^[1-9]\d*$/.test(sourceContactId)) return;
     setIsMerging(true);
     try {
       const response = await fetch(`/api/contacts/${sourceContactId}/merge-candidates`, { credentials: "include" });
@@ -276,14 +346,14 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setPrimaryId(String(candidates[0]?.id ?? ""));
       if (!candidates.length) toast({ title: "No eligible reviewed candidates", description: "Shared, weak, invalid, or insufficient identity evidence is excluded." });
     } catch (error: any) {
-      toast({ title: "Reviewed merge unavailable", description: error.message, variant: "destructive" });
+      toast({ title: "Couldn’t load possible matches", description: "Check the contact and try loading candidates again.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) { setSelectedGroup(null); setPrimaryId(""); setPreviewEvidence(null); } }}>
+    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) resetPair(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle data-testid="text-duplicates-title">
@@ -295,13 +365,13 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">Enter a contact ID to load token-based reviewed merge evidence. No merge is performed here.</p>
             <div className="flex gap-2">
-              <Input value={sourceContactId} onChange={(event) => setSourceContactId(event.target.value)} placeholder="Contact ID" inputMode="numeric" />
-              <Button onClick={loadCandidates} disabled={!sourceContactId || isMerging}>Load candidates</Button>
+              <Input disabled={pairLocked} value={sourceContactId} onChange={(event) => setSourceContactId(event.target.value)} placeholder="Contact ID" inputMode="numeric" />
+              <Button onClick={loadCandidates} disabled={!/^[1-9]\d*$/.test(sourceContactId) || pairLocked}>Load candidates</Button>
             </div>
           </div>
         ) : (
           <div className="space-y-4">
-            <Button variant="ghost" size="sm" onClick={() => { setSelectedGroup(null); setPrimaryId(""); }} data-testid="button-back-to-list">
+            <Button variant="ghost" size="sm" disabled={pairLocked} onClick={resetPair} data-testid="button-back-to-list">
               Back to list
             </Button>
 
@@ -312,14 +382,14 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   <Card
                     key={c.id}
                     className={`cursor-pointer ${primaryId === String(c.id) ? "border-primary" : ""}`}
-                    onClick={() => setPrimaryId(String(c.id))}
+                    onClick={() => { if (!pairLocked) setPrimaryId(String(c.id)); }}
                     data-testid={`merge-candidate-${c.id}`}
                   >
                     <CardContent className="p-4">
                       <div className="flex items-start gap-3">
                         <input
                           type="radio"
-                          name="primary-contact"
+                          name="primary-contact" disabled={pairLocked}
                           value={String(c.id)}
                           checked={primaryId === String(c.id)}
                           onChange={() => setPrimaryId(String(c.id))}
@@ -350,7 +420,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <div className="rounded-md border p-3 bg-muted/50" data-testid="merge-preview">
               <p className="text-sm font-medium mb-1">Merge Preview</p>
               <p className="text-xs text-muted-foreground">A preview is read-only. No provider call, send, consent rewrite, or classification change occurs. Active enrollment, class, GHL, identity, and uniqueness conflicts block approval.</p>
-              {previewEvidence && (
+              {previewMatchesPair && (
                 <div className="mt-3 space-y-2 text-xs">
                   <p><strong>Evidence:</strong> {previewEvidence.evidence?.length ?? 0} eligible tokenized observation(s); shared and weak phones are excluded.</p>
                   <p><strong>Relationships:</strong> {Object.entries(previewEvidence.relationshipCounts ?? {}).map(([name, count]) => `${name}: ${count}`).join(", ") || "none"}</p>
@@ -361,22 +431,23 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => { setSelectedGroup(null); setPrimaryId(""); }} data-testid="button-merge-cancel">
+              <Button variant="outline" disabled={pairLocked} onClick={resetPair} data-testid="button-merge-cancel">
                 Cancel
               </Button>
               <Button
                 onClick={handleMerge}
-                disabled={!primaryId || isMerging}
+                disabled={!primaryId || pairLocked}
                 data-testid="button-confirm-merge"
               >
                 <Merge className="h-4 w-4 mr-2" />
                 {isMerging ? "Creating..." : "Create reviewed preview"}
               </Button>
             </div>
-            {operationId && (
+            {operationId && previewMatchesPair && (
               <div className="rounded-md border p-3 space-y-2" data-testid="reviewed-merge-lifecycle">
                 <p className="text-sm">Reviewed operation: <span className="font-mono">{operationId}</span> ({operationStatus})</p>
                 <div className="flex flex-wrap gap-2">
+                  {unresolved && <Button size="sm" variant="outline" disabled={isMerging} onClick={checkMergeStatus}>Check saved status</Button>}
                   <Button size="sm" variant="outline" disabled={isMerging || operationStatus !== "previewed"} onClick={() => advanceOperation("approve")}>Admin approve</Button>
                   <Button size="sm" disabled={isMerging || operationStatus !== "approved"} onClick={() => advanceOperation("execute")}>Admin execute</Button>
                   <Button size="sm" variant="outline" disabled={isMerging || !["completed", "reconciliation_pending"].includes(operationStatus ?? "")} onClick={() => advanceOperation("undo")}>Admin undo</Button>
@@ -396,15 +467,17 @@ function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?:
 }
 
 export default function Contacts() {
+  const archiveReview=useArchiveReview();
+  const trashReview=useRecoveryReview("contact",n=>{refreshContactWork();toast({title:`${n} contacts changed locally`})});
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const { user } = useAuth();
+  const { openTour } = useTour();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
-  // The registered reader resolves assignedToMe only through agentOwnershipEmail.
-  // Other roles silently receive an unfiltered result; never label that "mine".
-  const assignmentFilterSupported = user?.role === "agent";
+  const assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search,isManagerOrAdmin,assignmentFilterSupported);
   const peopleParams = parsedPeople.params;
+  if(new URLSearchParams(search).get("create")==="contact")peopleParams.set("create","contact");
   // A Contact opened from this list returns here, with the same filters, search and page.
   useEffect(() => {
     rememberReturnUrl("people", user?.id, `${location}${search ? `?${search.replace(/^\?/, "")}` : ""}`);
@@ -457,20 +530,7 @@ export default function Contacts() {
   // Default to "production" so the list shows only real contacts unless the admin
   // explicitly selects another class. "all" is a virtual value that removes the filter.
   const recordClassFilter = peopleParams.get("recordClass") ?? "production";
-  const [searchDraft, setSearchTerm] = useState(searchTerm);
-  const latestSearch = useRef(search);
-  latestSearch.current = search;
-  useEffect(() => { setSearchTerm(searchTerm); }, [searchTerm]);
-  useEffect(() => {
-    if (searchDraft === searchTerm) return;
-    const timeout = setTimeout(() => {
-      const next = new URLSearchParams(latestSearch.current);
-      if (searchDraft) next.set("search", searchDraft); else next.delete("search");
-      next.delete("offset");
-      setLocation(destinationUrl(peoplePath, next, window.location.hash), { replace: true });
-    }, 250);
-    return () => clearTimeout(timeout);
-  }, [searchDraft, searchTerm, peoplePath, setLocation]);
+  const [searchReset, setSearchReset] = useState(0);
   const setActivitySort = (value: string) => updatePeopleParam("sort", value);
   const setShowArchived = (value: boolean) => updatePeopleParam("archived", value ? "true" : "");
   const setStatusFilter = (value: string) => updatePeopleParam("status", value);
@@ -514,6 +574,9 @@ export default function Contacts() {
   const notContactedIn30Only = peopleParams.get("notContactedIn30") === "true";
   const setNotContactedIn30Only = (v: boolean) => updatePeopleParam("notContactedIn30", v ? "true" : "");
 
+  const [rowDensity,setRowDensity]=useState<"standard"|"comfortable">("standard");
+  const savedContactLayout=useSavedViewLayout("contact");
+  const savedOrder=savedContactLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
   const { data: contactsResult, isLoading, isError, refetch } = useContacts({
     limit: pageSize,
     offset,
@@ -521,7 +584,7 @@ export default function Contacts() {
     noOutreach: noOutreach24hOnly ? "24h" : undefined,
     blocked: blockedOnly ? "true" : undefined,
     search: searchTerm || undefined,
-    sort: activitySort || undefined,
+    sort: savedOrder ? "saved:"+savedOrder : activitySort || undefined,
     archived: showArchived ? "true" : undefined,
     recordClass: recordClassFilter === "all" ? undefined : (recordClassFilter || undefined),
     status: statusFilter || undefined,
@@ -541,6 +604,7 @@ export default function Contacts() {
     createdThisWeek: createdThisWeekOnly,
   });
   const contacts = contactsResult?.data;
+  const retentionStates=useRecoveryStates("contact",(contacts??[]).filter(c=>!!c.archivedAt).map(c=>c.id),isManagerOrAdmin);
 
   // Facets load separately — a slow/failing facet query never blocks contact rows.
   const facetsParams = {
@@ -571,7 +635,9 @@ export default function Contacts() {
 
   const totalContacts = facetsResult?.total;   // undefined while loading
   const totalPages = totalContacts != null ? Math.ceil(totalContacts / pageSize) : undefined;
+  const [showTools,setShowTools]=useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+
   const [selectedContact, setSelectedContact] = useState<any>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
@@ -583,6 +649,7 @@ export default function Contacts() {
   }, [search]);
   const createContact = useCreateContact();
   const updateContact = useUpdateContact();
+  const [editingProfile,setEditingProfile]=useState<any|null>(null);
 
   // Batch confirmation-failed check — one request for the whole page (≤100 IDs)
   const pageContactIds = useMemo(
@@ -608,41 +675,96 @@ export default function Contacts() {
     return lifecycleIntents.current[slot].payload;
   };
   const refreshContactWork=()=>{
+    void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
     for(const key of ["/api/contacts","/api/tasks","/api/analytics","/api/daily-briefing","/api/notifications"]) {
       void queryClient.invalidateQueries({queryKey:[key]});
     }
   };
-  const bulkArchive=async(ids:number[])=>{
-    const response=await apiRequest("POST","/api/contacts/bulk-archive",lifecyclePayload("bulk-archive",ids));
-    const result=await response.json();refreshContactWork();return result;
+  // A missing receipt can follow a successful write. Retry the read only.
+  const verifyContactStatus = () => toast({
+    title: "We couldn’t confirm all contact changes",
+    description: "Refresh the contact list before trying the change again.",
+    variant: "destructive",
+    action: <ToastAction altText="Retry loading contact status" onClick={() => { refreshContactWork(); }}>Refresh list</ToastAction>,
+  });
+  // Retain the same command ID until this precise selection has a validated receipt.
+  // Recovery refreshes records only. No background retry can rescore contacts.
+  const clearSubmittedSelection = () => {
+    setSelectedIds(current => new Set(Array.from(current).filter(id => !selectedIds.has(id))));
   };
-
+  const settleSelectedEdits = async (edit: (id: number) => Promise<unknown>) => {
+    const results = await Promise.allSettled(Array.from(selectedIds, async id => edit(id)));
+    if (results.some(result => result.status === "rejected")) {
+      clearSubmittedSelection();
+      refreshContactWork();
+      throw new Error("One or more contact changes are unconfirmed");
+    }
+  };
+  const scoreIntents = useRef(new Map<string, string>());
+  const scoring = useRef(false);
+  const scoreSelected = async () => {
+    if (!isManagerOrAdmin || !user?.id || !Number.isSafeInteger(user.accountVersion) || bulkUpdating || scoring.current) return;
+    const contactIds = Array.from(selectedIds).sort((a, b) => a - b);
+    if (!contactIds.length || contactIds.length > 100) {
+      toast({ title: "Select between 1 and 100 active contacts to score.", variant: "destructive" });
+      return;
+    }
+    const key = JSON.stringify([user.id, user.accountVersion, contactIds]);
+    const commandId = scoreIntents.current.get(key) ?? crypto.randomUUID();
+    scoreIntents.current.set(key, commandId);
+    scoring.current = true;
+    setBulkUpdating(true);
+    try {
+      const response = await apiRequest("POST", "/api/contacts/score-selected", {
+        contactIds, commandId, expectedActorId: user.id, expectedAccountVersion: user.accountVersion,
+      });
+      const receipt = scoreReceipt.parse(await response.json());
+      const returned = receipt.contactIds.slice().sort((a, b) => a - b);
+      if (receipt.scored !== contactIds.length || returned.length !== contactIds.length
+        || returned.some((id, i) => id !== contactIds[i])) throw new Error("Score receipt mismatch");
+      scoreIntents.current.delete(key);
+      refreshContactWork();
+      clearSubmittedSelection();
+      toast({ title: `Lead scores confirmed for ${receipt.scored} selected contact${receipt.scored === 1 ? "" : "s"}` });
+    } catch {
+      clearSubmittedSelection();
+      toast({
+        title: "Lead scores couldn’t be confirmed",
+        description: "Refresh the list and check that every selected contact is active before scoring again.",
+        variant: "destructive",
+        action: <ToastAction altText="Refresh contacts without scoring again" onClick={refreshContactWork}>Refresh list</ToastAction>,
+      });
+    } finally {
+      scoring.current = false;
+      setBulkUpdating(false);
+    }
+  };
   const archiveContactMutation = useMutation({
     mutationFn: async (id: number) => {
+      if(!await archiveReview.review({kind:"contact",ids:[id],action:"archive"}))return null;
       const res = await apiRequest("POST", `/api/contacts/${id}/archive`,lifecyclePayload("archive",[id]));
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
       refreshContactWork();
       toast({ title: "Contact archived" });
     },
-    onError: (err: Error) => {
-      toast({ title: "Failed to archive contact", description: err.message, variant: "destructive" });
-    },
+    onError: verifyContactStatus,
   });
 
   const restoreContactMutation = useMutation({
     mutationFn: async (id: number) => {
+      if(!await archiveReview.review({kind:"contact",ids:[id],action:"restore"}))return null;
       const res = await apiRequest("POST", `/api/contacts/${id}/restore`,lifecyclePayload("restore",[id]));
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
       refreshContactWork();
       toast({ title: "Contact restored" });
     },
-    onError: (err: Error) => {
-      toast({ title: "Failed to restore contact", description: err.message, variant: "destructive" });
-    },
+    onError: verifyContactStatus,
   });
 
   // #422 — Agents query for quick-assign
@@ -656,17 +778,8 @@ export default function Contacts() {
       return res.json();
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/contacts"] }),
-    onError: (err: any) => toast({ title: "Assign failed", description: err.message, variant: "destructive" }),
+    onError: verifyContactStatus,
   });
-
-  // #1784 — Hard-delete workflow state
-  const [snapshotId, setSnapshotId] = useState<string | null>(null);
-  const [snapshotTotal, setSnapshotTotal] = useState<number>(0);
-  const [deletePreviewData, setDeletePreviewData] = useState<any | null>(null);
-  const [hardDeleteDialogOpen, setHardDeleteDialogOpen] = useState(false);
-  const [hardDeleteConfirmPhrase, setHardDeleteConfirmPhrase] = useState("");
-  const [isHardDeleting, setIsHardDeleting] = useState(false);
-  const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
 
   const { data: classCounts } = useQuery<Record<string, number>>({
     queryKey: ["/api/contacts/class-counts"],
@@ -674,131 +787,52 @@ export default function Contacts() {
     refetchInterval: 120_000,
   });
 
-  const handleSelectAllMatching = async () => {
-    const cls = recordClassFilter;
-    if (!["test", "demo", "synthetic"].includes(cls)) return;
-    setIsLoadingSnapshot(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-delete-snapshot", {
-        selectAllFilter: { recordClass: cls },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Snapshot failed");
-      setSnapshotId(data.snapshotId);
-      setSnapshotTotal(data.total);
-      // Replace selectedIds with a sentinel to indicate frozen snapshot
-      setSelectedIds(new Set([-1])); // placeholder; actual IDs are server-side
-      toast({
-        title: "All matching contacts selected",
-        description: `${data.total} ${cls} contacts frozen into a selection snapshot.`,
-      });
-    } catch (err: any) {
-      toast({ title: "Failed to select all", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoadingSnapshot(false);
-    }
-  };
-
-  const handleHardDeletePreview = async () => {
-    let sid = snapshotId;
-    // If no frozen snapshot, create one from selectedIds
-    if (!sid || selectedIds.size !== 1 || !selectedIds.has(-1)) {
-      const ids = Array.from(selectedIds).filter((id) => id > 0);
-      if (ids.length === 0) return;
-      setIsLoadingSnapshot(true);
-      try {
-        const res = await apiRequest("POST", "/api/admin/contacts/bulk-delete-snapshot", {
-          contactIds: ids,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Snapshot failed");
-        sid = data.snapshotId;
-        setSnapshotId(data.snapshotId);
-        setSnapshotTotal(data.total);
-      } catch (err: any) {
-        toast({ title: "Failed to create snapshot", description: err.message, variant: "destructive" });
-        setIsLoadingSnapshot(false);
-        return;
-      } finally {
-        setIsLoadingSnapshot(false);
-      }
-    }
-    // Run preview
-    setIsLoadingSnapshot(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-hard-delete/preview", {
-        snapshotId: sid,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Preview failed");
-      setDeletePreviewData(data);
-      setHardDeleteConfirmPhrase("");
-      setHardDeleteDialogOpen(true);
-    } catch (err: any) {
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsLoadingSnapshot(false);
-    }
-  };
-
-  const handleHardDeleteExecute = async () => {
-    if (!deletePreviewData) return;
-    const expectedPhrase = deletePreviewData.confirmationPhrase;
-    if (hardDeleteConfirmPhrase.trim() !== expectedPhrase) {
-      toast({ title: "Phrase mismatch", description: `Type exactly: ${expectedPhrase}`, variant: "destructive" });
-      return;
-    }
-    setIsHardDeleting(true);
-    try {
-      const res = await apiRequest("POST", "/api/admin/contacts/bulk-hard-delete", {
-        previewId: deletePreviewData.previewId,
-        idempotencyKey: crypto.randomUUID(),
-        confirmationPhrase: hardDeleteConfirmPhrase.trim(),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Deletion failed");
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts/class-counts"] });
-      setHardDeleteDialogOpen(false);
-      setSnapshotId(null);
-      setDeletePreviewData(null);
-      setSelectedIds(new Set());
-      toast({
-        title: "Contacts permanently deleted",
-        description: `Deleted: ${data.deleted} | Blocked: ${data.blocked} | Failed: ${data.failed}`,
-      });
-    } catch (err: any) {
-      toast({ title: "Deletion failed", description: err.message, variant: "destructive" });
-    } finally {
-      setIsHardDeleting(false);
-    }
-  };
-
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [bulkChannel, setBulkChannel] = useState<"email" | "sms">("email");
   const [bulkSubject, setBulkSubject] = useState("");
   const [bulkMessage, setBulkMessage] = useState("");
   const [bulkResults, setBulkResults] = useState<BulkMessageResult | null>(null);
 
+  const [deliveryUnknown, setDeliveryUnknown] = useState(false);
   const bulkSendMutation = useMutation({
+    retry: false,
     mutationFn: async () => {
+      const contactIds = Array.from(selectedIds);
       const res = await apiRequest("POST", "/api/bulk-message", {
-        contactIds: Array.from(selectedIds),
+        contactIds,
         channel: bulkChannel,
         subject: bulkChannel === "email" ? bulkSubject : undefined,
         message: bulkMessage,
       });
-      return res.json() as Promise<BulkMessageResult>;
+      const receipt = z.object({
+        total: z.number().int(), sent: z.number().int(), skipped: z.number().int(), errors: z.number().int(),
+        results: z.array(z.object({ contactId: z.number().int(), status: z.enum(["sent", "skipped", "denied", "not_configured", "error"]) })),
+      }).parse(await res.json());
+      const received = new Set(receipt.results.map(row => row.contactId));
+      const count = (status: string) => receipt.results.filter(row => row.status === status).length;
+      if (receipt.total !== contactIds.length || receipt.results.length !== contactIds.length
+        || !contactIds.every(id => received.has(id)) || receipt.sent !== count("sent")
+        || receipt.errors !== count("error") || receipt.skipped !== count("skipped")) {
+        throw new Error("Incomplete delivery receipt");
+      }
+      return { ...receipt, denied: count("denied"), unavailable: count("not_configured") };
     },
     onSuccess: (data) => {
       setBulkResults(data);
       toast({
-        title: "Bulk message complete",
-        description: `Sent: ${data.sent}, Skipped: ${data.skipped}, Errors: ${data.errors}`,
+        title: `Sent to ${data.sent} of ${data.total} contacts`,
+        description: `${data.skipped} skipped · ${data.denied} blocked · ${data.unavailable} unavailable · ${data.errors} errors`,
       });
     },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+    onError: () => {
+      setDeliveryUnknown(true);
+      setSelectedIds(new Set());
+      toast({
+        title: "Delivery couldn’t be confirmed",
+        description: "Some messages may have been sent. Check conversations before sending again.",
+        variant: "destructive",
+        action: <ToastAction altText="Review conversations in Inbox" onClick={() => setLocation("/dashboard/comms-hub")}>Open Inbox</ToastAction>,
+      });
     },
   });
 
@@ -817,7 +851,7 @@ export default function Contacts() {
   const onSubmit = async (data: FormData) => {
     try {
       await createContact.mutateAsync({ ...data, status: "New" });
-      setIsDialogOpen(false);
+      changeCreateDialog(false);
       form.reset();
     } catch {
       // onError handler in useCreateContact shows toast
@@ -833,8 +867,18 @@ export default function Contacts() {
   ];
 
   // Rows, totals and ordering come from the same canonical server predicate.
-  const filteredContacts = contacts;
-  const sortedContacts = contacts;
+
+  const creatingContact = new URLSearchParams(search).get("create")==="contact";
+  const changeCreateDialog=(open:boolean)=>{
+    if(!open && creatingContact){
+      const params=new URLSearchParams(search);
+      params.delete("create");
+      setLocation("/dashboard/contacts-leads"+(params.size?"?"+params:""),{replace:true});
+    }
+    setIsDialogOpen(open);
+  };
+  const filteredContacts=contacts??[];
+  const sortedContacts=filteredContacts;
 
   const summaryLoading = facetsLoading;
   const emailHealthSummary = facetsError || !facetsResult ? undefined : {
@@ -845,16 +889,17 @@ export default function Contacts() {
     opted_out:facetsResult.byEmailHealth.opted_out ?? 0,
   };
 
-  const contactsFilterState = { searchTerm, statusFilter, emailHealthFilter, showArchived: String(showArchived), assignedToMe: String(assignedToMe) };
-
-  const handleApplySavedFilter = (filters: Record<string, unknown>) => {
-    setSearchTerm(String(filters.searchTerm || ""));
-    setStatusFilter(String(filters.statusFilter || ""));
-    setEmailHealthFilter(String(filters.emailHealthFilter || ""));
-    if (filters.showArchived === "true") setShowArchived(true);
-    else setShowArchived(false);
-    if (filters.assignedToMe === "true") setAssignedToMe(true);
-    else setAssignedToMe(false);
+  const contactsFilterState=Object.fromEntries(Array.from(peopleParams).filter(([key])=>savedContactKeys.has(key)));
+  const handleApplySavedFilter=(filters:Record<string,unknown>)=>{
+    const next=new URLSearchParams();
+    for(const [key,value] of Object.entries(filters)) if(savedContactKeys.has(key)&&typeof value==="string")next.set(key,value);
+    if(peoplePath==="/dashboard/contacts-leads") next.set("tab","people");
+    const checked=peopleState(next.toString(),isManagerOrAdmin,assignmentFilterSupported);
+    if(checked.issues.length){toast({title:checked.issues[0].reason,variant:"destructive"});return}
+    setSelectedIds(new Set());
+    // An explicit saved view also cancels a pending draft with the same URL query.
+    setSearchReset(version => version + 1);
+    setLocation(destinationUrl(peoplePath,checked.params,window.location.hash));
   };
 
   // #318 — Shift+click range selection
@@ -898,18 +943,21 @@ export default function Contacts() {
     try {
       const ids = Array.from(selectedIds);
       for (const id of ids) {
-        await updateContact.mutateAsync({ id, status });
+        await updateContact.mutateAsync({ id, status, expectedVersion: filteredContacts?.find(c=>c.id===id)?.editVersion! });
       }
       setSelectedIds(new Set());
     } catch (err) {
-      const message = err instanceof Error ? err.message : "An unexpected error occurred";
-      toast({ title: "Bulk update failed", description: message, variant: "destructive" });
+      clearSubmittedSelection();
+      refreshContactWork();
+      verifyContactStatus();
     } finally {
       setBulkUpdating(false);
     }
   };
 
   const openBulkDialog = (channel: "email" | "sms") => {
+    if (bulkSendMutation.isPending || !selectedIds.size) return;
+    setDeliveryUnknown(false);
     setBulkChannel(channel);
     setBulkSubject("");
     setBulkMessage("");
@@ -923,7 +971,7 @@ export default function Contacts() {
     try {
       throw new Error("Bulk LinkedIn enrichment is retired; CRO-03 provider transport is disabled.");
     } catch (err: any) {
-      toast({ title: "LinkedIn enrichment failed", description: err.message, variant: "destructive" });
+      toast({ title: "Bulk LinkedIn updates are no longer available", variant: "destructive" });
     } finally {
       setBulkUpdating(false);
     }
@@ -973,18 +1021,17 @@ export default function Contacts() {
   ] as const;
 
   return (
-    <CrmPage className="space-y-6">
-      <CrmPageHeader title="People" description="Contacts in your authorized scope. Filters and paging are shareable in the URL."
+    <CrmPage className={"space-y-3 liberty-people crm-domain-design"+(showTools?" show-tools":"")}>
+      {editingProfile&&<ContactProfileEditor contact={editingProfile} open onOpenChange={v=>{if(!v)setEditingProfile(null)}}/>}
+      {archiveReview.dialog}{trashReview.dialog}
+      <CrmPageHeader title="Contacts" secondaryActions={<><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="contact" ids={[]} allowFilterSelection/>}</>}
         primaryAction={<Button onClick={()=>setIsDialogOpen(true)} data-testid="button-add-contact"><Plus className="mr-2 h-4 w-4" /> Add Contact</Button>} />
       {!!parsedPeople.issues.length && <div role="alert" className="rounded-md border p-3 text-sm">
         {parsedPeople.issues.map(issue=><p key={issue.key}>{issue.reason}</p>)}
       </div>}
-      {user?.role === "admin" && <>
-        <a href="/dashboard/merchant-opportunities" className="flex items-center justify-between rounded-lg border p-4 font-semibold hover:bg-muted">
-          Merchant Opportunities <ArrowRight className="h-4 w-4" />
-        </a>
-        <Directory />
-      </>}
+      <Button variant="outline" className="md:hidden w-full justify-between" onClick={()=>setShowTools(!showTools)} data-testid="toggle-contact-tools" aria-expanded={showTools}>
+        {showTools?"Hide contact tools":"Filters, views and email health"} <Filter size={16}/>
+      </Button>
       {/* Email Health Stats Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="email-health-stats-bar">
         {/* Total */}
@@ -1042,27 +1089,21 @@ export default function Contacts() {
         })}
       </div>
 
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <div className="relative w-full sm:w-72">
+      <div className="liberty-people-tools flex flex-wrap items-start gap-3">
+        <div className="flex min-w-52 flex-1 flex-col gap-1">
+          <div className="relative w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <Input 
-              placeholder="Search contacts..." 
-              className="pl-9"
-              value={searchDraft}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              data-testid="input-search-contacts"
-            />
+            <ContactSearchInput key={searchReset} searchTerm={searchTerm} peoplePath={peoplePath} search={search} />
           </div>
           {/* #592 — Filtered count: shows "—" while loading, "Unavailable" on error, never a stale 0 */}
           {sortedContacts && (
-            <span className="text-sm text-muted-foreground whitespace-nowrap" data-testid="text-filtered-count">
+            <span className="text-xs text-muted-foreground" data-testid="text-filtered-count">
               {facetsLoading
                 ? "— contacts"
                 : facetsError
                 ? "Count unavailable"
                 : totalContacts != null
-                ? `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"} matching the current filters (${recordClassFilter === "all" ? "all record classes" : `${recordClassFilter || "production"} records`})${facetsResult?.asOf ? ` · as of ${new Date(facetsResult.asOf).toLocaleTimeString()}` : ""}`
+                ? `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"} · ${recordClassFilter === "all" ? "all record classes" : `${recordClassFilter || "production"} records`}${facetsResult?.asOf ? ` · as of ${new Date(facetsResult.asOf).toLocaleTimeString()}` : ""}`
                 : "— contacts"}
             </span>
           )}
@@ -1089,11 +1130,11 @@ export default function Contacts() {
             <Switch
               checked={showArchived}
               onCheckedChange={setShowArchived}
-              aria-label="Show archived contacts"
+              aria-label="Include archived contacts and Trash"
               data-testid="switch-show-archived-contacts"
             />
             <Label className="text-sm cursor-pointer" onClick={() => setShowArchived(!showArchived)}>
-              Show Archived
+              Include Archive / Trash
             </Label>
           </div>
           {/* #236 — Advanced filter toggle */}
@@ -1102,28 +1143,12 @@ export default function Contacts() {
             size="sm"
             className="gap-1.5"
             onClick={() => setShowAdvancedFilters(v => !v)}
+            aria-expanded={showAdvancedFilters}
             data-testid="button-advanced-filters"
           >
             <Activity className="w-3.5 h-3.5" />
             Filters
           </Button>
-          {/* #1784 — Select-all-matching button for eligible classes */}
-          {user?.role === "admin" && ["test", "demo", "synthetic"].includes(recordClassFilter) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/20"
-              disabled={isLoadingSnapshot}
-              onClick={handleSelectAllMatching}
-              data-testid="button-select-all-matching"
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-              {isLoadingSnapshot ? "Freezing…" : `Select all ${recordClassFilter}`}
-              {classCounts?.[recordClassFilter] !== undefined && (
-                <span className="ml-1 opacity-70">({classCounts[recordClassFilter]})</span>
-              )}
-            </Button>
-          )}
           {selectedIds.size > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1140,61 +1165,12 @@ export default function Contacts() {
                 <DropdownMenuItem disabled data-testid="bulk-linkedin-enrich">
                   Enrich from LinkedIn (retired — CRO-03 provider transport disabled)
                 </DropdownMenuItem>
-                {/* #1784 — Permanent hard delete (admin only, test/demo/synthetic) */}
-                {user?.role === "admin" && (
-                  <DropdownMenuItem
-                    disabled={bulkUpdating || isLoadingSnapshot}
-                    data-testid="bulk-hard-delete"
-                    className="text-red-600 dark:text-red-400 focus:text-red-700 focus:bg-red-50 dark:focus:bg-red-900/30"
-                    onClick={handleHardDeletePreview}
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    {isLoadingSnapshot ? "Loading preview…" : "Permanently delete…"}
-                  </DropdownMenuItem>
-                )}
-                {/* #507 — Bulk archive selected contacts */}
-                {isManagerOrAdmin && (
-                  <DropdownMenuItem
-                    disabled={bulkUpdating}
-                    data-testid="bulk-archive"
-                    onClick={async () => {
-                      if (!confirm(`Archive ${selectedIds.size} contact(s)?`)) return;
-                      setBulkUpdating(true);
-                      try {
-                        await bulkArchive(Array.from(selectedIds));
-                        queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-                        toast({ title: "Contacts archived", description: `${selectedIds.size} contacts archived` });
-                        setSelectedIds(new Set());
-                      } catch (err: any) {
-                        toast({ title: "Archive failed", description: err.message, variant: "destructive" });
-                      } finally {
-                        setBulkUpdating(false);
-                      }
-                    }}
-                  >
-                    Archive selected
-                  </DropdownMenuItem>
-                )}
                 {/* #516 — Bulk re-score (admin/manager only) */}
                 {isManagerOrAdmin && (
                   <DropdownMenuItem
                     disabled={bulkUpdating}
                     data-testid="bulk-rescore"
-                    onClick={async () => {
-                      setBulkUpdating(true);
-                      try {
-                        const res = await apiRequest("POST", "/api/contacts/mass-score", {
-                          contactIds: Array.from(selectedIds),
-                        });
-                        const d = await res.json();
-                        toast({ title: "Re-score started", description: d.message ?? `Scoring ${selectedIds.size} contacts…` });
-                        setSelectedIds(new Set());
-                      } catch (err: any) {
-                        toast({ title: "Re-score failed", description: err.message, variant: "destructive" });
-                      } finally {
-                        setBulkUpdating(false);
-                      }
-                    }}
+                    onClick={scoreSelected}
                   >
                     Re-score contacts
                   </DropdownMenuItem>
@@ -1210,14 +1186,14 @@ export default function Contacts() {
                         onClick={async () => {
                           setBulkUpdating(true);
                           try {
-                            await Promise.all(Array.from(selectedIds).map(id =>
+                            await settleSelectedEdits(id =>
                               apiRequest("PATCH", `/api/contacts/${id}/assign`, { assignedTo: null }).then(r => r.json())
-                            ));
+                            );
                             queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                             toast({ title: "Unassigned", description: `${selectedIds.size} contacts unassigned` });
                             setSelectedIds(new Set());
                           } catch (err: any) {
-                            toast({ title: "Failed", description: err.message, variant: "destructive" });
+                            verifyContactStatus();
                           } finally { setBulkUpdating(false); }
                         }}
                         data-testid="bulk-reassign-unassign"
@@ -1231,14 +1207,14 @@ export default function Contacts() {
                           onClick={async () => {
                             setBulkUpdating(true);
                             try {
-                              await Promise.all(Array.from(selectedIds).map(id =>
+                              await settleSelectedEdits(id =>
                                 apiRequest("PATCH", `/api/contacts/${id}/assign`, { assignedTo: agent.email }).then(r => r.json())
-                              ));
+                              );
                               queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                               toast({ title: "Reassigned", description: `${selectedIds.size} contacts assigned to ${agent.firstName} ${agent.lastName}` });
                               setSelectedIds(new Set());
                             } catch (err: any) {
-                              toast({ title: "Failed", description: err.message, variant: "destructive" });
+                              verifyContactStatus();
                             } finally { setBulkUpdating(false); }
                           }}
                         >
@@ -1259,14 +1235,14 @@ export default function Contacts() {
                         <DropdownMenuItem key={state} onClick={async () => {
                           setBulkUpdating(true);
                           try {
-                            await Promise.all(Array.from(selectedIds).map(id =>
-                              apiRequest("PUT", `/api/contacts/${id}`, { lifecycleState: state }).then(r => r.json())
-                            ));
+                            await settleSelectedEdits(id =>
+                              apiRequest("PUT", `/api/contacts/${id}/lifecycle-override`, { targetState: state }).then(r => r.json())
+                            );
                             queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                             toast({ title: "Lifecycle updated", description: `Set ${selectedIds.size} contacts to ${state}` });
                             setSelectedIds(new Set());
                           } catch (err: any) {
-                            toast({ title: "Update failed", description: err.message, variant: "destructive" });
+                            verifyContactStatus();
                           } finally {
                             setBulkUpdating(false);
                           }
@@ -1287,14 +1263,14 @@ export default function Contacts() {
                       if (!v?.trim()) return;
                       setBulkUpdating(true);
                       try {
-                        await Promise.all(Array.from(selectedIds).map(id =>
-                          apiRequest("PUT", `/api/contacts/${id}`, { vertical: v.trim() }).then(r => r.json())
-                        ));
+                        await settleSelectedEdits(id =>
+                          apiRequest("PUT", `/api/contacts/${id}`, { vertical: v.trim(),expectedVersion:filteredContacts?.find(c=>c.id===id)?.editVersion }).then(r => r.json())
+                        );
                         queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
                         toast({ title: "Vertical applied", description: `Tagged ${selectedIds.size} contacts as "${v.trim()}"` });
                         setSelectedIds(new Set());
                       } catch (err: any) {
-                        toast({ title: "Tag failed", description: err.message, variant: "destructive" });
+                        verifyContactStatus();
                       } finally {
                         setBulkUpdating(false);
                       }
@@ -1376,7 +1352,7 @@ export default function Contacts() {
           }} data-testid="button-export-contacts">
             <Download className="w-4 h-4" /> Export CSV
           </Button>
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <Dialog open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Create New Contact</DialogTitle>
@@ -1531,44 +1507,9 @@ export default function Contacts() {
           <Button size="sm" onClick={() => openBulkDialog("sms")} data-testid="button-bulk-sms">
             <MessageSquare className="w-4 h-4 mr-1" /> Bulk SMS
           </Button>
-          {isManagerOrAdmin && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
-              disabled={bulkUpdating}
-              onClick={async () => {
-                if (!confirm(`Archive ${selectedContacts.length} contact(s)? They will be hidden but recoverable.`)) return;
-                setBulkUpdating(true);
-                try {
-                  await bulkArchive(Array.from(selectedIds));
-                  queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-                  toast({ title: "Contacts archived", description: `${selectedContacts.length} contacts archived` });
-                  setSelectedIds(new Set());
-                } catch (err: any) {
-                  toast({ title: "Archive failed", description: err.message, variant: "destructive" });
-                } finally {
-                  setBulkUpdating(false);
-                }
-              }}
-              data-testid="button-bulk-archive"
-            >
-              <Archive className="w-4 h-4 mr-1" /> Archive
-            </Button>
-          )}
-          {user?.role === "admin" && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-900/20"
-              disabled={isLoadingSnapshot || isHardDeleting}
-              onClick={handleHardDeletePreview}
-              data-testid="button-bulk-delete"
-            >
-              <Trash2 className="w-4 h-4 mr-1" />
-              {isLoadingSnapshot ? "Loading…" : "Delete"}
-            </Button>
-          )}
+          <RecordChangeActions kind="contact" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>
+          {isManagerOrAdmin && <RecoveryActions kind="contact" ids={Array.from(selectedIds)}
+            onChanged={n=>{setSelectedIds(new Set());refreshContactWork();toast({title:"Updated "+n+" contacts locally"});}}/>}
           <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">
             Clear
           </Button>
@@ -1618,7 +1559,7 @@ export default function Contacts() {
             onClick={() => setAssignedToMe(!assignedToMe)}
             data-testid="chip-assigned-to-me"
             disabled={!assignmentFilterSupported}
-            title={!assignmentFilterSupported ? "Assigned-to-me filtering is unavailable for this role" : undefined}
+            title={!assignmentFilterSupported ? "Your login has no assignment email" : undefined}
             aria-describedby={!assignmentFilterSupported ? "people-assignment-filter-support" : undefined}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
               assignedToMe
@@ -1758,8 +1699,6 @@ export default function Contacts() {
                   <button
                     key={cls}
                     onClick={() => {
-                      // Clear frozen snapshot when filter changes
-                      if (snapshotId) { setSnapshotId(null); setSelectedIds(new Set()); }
                       updatePeopleParam("recordClass", cls === "production" ? "" : cls);
                     }}
                     data-testid={`chip-record-class-${cls}`}
@@ -1907,11 +1846,12 @@ export default function Contacts() {
       </CrmFilterPanel>
 
       <div className="flex flex-wrap gap-2" aria-label="People URL presets">
+        <SavedFilterBar entityType="contact" currentFilters={contactsFilterState} onApplyFilter={handleApplySavedFilter}/>
         <Button variant="outline" onClick={() => {
           const next = new URLSearchParams();
           if (peoplePath === "/dashboard/contacts-leads") next.set("tab", "people");
           setLocation(destinationUrl(peoplePath, next, window.location.hash));
-        }} data-testid="preset-people-all">Production people</Button>
+        }} data-testid="preset-people-all">Production contacts</Button>
         <Button variant="outline" disabled={!assignmentFilterSupported}
           aria-describedby={!assignmentFilterSupported ? "people-assignment-filter-support" : undefined}
           onClick={() => updatePeopleParam("assignedToMe", "true")}
@@ -1919,8 +1859,8 @@ export default function Contacts() {
         <Button variant="outline" onClick={() => updatePeopleParam("blocked", "true")}
           data-testid="preset-people-blocked">Outreach blocked</Button>
         {!assignmentFilterSupported && <span id="people-assignment-filter-support"
-          className="text-sm text-muted-foreground self-center">Assigned-to-me filtering is unavailable for this role.</span>}
-        <span className="text-sm text-muted-foreground self-center">URL presets only — no saved-filter writes.</span>
+          className="text-sm text-muted-foreground self-center">Your login needs an assignment email to use this filter.</span>}
+
       </div>
 
       <Card>
@@ -1990,18 +1930,22 @@ export default function Contacts() {
                   data-testid="checkbox-select-all"
                 />
                 <span
-                  className="cursor-pointer select-none"
-                  onClick={toggleSelectAll}
+                  className="select-none"
                   data-testid="label-select-all"
                 >
                   {selectedIds.size > 0 && selectedIds.size === (filteredContacts?.length ?? 0)
                     ? `All ${selectedIds.size} on this page selected`
                     : selectedIds.size > 0
                     ? `${selectedIds.size} selected`
-                    : "Select all"}
+                    : "Select page"}
                 </span>
+                <button type="button" className="ml-auto min-h-11 px-2 text-xs font-medium text-foreground hover:underline focus-visible:ring-2 hidden md:block"
+                  aria-pressed={rowDensity==="comfortable"} onClick={()=>setRowDensity(value=>value==="standard"?"comfortable":"standard")}>
+                  Comfortable rows
+                </button>
               </div>
-              <CrmDataTable
+              <SavedContactsTable
+                caption="Contacts in the current view" pinIdentity density={rowDensity} className="crm-contact-record-table"
                 containerResponsive
                rows={sortedContacts ?? []}
               columns={[
@@ -2033,9 +1977,9 @@ export default function Contacts() {
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold shrink-0">
                           {contact.firstName?.[0] ?? '?'}{contact.lastName?.[0] ?? ''}
                         </div>
-                        <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
-                          className={`inline-flex min-h-11 items-center text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
-                          data-testid={`link-contact-${contact.id}`}>{contactLinkLabel(contact)}</a>
+                        <DashboardLink href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
+                          title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
+                          data-testid={`link-contact-${contact.id}`}>{contactLinkLabel(contact)}</DashboardLink>
                         {confirmationFailedMap.has(contact.id) && (
                           <Badge variant="destructive" className="text-xs gap-1 cursor-pointer no-default-hover-elevate no-default-active-elevate"
                             data-testid={`badge-confirmation-failed-${contact.id}`}
@@ -2102,7 +2046,7 @@ export default function Contacts() {
                         )}
                         {isArchived && isManagerOrAdmin && (
                           <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-archived-contact-${contact.id}`}>
-                            <Archive className="w-3 h-3 mr-1" /> Archived
+                            <Archive className="w-3 h-3 mr-1" /> {retentionLabel(retentionStates[contact.id])}
                           </Badge>
                         )}
                       </div>
@@ -2147,10 +2091,14 @@ export default function Contacts() {
                   ),
                 },
                 {
-                  header: "Last Activity",
+                  header:"Lifecycle",
+                  cell:(contact:any)=><span className="whitespace-nowrap capitalize">{contact.lifecycleState?String(contact.lifecycleState).toLowerCase().replaceAll('_',' '):'Needs lifecycle review'}</span>,
+                },
+                {
+                  header: "Last Updated",
                   hideOnMobile: true,
                   cell: (contact: any) => {
-                    const d = (contact as any).lastActivityAt;
+                    const d = contact.updatedAt;
                     if (!d) return <span className="text-muted-foreground/40 text-xs" data-testid={`text-last-activity-${contact.id}`}>—</span>;
                     const diff = Date.now() - new Date(d).getTime();
                     const days = Math.floor(diff / 86400000);
@@ -2181,6 +2129,10 @@ export default function Contacts() {
                   },
                 },
                 {
+                  header:"Last touch · communications",
+                  cell:(contact:any)=>contact.lastCommunicationAt?<time dateTime={contact.lastCommunicationAt}>{new Date(contact.lastCommunicationAt).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'})} ET</time>:<span className="text-muted-foreground text-xs">No communication recorded</span>,
+                },
+                {
                   header: "Assigned Rep",
                   hideOnMobile: true,
                   cell: (contact: any) => isManagerOrAdmin && agentsList ? (
@@ -2197,6 +2149,7 @@ export default function Contacts() {
                       className="text-xs border border-border rounded px-1.5 py-0.5 bg-background text-foreground max-w-[120px]"
                     >
                       <option value="">Unassigned</option>
+                      {contact.assignedTo&&!agentsList.some(a=>a.email===contact.assignedTo)&&<option value={contact.assignedTo}>{contact.assignedToName||"Owner name unavailable"} · Current assignment</option>}
                       {agentsList.map(a => (
                         <option key={a.id} value={a.email}>
                           {a.firstName && a.lastName ? `${a.firstName} ${a.lastName}` : a.email.split("@")[0]}
@@ -2209,7 +2162,7 @@ export default function Contacts() {
                       data-testid={`text-assigned-rep-${contact.id}`}
                     >
                       <UserCheck className="h-3 w-3 shrink-0" />
-                      {contact.assignedTo === user?.email ? "Me" : contact.assignedTo.split("@")[0]}
+                      {contact.assignedToName??(contact.assignedTo===user?.email?"You":"Owner name unavailable")}
                     </span>
                   ) : <span className="text-muted-foreground/40 text-xs">—</span>,
                 },
@@ -2221,9 +2174,9 @@ export default function Contacts() {
                     const isArchived = !!contact.archivedAt;
                     return (
                       <div className="flex items-center justify-end gap-1" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-                        {isArchived && (
+                        {isManagerOrAdmin && isArchived && (
                           <Button variant="ghost" size="icon" aria-label="Restore contact"
-                            onClick={(e: React.MouseEvent) => { e.stopPropagation(); restoreContactMutation.mutate(contact.id); }}
+                            onClick={(e: React.MouseEvent) => { e.stopPropagation(); trashReview.review("restore",[contact.id]); }}
                             data-testid={`button-restore-contact-${contact.id}`}
                           >
                             <RotateCcw className="h-4 w-4" />
@@ -2237,20 +2190,21 @@ export default function Contacts() {
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label="More actions"
+                            <Button variant="ghost" size="icon" aria-label={`Actions for ${contactLinkLabel(contact)}`}
                               onClick={(e: React.MouseEvent) => e.stopPropagation()} data-testid={`button-actions-${contact.id}`}
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Contacted" }); }}>
+                            <DropdownMenuItem disabled={!!contact.archivedAt} onClick={e=>{e.stopPropagation();setEditingProfile(contact)}}>Edit contact profile</DropdownMenuItem>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Contacted" }); }}>
                               Mark Contacted
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Won" }); }}>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Won" }); }}>
                               Mark Won
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, status: "Lost" }); }}>
+                            <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); updateContact.mutate({ id: contact.id, expectedVersion:contact.editVersion, status: "Lost" }); }}>
                               Mark Lost
                             </DropdownMenuItem>
                             {/* #523 — Snooze contact (sets nextAllowedContactDate) */}
@@ -2270,23 +2224,24 @@ export default function Contacts() {
                               <BellOff className="w-4 h-4 mr-2" /> Snooze {(contact as any).nextAllowedContactDate ? "(active)" : ""}
                             </DropdownMenuItem>
                             {isManagerOrAdmin && (isArchived ? (
-                              <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); restoreContactMutation.mutate(contact.id); }} data-testid={`menu-restore-contact-${contact.id}`}>
+                              <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation(); trashReview.review("restore",[contact.id]); }} data-testid={`menu-restore-contact-${contact.id}`}>
                                 <RotateCcw className="w-4 h-4 mr-2" /> Restore
                               </DropdownMenuItem>
                             ) : (
                               <DropdownMenuItem onClick={(e: React.MouseEvent) => { e.stopPropagation();
-                                if(window.confirm("Archive this contact? Existing history will be retained. You can restore it from the archived list.")) archiveContactMutation.mutate(contact.id);
+                                archiveContactMutation.mutate(contact.id);
                               }} data-testid={`menu-archive-contact-${contact.id}`}>
                                 <Archive className="w-4 h-4 mr-2" /> Archive
                               </DropdownMenuItem>
                             ))}
+                            {isManagerOrAdmin&&!isArchived&&<DropdownMenuItem data-testid={`menu-trash-contact-${contact.id}`} onClick={e=>e.stopPropagation()} onSelect={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</DropdownMenuItem>}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
                     );
                   },
                 },
-               ].map((column,index)=>({id:String(index),label:column.header,
+               ].map((column,index)=>({id:index===0?"selection":column.header?column.header.toLowerCase().replaceAll(" ","-"):"actions",label:column.header|| (index===0?"Select":"Actions"),
                  render:(row:any)=>column.cell ? column.cell(row) : String(row[column.accessorKey!] ?? "—"),
                  headerClassName:column.className,cellClassName:column.className}))}
               onRowClick={(c: any) => setLocation(`/dashboard/contacts/${c.id}`)}
@@ -2313,17 +2268,18 @@ export default function Contacts() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1 flex-wrap">
-                        <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
-                          className={`inline-flex min-h-11 items-center font-medium text-sm text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
-                          data-testid={`link-contact-card-${contact.id}`}>{contactLinkLabel(contact)}</a>
+                        <DashboardLink href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
+                          title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center font-medium text-sm text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
+                          data-testid={`link-contact-card-${contact.id}`}>{contactLinkLabel(contact)}</DashboardLink>
                         {(contact as any).isDecisionMaker && <Star className="h-3 w-3 fill-amber-400 text-amber-400" />}
                         {/* #542 — DNC flag */}
                         {(contact as any).doNotContact && (
                           <span className="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-bold bg-red-100 text-red-700 border border-red-200 dark:bg-red-900/30 dark:text-red-400" data-testid={`badge-dnc-${contact.id}`} title="Do Not Contact">⛔ DNC</span>
                         )}
                       </div>
-                      <div className="text-xs text-muted-foreground truncate">{contact.companyName}</div>
-                      <div className="text-xs text-muted-foreground truncate">{contact.email}</div>
+                      <div className="text-xs text-muted-foreground break-words">{contact.companyName}</div>
+                      <div className="text-xs text-muted-foreground break-all">{contact.email}</div>
+                      {isManagerOrAdmin&&<div className="mt-3 flex flex-wrap gap-2" onClick={e=>e.stopPropagation()}><RowActions>{isArchived?<><span>{retentionLabel(retentionStates[contact.id])}</span><Button variant="outline" data-testid={`mobile-restore-contact-${contact.id}`} onClick={()=>trashReview.review("restore",[contact.id])}>Restore</Button></>:<><Button variant="outline" onClick={()=>archiveContactMutation.mutate(contact.id)}>Archive</Button><Button variant="outline" data-testid={`mobile-trash-contact-${contact.id}`} onClick={()=>trashReview.review("trash",[contact.id])}>Delete to Trash</Button></>}</RowActions></div>}
                     </div>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium shrink-0
                       ${contact.status === 'New' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' :
@@ -2367,112 +2323,7 @@ export default function Contacts() {
         }
       </Card>
 
-      <DuplicateFinderDialog open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
-
-      {/* #1784 — Hard-delete confirmation dialog */}
-      <Dialog open={hardDeleteDialogOpen} onOpenChange={(v) => { if (!v) { setHardDeleteDialogOpen(false); setHardDeleteConfirmPhrase(""); } }}>
-        <DialogContent data-testid="hard-delete-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-600 dark:text-red-400">
-              <ShieldAlert className="h-5 w-5" />
-              Permanently Delete Contacts
-            </DialogTitle>
-          </DialogHeader>
-          {deletePreviewData && (
-            <div className="space-y-4">
-              <div className="rounded-md border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 p-3 space-y-1">
-                <p className="text-sm font-semibold text-red-700 dark:text-red-300">
-                  This action is permanent and cannot be undone.
-                </p>
-                <p className="text-xs text-red-600 dark:text-red-400">
-                  All disposable FK data will be permanently removed. Protected contacts will be skipped.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center" data-testid="hard-delete-preview-counts">
-                <div className="rounded-md border p-2">
-                  <div className="text-lg font-bold text-foreground" data-testid="preview-count-selected">
-                    {deletePreviewData.selected}
-                  </div>
-                  <div className="text-xs text-muted-foreground">Selected</div>
-                </div>
-                <div className="rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/30 p-2">
-                  <div className="text-lg font-bold text-green-700 dark:text-green-400" data-testid="preview-count-eligible">
-                    {deletePreviewData.eligibleCount}
-                  </div>
-                  <div className="text-xs text-green-600 dark:text-green-400">Will delete</div>
-                </div>
-                <div className="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 p-2">
-                  <div className="text-lg font-bold text-amber-700 dark:text-amber-400" data-testid="preview-count-blocked">
-                    {deletePreviewData.blockedCount}
-                  </div>
-                  <div className="text-xs text-amber-600 dark:text-amber-400">Blocked</div>
-                </div>
-              </div>
-
-              {deletePreviewData.blockedCount > 0 && (
-                <div className="text-xs text-muted-foreground rounded-md border p-2 max-h-32 overflow-y-auto">
-                  <p className="font-medium mb-1">Blocked contacts (skipped, not deleted):</p>
-                  {deletePreviewData.blocked.slice(0, 10).map((b: any) => (
-                    <div key={b.contactId} data-testid={`blocked-contact-${b.contactId}`}>
-                      ID {b.contactId}: {b.reason}
-                    </div>
-                  ))}
-                  {deletePreviewData.blocked.length > 10 && (
-                    <div>…and {deletePreviewData.blocked.length - 10} more</div>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <p className="text-sm font-medium">
-                  Type <span className="font-mono text-red-600 dark:text-red-400" data-testid="text-confirm-phrase">
-                    {deletePreviewData.confirmationPhrase}
-                  </span> to confirm:
-                </p>
-                <Input
-                  value={hardDeleteConfirmPhrase}
-                  onChange={(e) => setHardDeleteConfirmPhrase(e.target.value)}
-                  placeholder={deletePreviewData.confirmationPhrase}
-                  className="font-mono border-red-300 focus-visible:ring-red-400"
-                  data-testid="input-confirm-phrase"
-                  disabled={isHardDeleting}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => { setHardDeleteDialogOpen(false); setHardDeleteConfirmPhrase(""); }}
-                  disabled={isHardDeleting}
-                  data-testid="button-hard-delete-cancel"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleHardDeleteExecute}
-                  disabled={
-                    isHardDeleting ||
-                    hardDeleteConfirmPhrase.trim() !== deletePreviewData.confirmationPhrase ||
-                    deletePreviewData.eligibleCount === 0
-                  }
-                  data-testid="button-hard-delete-confirm"
-                >
-                  {isHardDeleting ? (
-                    "Deleting…"
-                  ) : (
-                    <>
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete {deletePreviewData.eligibleCount} contacts
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DuplicateFinderDialog key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
 
       <Dialog open={bulkDialogOpen} onOpenChange={(open) => { setBulkDialogOpen(open); if (!open) setBulkResults(null); }}>
         <DialogContent>
@@ -2482,14 +2333,17 @@ export default function Contacts() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground" data-testid="text-bulk-recipient-count">
+            {deliveryUnknown ? (
+              <p role="alert">Delivery couldn’t be confirmed. Check conversations in Inbox before composing another message.</p>
+            ) : <p className="text-sm text-muted-foreground" data-testid="text-bulk-recipient-count">
               Sending to {selectedContacts.length} contact{selectedContacts.length !== 1 ? "s" : ""} via {bulkChannel}
-            </p>
+            </p>}
 
             {bulkChannel === "email" && (
               <div>
                 <label className="text-sm font-medium">Subject</label>
                 <Input
+                  disabled={deliveryUnknown || bulkSendMutation.isPending}
                   value={bulkSubject}
                   onChange={(e) => setBulkSubject(e.target.value)}
                   placeholder="Email subject line"
@@ -2501,6 +2355,7 @@ export default function Contacts() {
             <div>
               <label className="text-sm font-medium">Message</label>
               <Textarea
+                disabled={deliveryUnknown || bulkSendMutation.isPending}
                 value={bulkMessage}
                 onChange={(e) => setBulkMessage(e.target.value)}
                 placeholder="Type your message here..."
@@ -2519,9 +2374,11 @@ export default function Contacts() {
             {bulkResults && (
               <div className="rounded-md border p-3 space-y-1" data-testid="bulk-results-summary">
                 <p className="text-sm font-medium">Results</p>
-                <div className="flex gap-4 text-sm">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   <span className="text-green-600 dark:text-green-400" data-testid="text-bulk-sent">Sent: {bulkResults.sent}</span>
                   <span className="text-yellow-600 dark:text-yellow-400" data-testid="text-bulk-skipped">Skipped: {bulkResults.skipped}</span>
+                  <span data-testid="text-bulk-blocked">Blocked: {bulkResults.denied}</span>
+                  <span data-testid="text-bulk-unavailable">Delivery unavailable: {bulkResults.unavailable}</span>
                   <span className="text-red-600 dark:text-red-400" data-testid="text-bulk-errors">Errors: {bulkResults.errors}</span>
                 </div>
               </div>
@@ -2542,12 +2399,12 @@ export default function Contacts() {
 
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setBulkDialogOpen(false)} data-testid="button-bulk-cancel">
-                {bulkResults ? "Close" : "Cancel"}
+                {bulkResults || deliveryUnknown ? "Close" : "Cancel"}
               </Button>
-              {!bulkResults && (
+              {!bulkResults && !deliveryUnknown && (
                 <Button
                   onClick={() => bulkSendMutation.mutate()}
-                  disabled={!bulkMessage || bulkSendMutation.isPending}
+                  disabled={!bulkMessage || !selectedIds.size || bulkSendMutation.isPending}
                   data-testid="button-bulk-send"
                 >
                   {bulkSendMutation.isPending ? "Sending..." : `Send ${bulkChannel === "email" ? "Email" : "SMS"}`}

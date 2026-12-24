@@ -112,6 +112,17 @@ if (JSON.stringify(formattedPointerFixture) !== JSON.stringify(["actual.subject_
 }
 
 const declarations = explicitManifestDeclarations(manifestSource);
+// Receipt and reviewed-line identities must survive a merge without transferring to its survivor.
+for (const [table, rowId] of [
+  ["crm_communication_native_links", "observation_id"],
+  ["crm_communication_upkeep_receipts", "command_id"],
+  ["crm_finance_reviews", "line_id"],
+]) {
+  const declaration = declarations.find(entry => entry.table === table && entry.column === "contact_id");
+  if (declaration?.disposition !== "immutable_retain" || !manifestSource.includes(`table: "${table}", column: "contact_id", rowIdColumn: "${rowId}"`)) {
+    failures.push(`merge must retain ${table}.contact_id with its original ${rowId}`);
+  }
+}
 const manualBlockDeclarations = new Map<string, { key: string; disposition: string }>();
 for (const declaration of declarations) {
   if (declaration.disposition === "manual_block") {

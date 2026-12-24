@@ -533,6 +533,35 @@ function resolvePathArgument(index: SourceIndex, file: string, expression: ts.Ex
   return typeof value === "string" ? normalizePath(value) : undefined;
 }
 
+// Only expand both arms when the installer actually iterates over both booleans.
+// A general conditional or an arbitrary string method is not registration proof.
+function loopPaths(expr: ts.Expression): string[] {
+  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
+      && expr.expression.name.text==="replace" && expr.arguments.length===2) {
+    const [from,to]=expr.arguments;
+    if (ts.isStringLiteral(from)&&ts.isStringLiteral(to))
+      return loopPaths(expr.expression.expression).map(value=>value.replace(from.text,to.text));
+  }
+  if (!ts.isIdentifier(expr)) return [];
+  const block=ts.findAncestor(expr,ts.isBlock);
+  if (!block || !ts.isBlock(block) || !ts.isForOfStatement(block.parent)) return [];
+  const loop=block.parent;
+  if (!ts.isArrayLiteralExpression(loop.expression) || !ts.isVariableDeclarationList(loop.initializer)) return [];
+  const flags=loop.expression.elements.map(el=>el.kind);
+  if (!flags.includes(ts.SyntaxKind.TrueKeyword)||!flags.includes(ts.SyntaxKind.FalseKeyword)) return [];
+  const flag=loop.initializer.declarations[0].name;
+  for(const statement of block.statements) {
+    if (statement.pos>=expr.pos || !ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for(const {name,initializer:value} of statement.declarationList.declarations){
+      if(ts.isIdentifier(name)&&name.text===expr.text&&value&&ts.isConditionalExpression(value)
+        && ts.isIdentifier(flag)&&ts.isIdentifier(value.condition)&&value.condition.text===flag.text
+        && ts.isStringLiteral(value.whenTrue)&&ts.isStringLiteral(value.whenFalse))
+        return [value.whenTrue.text,value.whenFalse.text];
+    }
+  }
+  return [];
+}
+
 function serverEndpoints(index: SourceIndex): ApiEndpoint[] {
   const bootstrapFile = path.resolve(index.repoRoot, "server/routes.ts");
   const bootstrap = parseSource(index, bootstrapFile).ast;
@@ -601,14 +630,14 @@ function serverEndpoints(index: SourceIndex): ApiEndpoint[] {
       const access = callProperty(call);
       const args = callArguments(call);
       if (access && SERVER_ROUTE_METHODS.has(access.method) && args.length) {
-        const rawPath = resolvePathArgument(index, resolved.file, args[0]);
-        if (!rawPath) continue;
+        const literal = resolvePathArgument(index, resolved.file, args[0]);
+        const paths = literal ? [literal] : loopPaths(args[0]);
         let prefixes: Set<string> | undefined;
         if (appNames.has(access.receiver)) prefixes = new Set([inheritedPrefix]);
         else prefixes = routerPrefixes.get(access.receiver);
         if (!prefixes) continue;
 
-        for (const prefix of prefixes) {
+        for (const rawPath of paths) for (const prefix of prefixes) {
           const registeredPath = composeRoutePath(prefix, rawPath);
           if (!registeredPath.startsWith("/api/")) continue;
           const method = access.method === "all" ? "ALL" : access.method.toUpperCase();
@@ -621,7 +650,13 @@ function serverEndpoints(index: SourceIndex): ApiEndpoint[] {
       // mounted registration module, resolving imports and barrel exports.
       // setupAuth is also an explicit route installer called by registerRoutes.
       const callee = unwrap(call.expression as ts.Expression);
-      if (!ts.isIdentifier(callee) || (!/Routes$/.test(callee.text) && callee.text !== "setupAuth")) continue;
+      if (!ts.isIdentifier(callee)) continue;
+      const first = args[0] && unwrap(args[0]);
+      const mounted = first && ts.isIdentifier(first) && (appNames.has(first.text) || routerPrefixes.has(first.text));
+      // Installers such as registerDirectory(app) have no Routes suffix.
+      // Follow only invocations on the mounted app/router, never unrelated objects.
+      if (!/Routes$/.test(callee.text) && callee.text !== "setupAuth" &&
+          !(mounted && /^register[A-Z]/.test(callee.text))) continue;
       const nested = importedFunction(index, resolved.file, callee.text);
       if (!nested) {
         throw new Error(

@@ -42,7 +42,7 @@
  */
 
 import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { applyJournalPhases } from "./migration-phases";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -425,8 +425,9 @@ export async function runDrizzleMigrations(): Promise<void> {
   await migrationClient.connect();
   try {
     await migrationClient.query("SET statement_timeout = 0");
-    const migrationDb = drizzle(migrationClient);
-    await migrate(migrationDb, { migrationsFolder: MIGRATIONS_FOLDER });
+    await applyJournalPhases(migrationClient, MIGRATIONS_FOLDER, { observe: event => {
+      console.log("[DB Migrate] phase", JSON.stringify(event));
+    } });
   } finally {
     await migrationClient.end().catch(() => {});
   }
@@ -438,9 +439,11 @@ export async function runDrizzleMigrations(): Promise<void> {
   try {
     const guard = await connectWithRetry();
     try {
+      await guard.query("SET lock_timeout = '1500ms'");
       await guard.query(`ALTER TABLE contacts ADD COLUMN IF NOT EXISTS "assigned_to" text`);
       await guard.query(`CREATE INDEX IF NOT EXISTS contacts_assigned_to_idx ON contacts ("assigned_to")`);
     } finally {
+      await guard.query("SET lock_timeout = DEFAULT").catch(()=>{});
       guard.release();
     }
   } catch (e: any) {

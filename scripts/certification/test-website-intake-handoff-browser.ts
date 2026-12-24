@@ -95,6 +95,12 @@ const view = async (width: number, theme: "light" | "dark") => {
   await b!.call("Emulation.setDeviceMetricsOverride", { width, height: width < 500 ? 844 : 900, deviceScaleFactor: 1, mobile: false });
   await b!.evaluate(`localStorage.setItem('liberty-theme',${JSON.stringify(theme)})`);
 };
+const openWebsiteSummary = async () => {
+  const panel = '[data-testid="home-performance-details"]';
+  await until(async () => await present(panel + " > summary"), "Home performance disclosure");
+  if (!(await present(panel + "[open]"))) await b!.click(panel + " > summary");
+  await until(async () => await present(panel + '[open] [data-testid="text-website-statement-attention"]'), "visible website request counts");
+};
 const noPageOverflow = (label: string) => b!.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1").then((ok) => check(ok, `${label}: no horizontal page overflow`));
 const VIEWPORTS = [1280, 768, 390] as const;
 const THEMES = ["light", "dark"] as const;
@@ -177,7 +183,13 @@ try {
   await step("Lookup", async () => {
     await view(1280, "light");
     await b!.navigate("/dashboard/lead-ops?tab=pipeline");
-    await until(async () => await present('[data-testid="input-inbound-ref"]'), "lookup input");
+    // The two asynchronously loaded call cards mount above the lookup. Wait for
+    // their actual state and the initial list before aiming the real pointer.
+    for (const status of ["ghl-call-status", "google-voice-status"]) {
+      await until(async () => await present(`[data-testid="${status}"], [data-testid="${status}-unavailable"]`), status);
+    }
+    await until(async () => await present('[data-testid="input-inbound-ref"]') &&
+      await present(`[data-testid="inbound-row-${pdf.ref}"]`), "lookup input and initial request list");
     await b!.set('[data-testid="input-inbound-ref"]', "zz");
     await b!.click('[data-testid="button-inbound-ref-lookup"]');
     await until(async () => await present('[data-testid="text-inbound-ref-error"]'), "malformed reference message");
@@ -210,7 +222,7 @@ try {
     for (const [width, theme] of [[1280, "light"], [768, "dark"], [390, "light"], [390, "dark"]] as const) {
       await view(width, theme);
       await b!.navigate("/dashboard");
-      await until(async () => await present('[data-testid="card-website-requests"]') && !(await text('[data-testid="card-website-requests"]')).includes("Loading"), `overview summary at ${width}/${theme}`);
+      await openWebsiteSummary();
       const label = `Overview ${width}px ${theme}`;
       const summary = await text('[data-testid="card-website-requests"]');
       check(/Statement processing needs attention/i.test(summary) && !/Unavailable/.test(summary), `${label}: the website-requests card answers every question`);
@@ -272,6 +284,12 @@ try {
       await view(width, theme);
       inboxMode = "partial_failure";
       await b!.navigate("/dashboard/comms-hub");
+      const inbox = 'nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]';
+      await until(async () => await present(inbox), "CRM inbox tab");
+      await b!.click(inbox);
+      const sources = "details.liberty-inbox-sources";
+      await until(async () => await present(sources + " > summary"), "Inbox sources disclosure");
+      if (!(await present(sources + "[open]"))) await b!.click(sources + " > summary");
       await until(async () => await present('[data-testid="text-site-scope"]'), `site scope note at ${width}/${theme}`);
       const label = `Messaging Inbox ${width}px ${theme}`;
       check(/not chat messages/i.test(await text('[data-testid="text-site-scope"]')) && await present('[data-testid="link-site-scope-inbound-operations"]'), `${label}: Site chat is labeled as chat only and points to Inbound Operations`);
@@ -378,7 +396,7 @@ try {
     await b!.screenshot("inbound-manager-390-dark");
     await view(1280, "light");
     await b!.navigate("/dashboard");
-    await until(async () => await present('[data-testid="card-website-requests"]'), "manager overview summary");
+    await openWebsiteSummary();
     check(true, "A manager sees the website-requests summary on the Overview");
     check(await b!.evaluate(`fetch('/api/lead-ops/inbound-requests/${pdf.receipt}/statement-recovery',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.cookie.split('; ').find(c=>c.startsWith('csrf_token='))?.split('=')[1]||''},body:'{}'}).then(r=>r.status)`).then((s) => s === 403), "A manager's retry request is refused with 403 by the server");
   });

@@ -92,6 +92,9 @@ async function completeReceipt(receipt: Receipt, result: Record<string, unknown>
 async function execute(intent: ClaimedIntent) {
   const deal = await storage.getDeal(intent.deal_id);
   if (!deal) throw new Error("deal_not_found");
+  // Retire a superseded intent without claiming a delivery receipt or firing onboarding.
+  if(intent.effect_type==="onboarding_kickoff" && (deal.pipeline!=="sales" || deal.stage!=="Closed Won" || deal.archivedAt || deal.recordClass!=="production"))
+    return {disposition:"obsolete_source"};
   // Gate before the receipt: a paused provider mutation must defer without claiming the side-effect boundary.
   if (intent.effect_type === "underwriting_override_ghl_task") {
     const { isGhlConfigured } = await import("./ghl");
@@ -102,6 +105,10 @@ async function execute(intent: ClaimedIntent) {
       const gate = await authorizeGhlRouteMutation();
       if (!gate?.allowed) throw new Error("effect_deferred:ghl_mutation_paused");
     }
+  }
+  if(intent.effect_type==='onboarding_kickoff'){
+    try{await (await import('./records-merchant-handoff')).assertReviewedMerchantHandoff(deal.id);}
+    catch(error){if(error instanceof Error && 'status' in error && error.status===409)throw new Error('effect_deferred:merchant_handoff_review');throw error;}
   }
   const receipt = await beginReceipt(intent);
   if (!receipt) return { disposition: "idempotent_receipt_replay" };

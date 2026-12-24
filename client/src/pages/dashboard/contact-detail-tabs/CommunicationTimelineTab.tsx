@@ -3,6 +3,10 @@
  * Unified inbound + outbound communication history for a contact.
  * Reads from communication_events via GET /api/contacts/:id/communication-timeline.
  */
+import { useState } from "react";
+import { Link } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +25,8 @@ import { cn } from "@/lib/utils";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CommEvent {
+  visibility?:'Team'|'Restricted';
+  review?: { references:string[]; taskId:number|null };
   id: number;
   contactId: number | null;
   dealId: number | null;
@@ -113,6 +119,37 @@ function formatConfidence(val: string | null): string | null {
 
 // ── Row ───────────────────────────────────────────────────────────────────────
 
+function TimelineReview({event}:{event:CommEvent}) {
+  const {user}=useAuth();
+  const client=useQueryClient();
+  const [commandId]=useState(()=>crypto.randomUUID());
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  if(!event.review || !user || !["admin","manager"].includes(user.role??"")) return null;
+  async function prepare(){
+    if(!user || busy)return;
+    setBusy(true);
+    setError(false);
+    try {
+      await apiRequest("POST",`/api/inbox/timeline/${event.contactId}/${event.id}/review`,{
+        commandId,expectedActorId:user.id,expectedAccountVersion:user.accountVersion
+      });
+    } catch {setError(true)}
+    finally {
+      await client.invalidateQueries({queryKey:["/api/contacts",event.contactId,"communication-timeline"]});
+      setBusy(false);
+    }
+  }
+  return <div className="mt-2 space-y-2 text-sm">
+    <details><summary className="cursor-pointer">Gmail and CRM sources</summary>
+      <ul>{event.review.references.map(ref=><li key={ref} className="break-all">{ref}</li>)}</ul>
+    </details>
+    {event.review.taskId ? <Link className="inline-flex min-h-11 items-center text-primary underline" href={`/dashboard/tasks-appointments?tab=tasks&taskId=${event.review.taskId}`}>Open review task #{event.review.taskId}</Link> :
+      <><Button variant="outline" disabled={busy} onClick={prepare}>{busy?"Preparing…":"Create management review task"}</Button>
+      {error && <p role="alert">Could not confirm the task. Refresh or retry.</p>}</>}
+  </div>;
+}
+
 function EventRow({ event }: { event: CommEvent }) {
   const isOutbound = event.direction === "outbound";
   const sc = statusConfig(event.status);
@@ -153,7 +190,7 @@ function EventRow({ event }: { event: CommEvent }) {
           data-testid={`comm-event-channel-${event.id}`}
         >
           {channelIcon(event.channel)}
-          {channelLabel(event.channel)}
+          {channelLabel(event.channel)} · {event.visibility??'Team'}
         </span>
 
         {/* Provider */}
@@ -180,6 +217,7 @@ function EventRow({ event }: { event: CommEvent }) {
       </div>
 
       {/* Subject */}
+      {event.review && <TimelineReview event={event} />}
       {event.subject && (
         <p className="text-sm font-medium truncate" data-testid={`comm-event-subject-${event.id}`}>
           {event.subject}
@@ -242,10 +280,10 @@ export function CommunicationTimelineTab({ contactId }: { contactId: number }) {
   const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery<TimelineResponse>({
     queryKey: ["/api/contacts", contactId, "communication-timeline"],
-    queryFn: async () => {
+    queryFn: async ({signal}) => {
       const res = await fetch(
         `/api/contacts/${contactId}/communication-timeline?limit=100`,
-        { credentials: "include" }
+        { credentials: "include", signal }
       );
       if (!res.ok) throw new Error("Failed to fetch communication timeline");
       return res.json();

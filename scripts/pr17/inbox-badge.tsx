@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {Router} from 'wouter';
+import {SidebarProvider} from '../../client/src/components/ui/sidebar';
+import {LibertyNavigation} from '../../client/src/components/crm/LibertyNavigation';
+import {attentionTitle} from '../../client/src/lib/crm-attention';
+(globalThis as any).React=React;
+const render=(loading=false,error=false)=>renderToStaticMarkup(<Router ssrPath="/dashboard"><SidebarProvider><LibertyNavigation role="agent" sms={loading||error?null:300} overdue={0} inboxLoading={loading} inboxHref="/dashboard/comms-hub?channel=all&filter=unread"/></SidebarProvider></Router>);
+const html=render();assert.match(html,/300 unread messages/);assert.match(html,/href="\/dashboard\/comms-hub\?channel=all&amp;filter=unread"/);assert.match(attentionTitle(0,300),/300 unread messages/);
+assert.match(render(true),/Loading unread messages/);assert.doesNotMatch(render(true),/Unread messages unavailable/);assert.match(render(false,true),/Unread messages unavailable/);
+console.log('PASS actual agent navigation renders an uncapped all-channel unread badge on Home, correct drill-through, separate loading/error states and truthful document title');

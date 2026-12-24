@@ -40,6 +40,13 @@ async function main(){
           blockUrlParts:["leadconnectorhq.com","google-analytics","googletagmanager","facebook.net"]});
         for(const route of routes){
           await session.goto(`${base}${route}`,{settleMs:1200});
+          // A load event can precede the lazy route chunk. Bound the wait and let
+          // the normal landmark assertions report missing or duplicate content.
+          await session.evaluate(`(async()=>{const end=performance.now()+8000;
+            while(!document.querySelector("main h1") && performance.now()<end){
+              await new Promise(resolve=>setTimeout(resolve,100));
+            }
+          })()`);
           // Walk the page once so scroll-reveal / lazy sections are present for the audit.
           await session.evaluate(`(async()=>{const h=document.documentElement.scrollHeight;for(let y=0;y<h;y+=Math.max(300,innerHeight*0.7)){scrollTo(0,y);await new Promise(r=>setTimeout(r,60));}scrollTo(0,0);await new Promise(r=>setTimeout(r,900));return h;})()`);
           const report=await session.evaluate<any>(PAGE_AUDIT);

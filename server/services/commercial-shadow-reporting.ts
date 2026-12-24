@@ -36,7 +36,7 @@ export async function readCommercialShadowReport(user: ReportUser, purpose: Comm
   try {
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const values: unknown[] = [purpose, CRO02_POLICY_VERSION, CRO02_SCHEMA_VERSION];
-    const scope = privileged(user) ? "all" : "owned_or_unassigned";
+    const scope = privileged(user) ? "all" : "owned";
     const result = await client.query(`
       WITH meta AS (
         SELECT CURRENT_TIMESTAMP AS as_of,

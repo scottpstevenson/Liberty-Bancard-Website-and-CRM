@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { load } from "cheerio";
+import { parseFragment, serialize } from "parse5";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 
@@ -63,14 +63,20 @@ export function addEmailEngagement(
     const encoded = Buffer.from(target).toString("base64url");
     return `${endpoint}/click/${token(key, receipt, "click", encoded)}/${encoded}`;
   };
-  const $ = load(parts.html, {}, false);
-  $("a[href]").each((_index, link) => {
-    const href = $(link).attr("href");
-    if (href) $(link).attr("href", trackedLink(href));
-  });
-  if (options.trackOpens === false) return { ...parts, html: $.html() };
+  const fragment = parseFragment(parts.html);
+  const pending = [...fragment.childNodes];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!("tagName" in node)) continue;
+    if (node.tagName === "a") {
+      const href = node.attrs.find(attr => attr.name === "href" && !attr.namespace);
+      if (href?.value) href.value = trackedLink(href.value);
+    }
+    for (const child of node.childNodes) pending.push(child);
+  }
+  const html = serialize(fragment);
+  if (options.trackOpens === false) return { ...parts, html };
   const pixel = `<img src="${endpoint}/open/${token(key, receipt, "open")}.gif" width="1" height="1" alt="" style="width:1px;height:1px;border:0" />`;
-  const html = $.html();
   return {
     html: /<\/body\s*>/i.test(html) ? html.replace(/<\/body\s*>/i, closing => pixel + closing) : html + pixel,
     text: parts.text?.replace(/https:\/\/[^\s<>"']+/g, match => {

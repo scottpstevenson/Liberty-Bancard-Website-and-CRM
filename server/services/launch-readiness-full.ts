@@ -291,7 +291,7 @@ async function checkSupportHub(): Promise<SubsystemResult> {
         COUNT(*) FILTER (WHERE authority_state IN ('open','in_progress')) AS open_tickets,
         COUNT(*) FILTER (WHERE authority_state = 'completed') AS resolved,
         COUNT(*) FILTER (WHERE authority_state = 'cancelled') AS cancelled
-      FROM tickets
+      FROM tickets WHERE crm_work_is_active('ticket',id)
     `);
     const s = rows.rows[0] as any;
     const total = Number(s?.total ?? 0);

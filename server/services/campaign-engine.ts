@@ -670,7 +670,7 @@ export async function previewContactCampaignAudience(campaignId: number, snapsho
       // ownership, sequence, sender/content and reply-route dependencies.
       const authority = await evaluateCr04ChannelQualification(contact.id, {
         channel: "email",
-        campaignId,
+        campaignId,qualificationBoundary:'preview',
         contentVersion: computeTargetingHash(campaign, await storage.getCampaignSteps(campaignId)),
         senderVersion: "sender-policy-v1",
         replyRouteVersion: "campaign-reply-v1",
@@ -1067,7 +1067,7 @@ export async function processSendQueue(maxToSend?: number): Promise<{ sent: numb
           campaignStatus = c?.status ?? "unknown";
           campaignStatusCache.set(msg.campaignId, campaignStatus);
         }
-        if (campaignStatus === "paused" || campaignStatus === "draft") {
+        if (campaignStatus !== "active") {
           continue; // Leave in queued state — do not send, do not fail.
         }
       }

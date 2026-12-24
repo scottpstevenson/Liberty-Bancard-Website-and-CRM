@@ -71,8 +71,8 @@ export async function getContentWorkspaceOverview(actor: OwnershipActor): Promis
   const owns = (createdBy: string | null | undefined) => canMutateOwnedCampaignObject(actor, createdBy);
   const sqls = [
     `SELECT package_key, vertical, campaign_id, campaign_name, sequence_id, sequence_name, content_hash, lifecycle_state, effective_at FROM sfp_campaign_package_versions`,
-    `SELECT id, name, status, created_by FROM campaigns ORDER BY id`,
-    `SELECT id, name, status, retired_at, created_by FROM follow_up_sequences ORDER BY id`,
+    `SELECT id, name, status, created_by FROM campaigns WHERE coalesce(status,'')<>'trashed' ORDER BY id`,
+    `SELECT id, name, status, retired_at, created_by FROM follow_up_sequences WHERE coalesce(status,'')<>'trashed' ORDER BY id`,
     `SELECT campaign_id, count(*)::int AS n FROM campaign_steps GROUP BY campaign_id`,
     `SELECT sequence_id, count(*)::int AS n FROM sequence_steps GROUP BY sequence_id`,
     `SELECT sequence_id, count(*)::int AS total,

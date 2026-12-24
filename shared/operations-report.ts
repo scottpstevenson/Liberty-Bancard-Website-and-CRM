@@ -45,7 +45,7 @@ export const operationsReportSchema = z.object({
     mostRecentQueueIncident: incident, mostRecentGhlIncident: incident,
   }),
   meta: z.object({
-    exact: z.literal(true), asOf: timestamp, scope: z.string(),
+    exact: z.literal(true), asOf: timestamp, scope: z.string(),historyStart:timestamp.nullable().optional(),
     snapshotConsistency: z.literal("unavailable"),
     sourceCapture: z.record(z.string(), z.object({
       requestedAt: timestamp, completedBy: timestamp, consistency: z.string(),

@@ -79,6 +79,8 @@ export interface Cr04QualificationContext {
   channel: Cr04Channel;
   sequenceId?: number | null;
   campaignId?: number | null;
+  /** Audience observation only; execution callers omit this and retain active-state requirements. */
+  qualificationBoundary?: 'preview';
   contentVersion?: string | null;
   senderVersion?: string | null;
   replyRouteVersion?: string | null;
@@ -99,6 +101,8 @@ export interface Cr04SequenceCache {
 }
 
 export interface Cr04ChannelDecision {
+  qualificationBoundary?: 'preview'|'execution';
+  outboundAuthorized?: false;
   id: string | null;
   contactId: number;
   channel: Cr04Channel;
@@ -296,7 +300,7 @@ export async function evaluateCr04ChannelQualification(
       const contentReady = content.length > 0 &&
         content.every((step) => !!step.bodyTemplate?.trim() && !!step.subject?.trim());
       const senderReady = !!sender.from && !!sender.replyTo && sender.from === sender.replyTo;
-      if (!campaign || campaign.status !== "active" || !contentReady || !senderReady ||
+      if (!campaign || (campaign.status !== "active" && !(context.qualificationBoundary==='preview' && campaign.status==='draft')) || !contentReady || !senderReady ||
           !context.contentVersion || !context.senderVersion || !context.replyRouteVersion) {
         reasons.push("DEPENDENCY_UNAVAILABLE");
       } else {
@@ -383,6 +387,7 @@ export async function evaluateCr04ChannelQualification(
     emailValidationPolicyVersion: EMAIL_VALIDATION_POLICY_VERSION,
     sequenceId,
     campaignId: context.campaignId ?? null,
+    ...(context.qualificationBoundary==='preview'?{qualificationBoundary:'preview'}:{}),
     contentVersion: context.contentVersion ?? (sequenceId ? `sequence-${sequenceId}` : null),
     senderVersion: context.senderVersion ?? "sender-policy-v1",
     replyRouteVersion: context.replyRouteVersion ?? "reply-route-v1",
@@ -442,6 +447,7 @@ export async function evaluateCr04ChannelQualification(
     taxonomyVersion: CR04_REASON_TAXONOMY_VERSION,
     decision,
     qualified: decision === "qualified",
+    qualificationBoundary:context.qualificationBoundary??'execution',outboundAuthorized:false,
     reasonCodes: orderedReasons,
     dependencyFingerprint,
     authorityFingerprint,
@@ -863,7 +869,7 @@ export async function enrollThroughCr04Fence(input: {
         eq(cr04CohortMembers.runId, cohortRunId),
         eq(cr04CohortMembers.contactId, input.contactId),
       )).limit(1);
-    if (!member || member.removedAt || !["frozen", "consumed"].includes(member.runStatus) ||
+    if (!member || (member.decisionInputSnapshot as any)?.qualificationBoundary==='preview' || member.removedAt || !["frozen", "consumed"].includes(member.runStatus) ||
         member.runExpiresAt <= now || member.decisionExpiresAt <= now ||
         member.decisionChannel !== input.channel || member.decisionValue !== "qualified" ||
          member.memberFingerprint !== member.decisionFingerprint ||

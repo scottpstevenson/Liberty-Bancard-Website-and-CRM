@@ -1,3 +1,4 @@
+import {SearchRecordSelection} from "@/components/crm/SearchRecordSelection";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
@@ -136,6 +137,7 @@ export default function BoardingTracker() {
         <PageHeader title="MID Registry" subtitle="Merchant IDs by deal. MIDs are masked; a closed MID is history, never live." />
         {switcher}
         {viewState.issues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
+        <SearchRecordSelection type="mid"/>
         <MidRegistryView status={midStatus} onStatusChange={setMidStatus} />
       </CrmPage>
     );
@@ -150,7 +152,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   const setStatusFilter=(value:string)=>{if(boardingStatuses.includes(value as typeof statusFilter))statusState.setValue(value as typeof statusFilter);};
   const [search, setSearch] = useState("");
 
-  const { data, isLoading,isError,error,refetch } = useQuery<SubmissionsResponse>({
+  const { data, isLoading,isError,error,refetch,dataUpdatedAt } = useQuery<SubmissionsResponse>({
     queryKey: ["/api/boarding/submissions", statusFilter],
     queryFn: async ({signal}) => {
       const url =
@@ -344,7 +346,10 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         </details>
       </div>}
       <DataState
-        query={{ isLoading,isError,error,refetch, data: filtered }}
+        query={{ isLoading,isError,error,refetch,dataUpdatedAt, data: filtered }}
+        errorTitle="Boarding submissions unavailable"
+        source="Boarding submissions"
+        scope={statusFilter === "all" ? "All authorized statuses" : statusFilter}
         emptyTitle="No boarding submissions found"
         emptyMessage={
           search || statusFilter !== "all"

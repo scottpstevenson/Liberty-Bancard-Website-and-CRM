@@ -1,3 +1,5 @@
+import { Link as DashboardLink } from "wouter";
+import {StoredInboxScope} from '@/components/communications/StoredInboxScope';
 /**
  * CommsHub — Unified Communications Hub
  *
@@ -35,6 +37,8 @@ import { useMessageDraft } from "@/hooks/use-message-draft";
 import { CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState } from "@/lib/inbox-source";
 import { buildInboxWorkspaceHref, inboxWorkspaceState } from "@/lib/crm-destination-state";
+import { InternalConversationWork } from "@/components/communications/InternalConversationWork";
+import { UnifiedConversationQueue } from "@/components/communications/UnifiedConversationQueue";
 import SentEmail from "./SentEmail";
 import SalesInbox from "./SalesInbox";
 import ScottGmail from "./ScottGmail";
@@ -373,14 +377,14 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {item.contactId && (
-            <a
+            <DashboardLink
               href={`/dashboard/contacts/${item.contactId}`}
               className="text-xs text-sky-600 hover:underline flex items-center gap-0.5"
               data-testid="thread-contact-link"
             >
               <ExternalLink className="w-3 h-3" />
               View Contact
-            </a>
+            </DashboardLink>
           )}
           {item.channel === "site" && item.liveChatStatus === "active" && (
             <Badge className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
@@ -579,9 +583,11 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         )}
       </ScrollArea>
 
+      {item.contactId && <InternalConversationWork key={item.id} sourceKey={item.id}/>}
       {/* Reply input */}
       {canReply && (
         <div className="p-4 border-t border-border shrink-0">
+          <p className="mb-2 text-xs text-muted-foreground"><Badge variant="outline">Customer-visible reply draft</Badge> Channel: {CHANNEL_META[item.channel]?.label ?? item.channel} · Sender identity must be verified before release.</p>
           <div className="mb-3 rounded-md p-3 text-sm" data-crm-paused="true" role="status">
             {outbound.reason} Your draft is saved only when you choose Save draft.
           </div>
@@ -595,11 +601,6 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               className="resize-none min-h-[70px] text-sm"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                }
-              }}
               aria-label={`Draft reply for ${CHANNEL_META[item.channel]?.label ?? item.channel}`}
               data-testid="thread-reply-input"
             />
@@ -712,10 +713,13 @@ export default function CommsHub() {
   const showSent = user?.role === "admin" || user?.role === "manager";
   const showSales = user?.role === "admin";
   const showGmail = showSales && user?.email?.toLowerCase() === SCOTT_GMAIL_ADDRESS;
-  const requested = new URLSearchParams(locationSearch).get("view");
-  const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : "inbox";
+  const params = new URLSearchParams(locationSearch);
+  const requested = params.get("view");
+  const crmSelected = requested === "inbox" || ["thread","channel","filter","search","tab"].some(key => params.has(key));
+  const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : crmSelected ? "inbox" : "queue";
   const tabs = [
-    { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub" },
+    { view: "queue", label: "All conversations", icon: Inbox, href: "/dashboard/comms-hub" },
+    { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub?view=inbox" },
     ...(showGmail ? [{ view: "gmail", label: "Scott’s Gmail", icon: Mail, href: "/dashboard/comms-hub?view=gmail" }] : []),
     ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
     { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
@@ -723,15 +727,13 @@ export default function CommsHub() {
 
   return (
     <>
-      {showSent && (
-        <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] flex-wrap gap-1 border-b px-4 pt-2 md:px-6">
-          {tabs.map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
-            className={cn("inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+      <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
+          {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
+            className={cn("inline-flex shrink-0 min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
           </Link>)}
-        </nav>
-      )}
-      {view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
+      </nav>
+      {view === "queue" ? <UnifiedConversationQueue /> : view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
     </>
   );
 }
@@ -759,7 +761,7 @@ function ContactInbox() {
     items: InboxItem[];
     knownFilteredCount: number;
     totalIsExact: boolean;
-    resultScope: "all_sources_exhausted" | "partial_source_pages";
+    resultScope: "all_sources_exhausted" | "partial_source_pages" | "retained_local_messages";
     complete: boolean;
     hasMoreKnown: boolean;
     sourceStatus: Array<{ source: string; status: "ok" | "failed" | "not_configured"; fetched: number; truncated: boolean; errorCode?: string }>;
@@ -865,7 +867,7 @@ function ContactInbox() {
       {/* ── Page header ── */}
       <div className="flex items-center justify-between gap-3 mb-4 flex-wrap shrink-0">
         <div>
-          <CrmPageHeader title="Inbox" description="Incoming conversations captured by the CRM." />
+          <CrmPageHeader title="Inbox" />
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
               <Badge variant="destructive" className="text-xs" data-testid="badge-unread-count">
@@ -873,15 +875,19 @@ function ContactInbox() {
               </Badge>
             )}
           </div>
+          {lastPage?.resultScope==="retained_local_messages"&&<StoredInboxScope/>}
+          <details className="liberty-inbox-sources text-sm">
+          <summary className="cursor-pointer font-medium py-2">{inboxDegraded?"Some sources disconnected":"Inbox sources and help"}</summary>
           <p className="text-sm text-muted-foreground">
             View CRM email records, HighLevel messages and site chat.
-            {user?.role === "admin" && <> <a className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</a>{". "}
+            {user?.role === "admin" && <> <DashboardLink className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</DashboardLink>{". "}
               <a className="underline" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">Open Gmail</a></>}
           </p>
           <p className="text-xs text-muted-foreground" data-testid="text-site-scope">
             Site chat shows conversations visitors start in the website chat. Website forms and statement uploads are not chat messages; review them in Intake or your review tasks.
-            {(user?.role === "admin" || user?.role === "manager") && <> <a className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</a></>}
+            {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
           </p>
+          </details>
           {failedSources.length > 0 && (
             <p className="mt-1 text-xs text-destructive" role="alert" data-testid="inbox-failed-sources">
               Unavailable right now: {failedSources.join(", ")}. Missing messages from these sources are not an all-clear.{" "}
@@ -917,7 +923,17 @@ function ContactInbox() {
       </div>
 
       {/* ── Channel filter pills ── */}
-      <div className="flex items-center gap-1.5 flex-wrap mb-2 shrink-0">
+      <div className="liberty-inbox-filters flex items-center gap-1.5 flex-wrap mb-2 shrink-0">
+        <label className="md:hidden flex-1 text-sm">Channel
+          <select className="block w-full border rounded-md bg-card px-2" value={channelFilter} onChange={e=>changeWorkspace({channel:e.target.value as typeof channelFilter,thread:""})}>
+            {CHANNEL_FILTERS.map(f=><option key={f.key} value={f.key}>{f.label}</option>)}
+          </select>
+        </label>
+        <label className="md:hidden flex-1 text-sm">Show
+          <select className="block w-full border rounded-md bg-card px-2" value={smartFilter} onChange={e=>changeWorkspace({filter:e.target.value as SmartFilter,thread:""})}>
+            <option value="all">All messages</option><option value="unread">Unread</option><option value="needs_reply">Needs reply</option>
+          </select>
+        </label>
         {CHANNEL_FILTERS.map((f) => (
           <Button
             key={f.key}
@@ -925,6 +941,7 @@ function ContactInbox() {
             size="sm"
             className="h-7 text-xs gap-1.5 px-2.5"
             onClick={() => changeWorkspace({ channel: f.key, thread: "" })}
+            aria-pressed={channelFilter === f.key}
             data-testid={`filter-channel-${f.key}`}
           >
             {f.icon}
@@ -940,6 +957,7 @@ function ContactInbox() {
             size="sm"
             className="h-7 text-xs px-2.5"
             onClick={() => changeWorkspace({ filter: f, thread: "" })}
+            aria-pressed={smartFilter === f}
             data-testid={`filter-smart-${f}`}
           >
             {f === "all" ? "All" : f === "unread" ? "Unread" : "Needs Reply"}

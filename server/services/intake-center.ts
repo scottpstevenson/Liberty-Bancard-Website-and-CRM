@@ -1,3 +1,4 @@
+import {submittedIntakeAnswers} from "../../shared/intake-safe-summary";
 /** Intake follow-up projection. No campaign enrollment, marketing consent, or historical automatic mail. */
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -16,14 +17,14 @@ import { getEmailSignatureHtml, getEmailSignaturePlainText, getStoredSignature }
 export const INTAKE_ACTIVATION_KEY = "intake_center_automation_enabled_at";
 export const intakeKinds = ["forms", "merchants", "applications", "introductions", "referrals", "merchant_referrals"] as const;
 export type IntakeKind = typeof intakeKinds[number];
-export const intakeTriageViews = ["recent", "attention", "unassigned", "due_today", "overdue", "delivery", "tests"] as const;
+export const intakeTriageViews = ["recent", "attention", "unassigned", "due_today", "overdue", "response_overdue", "delivery", "tests"] as const;
 export type IntakeTriageView = typeof intakeTriageViews[number];
 const canonicalSalesFormTypes = ["general_inquiry", "equipment_inquiry", "statement_upload"] as const;
 function usesInboundSalesTask(kind: IntakeKind, source: IntakeSource) {
  return kind === "forms" && canonicalSalesFormTypes.some(type => type === source.source_type);
 }
 const definitions: Record<IntakeKind,string> = {
- forms: `SELECT id::text,replace(source_type,'_',' ') AS name,(SELECT first_name FROM contacts WHERE contacts.id=inbound_requests.contact_id) AS recipient_name,submitted_email AS email,source_received_at AS received_at,lifecycle_state AS status,id::text AS request_id,contact_id,source_class,source_type FROM inbound_requests WHERE source_class <> 'intake_submission_request'`,
+ forms: `SELECT id::text,coalesce(nullif(attribution_refs->>'businessName',''),(SELECT nullif(company_name,'') FROM contacts WHERE contacts.id=inbound_requests.contact_id),replace(source_type,'_',' ')) AS name,coalesce(nullif(attribution_refs->>'submittedName',''),(SELECT concat_ws(' ',first_name,last_name) FROM contacts WHERE contacts.id=inbound_requests.contact_id)) AS recipient_name,submitted_email AS email,source_received_at AS received_at,lifecycle_state AS status,id::text AS request_id,contact_id,source_class,source_type FROM inbound_requests WHERE source_class <> 'intake_submission_request'`,
  merchants: `SELECT id::text,coalesce(legal_business_name,'Merchant application') AS name,owner_first_name AS recipient_name,coalesce(nullif(owner_email,''),business_email) AS email,coalesce(submitted_at,created_at) AS received_at,status,submitted_at IS NOT NULL AS submitted,NULL::text AS request_id,contact_id FROM merchant_applications`,
  applications: `SELECT a.id::text,p.contact_name AS name,p.email,a.created_at AS received_at,a.review_status AS status,a.inbound_request_id::text AS request_id,NULL::integer AS contact_id FROM partner_applications a JOIN partners p ON p.id=a.partner_id`,
  introductions: `SELECT i.id::text,p.contact_name AS name,p.email,i.created_at AS received_at,i.review_state AS status,NULL::text AS request_id,NULL::integer AS contact_id FROM partner_introductions i JOIN partners p ON p.id=i.partner_id`,
@@ -46,17 +47,21 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 }
 
 /** A bounded triage view with the same role and source boundaries as the record drawer. */
-export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent") {
+import {staffTestSql} from "@shared/staff-test-label";
+import {formDepartmentSql,type Department} from "@shared/intake-departments";
+export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
  const filter = kind === "forms"
-  ? "WHERE source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
+  ? "WHERE NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=source.id AND removed.trashed_at IS NOT NULL) AND source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
   : kind === "merchants" ? "WHERE submitted" : "";
  const viewParam = kind === "forms" ? "$4" : "$3";
+ const departmentFilter=kind==="forms"&&department?` AND (${formDepartmentSql})=$5`:"";
+ const offsetParam=kind==="forms"?department?"$6":"$5":"$4";
  const { rows } = await pool.query(`
   WITH source_rows AS (
    SELECT id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source
-   ${filter}
+   ${filter}${departmentFilter}
   ), triage AS (
-  SELECT r.id, r.name, r.status, r.received_at,
+  SELECT r.id, r.name, r.status, r.received_at,contact.archived_at IS NOT NULL AS archived_contact,
     CASE WHEN review.id IS NOT NULL THEN reviewer.email
          ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to) END AS owner,
     CASE WHEN review.id IS NOT NULL THEN review.metadata->>'reviewDueAt'
@@ -65,10 +70,19 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
            r.status IN ('pending_review', 'needs_info', 'review_required', 'pending', 'processing')
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
+    (coalesce(lower(t.priority) IN ('high','urgent','critical'),false) OR coalesce(lower(request.attribution_refs->>'urgency')='urgent',false)) AS urgent,
     ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
-    (COALESCE(contact.record_class='test',false) OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
+    acc.response_due_at,acc.responded_at,acc.paused_at,acc.closed_at,acc.trashed_at,
+    (COALESCE(contact.record_class IN ('test','demo','synthetic'),false)
+      OR EXISTS(SELECT 1 FROM staff_test_records cm WHERE cm.source_kind='contacts' AND cm.source_id=contact.id::text)
+      OR COALESCE(${staffTestSql("request.attribution_refs->>'businessName'")},false)
+      OR EXISTS(SELECT 1 FROM tasks direct WHERE direct.id=op.task_id AND direct.source='staff_test')
+      OR EXISTS(SELECT 1 FROM inbound_request_work_links x JOIN tasks linked ON linked.id=x.task_id
+        WHERE x.request_id=request.id AND linked.source='staff_test')
+      OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
   FROM source_rows r
   LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
+  LEFT JOIN crm_intake_accountability acc ON acc.source_kind=$1 AND acc.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
   LEFT JOIN contacts contact ON contact.id=COALESCE(request.contact_id,r.contact_id)
   LEFT JOIN inbound_request_work_links w ON w.request_id=request.id AND w.work_type='task'
@@ -88,19 +102,20 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
     THEN 'ghl_booking' ELSE $2 END) || ':' || r.id
   ), queue AS (
     SELECT *,
+      (response_due_at < now() AND responded_at IS NULL AND paused_at IS NULL AND closed_at IS NULL AND trashed_at IS NULL) AS response_overdue,
       (owner IS NULL AND (deadline_open OR status IN ('review_required','pending_review','needs_info','submitted','pending'))) AS unassigned,
       (deadline_open AND due_at::timestamptz < now()) AS overdue,
       (deadline_open AND (due_at::timestamptz AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date AND due_at::timestamptz>=now()) AS due_today,
       (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain')) AS delivery
     FROM triage
   )
-  SELECT * FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT is_test AND CASE ${viewParam}
-      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR due_today OR delivery
-      WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'due_today' THEN due_today
+  SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
+      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent)
+      WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'response_overdue' THEN response_overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
-  ORDER BY CASE WHEN ${viewParam}<>'recent' AND overdue THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
-    received_at DESC NULLS LAST,id DESC LIMIT 24
- `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view]);
+  ORDER BY CASE WHEN ${viewParam}<>'recent' AND (overdue OR response_overdue) THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
+    received_at DESC NULLS LAST,id DESC LIMIT 24 OFFSET ${offsetParam}
+ `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view,...(departmentFilter?[department]:[]),offset]);
  return rows;
 }
 
@@ -217,13 +232,17 @@ export async function readIntakeRecord(kind:IntakeKind,id:string) {
  const operation=(await pool.query(`SELECT source_kind,source_id,request_id,task_id,notification_id,ready,created_at,updated_at FROM intake_operations WHERE source_kind=$1 AND source_id=$2`,[kind,id])).rows[0]??null;
  const requestId=source.request_id??operation?.request_id;
  const taskId = (requestId ? await inboundReviewTaskId(requestId) : null) ?? operation?.task_id;
- const tasks = taskId ? (await pool.query(`SELECT id,title,status,due_date,assigned_to FROM tasks
+ const tasks = taskId ? (await pool.query(`SELECT id,title,status,due_date,assigned_to,contact_id FROM tasks
    WHERE id=$1 AND deleted_at IS NULL`, [taskId])).rows : [];
  const receipts=requestId?(await pool.query(`SELECT state,blocked_reason,attempt_count,updated_at,subject,html_body,text_body FROM inbound_acknowledgements WHERE request_id=$1`,[requestId])).rows:[];
  const notifications=requestId?(await pool.query(`SELECT id,title,created_at FROM notifications WHERE inbound_request_id=$1 ORDER BY id DESC LIMIT 20`,[requestId])).rows:operation?.notification_id?(await pool.query(`SELECT id,title,created_at FROM notifications WHERE id=$1`,[operation.notification_id])).rows:[];
  const alerts=(await pool.query(`SELECT state,attempt_count,last_error,created_at,updated_at FROM team_intake_alerts WHERE source_kind=$1 AND source_id=$2`,[staffAlertKind(kind,source),id])).rows;
  const correspondence=(await pool.query(`SELECT r.id,a.state,a.blocked_reason,a.subject,a.html_body,a.text_body,a.updated_at FROM inbound_requests r JOIN inbound_acknowledgements a ON a.request_id=r.id WHERE r.caller_scope=$1 AND r.source_type='intake_followup' ORDER BY r.created_at DESC LIMIT 20`,[`intake:${kind}:${id}`])).rows;
- return {source,operation,tasks,notifications,receipts,alerts,correspondence,href:intakeRecordHref(kind,id),recipientMeaning:['introductions','referrals','merchant_referrals'].includes(kind)?'Referrer who submitted the business':'Applicant / requester',nextSteps:kind==='merchants'?['Review the application and supporting documents.','Use the merchant review controls to request information or record an underwriting decision.']:kind==='applications'?['Review the application, assignment and consent evidence.','Request information or record an application decision using the existing review controls.']:kind==='introductions'?['Check duplicate or competing-referrer evidence.','Record a review decision before contacting the referred business.']:['Assign or complete the follow-up task.','Review the record and send a relevant response when needed.']};
+ const frozen=requestId?(await pool.query(`SELECT attribution_refs FROM inbound_requests WHERE id=$1`,[requestId])).rows[0]?.attribution_refs:null;
+ const submittedAnswers=submittedIntakeAnswers(frozen);
+ let taskEvidence=tasks[0]?await (await import('./task-evidence')).readTaskEvidence({taskId:tasks[0].id,taskContactId:tasks[0].contact_id,role:'manager'}):null;
+ if(taskEvidence?.request&&taskEvidence.request.requestReceipt!==requestId)taskEvidence={taskId:tasks[0].id,state:'mismatch',request:null,file:null,reason:'source_differs'};
+ return {source,submittedAnswers,taskEvidence,operation,tasks,notifications,receipts,alerts,correspondence,href:intakeRecordHref(kind,id),recipientMeaning:['introductions','referrals','merchant_referrals'].includes(kind)?'Referrer who submitted the business':'Applicant / requester',nextSteps:kind==='merchants'?['Review the application and supporting documents.','Use the merchant review controls to request information or record an underwriting decision.']:kind==='applications'?['Review the application, assignment and consent evidence.','Request information or record an application decision using the existing review controls.']:kind==='introductions'?['Check duplicate or competing-referrer evidence.','Record a review decision before contacting the referred business.']:['Assign or complete the follow-up task.','Review the record and send a relevant response when needed.']};
 }
 export async function previewIntakeCorrespondence(kind:IntakeKind,id:string,subject:string,body:string) {
  const source=await readIntakeSource(kind,id);if(!source||!source.email)return null;
