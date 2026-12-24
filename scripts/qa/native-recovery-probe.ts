@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type {stage3BHttpFixture} from '../fixtures/stage3-b-http';
 import {spawnCertificationTsx,waitForCertificationChild} from '../certification-child-process';
-export async function nativeRecoveryRestartProbe(h:Awaited<ReturnType<typeof stage3BHttpFixture>>){
+export async function nativeRecoveryRestartProbe(h:Awaited<ReturnType<typeof stage3BHttpFixture>>, observe?:(phase:'outage'|'catchup'|'complete')=>Promise<void>){
  const one=async(sql:string,args:unknown[]=[]) =>(await h.pool.query(sql,args)).rows[0];
  const account=h.email('admin');
  const {storage}=await import('../../server/storage');await storage.setSystemSetting('gmail_oauth_email',account);
@@ -21,12 +21,16 @@ export async function nativeRecoveryRestartProbe(h:Awaited<ReturnType<typeof sta
  await assert.rejects(()=>recoverGmailMetadata(actor,{accountId:account,expectedVersion:first.version},deps),/Independent metadata outage/);
  assert.deepEqual(pages,[undefined,'page-two']);
  assert.equal((await one('SELECT page_token FROM crm_gmail_metadata_recovery WHERE account_email=$1',[account])).page_token,'page-two');
+ assert.deepEqual((await h.pool.query('SELECT provider_message_id FROM website_inbound_evidence WHERE account_email=$1',[account])).rows.map(r=>r.provider_message_id),['qa-old-1']);
+ await observe?.('outage');
  await waitForCertificationChild(spawnCertificationTsx('scripts/qa/native-recovery-restart.ts',[account,actor.id,String(first.version)]));
  const before=await one('SELECT history_cursor,phase7_history_complete FROM gmail_mailbox_reader_state WHERE account_email=$1',[account]);assert.equal(before.history_cursor,'200');assert.equal(before.phase7_history_complete,false);
+ await observe?.('catchup');
  const {pollMailboxOnce}=await import('../../server/services/gmail-mailbox-reader');await pollMailboxOnce(deps);
  const evidence=(await h.pool.query('SELECT provider_message_id FROM website_inbound_evidence WHERE account_email=$1 ORDER BY provider_message_id',[account])).rows.map(r=>r.provider_message_id);
  assert.deepEqual(evidence,['qa-during-scan','qa-old-1','qa-old-2']);
  const state=await one('SELECT history_cursor,phase7_history_complete,last_error FROM gmail_mailbox_reader_state WHERE account_email=$1',[account]);assert.deepEqual(state,{history_cursor:'210',phase7_history_complete:true,last_error:null});
  assert.equal((await one("SELECT last_error FROM crm_communication_accounts WHERE source='gmail' AND account_id=$1",[account])).last_error,null);
+ await observe?.('complete');
  return 'Actual metadata recovery survives injected outage plus separate Node-process restart at exact saved page; exact historical/concurrent native ID set reconciles, incremental cursor200->210 commits and reader/mirrored stale error clears only after catch-up.';
 }

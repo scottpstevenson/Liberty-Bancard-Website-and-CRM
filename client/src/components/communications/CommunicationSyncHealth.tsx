@@ -69,10 +69,14 @@ export function CommunicationSyncHealth(){
   if(query.isLoading)return <CrmDataState state="loading" message="Reading integration health…"/>;
   if(query.isError)return <CrmDataState state="unavailable" message="Integration health could not be read." onRetry={()=>void query.refetch()}/>;
   return <section className="space-y-4" aria-label="Communication integration health">
-    <div><h2 className="text-lg font-semibold">Communication sync & recovery</h2><p className="text-sm text-muted-foreground">Observed {time(query.data?.asOf??null)}. Local projection state is separate from provider connectivity and sending.</p></div>
+    <div><h2 className="text-lg font-semibold">Communication sync & recovery</h2>
+      <Button variant="outline" className="my-2 min-h-11" disabled={query.isFetching} onClick={()=>void query.refetch()} data-testid="refresh-communication-health">Refresh sync status</Button><p className="text-sm text-muted-foreground">Observed {time(query.data?.asOf??null)}. Local projection state is separate from provider connectivity and sending.</p></div>
     {!query.data?.accounts.length&&<CrmDataState state="empty" message="No accounts have been registered with the local recovery store. Existing native provider readers are unchanged."/>}
     {query.data?.accounts.map(account=><article key={JSON.stringify([account.source,account.accountId])} className="space-y-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{account.source} · {account.accountId}</h3><Badge variant="outline">Local {account.state}</Badge><Badge variant="outline">{account.direction}</Badge></div>
+      <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{account.source} · {account.accountId}</h3><Badge variant="outline">Local {account.state}</Badge><Badge variant="outline">{account.direction}</Badge>
+        {account.direction==='read'&&<span role="status" data-testid="mailbox-checkpoint-status">
+          <Badge variant={account.lastError?'destructive':'outline'}>{account.lastError?'Read needs attention':account.lastReadAt?'Last read succeeded':'No successful read recorded'}</Badge>
+        </span>}</div>
       <IntegrationCardEvidence kind={account.source} observedAt={query.data?.asOf} lastSuccess={[account.lastReadAt,account.lastWriteAt].filter((v):v is string=>!!v).sort().at(-1)} lastError={account.lastError}/>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
         <div><dt className="text-muted-foreground">Permissions observed</dt><dd>{account.permissions.join(', ')||'Not recorded'}</dd></div>
