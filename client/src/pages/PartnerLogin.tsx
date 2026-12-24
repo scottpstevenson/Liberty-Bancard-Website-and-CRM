@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useLocation, Link } from "wouter";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,6 @@ import { captureAuthActionToken } from "@/lib/auth-action-fragment";
 type PartnerLoginView = "login" | "forgot" | "reset" | "set-password";
 
 export default function PartnerLogin() {
-  const [, setLocation] = useLocation();
   const [initialAction] = useState(() => {
     const action = new URLSearchParams(window.location.hash.slice(1)).get("action");
     const legacy = ["token", "reset", "invite", "code"].some(key => new URLSearchParams(window.location.search).has(key));
@@ -42,7 +41,7 @@ export default function PartnerLogin() {
       .then(res => { if (res.ok) return res.json(); throw new Error("no session"); })
       .then(() => { window.location.replace("/partner-portal"); })
       .catch(() => {});
-  }, [setLocation]);
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
