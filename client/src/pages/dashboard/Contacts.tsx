@@ -227,6 +227,16 @@ interface DuplicateGroup {
   contacts: any[];
 }
 
+const mergeReceipt = z.object({
+  id: z.string().uuid(),
+  survivor_contact_id: z.number().int().positive(),
+  deprecated_contact_id: z.number().int().positive(),
+  status: z.enum(["previewed", "approved", "executing", "committed", "reconciliation_pending", "completed", "blocked", "undone"]),
+});
+const scoreReceipt = z.object({
+  scored: z.number().int().nonnegative(), contactIds: z.array(z.number().int().positive()), replayed: z.boolean(),
+});
+
 function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { toast } = useToast();
   const [selectedGroup, setSelectedGroup] = useState<DuplicateGroup | null>(null);
@@ -240,8 +250,24 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const previewMatchesPair = !!previewEvidence && String(previewEvidence.survivorContactId) === primaryId
     && String(previewEvidence.deprecatedContactId) === sourceContactId;
 
+  const unresolved = ["unconfirmed", "executing", "committed", "reconciliation_pending"].includes(operationStatus ?? "");
+  const pairLocked = isMerging || unresolved;
+  const readMergeStatus = (receipt: unknown) => {
+    const operation = mergeReceipt.parse(receipt);
+    if (operation.id !== operationId || String(operation.survivor_contact_id) !== primaryId
+      || String(operation.deprecated_contact_id) !== sourceContactId) throw new Error("Merge receipt mismatch");
+    return operation.status;
+  };
+  const resetPair = () => {
+    if (pairLocked) return;
+    setSelectedGroup(null);
+    setPrimaryId("");
+    setPreviewEvidence(null);
+    setOperationId(null);
+    setOperationStatus(null);
+  };
   const handleMerge = async () => {
-    if (!sourceContactId || !primaryId) return;
+    if (!sourceContactId || !primaryId || pairLocked) return;
     setIsMerging(true);
     try {
       const response = await apiRequest("POST", "/api/contacts/merge-operations/preview", {
@@ -251,7 +277,11 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         fieldDecisions: { email: "survivor", phone: "survivor" },
       });
       const preview = await response.json();
-      setOperationId(preview.operationId ?? null);
+      if (!z.string().uuid().safeParse(preview?.operationId).success || !Array.isArray(preview.conflicts)
+        || String(preview.survivorContactId) !== primaryId || String(preview.deprecatedContactId) !== sourceContactId) {
+        throw new Error("Merge preview mismatch");
+      }
+      setOperationId(preview.operationId);
       setOperationStatus(preview.conflicts?.length ? "blocked" : "previewed");
       setPreviewEvidence(preview);
       toast({
@@ -267,7 +297,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     }
   };
   const advanceOperation = async (action: "approve" | "execute" | "undo") => {
-    if (!operationId || !previewMatchesPair) return;
+    if (!operationId || !previewMatchesPair || isMerging) return;
     setIsMerging(true);
     try {
       const operationEndpoints = {
@@ -276,9 +306,12 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         undo: "/api/contact-merge-operations/:operationId/undo",
       } as const;
       const response = await apiRequest("POST", operationEndpoints[action].replace(":operationId", operationId));
-      const operation = await response.json();
-      setOperationStatus(operation.status);
-      toast({ title: `Merge ${action}d`, description: `Operation status: ${operation.status}` });
+      const status = readMergeStatus(await response.json());
+      const expected = { approve: ["approved"], execute: ["completed", "reconciliation_pending", "committed", "executing"], undo: ["undone"] };
+      if (!expected[action].includes(status)) throw new Error("Unexpected merge status");
+      setOperationStatus(status);
+      toast({ title: status === "completed" ? "Merge completed" : status === "approved" ? "Merge approved"
+        : status === "undone" ? "Merge undone" : "Merge still processing. Check the saved status again." });
     } catch (error: any) {
       setOperationStatus("unconfirmed");
       toast({ title: "Merge status unconfirmed", description: "Check the saved status before taking another action.", variant: "destructive" });
@@ -292,9 +325,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     try {
       const response = await apiRequest("GET", `/api/contact-merge-operations/${encodeURIComponent(operationId)}/evidence`);
       const { operation } = await response.json();
-      if (String(operation?.id) !== operationId || typeof operation?.status !== "string"
-        || String(operation.survivor_contact_id) !== primaryId || String(operation.deprecated_contact_id) !== sourceContactId) throw new Error();
-      setOperationStatus(operation.status);
+      setOperationStatus(readMergeStatus(operation));
     } catch {
       toast({ title: "Status still unavailable", description: "Try checking the saved status again later.", variant: "destructive" });
     } finally {
@@ -302,7 +333,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     }
   };
   const loadCandidates = async () => {
-    if (!/^\d+$/.test(sourceContactId)) return;
+    if (pairLocked || !/^[1-9]\d*$/.test(sourceContactId)) return;
     setIsMerging(true);
     try {
       const response = await fetch(`/api/contacts/${sourceContactId}/merge-candidates`, { credentials: "include" });
@@ -320,7 +351,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) { setSelectedGroup(null); setPrimaryId(""); setPreviewEvidence(null); } }}>
+    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) resetPair(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle data-testid="text-duplicates-title">
@@ -332,13 +363,13 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">Enter a contact ID to load token-based reviewed merge evidence. No merge is performed here.</p>
             <div className="flex gap-2">
-              <Input value={sourceContactId} onChange={(event) => setSourceContactId(event.target.value)} placeholder="Contact ID" inputMode="numeric" />
-              <Button onClick={loadCandidates} disabled={!sourceContactId || isMerging}>Load candidates</Button>
+              <Input disabled={pairLocked} value={sourceContactId} onChange={(event) => setSourceContactId(event.target.value)} placeholder="Contact ID" inputMode="numeric" />
+              <Button onClick={loadCandidates} disabled={!/^[1-9]\d*$/.test(sourceContactId) || pairLocked}>Load candidates</Button>
             </div>
           </div>
         ) : (
           <div className="space-y-4">
-            <Button variant="ghost" size="sm" onClick={() => { setSelectedGroup(null); setPrimaryId(""); }} data-testid="button-back-to-list">
+            <Button variant="ghost" size="sm" disabled={pairLocked} onClick={resetPair} data-testid="button-back-to-list">
               Back to list
             </Button>
 
@@ -349,14 +380,14 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   <Card
                     key={c.id}
                     className={`cursor-pointer ${primaryId === String(c.id) ? "border-primary" : ""}`}
-                    onClick={() => setPrimaryId(String(c.id))}
+                    onClick={() => { if (!pairLocked) setPrimaryId(String(c.id)); }}
                     data-testid={`merge-candidate-${c.id}`}
                   >
                     <CardContent className="p-4">
                       <div className="flex items-start gap-3">
                         <input
                           type="radio"
-                          name="primary-contact"
+                          name="primary-contact" disabled={pairLocked}
                           value={String(c.id)}
                           checked={primaryId === String(c.id)}
                           onChange={() => setPrimaryId(String(c.id))}
@@ -398,12 +429,12 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => { setSelectedGroup(null); setPrimaryId(""); }} data-testid="button-merge-cancel">
+              <Button variant="outline" disabled={pairLocked} onClick={resetPair} data-testid="button-merge-cancel">
                 Cancel
               </Button>
               <Button
                 onClick={handleMerge}
-                disabled={!primaryId || isMerging}
+                disabled={!primaryId || pairLocked}
                 data-testid="button-confirm-merge"
               >
                 <Merge className="h-4 w-4 mr-2" />
@@ -414,7 +445,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <div className="rounded-md border p-3 space-y-2" data-testid="reviewed-merge-lifecycle">
                 <p className="text-sm">Reviewed operation: <span className="font-mono">{operationId}</span> ({operationStatus})</p>
                 <div className="flex flex-wrap gap-2">
-                  {operationStatus === "unconfirmed" && <Button size="sm" variant="outline" disabled={isMerging} onClick={checkMergeStatus}>Check saved status</Button>}
+                  {unresolved && <Button size="sm" variant="outline" disabled={isMerging} onClick={checkMergeStatus}>Check saved status</Button>}
                   <Button size="sm" variant="outline" disabled={isMerging || operationStatus !== "previewed"} onClick={() => advanceOperation("approve")}>Admin approve</Button>
                   <Button size="sm" disabled={isMerging || operationStatus !== "approved"} onClick={() => advanceOperation("execute")}>Admin execute</Button>
                   <Button size="sm" variant="outline" disabled={isMerging || !["completed", "reconciliation_pending"].includes(operationStatus ?? "")} onClick={() => advanceOperation("undo")}>Admin undo</Button>
@@ -654,6 +685,46 @@ export default function Contacts() {
     variant: "destructive",
     action: <ToastAction altText="Retry loading contact status" onClick={() => { refreshContactWork(); }}>Refresh list</ToastAction>,
   });
+  // Retain the same command ID until this precise selection has a validated receipt.
+  // Recovery refreshes records only. No background retry can rescore contacts.
+  const scoreIntents = useRef(new Map<string, string>());
+  const scoring = useRef(false);
+  const scoreSelected = async () => {
+    if (!isManagerOrAdmin || !user?.id || !Number.isSafeInteger(user.accountVersion) || bulkUpdating || scoring.current) return;
+    const contactIds = Array.from(selectedIds).sort((a, b) => a - b);
+    if (!contactIds.length || contactIds.length > 100) {
+      toast({ title: "Select between 1 and 100 active contacts to score.", variant: "destructive" });
+      return;
+    }
+    const key = JSON.stringify([user.id, user.accountVersion, contactIds]);
+    const commandId = scoreIntents.current.get(key) ?? crypto.randomUUID();
+    scoreIntents.current.set(key, commandId);
+    scoring.current = true;
+    setBulkUpdating(true);
+    try {
+      const response = await apiRequest("POST", "/api/contacts/score-selected", {
+        contactIds, commandId, expectedActorId: user.id, expectedAccountVersion: user.accountVersion,
+      });
+      const receipt = scoreReceipt.parse(await response.json());
+      const returned = receipt.contactIds.slice().sort((a, b) => a - b);
+      if (receipt.scored !== contactIds.length || returned.length !== contactIds.length
+        || returned.some((id, i) => id !== contactIds[i])) throw new Error("Score receipt mismatch");
+      scoreIntents.current.delete(key);
+      refreshContactWork();
+      setSelectedIds(current => current === selectedIds ? new Set<number>() : current);
+      toast({ title: `Lead scores confirmed for ${receipt.scored} selected contact${receipt.scored === 1 ? "" : "s"}` });
+    } catch {
+      toast({
+        title: "Lead scores couldn’t be confirmed",
+        description: "Refresh the list and check that every selected contact is active before scoring again.",
+        variant: "destructive",
+        action: <ToastAction altText="Refresh contacts without scoring again" onClick={refreshContactWork}>Refresh list</ToastAction>,
+      });
+    } finally {
+      scoring.current = false;
+      setBulkUpdating(false);
+    }
+  };
   const archiveContactMutation = useMutation({
     mutationFn: async (id: number) => {
       if(!await archiveReview.review({kind:"contact",ids:[id],action:"archive"}))return null;
@@ -1065,21 +1136,7 @@ export default function Contacts() {
                   <DropdownMenuItem
                     disabled={bulkUpdating}
                     data-testid="bulk-rescore"
-                    onClick={async () => {
-                      setBulkUpdating(true);
-                      try {
-                        const res = await apiRequest("POST", "/api/contacts/mass-score", {
-                          contactIds: Array.from(selectedIds),
-                        });
-                        const d = await res.json();
-                        toast({ title: "Re-score started", description: d.message ?? `Scoring ${selectedIds.size} contacts…` });
-                        setSelectedIds(new Set());
-                      } catch (err: any) {
-                        verifyContactStatus();
-                      } finally {
-                        setBulkUpdating(false);
-                      }
-                    }}
+                    onClick={scoreSelected}
                   >
                     Re-score contacts
                   </DropdownMenuItem>
@@ -2232,7 +2289,7 @@ export default function Contacts() {
         }
       </Card>
 
-      <DuplicateFinderDialog open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
+      <DuplicateFinderDialog key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
 
       <Dialog open={bulkDialogOpen} onOpenChange={(open) => { setBulkDialogOpen(open); if (!open) setBulkResults(null); }}>
         <DialogContent>
