@@ -20,7 +20,7 @@ import { classifyIntent, mapIntentToAction } from "../services/sdr/reply-intelli
 import { resolvePolicy } from "../services/sender-policy";
 import { serverError, safeMessage } from "../utils/server-error";
 import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, denyCrmObject } from "../services/crm-object-access";
-import { getInboxItem, rememberInboxSourceItem } from "../storage/inbox";
+import { getInboxItem, getInboxAccessMetadata, rememberInboxSourceItem } from "../storage/inbox";
 import { applyConsentCommand } from "../services/consent-authority";
 import { normalizeGhlMessage, readGhlConversationEmail } from "../services/ghl-message-normalization";
 import { getPauseState } from "../services/outbound-pause-authority";
@@ -244,7 +244,17 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
   // ─── GET /api/inbox/items — unified inbound feed ───────────────────────────
   const storedRead=(countOnly=false)=>async(req:any,res:any)=>{
     res.setHeader('Cache-Control','private, no-store');
-    try{const {pool}=await import('../db');res.json(await readStoredInbox(pool,bindWorkActor(req.user),req.query,countOnly));}
+    try{
+      const {pool}=await import('../db');
+      const result=await readStoredInbox(pool,bindWorkActor(req.user),req.query,countOnly);
+      if("items" in result && result.items && (req.user.role==="admin"||req.user.role==="manager")){
+        const location=providerConfig()?.locationId;
+        for(const row of result.items)if(row.contactId===null){
+          row.detailAccess=unlinkedInboxAccess(row.id,row.channel,location)??row.detailAccess;
+        }
+      }
+      res.json(result);
+    }
     catch(error){if(error instanceof z.ZodError)return res.status(400).json({code:'INVALID_INBOX_QUERY',message:'Check the selected Inbox filters.'});if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});return res.status(503).json({message:'Stored Inbox messages could not be read. Retry to check for messages.'});}
   };
   app.get('/api/inbox/items',isDashboardUser,storedRead());
@@ -252,7 +262,14 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
 
   // Apply to detail and every item action before any body/provider access.
   app.use('/api/inbox/items/:id',isDashboardUser,async(req,res,next)=>{
-    try{await assertInboxVisibility(db,String(req.params.id),(req.user as any).id);next();}
+    try{
+      const id=String(req.params.id);
+      // Native session summaries may predate any stored message. The GET handler
+      // still enforces live-chat ownership. All stored messages and actions need the visibility fence.
+      const summary=req.method==="GET" && req.path==="/" && /^live_chat:local::session:[1-9]\d*$/.test(id);
+      if(!summary || await getInboxAccessMetadata(id))await assertInboxVisibility(db,id,(req.user as any).id);
+      next();
+    }
     catch(error){if(error instanceof WorkCommandError)return void res.status(error.status).json({message:'Message unavailable'});next(error);}
   });
 
