@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type {privateStage3Browser} from "./private-stage3-browser";
+import {privateStage3Browser} from "./private-stage3-browser";
 import type {stage3BHttpFixture} from "./stage3-b-http";
 
 type Browser=Awaited<ReturnType<typeof privateStage3Browser>>;
@@ -19,6 +19,22 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
   const key=async(key:string,code:number)=>{
     for(const type of ["keyDown","keyUp"])
       await b.call("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code,...(type==="keyDown"&&key==="Enter"?{text:"\r",unmodifiedText:"\r"}:{})});
+  };
+  const tap=async(selector:string)=>{
+    const point=await b.evaluate(`(async()=>{
+      const el=document.querySelector(${JSON.stringify(selector)});
+      el.scrollIntoView({block:"center",behavior:"instant"});
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const box=el.getBoundingClientRect(),x=box.x+box.width/2,y=box.y+box.height/2;
+      if(!el.contains(document.elementFromPoint(x,y)))return null;
+      window.__companyTouch=false;
+      el.addEventListener("pointerdown",event=>{window.__companyTouch=event.isTrusted&&event.pointerType==="touch"},{once:true});
+      return {x,y};
+    })()`);
+    assert.ok(point,selector+" unobstructed touch target");
+    await b.call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await b.call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await until("window.__companyTouch===true");
   };
   const current=async()=>(await h.pool.query("SELECT edit_version,dba,legal_name FROM companies WHERE id=$1",[companyId])).rows[0];
   const edit="[data-testid=edit-company-details]",save="[data-testid=save-company-details]",cancel="[data-testid=cancel-company-details]";
@@ -97,6 +113,15 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
         }
         await b.screenshot("company-dirty-"+width);
       }
+      await b.call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+      b.acceptDialogs(false);
+      await tap(cancel);
+      await until("!!document.querySelector('#company-edit-dba')");
+      assert.equal(await b.evaluate("document.querySelector('#company-edit-dba').value"),draft);
+      await tap("#company-edit-dba");
+      await until("document.activeElement?.id==='company-edit-dba'");
+      await b.call("Emulation.setTouchEmulationEnabled",{enabled:false});
+      console.log("PASS AC12 trusted touch pointer on narrow Cancel and DBA, declined discard keeps draft");
       await viewport(1440,900);
     }
     b.acceptDialogs(false);await key("Escape",27);
@@ -121,5 +146,32 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
     console.log("PASS AC13",route,"cancel, focus, one persisted edit and exact return");
   }
   assert.deepEqual(b.exceptions,[]);
+  // A fresh browser profile applies Chrome's native default zoom. Do not use a
+  // device metrics override in this browser, which would mask the real CSS viewport.
+  const zoomed=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,
+    ".local/liberty-walkthrough",{realInput:true,reviewCapture:true,zoom:2,startupTimeoutMs:30000});
+  try{
+    await zoomed.call("Page.addScriptToEvaluateOnNewDocument",{source:"localStorage.setItem('prefer_desktop','true')"});
+    await zoomed.navigate(target);
+    await zoomed.waitFor(/Related work/);
+    await zoomed.click(edit);
+    await zoomed.waitFor(/Edit company details/);
+    await zoomed.set("#company-edit-dba","Zoomed working draft");
+    const metrics=await zoomed.evaluate(`(()=>{
+      const d=document.querySelector('[role=dialog]');
+      return {dpr:devicePixelRatio,width:innerWidth,dialogWidth:d.getBoundingClientRect().width,
+        overflow:d.scrollWidth-d.clientWidth,draft:document.querySelector('#company-edit-dba').value};
+    })()`);
+    assert.ok(metrics.dpr>=1.9&&metrics.width<=800&&metrics.dialogWidth<=metrics.width&&metrics.overflow<=1,JSON.stringify(metrics));
+    assert.equal(metrics.draft,"Zoomed working draft");
+    await zoomed.screenshot("company-native-200");
+    zoomed.acceptDialogs(true);await zoomed.click(cancel);
+    for(let n=0;n<120&&!await zoomed.evaluate("document.activeElement?.dataset.testid==='edit-company-details'");n++)
+      await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(await zoomed.evaluate("document.activeElement?.dataset.testid"),"edit-company-details");
+    assert.equal((await current()).dba,"Harbor legacy");
+    assert.deepEqual(zoomed.exceptions,[]);
+    console.log("PASS AC12 native 200% Chrome zoom and focus return",metrics);
+  }finally{await zoomed.close();}
   console.log("PASS AC12 company editor accessibility and AC13 five entry paths");
 }
