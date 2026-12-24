@@ -4,9 +4,9 @@ These are dispositions for individual changes. The [68 original findings](findin
 
 ## Merge blockers
 
-1. Done — all 22 causes are [documented](static-review.md). Local and GitHub static runs reached 109/109 at 259981da. A separate npm audit still blocks CI. `db5c0118`, `b6147ab0`, `fb866b9c`
+1. Done — all 22 causes are [documented](static-review.md). Local and GitHub static runs reached 109/109 at 259981da. GitHub static job 159076991726 passed the full audit at b5cfb4e5 after the parser and lock changes. No high or critical findings remained. `db5c0118`, `b6147ab0`, `fb866b9c`
 2. Done — recruitment, counts, Trash, Shared and role navigation agree. Agent Trash has an owner-scope HTTP check. `67290cfd`, `e3d9d502`
-3. Partly done — resumable committed phases, delayed validation, concurrent index recovery, short lock retries and batched baseline passed at 100,000 events and 100,000 deals. True production parity is unknown. `037c2fc8`, `f4f444e5`
+3. Partly done — resumable committed phases, delayed validation, concurrent index recovery, short lock retries and batched baseline passed at 100,000 events and 100,000 deals. The isolation rehearsal recorded 409 writes, 409 reads, two lock retries at 67 and 64 ms and zero remaining waiters. Production data and locks were not sampled. `037c2fc8`, `f4f444e5`
 4. Done — narrowed child triggers use compatible key-share locks. Trash holds the exclusive parent lock. Concurrent PostgreSQL checks cover both directions. `8f2e9273`
 5. Done — conflicting and unsupported receipts enter review. Receipt writes no longer update account freshness in the hot trigger. `8ce0a722`
 6. Done — contact updates require the loaded version and assigned rep, multi-step errors are surfaced, profile edits share a contract and field history. `c1b4d950`, `ab02d275`, `da065a20`
@@ -22,7 +22,7 @@ These are dispositions for individual changes. The [68 original findings](findin
 13. Done — shared fallback and caller cancellation across nine readers, with missing-API coverage. `9ec8c526`
 14. Done — search stays open on focus and through the old timeout, and refreshes on reopen. `ec145f06`
 15. Done — dedicated Finance route, legacy redirect, return to Reports and preserved drill-through context. `d18c59d3`, `137249c5`
-16. Partly done — converted internal dashboard destinations to client navigation. Full repository-wide link census remains open. `6e0c0794`
+16. Done — converted 57 further internal links in 30 files. The TSX inventory covered 641 files. The five remaining literal dashboard anchors preserve three new windows, one fragment jump and the mobile sign-in boundary. `6aa36b69`
 17. Done — retained results and action focus using the query cache without interval polling. `59b187ef`
 18. Done — scoped all-channel badge and matching drill-through, with a distinct unknown state. `2ff6b283`, `65dbd60f`
 19. Done — stored queries apply visibility, requested filters and search before cursor pagination. A new reply no longer skips a site session on the next page. `d051cf07`, `41c456d0`, `6221e74a`
@@ -37,7 +37,7 @@ These are dispositions for individual changes. The [68 original findings](findin
 
 ## Permanent deletion
 
-28. Partly done — gated administrator action from Trash, name confirmation, blocked links, holds, provider warning, minimal audit, handoff and user scrubbing. Matt approved protected categories. Synthetic deletion succeeded on desktop and phone. Legacy link coverage and the proposed recovery period remain open. Production unchanged. Linked task retries preserve the provider identifier (`e21dda9a`). `4b081e33`, `e556d521`, `1040248e`, `36f665b0`
+28. Partly done — gated administrator action from Trash, name confirmation, blocked links, holds, provider warning, minimal audit, handoff and user scrubbing. Matt approved protected categories. Synthetic deletion succeeded on desktop and phone. All three previously unclassified paths retain original evidence during merges. Legacy link coverage and the proposed recovery period remain open. Production unchanged. Linked task retries preserve the provider identifier (`e21dda9a`). `4b081e33`, `e556d521`, `1040248e`, `36f665b0`
 
 ## Screens
 

@@ -119,13 +119,13 @@
     "Existing code": "server/services/company-authority.ts",
     "Criteria": "Support legal entity, DBA, parent company, location, contact roles and verified links; candidate matching uses reviewed rules; domain-only and free-email matches never silently merge; migration provides dry run, conflicts, audit and rollback mapping.",
     "Scenario": "AC04, AC11",
-    "Status": "Partly",
-    "Evidence": "Existing company authority and association services preserve identities and provide reviewed mapping paths.",
-    "Remaining": "Interrupted migration, DBA/free-email ambiguity, dry-run conflicts and rollback preserving new edits need current executed evidence (AC11).",
+    "Status": "Passed",
+    "Evidence": "AC11 and records-company-migration prove reviewed identity, hierarchy, conflicts, replay and rollback under intervening edits.",
+    "Remaining": "",
     "External verification": "Historical DBA/MID relationships require human provenance review.",
-    "Reviewed revision": "6e97d300",
+    "Reviewed revision": "7770c93b",
     "Follow-up": "",
-    "Independent review": "Partly"
+    "Independent review": "Passed"
   },
   {
     "ID": "LB-UX-09",
@@ -231,13 +231,13 @@
     "Existing code": "server/routes/campaigns.ts",
     "Criteria": "One message fact with campaign/sequence/step/variant/source links; reports count same eligible population; accepted, delivered, failed, bounce and reply distinct; show observed/unavailable; dated sent items reconcile exactly to drill-through.",
     "Scenario": "AC08, AC09",
-    "Status": "Partly",
-    "Evidence": "Shared sent-population owner exists; attempts and observation states remain separate in message fact contract.",
-    "Remaining": "Current late bounce/reply source-card-work-export reconciliation has not been independently rerun (AC09).",
+    "Status": "Passed",
+    "Evidence": "AC09 exact card, work, list and export reconciliation plus AC08 cold attempt lineage and explicitly unobserved delivery.",
+    "Remaining": "",
     "External verification": "Provider-delivery evidence and historical lineage completeness unverified.",
-    "Reviewed revision": "6e97d300",
+    "Reviewed revision": "7770c93b",
     "Follow-up": "",
-    "Independent review": "Partly"
+    "Independent review": "Passed"
   },
   {
     "ID": "LB-UX-16",

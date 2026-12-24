@@ -4,8 +4,18 @@ The earlier 68/68 claim is withdrawn. The supplied code review counted 19 comple
 
 | Reviewed set | Passed | Partly | Unverified | Changed by decision |
 | --- | ---: | ---: | ---: | ---: |
-| 56 UX and 12 Word items | 3 | 57 | 6 | 2 |
-| 17 acceptance scenarios | 4 | 13 | 0 | 0 |
+| 56 UX and 12 Word items | 5 | 55 | 6 | 2 |
+| 17 acceptance scenarios | 15 | 2 | 0 | 0 |
+
+## Follow-up evidence
+
+The independent review through `7770c93b` closed LB-UX-08 with the migration interruption, reconciliation and rollback test and LB-UX-15 with exact attempt, reply and late bounce totals. See [the scenario records](acceptance.json) for the narrower claims. The two-tab test used a seeded synthetic acceptance and proved no repeated request. It sent no live mail.
+
+All three contact relationships retain the original references during a merge. They cover native communication links, communication upkeep receipts and finance reviews. The revoked-mailbox regression now checks detail, counts, search, task creation and replay. Synthetic tests also covered signed attachment URLs, changed report permissions at scheduled execution and download, overlapping deactivation and archive, and conflicting restore.
+
+The earlier aggregate of 301 of 325 suites at `192c4e2e` describes only that revision. At `b5cfb4e5`, all 109 local static checks passed. The [hosted static check](https://github.com/scottpstevenson/Liberty-Bancard-Website-and-CRM/actions/runs/51479607646) also passed at `237c295e`. Follow-up tests on individual revisions do not certify the final published build.
+
+## Earlier review
 
 The independent checkpoint covered application revision `6e97d300` and recorded its exact execution sources in [the review](../pr17-independent-local-review.md). LB-UX-04, LB-UX-49 and DOC-11 passed. AC01, AC04, AC14 and AC15 passed. Read [each finding](findings.json) and [each scenario](acceptance.json) for the evidence and remaining work. A missing verification does not by itself establish a defect. Later corrections are marked as follow-ups and have not been counted as independently passed.
 
