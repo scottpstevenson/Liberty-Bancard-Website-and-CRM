@@ -415,19 +415,20 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   app.post("/api/contacts", isDashboardUser, async (req, res) => {
     let committedContact: Awaited<ReturnType<typeof writeContact>> | undefined;
     let durableRequestId: string | undefined;
-    const agent = req.user?.role === "agent";
+    const dashboardUser = req.user as Parameters<typeof canAccessOwner>[0];
+    const agent = dashboardUser?.role === "agent";
     const visible = async (id: number) => {
       const current = await storage.getContact(id);
-      return current && !current.archivedAt && canAccessOwner(req.user, current.assignedTo, true) ? current : undefined;
+      return current && !current.archivedAt && canAccessOwner(dashboardUser, current.assignedTo, true) ? current : undefined;
     };
     try {
       const input = insertContactSchema.parse(req.body);
-      if (agent && (!req.user?.email?.trim() || (input.assignedTo != null && input.assignedTo !== req.user?.email))) {
+      if (agent && (!dashboardUser?.email?.trim() || (input.assignedTo != null && input.assignedTo !== dashboardUser?.email))) {
         return res.status(403).json({message:"Contact assignment is unavailable."});
       }
       // Keep ownership out of the idempotency payload for ordinary header
       // submissions. Only a new row receives the authenticated agent's email.
-      const mutation = agent ? {...input, assignedTo:req.user!.email!} : input;
+      const mutation = agent ? {...input, assignedTo:dashboardUser!.email!} : input;
       const userId = (req.user as any)?.id ?? null;
       const idempotencyKey = req.header("Idempotency-Key");
       if (!idempotencyKey) {
@@ -481,7 +482,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         authorizeManualTarget: async (tx, existing) => {
           const {pinActor}=await import("../services/company-authority");
           const principal=await pinActor(tx,bindWorkActor(req.user));
-          if (principal.role !== req.user?.role || (agent && principal.email !== req.user?.email))
+          if (principal.role !== dashboardUser?.role || (agent && principal.email !== dashboardUser?.email))
             throw new Error("MANUAL_CONTACT_UNAVAILABLE");
           if (!existing) return;
           const [target]=await tx.select({owner:contactsTable.assignedTo}).from(contactsTable)
