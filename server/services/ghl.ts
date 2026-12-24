@@ -2999,3 +2999,11 @@ function classifyInboundMessage(message: string): {
 export async function ghlCalendarAppointmentWrite(method: "POST" | "PUT", path: string, body: Record<string, unknown>): Promise<any> {
   return ghlFetch(path, { method, body: JSON.stringify(body) });
 }
+
+/** Narrow, GET-only adapter for the Meta lead reconciler. */
+export function readMetaLeadResource(path: string) {
+  if (!/^\/conversations\/messages\/email\/[\w-]{1,128}$/.test(path) && !/^\/(?:contacts\/search\/duplicate|conversations\/(?:search|[\w-]+\/messages))\?/.test(path)) {
+    throw new Error("Unsupported lead history resource");
+  }
+  return ghlFetch(path, { method: "GET" });
+}

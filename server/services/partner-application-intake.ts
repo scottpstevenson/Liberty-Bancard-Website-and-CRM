@@ -285,6 +285,9 @@ export function startPartnerApplicationRecovery(): void {
       let teamAlerts: unknown;
       try { teamAlerts = await (await import("./team-intake-alerts")).processTeamIntakeAlerts(); }
       catch (err) { teamAlerts = { error: err instanceof Error ? err.name : "NonError" }; }
+      if (process.env.META_LEAD_HISTORY_ENABLED === "true") {
+        (await import("./meta-lead-reconciliation")).tickMetaHistory();
+      }
       let bookingConsent: unknown;
       if (Date.now() >= nextCancellationSweepAt) {
         nextCancellationSweepAt = Date.now() + BOOKING_CANCELLATION_INTERVAL_MS;
