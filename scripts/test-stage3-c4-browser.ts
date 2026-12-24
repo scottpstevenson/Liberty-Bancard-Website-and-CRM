@@ -409,7 +409,9 @@ try {
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=operations`});
   await b.waitFor(/Estimated Cost Per Lead/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.body.innerText.includes('UTC window:')"),true);
+  const timing=await b.evaluate("document.body.innerText");
+  assert.match(timing,/Window in business time: .+ E[DS]T inclusive to .+ E[DS]T exclusive\./);
+  assert.match(timing,/Times use America\/New York business time \(E[DS]T\)/);
   await b.set('[data-testid="input-operations-spend"]',"-10");
   const beforeInvalid=b.requests.filter(request=>request.url.includes("/api/reporting/operations")).length;
   await b.click('[data-testid="button-apply-operations"]');
