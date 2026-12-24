@@ -16,13 +16,13 @@ export function TaskPicker({label,kind,value,choose}:{label:string;kind:"owner"|
     <label className="text-sm font-medium" htmlFor={inputId}>{label}</label>
     {value ? <Button id={inputId} type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
       <span className="truncate">{selected?.value===value?selected.label:query.data?.find(row=>String(row.id)===value)?.title||"Saved selection · name unavailable"}</span> ×</Button> :
-    <Input id={inputId} autoComplete="off" value={text} placeholder={"Find "+kind}
+    <Input data-testid={`task-${kind}-search`} id={inputId} autoComplete="off" value={text} placeholder={"Find "+kind}
       onFocus={()=>setOpen(true)} onChange={e=>{setText(e.target.value);setOpen(true)}}
       onKeyDown={e=>{if(e.key==="Escape"&&open){e.stopPropagation();setOpen(false)}}}/>}
     {open&&!value&&<div className="rounded-md border max-h-48 overflow-auto bg-popover p-1 text-sm">
       {query.isError?<button type="button" onClick={()=>query.refetch()}>Unavailable · Retry</button>:
         term!==text.trim()||query.isLoading?"Searching…":!query.data?.length?"No available matches":
-        query.data.map(row=><button type="button" className="block w-full text-left p-2 hover:bg-muted focus-visible:ring-2" key={row.id}
+        query.data.map(row=><button type="button" className="block w-full text-left p-2 hover:bg-muted focus-visible:ring-2" key={row.id} data-testid={`task-${kind}-option-${row.id}`}
           onClick={()=>{setSelected({value:String(row.id),label:row.title||"Name unavailable"});choose(String(row.id));setOpen(false)}}>
           <strong>{row.title}</strong><span className="block text-xs break-words">{row.detail} {kind!=="owner"&&"#"+row.id}</span>
         </button>)}
