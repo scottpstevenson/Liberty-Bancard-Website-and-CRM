@@ -18,7 +18,7 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
   const visible=async(selector:string)=>until(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`);
   const key=async(key:string,code:number)=>{
     for(const type of ["keyDown","keyUp"])
-      await b.call("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code});
+      await b.call("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code,...(type==="keyDown"&&key==="Enter"?{text:"\r",unmodifiedText:"\r"}:{})});
   };
   const current=async()=>(await h.pool.query("SELECT edit_version,dba,legal_name FROM companies WHERE id=$1",[companyId])).rows[0];
   const edit="[data-testid=edit-company-details]",save="[data-testid=save-company-details]",cancel="[data-testid=cancel-company-details]";

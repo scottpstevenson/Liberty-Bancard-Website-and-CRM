@@ -173,7 +173,10 @@ try{
     await browser.set('[data-testid="input-create-contact-company"]',"C2 synthetic header company");
     const contactLossBefore=h.responseLossCount();
     h.loseNextSuccessfulResponse("POST","/api/contacts","truncate");
-    await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
+    await browser.click('[role="dialog"] button[type="submit"]');
+    const contactFaultDeadline=Date.now()+10000;
+    while(h.responseLossCount()===contactLossBefore && Date.now()<contactFaultDeadline)await wait();
+    await waitForDom(`!!document.querySelector('[role="dialog"] button[type="submit"]:enabled')`);
     assert.equal(h.responseLossCount(),contactLossBefore+1,"Contact creation confirmation fault must actually execute");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,1);
     await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
