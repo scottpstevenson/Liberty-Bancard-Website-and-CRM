@@ -237,6 +237,9 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [previewEvidence, setPreviewEvidence] = useState<any | null>(null);
   const [isMerging, setIsMerging] = useState(false);
 
+  const previewMatchesPair = !!previewEvidence && String(previewEvidence.survivorContactId) === primaryId
+    && String(previewEvidence.deprecatedContactId) === sourceContactId;
+
   const handleMerge = async () => {
     if (!sourceContactId || !primaryId) return;
     setIsMerging(true);
@@ -258,13 +261,13 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           : `Operation ${preview.operationId} is ready for admin approval and execution.`,
       });
     } catch (error: any) {
-      toast({ title: "Reviewed merge unavailable", description: error.message, variant: "destructive" });
+      toast({ title: "Merge preview unavailable", description: "Check both contacts and try creating the preview again.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
   };
   const advanceOperation = async (action: "approve" | "execute" | "undo") => {
-    if (!operationId) return;
+    if (!operationId || !previewMatchesPair) return;
     setIsMerging(true);
     try {
       const operationEndpoints = {
@@ -277,7 +280,23 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setOperationStatus(operation.status);
       toast({ title: `Merge ${action}d`, description: `Operation status: ${operation.status}` });
     } catch (error: any) {
-      toast({ title: `Unable to ${action} merge`, description: error.message, variant: "destructive" });
+      setOperationStatus("unconfirmed");
+      toast({ title: "Merge status unconfirmed", description: "Check the saved status before taking another action.", variant: "destructive" });
+    } finally {
+      setIsMerging(false);
+    }
+  };
+  const checkMergeStatus = async () => {
+    if (!operationId || !previewMatchesPair || isMerging) return;
+    setIsMerging(true);
+    try {
+      const response = await apiRequest("GET", `/api/contact-merge-operations/${encodeURIComponent(operationId)}/evidence`);
+      const { operation } = await response.json();
+      if (String(operation?.id) !== operationId || typeof operation?.status !== "string"
+        || String(operation.survivor_contact_id) !== primaryId || String(operation.deprecated_contact_id) !== sourceContactId) throw new Error();
+      setOperationStatus(operation.status);
+    } catch {
+      toast({ title: "Status still unavailable", description: "Try checking the saved status again later.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
@@ -294,7 +313,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       setPrimaryId(String(candidates[0]?.id ?? ""));
       if (!candidates.length) toast({ title: "No eligible reviewed candidates", description: "Shared, weak, invalid, or insufficient identity evidence is excluded." });
     } catch (error: any) {
-      toast({ title: "Reviewed merge unavailable", description: error.message, variant: "destructive" });
+      toast({ title: "Couldn’t load possible matches", description: "Check the contact and try loading candidates again.", variant: "destructive" });
     } finally {
       setIsMerging(false);
     }
@@ -368,7 +387,7 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <div className="rounded-md border p-3 bg-muted/50" data-testid="merge-preview">
               <p className="text-sm font-medium mb-1">Merge Preview</p>
               <p className="text-xs text-muted-foreground">A preview is read-only. No provider call, send, consent rewrite, or classification change occurs. Active enrollment, class, GHL, identity, and uniqueness conflicts block approval.</p>
-              {previewEvidence && (
+              {previewMatchesPair && (
                 <div className="mt-3 space-y-2 text-xs">
                   <p><strong>Evidence:</strong> {previewEvidence.evidence?.length ?? 0} eligible tokenized observation(s); shared and weak phones are excluded.</p>
                   <p><strong>Relationships:</strong> {Object.entries(previewEvidence.relationshipCounts ?? {}).map(([name, count]) => `${name}: ${count}`).join(", ") || "none"}</p>
@@ -391,10 +410,11 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 {isMerging ? "Creating..." : "Create reviewed preview"}
               </Button>
             </div>
-            {operationId && (
+            {operationId && previewMatchesPair && (
               <div className="rounded-md border p-3 space-y-2" data-testid="reviewed-merge-lifecycle">
                 <p className="text-sm">Reviewed operation: <span className="font-mono">{operationId}</span> ({operationStatus})</p>
                 <div className="flex flex-wrap gap-2">
+                  {operationStatus === "unconfirmed" && <Button size="sm" variant="outline" disabled={isMerging} onClick={checkMergeStatus}>Check saved status</Button>}
                   <Button size="sm" variant="outline" disabled={isMerging || operationStatus !== "previewed"} onClick={() => advanceOperation("approve")}>Admin approve</Button>
                   <Button size="sm" disabled={isMerging || operationStatus !== "approved"} onClick={() => advanceOperation("execute")}>Admin execute</Button>
                   <Button size="sm" variant="outline" disabled={isMerging || !["completed", "reconciliation_pending"].includes(operationStatus ?? "")} onClick={() => advanceOperation("undo")}>Admin undo</Button>
@@ -629,7 +649,7 @@ export default function Contacts() {
   };
   // A missing receipt can follow a successful write. Retry the read only.
   const verifyContactStatus = () => toast({
-    title: "We couldn't confirm this contact’s status",
+    title: "We couldn’t confirm all contact changes",
     description: "Refresh the contact list before trying the change again.",
     variant: "destructive",
     action: <ToastAction altText="Retry loading contact status" onClick={() => { refreshContactWork(); }}>Refresh list</ToastAction>,
@@ -673,7 +693,7 @@ export default function Contacts() {
       return res.json();
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/contacts"] }),
-    onError: (err: any) => toast({ title: "Assign failed", description: err.message, variant: "destructive" }),
+    onError: verifyContactStatus,
   });
 
   const { data: classCounts } = useQuery<Record<string, number>>({
@@ -706,7 +726,12 @@ export default function Contacts() {
       });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({
+        title: "Delivery couldn’t be confirmed",
+        description: "Some messages may have been sent. Check conversations before sending again.",
+        variant: "destructive",
+        action: <ToastAction altText="Review conversations in Inbox" onClick={() => setLocation("/dashboard/comms-hub")}>Open Inbox</ToastAction>,
+      });
     },
   });
 
@@ -821,8 +846,7 @@ export default function Contacts() {
       }
       setSelectedIds(new Set());
     } catch (err) {
-      const message = err instanceof Error ? err.message : "An unexpected error occurred";
-      toast({ title: "Bulk update failed", description: message, variant: "destructive" });
+      verifyContactStatus();
     } finally {
       setBulkUpdating(false);
     }
@@ -842,7 +866,7 @@ export default function Contacts() {
     try {
       throw new Error("Bulk LinkedIn enrichment is retired; CRO-03 provider transport is disabled.");
     } catch (err: any) {
-      toast({ title: "LinkedIn enrichment failed", description: err.message, variant: "destructive" });
+      toast({ title: "Bulk LinkedIn updates are no longer available", variant: "destructive" });
     } finally {
       setBulkUpdating(false);
     }
@@ -1051,7 +1075,7 @@ export default function Contacts() {
                         toast({ title: "Re-score started", description: d.message ?? `Scoring ${selectedIds.size} contacts…` });
                         setSelectedIds(new Set());
                       } catch (err: any) {
-                        toast({ title: "Re-score failed", description: err.message, variant: "destructive" });
+                        verifyContactStatus();
                       } finally {
                         setBulkUpdating(false);
                       }
@@ -1078,7 +1102,7 @@ export default function Contacts() {
                             toast({ title: "Unassigned", description: `${selectedIds.size} contacts unassigned` });
                             setSelectedIds(new Set());
                           } catch (err: any) {
-                            toast({ title: "Failed", description: err.message, variant: "destructive" });
+                            verifyContactStatus();
                           } finally { setBulkUpdating(false); }
                         }}
                         data-testid="bulk-reassign-unassign"
@@ -1099,7 +1123,7 @@ export default function Contacts() {
                               toast({ title: "Reassigned", description: `${selectedIds.size} contacts assigned to ${agent.firstName} ${agent.lastName}` });
                               setSelectedIds(new Set());
                             } catch (err: any) {
-                              toast({ title: "Failed", description: err.message, variant: "destructive" });
+                              verifyContactStatus();
                             } finally { setBulkUpdating(false); }
                           }}
                         >
@@ -1127,7 +1151,7 @@ export default function Contacts() {
                             toast({ title: "Lifecycle updated", description: `Set ${selectedIds.size} contacts to ${state}` });
                             setSelectedIds(new Set());
                           } catch (err: any) {
-                            toast({ title: "Update failed", description: err.message, variant: "destructive" });
+                            verifyContactStatus();
                           } finally {
                             setBulkUpdating(false);
                           }
@@ -1155,7 +1179,7 @@ export default function Contacts() {
                         toast({ title: "Vertical applied", description: `Tagged ${selectedIds.size} contacts as "${v.trim()}"` });
                         setSelectedIds(new Set());
                       } catch (err: any) {
-                        toast({ title: "Tag failed", description: err.message, variant: "destructive" });
+                        verifyContactStatus();
                       } finally {
                         setBulkUpdating(false);
                       }
