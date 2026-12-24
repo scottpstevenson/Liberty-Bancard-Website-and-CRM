@@ -42,7 +42,7 @@ const type = async (id: string, value: string) => { await act(async () => {
   input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
 }); };
 try {
-  await act(async () => root.render(<QueryClientProvider client={queryClient}><UniversalSearch /></QueryClientProvider>));
+  await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(UniversalSearch))));
   await type("input-universal-search", "dana"); await wait(400);
   ok(document.querySelectorAll('[data-testid^="search-result-contact-"]').length === 5 && at("button-search-see-all-contact"), "Five people and a way to see all of them");
   await click("button-search-see-all-contact"); await wait(60);

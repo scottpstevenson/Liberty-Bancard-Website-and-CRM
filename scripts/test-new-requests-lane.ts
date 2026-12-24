@@ -66,11 +66,11 @@ const choose = async (selector: string, value: string) => { await act(async () =
   Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")!.set!.call(item, value); item!.dispatchEvent(new Event("change", { bubbles: true }));
 }); await flush(); };
 const show = async (content: React.ReactNode) => {
-  await act(async () => root.render(<div />)); queryClient.removeQueries({ queryKey: ["/api/crm/new-requests"] });
-  await act(async () => root.render(<QueryClientProvider client={queryClient}>{content}</QueryClientProvider>)); await flush(); await flush();
+  await act(async () => root.render(React.createElement("div"))); queryClient.removeQueries({ queryKey: ["/api/crm/new-requests"] });
+  await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, content))); await flush(); await flush();
 };
 
-await show(<NewRequestsLane variant="pipeline" />);
+await show(React.createElement(NewRequestsLane, { variant: "pipeline" }));
 ok(text().includes("New requests to review (2)"), "The lane states how many requests wait");
 for (const shown of ["Shop 1", "Person 1", "(305) 555-0100", "person1@example.test", "$25,000–$99,999", "Terminal inquiry form", "2 h"]) ok(text().includes(shown), `Each lead shows ${shown}`);
 ok(text().includes("Possible spam"), "A likely spam request is marked, not removed");
@@ -90,24 +90,24 @@ assert.deepEqual({ ...writes[1].body, idempotencyKey: "key" }, { ownerEmail: "av
 ok(writes[0].body.idempotencyKey === writes[1].body.idempotencyKey, "Trying again reuses the same command key");
 ok(!document.querySelector('[role="dialog"]') && text().includes("1 request approved and assigned to avery@example.test"), "The result is confirmed in the lane");
 
-await show(<NewRequestsLane variant="page" />);
+await show(React.createElement(NewRequestsLane, { variant: "page" }));
 await click(document.querySelector<HTMLElement>('[aria-label="Select all requests on this page"]'), "select all");
 await click(document.querySelector<HTMLElement>('[data-testid="button-review-selected"]'), "review selection");
 ok(text().includes("Approve and assign 2 requests"), "A selection is reviewed together before anything changes");
 
 canReview = false;
-await show(<NewRequestsLane variant="page" />);
+await show(React.createElement(NewRequestsLane, { variant: "page" }));
 ok(text().includes("Shop 1") && !button("Approve and assign Shop 1") && !document.querySelector('[role="checkbox"]'), "Without review rights the list is read-only");
 canReview = true; failList = true;
-await show(<NewRequestsLane variant="pipeline" />);
+await show(React.createElement(NewRequestsLane, { variant: "pipeline" }));
 ok(text().includes("New requests could not be loaded") && button("Try again"), "A failed read is stated and can be retried");
 failList = false; rows = [];
-await show(<NewRequestsLane variant="pipeline" />);
+await show(React.createElement(NewRequestsLane, { variant: "pipeline" }));
 ok(!document.querySelector('[data-testid="new-requests-lane"]'), "The Pipeline lane disappears when nothing waits");
 
-await show(<OriginalRequestCard contactId={1} />);
+await show(React.createElement(OriginalRequestCard, { contactId: 1 }));
 ok(text().includes("Original request") && text().includes("Shop 1") && text().includes("Website inquiry form") && button("Open request 80000001"), "The original answers, source and link are shown");
-await show(<OriginalRequestCard contactId={2} />);
+await show(React.createElement(OriginalRequestCard, { contactId: 2 }));
 ok(!document.querySelector('[data-testid="card-original-request"]'), "A record without a website request shows no card");
 
 await act(async () => root.unmount());

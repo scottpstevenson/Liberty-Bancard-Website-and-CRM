@@ -47,7 +47,7 @@ const get = (id: string) => document.querySelector<HTMLElement>(`[data-testid="$
 const click = async (el: HTMLElement) => { assert.ok(el, "control is on screen"); await act(async () => { el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })); }); await settle(); };
 const type = async (el: HTMLElement, value: string) => { await act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value); el.dispatchEvent(new window.Event("input", { bubbles: true })); }); };
-const mount = async (Page: any) => { const root = createRoot(host); await act(async () => { root.render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>); }); await settle(); return () => act(async () => root.unmount()); };
+const mount = async (Page: any) => { const root = createRoot(host); await act(async () => { root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page))); }); await settle(); return () => act(async () => root.unmount()); };
 
 let leave = await mount(StatementReview);
 await click(get("button-view-deal-22")); assert.match(get("text-proposal-merchant").textContent!, /Merchant 22/);
