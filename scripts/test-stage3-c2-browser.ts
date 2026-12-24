@@ -846,6 +846,7 @@ try{
        if(inputMs>200)visualFailures.push({category:"performance",control:"loaded-message input",inputMs,limitMs:200,
          reason:"Local loaded-message input exceeds required 200ms; retained failure, not a waiver"});
     }
+    await checkpoint(`${role}: protected actions and viewport checks complete`);
     await browser.close();browser=undefined;
   }
   for(const role of ["anonymous","merchant","partner","affiliate"]){
