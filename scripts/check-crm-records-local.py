@@ -46,6 +46,8 @@ try:
         vertical_guard.write_text((root / "migrations/0304_sfp_identity_quarantine.sql").read_text().split("INSERT INTO sfp_identity_quarantines")[0])
         extras.append(vertical_guard)
         extras.append(root / "migrations/0421_campaign_future_revisions.sql")
+        extras.append(root / "migrations/0430_operations_service.sql")
+        extras.append(root / "migrations/0444_work_local_trash.sql")
     for path in [fixture, retry_column] + extras + patches + patches:
         result=subprocess.run(["psql",env["DATABASE_URL"],"-v","ON_ERROR_STOP=1","-f",str(path)],cwd=root,env=env,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
         if result.returncode:

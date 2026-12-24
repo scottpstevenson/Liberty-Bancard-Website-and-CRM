@@ -43,6 +43,8 @@ try{
  await assert.rejects(()=>applyCompanyMigration(actor,body),(e:any)=>e.cause?.message==='fixture interruption');checks++;
  eq(Number((await one('SELECT count(*) FROM crm_business_company_links')).count),0,'AC11 interrupted migration rolls back every link');
  eq((await one('SELECT status FROM crm_company_relationship_reviews WHERE id=$1',[p1.id])).status,'pending','AC11 interrupted migration retains pending review');
+ eq(Number((await one('SELECT count(*) FROM crm_records_commands WHERE actor_id=$1 AND command_id=$2',[actor.id,body.commandId])).count),0,'AC11 interrupted migration leaves no successful command receipt');
+ eq((await previewCompanyMigration(actor,plan)).fingerprint,dry.fingerprint,'AC11 interrupted migration keeps the original dry run valid');
  await c.query('DROP TRIGGER fixture_interrupt ON crm_business_company_links');
  const applied=await applyCompanyMigration(actor,body);eq(applied.changed,2,'AC11 atomic migration creates both reviewed links');
  eq(await applyCompanyMigration(actor,body),applied,'AC11 response-loss retry returns original receipt');
