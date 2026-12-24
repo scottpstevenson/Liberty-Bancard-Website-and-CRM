@@ -640,13 +640,14 @@ try{
               await b.navigate(item.href);
               // Wait for the same workspace mount as the top-level walk. The
               // destination URL can change before either the shell or its tool renders.
-              let summary="", selected:string|undefined;
+              let summary="", selected:string|undefined, mounted=false;
               for(let retry=0;retry<80;retry++){
                 await new Promise(resolve=>setTimeout(resolve,200));
                 ({summary,selected}=await b.evaluate(`({summary:${content},selected:document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()})`));
                 if(summary.length>5 && !/^loading/i.test(summary) &&
-                  (selected?.startsWith(area.name) || (item.href==="/assets" && summary.includes("Back to Resources")))) break;
+                  (selected?.startsWith(area.name) || (item.href==="/assets" && summary.includes("Back to Resources")))) {mounted=true;break;}
               }
+              if(!mounted) failures.push(item.label+" did not finish loading in "+area.name);
               const current=await b.evaluate('location.pathname+location.search');
               const error=summary.match(/.{0,65}(?:failed to load data|could not (?:be )?load|unexpected application error|fail-closed default).{0,70}/i);
               if(error){console.log("TOOL ERROR",item.label,error[0]);failures.push(item.label+" shows an error or internal status");}
