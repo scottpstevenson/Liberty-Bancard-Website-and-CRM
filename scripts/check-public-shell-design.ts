@@ -50,7 +50,15 @@ const AUTH_ROUTES = ["/login", "/partner-login"];
 /** Evaluated in the page. Returns plain data only; every judgement is made by the caller. */
 const PUBLIC_PROBE = (expectHydrated: boolean) => String.raw`(async()=>{
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
-  if(${expectHydrated}){for(let i=0;i<60&&!document.body.classList.contains("marketing-theme");i++)await wait(100);}
+  // The theme can be applied while the lazy route still shows its fallback.
+  // Keep the same six-second budget and measure only the mounted page.
+  if(${expectHydrated}){
+    for(let i=0;i<60;i++){
+      if(document.body.classList.contains("marketing-theme") && document.querySelector("main") &&
+         document.querySelector("h1") && document.querySelector('[data-testid="navbar"]'))break;
+      await wait(100);
+    }
+  }
   await wait(300);
   const visible=el=>{
     if(!el)return false;

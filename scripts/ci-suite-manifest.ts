@@ -618,6 +618,9 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {
     name: "Public W-C intake and staff handoff mounted browser",
     script: "scripts/certification/test-public-wc-intake-browser.ts",
+    // This single process walks the public forms, real uploads, three staff
+    // roles and native zoom. Individual interaction and layout limits remain in force.
+    executionTimeoutMs: 1_200_000,
     capability: "deterministic-integration",
     providerDenial: "private compiled client, anonymous visitor and actual admin/manager/agent sessions, disposable PostgreSQL and isolated Redis; real public JSON, support and multipart routes with the real Lead Ops and statement-handoff reads, other /api answers 501; browser-side fault injection runs the real request first; deny-by-default provider egress; no send, queue consumer, GHL or paid provider call",
   },
