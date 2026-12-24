@@ -721,8 +721,8 @@ export function CanonicalBacklog({ isAdmin }: { isAdmin: boolean }) {
         <div className="h-64 animate-pulse rounded-xl border border-border/60 bg-card" />
         <ReadProgress active label="Counting the enrichment backlog." testId="backlog-progress" />
       </div>
-      <NamedDisclosure testId="disclosure-population-words" title="What each population word means"
-        summary="Discovered, linked, classified, selected, validated, prepared-held, admitted and sent are different units counted on different screens.">
+      <NamedDisclosure testId="disclosure-population-words" title="What each status means"
+        summary="Screens count different things: businesses found, contacts linked, emails checked, and messages sent.">
         <PopulationStagesGuide testId="backlog-population-stages" />
       </NamedDisclosure>
 
@@ -739,8 +739,8 @@ export function CanonicalBacklog({ isAdmin }: { isAdmin: boolean }) {
         <p className="mt-2 text-sm text-muted-foreground" data-testid="backlog-unavailable-summary">
           {backlogDetail.code === "BACKLOG_DEADLINE_EXCEEDED"
             ? "The count took too long and was stopped."
-            : "The backlog service returned an error."} Nothing has been inferred; the funnel and
-          family counts are unavailable, not zero. The launch inventory, release and process controls are separate reads.
+            : "The backlog service returned an error."} The counts are missing, not zero.
+          The launch inventory, release and process controls below still work.
         </p>
         <details className="mt-2 text-xs" data-testid="backlog-unavailable-diagnostics">
           <summary className="cursor-pointer">Diagnostics{backlogDetail.code ? `: ${backlogDetail.code}` : ""}</summary>
@@ -823,11 +823,11 @@ export function CanonicalBacklog({ isAdmin }: { isAdmin: boolean }) {
         <div className="space-y-2">{data.families.map(f => <FamilyCard key={f.key} family={f} />)}</div>
       </section>
 
-      <NamedDisclosure testId="disclosure-raw-receipts" title="Raw receipts and provider operations"
-        summary="Original-row receipts and provider operation states. History and diagnostics, counted in their own units; not part of the funnel above.">
+      <NamedDisclosure testId="disclosure-raw-receipts" title="Import rows and provider jobs"
+        summary="History for troubleshooting. These are not part of the funnel above.">
       <section className="grid gap-3 lg:grid-cols-3" data-testid="raw-receipts-and-provider-operations">
         <div className="rounded-xl border border-border/70 bg-card p-4">
-          <h3 className="font-semibold">Original-row receipts</h3>
+          <h3 className="font-semibold">Import rows</h3>
           <dl className="mt-3 space-y-1 text-sm">
             {Object.entries(data.separate.originalRowReceipts).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{humanize(k)}</dt><dd className="font-mono">{n(v)}</dd></div>

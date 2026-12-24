@@ -1,310 +1,96 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DollarSign, TrendingUp, CalendarCheck, CalendarPlus } from "lucide-react";
-import type { Deal, Contact } from "@shared/schema";
+import { monthLabel } from "@/lib/recorded-amount";
+import type { Forecast, KnownTotal } from "@shared/forecast";
+import { formatBusinessDateTime, formatMoney, plural } from "@shared/crm-format";
 
-const STAGE_WEIGHTS: Record<string, number> = {
-  "New Lead": 0.1,
-  "Statement Received": 0.25,
-  "Review In Progress": 0.4,
-  "Call Booked": 0.5,
-  "Proposal Sent": 0.6,
-  "Negotiation / Follow-Up": 0.75,
-  "Verbal Commit": 0.9,
-  "Closed Won": 1.0,
-  "Closed Lost": 0,
-};
-
-function formatCurrency(val: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(val);
-}
-
-function formatCurrencyFull(val: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
-}
-
-interface ForecastSummary {
-  totalPipeline: number;
-  weightedForecast: number;
-  thisMonthForecast: number;
-  nextMonthForecast: number;
-  stageBreakdown: Record<string, { count: number; volume: number; profit: number; weight: number }>;
-}
+const money = (t: KnownTotal) => formatMoney(t.amount === null ? null : Math.round(t.amount));
+const missingNote = (t: KnownTotal) => t.missing ? `${plural(t.missing, "deal")} with no estimate left out` : "Every open deal has an estimate";
+const slug = (s: string) => s.toLowerCase().replace(/\s+/g, "-");
+/** "2026-12-24" as "Dec 24, 2026". The server already chose the business day. */
+const dayLabel = (day: string | null) => day ? new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "medium" }) : "Not set";
 
 export default function Forecasting() {
-  const { data: summary, isLoading: summaryLoading } = useQuery<ForecastSummary>({
-    queryKey: ["/api/forecasting/summary"],
-  });
-
-  const { data: dealsRes, isLoading: dealsLoading } = useQuery<{ data: Deal[]; total: number }>({
-    queryKey: ["/api/deals"],
-  });
-  const deals = dealsRes?.data;
-
-  const { data: contactsRes } = useQuery<{ data: Contact[]; total: number }>({
-    queryKey: ["/api/contacts"],
-  });
-  const contacts = contactsRes?.data;
-
-  const contactMap = new Map((contacts || []).map(c => [c.id, c]));
-
-  const activeDeals = (deals || [])
-    .filter(d => d.pipeline === "sales" && d.stage !== "Closed Lost")
-    .sort((a, b) => parseFloat(b.estimatedGrossProfitMonthly || "0") - parseFloat(a.estimatedGrossProfitMonthly || "0"));
-
-  const topDeals = activeDeals.slice(0, 10);
-
-  const monthlyForecast = computeMonthlyForecast(activeDeals);
-
-  const maxMonthlyValue = Math.max(...monthlyForecast.map(m => m.value), 1);
-
-  const isLoading = summaryLoading || dealsLoading;
+  const { data, isError, refetch } = useQuery<Forecast>({ queryKey: ["/api/forecasting/summary"] });
+  if (isError) return <CrmDataState state="unavailable" message="The forecast could not be loaded." onRetry={() => void refetch()} />;
+  if (!data) return <div className="space-y-4" role="status" aria-label="Loading forecast"><Skeleton className="h-28 w-full" /><Skeleton className="h-64 w-full" /></div>;
+  const [thisMonth, nextMonth] = data.months;
+  const most = Math.max(...data.months.map(m => m.weighted.amount ?? 0), 0);
 
   return (
     <div className="space-y-6" data-testid="page-forecasting">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="kpi-cards">
-        <KpiCard
-          testId="kpi-total-pipeline"
-          title="Total Pipeline Value"
-          value={summary ? formatCurrency(summary.totalPipeline) : "--"}
-          icon={DollarSign}
-          loading={isLoading}
-        />
-        <KpiCard
-          testId="kpi-weighted-forecast"
-          title="Weighted Forecast"
-          value={summary ? formatCurrency(summary.weightedForecast) : "--"}
-          icon={TrendingUp}
-          loading={isLoading}
-        />
-        <KpiCard
-          testId="kpi-this-month"
-          title="Expected Close This Month"
-          value={summary ? formatCurrency(summary.thisMonthForecast) : "--"}
-          icon={CalendarCheck}
-          loading={isLoading}
-        />
-        <KpiCard
-          testId="kpi-next-month"
-          title="Expected Close Next Month"
-          value={summary ? formatCurrency(summary.nextMonthForecast) : "--"}
-          icon={CalendarPlus}
-          loading={isLoading}
-        />
-      </div>
+      <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="forecast-title">
+        <h2 id="forecast-title" className="text-lg font-semibold">Forecast from {plural(data.openDeals, "open deal")}</h2>
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="kpi-cards">
+          {[
+            { id: "kpi-total-pipeline", label: "Monthly profit if every deal closes", total: data.monthlyProfit, note: missingNote(data.monthlyProfit) },
+            { id: "kpi-weighted-forecast", label: "Weighted by stage", total: data.weightedProfit, note: "Each deal counted at its chance of closing" },
+            { id: "kpi-this-month", label: `Weighted, follow-up in ${monthLabel(thisMonth.month)}`, total: thisMonth.weighted, note: plural(thisMonth.deals, "deal") },
+            { id: "kpi-next-month", label: `Weighted, follow-up in ${monthLabel(nextMonth.month)}`, total: nextMonth.weighted, note: plural(nextMonth.deals, "deal") },
+          ].map(k => (
+            <div key={k.id} data-testid={k.id}>
+              <dt className="text-sm text-muted-foreground">{k.label}</dt>
+              <dd className="text-2xl font-semibold tabular-nums" data-testid={`${k.id}-value`}>{k.id.endsWith("month") && !data.months[k.id === "kpi-this-month" ? 0 : 1].deals ? "—" : money(k.total)}</dd>
+              <dd className="text-xs text-muted-foreground">{k.note}</dd>
+            </div>
+          ))}
+        </dl>
+        {(data.overdueFollowUps > 0 || data.noFollowUp > 0) && <p className="text-sm">
+          Not in any month: {[data.overdueFollowUps && `${plural(data.overdueFollowUps, "deal")} with an overdue follow-up`, data.noFollowUp && `${plural(data.noFollowUp, "deal")} with no follow-up date`].filter(Boolean).join(" and ")}. <Link className="underline" href="/dashboard/pipeline">Open Pipeline</Link>
+        </p>}
+        <details className="text-xs text-muted-foreground"><summary className="min-h-8 cursor-pointer font-medium">How the forecast works</summary>
+          <p>It multiplies the estimated monthly profit on each open deal by the chance of closing at its stage, and places the deal in the month of its next follow-up. Won, lost and nurture deals are left out. It is an estimate, not booked revenue. As of {formatBusinessDateTime(data.asOf)}.</p>
+        </details>
+      </section>
 
       <Card data-testid="card-stage-breakdown">
-        <CardHeader>
-          <CardTitle>Forecast by Stage</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          {isLoading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
-            </div>
-          ) : (
-            <Table data-testid="table-stage-breakdown">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Stage</TableHead>
-                  <TableHead className="text-right">Deal Count</TableHead>
-                  <TableHead className="text-right">Total Volume</TableHead>
-                  <TableHead className="text-right">Est. Monthly Profit</TableHead>
-                  <TableHead className="text-right">Weight %</TableHead>
-                  <TableHead className="text-right">Weighted Value</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summary && Object.entries(summary.stageBreakdown).map(([stage, data]) => (
-                  <TableRow key={stage} data-testid={`row-stage-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                    <TableCell>
-                      <Badge variant="secondary" data-testid={`badge-stage-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                        {stage}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right" data-testid={`text-count-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {data.count}
-                    </TableCell>
-                    <TableCell className="text-right" data-testid={`text-volume-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {formatCurrency(data.volume)}
-                    </TableCell>
-                    <TableCell className="text-right" data-testid={`text-profit-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {formatCurrencyFull(data.profit)}
-                    </TableCell>
-                    <TableCell className="text-right" data-testid={`text-weight-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {data.weight}%
-                    </TableCell>
-                    <TableCell className="text-right font-medium" data-testid={`text-weighted-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {formatCurrencyFull(data.profit * (data.weight / 100))}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {summary && Object.keys(summary.stageBreakdown).length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                      No active deals in pipeline
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          )}
+        <CardHeader className="pb-3"><CardTitle className="text-base">By stage</CardTitle></CardHeader>
+        <CardContent>
+          {data.stages.length === 0 ? <p className="text-sm text-muted-foreground">There are no open sales deals. Add one in <Link className="underline" href="/dashboard/pipeline">Pipeline</Link> to see a forecast.</p> : <>
+            <ul className="divide-y md:hidden">{data.stages.map(s => <li key={s.stage} className="space-y-1 py-3 text-sm"><p className="flex justify-between gap-3 font-medium"><span>{s.stage}</span><span className="tabular-nums">{money(s.weighted)}</span></p><p className="text-xs text-muted-foreground">{plural(s.deals, "deal")} · {Math.round(s.chance * 100)}% chance · {money(s.profit)} a month in full</p></li>)}</ul>
+            <div className="hidden overflow-x-auto md:block"><Table data-testid="table-stage-breakdown">
+              <TableHeader><TableRow><TableHead>Stage</TableHead><TableHead className="text-right">Deals</TableHead><TableHead className="text-right">Monthly volume</TableHead><TableHead className="text-right">Monthly profit</TableHead><TableHead className="text-right">Chance</TableHead><TableHead className="text-right">Weighted</TableHead></TableRow></TableHeader>
+              <TableBody>{data.stages.map(s => (
+                <TableRow key={s.stage} data-testid={`row-stage-${slug(s.stage)}`}>
+                  <TableCell className="font-medium">{s.stage}</TableCell>
+                  <TableCell className="text-right tabular-nums" data-testid={`text-count-${slug(s.stage)}`}>{s.deals}</TableCell>
+                  <TableCell className="text-right tabular-nums" data-testid={`text-volume-${slug(s.stage)}`}>{money(s.volume)}</TableCell>
+                  <TableCell className="text-right tabular-nums" data-testid={`text-profit-${slug(s.stage)}`}>{money(s.profit)}</TableCell>
+                  <TableCell className="text-right tabular-nums" data-testid={`text-weight-${slug(s.stage)}`}>{Math.round(s.chance * 100)}%</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums" data-testid={`text-weighted-${slug(s.stage)}`}>{money(s.weighted)}</TableCell>
+                </TableRow>))}</TableBody>
+            </Table></div></>}
         </CardContent>
       </Card>
 
       <Card data-testid="card-monthly-forecast">
-        <CardHeader>
-          <CardTitle>Monthly Forecast (Next 6 Months)</CardTitle>
-        </CardHeader>
+        <CardHeader className="pb-3"><CardTitle className="text-base">Next six months, weighted</CardTitle></CardHeader>
         <CardContent>
-          {isLoading ? (
-            <div className="flex items-end gap-3 h-48">
-              {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} className="flex-1 h-full" />)}
-            </div>
-          ) : (
-            <div className="flex items-end gap-3 h-48" data-testid="chart-monthly-forecast">
-              {monthlyForecast.map((month) => {
-                const heightPct = maxMonthlyValue > 0 ? (month.value / maxMonthlyValue) * 100 : 0;
-                return (
-                  <div
-                    key={month.label}
-                    className="flex-1 flex flex-col items-center gap-1"
-                    data-testid={`bar-month-${month.label.toLowerCase().replace(/\s+/g, "-")}`}
-                  >
-                    <span className="text-xs text-muted-foreground font-medium" data-testid={`text-bar-value-${month.label.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {formatCurrency(month.value)}
-                    </span>
-                    <div
-                      className="w-full bg-primary/80 rounded-t-md transition-all"
-                      style={{ height: `${Math.max(heightPct, 2)}%` }}
-                    />
-                    <span className="text-xs text-muted-foreground mt-1" data-testid={`text-bar-label-${month.label.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {month.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <ul className="space-y-2" data-testid="chart-monthly-forecast">{data.months.map(m => (
+            <li key={m.month} className="grid grid-cols-[8.5rem_1fr_auto] items-center gap-3 text-sm" data-testid={`bar-month-${m.month}`}>
+              <span>{monthLabel(m.month)}</span>
+              <span className="h-3 rounded-sm bg-muted" aria-hidden="true"><span className="block h-3 rounded-sm bg-primary/80" style={{ width: `${most ? ((m.weighted.amount ?? 0) / most) * 100 : 0}%` }} /></span>
+              <span className="min-w-24 text-right tabular-nums" data-testid={`text-bar-value-${m.month}`}>{m.deals ? money(m.weighted) : "—"}</span>
+            </li>))}</ul>
         </CardContent>
       </Card>
 
       <Card data-testid="card-top-deals">
-        <CardHeader>
-          <CardTitle>Top Deals by Value</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          {isLoading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
-            </div>
-          ) : (
-            <Table data-testid="table-top-deals">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Contact Name</TableHead>
-                  <TableHead>Company</TableHead>
-                  <TableHead>Stage</TableHead>
-                  <TableHead className="text-right">Est. Monthly Profit</TableHead>
-                  <TableHead className="text-right">Volume</TableHead>
-                  <TableHead>Follow-up Date</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {topDeals.map((deal) => {
-                  const contact = deal.contactId ? contactMap.get(deal.contactId) : null;
-                  return (
-                    <TableRow key={deal.id} data-testid={`row-deal-${deal.id}`}>
-                      <TableCell data-testid={`text-deal-contact-${deal.id}`}>
-                        {contact ? `${contact.firstName} ${contact.lastName}` : "N/A"}
-                      </TableCell>
-                      <TableCell data-testid={`text-deal-company-${deal.id}`}>
-                        {contact?.companyName || "N/A"}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" data-testid={`badge-deal-stage-${deal.id}`}>
-                          {deal.stage}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-medium" data-testid={`text-deal-profit-${deal.id}`}>
-                        {formatCurrencyFull(parseFloat(deal.estimatedGrossProfitMonthly || "0"))}
-                      </TableCell>
-                      <TableCell className="text-right" data-testid={`text-deal-volume-${deal.id}`}>
-                        {formatCurrency(parseFloat(deal.totalVolume || "0"))}
-                      </TableCell>
-                      <TableCell data-testid={`text-deal-followup-${deal.id}`}>
-                        {deal.nextFollowUp ? new Date(deal.nextFollowUp).toLocaleDateString() : "Not set"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-                {topDeals.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                      No active deals found
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          )}
+        <CardHeader className="pb-3"><CardTitle className="text-base">Largest open deals</CardTitle></CardHeader>
+        <CardContent>
+          {data.topDeals.length === 0 ? <p className="text-sm text-muted-foreground">No open deal has a profit estimate yet.</p> :
+            <ul className="divide-y" data-testid="table-top-deals">{data.topDeals.map(d => (
+              <li key={d.id} data-testid={`row-deal-${d.id}`}><Link href={`/dashboard/pipeline?id=${d.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 py-2 text-sm hover:bg-muted/40">
+                <span className="min-w-0 flex-1 basis-48 truncate font-medium" title={d.name ?? undefined}>{d.name ?? "Name not recorded"}</span>
+                <span className="text-muted-foreground">{d.stage} · follow-up {dayLabel(d.followUp)}</span>
+                <span className="font-medium tabular-nums" data-testid={`text-deal-profit-${d.id}`}>{formatMoney(d.profit)}</span>
+              </Link></li>))}</ul>}
         </CardContent>
       </Card>
     </div>
   );
-}
-
-function KpiCard({ testId, title, value, icon: Icon, loading }: {
-  testId: string;
-  title: string;
-  value: string;
-  icon: any;
-  loading: boolean;
-}) {
-  return (
-    <Card data-testid={testId}>
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <Icon className="w-4 h-4 text-muted-foreground" />
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <Skeleton className="h-8 w-24" />
-        ) : (
-          <div className="text-2xl font-bold" data-testid={`${testId}-value`}>{value}</div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function computeMonthlyForecast(deals: Deal[]) {
-  const now = new Date();
-  const months: { label: string; start: Date; end: Date; value: number }[] = [];
-
-  for (let i = 0; i < 6; i++) {
-    const start = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const end = new Date(now.getFullYear(), now.getMonth() + i + 1, 0);
-    const label = start.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-    months.push({ label, start, end, value: 0 });
-  }
-
-  deals.forEach(deal => {
-    if (!deal.nextFollowUp) return;
-    const followUp = new Date(deal.nextFollowUp);
-    const profit = parseFloat(deal.estimatedGrossProfitMonthly || "0");
-    const weight = STAGE_WEIGHTS[deal.stage] ?? 0.1;
-
-    for (const month of months) {
-      if (followUp >= month.start && followUp <= month.end) {
-        month.value += profit * weight;
-        break;
-      }
-    }
-  });
-
-  return months.map(m => ({ label: m.label, value: m.value }));
 }

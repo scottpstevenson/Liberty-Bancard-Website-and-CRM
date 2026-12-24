@@ -3,6 +3,7 @@ import { tasks } from "@shared/schema";
 import { db } from "../db";
 import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
 import { STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
+import { ownerEmailSql } from "./owner-email";
 
 export type TaskReadScope = {
   actor?: { role?: string; email?: string | null };
@@ -26,8 +27,8 @@ export const taskStateSql = sql`COALESCE(${tasks.authorityState}, CASE
   WHEN lower(${tasks.status}) IN ('in progress','in_progress') THEN 'in_progress' ELSE 'open' END)`;
 
 /** Contract v1: nondeleted tasks, all linked objects in selected class and not
- * archived; linked agent ownership is exact, unlinked tasks use task assignee.
- * Unlinked tasks require the agent's exact task assignee. Counts are successful DB reads, never
+ * archived; linked agent ownership is the same person (capitals and surrounding
+ * spaces ignored), unlinked tasks require the agent as the task assignee. Counts are successful DB reads, never
  * error fallbacks. asOf freezes date comparisons, not concurrent DB snapshots.
  */
 export function taskReadPredicate(scope: TaskReadScope): SQL {
@@ -46,7 +47,7 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
     ${sql.raw(`${alias}.archived_at`)} IS NULL
     ${recordClass !== "all" ? sql`AND (${sql.raw(`${alias}.record_class`)}=${recordClass} OR ${review})` : sql``}
     ${recordClass === "production" ? sql`AND (NOT ${sql.raw(syntheticQaIdentitySql(alias))} OR ${review})` : sql``}
-    ${agent ? sql`AND ${sql.raw(`${alias}.assigned_to`)}=${owner}` : sql``}`;
+    ${agent ? sql`AND ${ownerEmailSql(sql.raw(`${alias}.assigned_to`), owner)}` : sql``}`;
   return and(
     scope.includeDeletedForCommand ? undefined : sql`${tasks.deletedAt} IS NULL`,
     // Work created for a labelled staff-test submission keeps its history but never shows in production queues.
@@ -60,11 +61,11 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
         AND (${tasks.contactId} IS NULL OR ${tasks.contactId}=td.contact_id)
         AND (td.contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts tdc
           WHERE tdc.id=td.contact_id AND ${contactFilter("tdc")}))` : sql``}
-      ${agent ? sql`AND td.owner=${owner}` : sql``}))`,
+      ${agent ? sql`AND ${ownerEmailSql(sql`td.owner`, owner)}` : sql``}))`,
     sql`(${tasks.ticketId} IS NULL OR EXISTS(SELECT 1 FROM tickets tt JOIN contacts ttc ON ttc.id=tt.contact_id
       WHERE tt.id=${tasks.ticketId} AND ${contactFilter("ttc")}))`,
     agent ? sql`(${tasks.contactId} IS NOT NULL OR ${tasks.dealId} IS NOT NULL OR ${tasks.ticketId} IS NOT NULL
-      OR COALESCE(${tasks.canonicalAssignee},${tasks.assignedTo})=${owner})` : undefined,
+      OR ${ownerEmailSql(sql`COALESCE(${tasks.canonicalAssignee},${tasks.assignedTo})`, owner)})` : undefined,
     scope.states ? (scope.states.length
       ? sql`${taskStateSql} IN (${sql.join(scope.states.map(state => sql`${state}`), sql`,`)})`
       : sql`FALSE`) : undefined,

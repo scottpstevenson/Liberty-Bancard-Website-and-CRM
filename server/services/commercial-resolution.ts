@@ -19,6 +19,7 @@ import type {
   CommercialOrganizationLinkResolution, CommercialProvenanceResolution,
   CommercialRelationshipResolution,
 } from "@shared/schema";
+import { ownerEmailSql } from "./owner-email";
 
 export const CRO02_POLICY_VERSION = 1;
 export const CRO02_SCHEMA_VERSION = 1;
@@ -270,11 +271,11 @@ export async function observeCommercialReportingPopulation(input: {
   const selected = input.subjectType === "contact"
     ? rows(await db.execute(sql`SELECT id FROM contacts
         WHERE archived_at IS NULL
-          AND (${isPrivileged} OR assigned_to=nullif(${input.actor?.email ?? ""},''))
+          AND (${isPrivileged} OR ${ownerEmailSql(sql`assigned_to`, input.actor?.email)})
         ORDER BY id LIMIT ${limit}`))
     : rows(await db.execute(sql`SELECT id FROM deals
         WHERE archived_at IS NULL
-          AND (${isPrivileged} OR owner=nullif(${input.actor?.email ?? ""},''))
+          AND (${isPrivileged} OR ${ownerEmailSql(sql`owner`, input.actor?.email)})
         ORDER BY id LIMIT ${limit}`));
   return authorizeCommercialUseBatch({
     subjects: selected.map((row) => ({ subjectType: input.subjectType, subjectId: Number(row.id) })),

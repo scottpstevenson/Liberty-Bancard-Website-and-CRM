@@ -64,12 +64,12 @@ try {
 
   // 1. Cold leads: accurate copy, named controls, SQL-paged total.
   await b.navigate("/dashboard/cold-leads");
-  await b.waitFor(/Cold Lead Re-engagement/);
+  await b.waitFor(/Cold leads/);
   await until(async () => (await count('[data-testid^="cold-lead-row-"]')) >= 3, "cold lead rows");
   const text1 = await bodyText();
   check(!/warmest|form submission/i.test(text1) && /not consent or permission/i.test(text1), "cold-list copy is accurate and states membership is not send permission");
   check(await count('button[aria-label="Refresh cold leads"]') === 1, "the refresh button has an accessible name");
-  check(await count('[aria-label="Select all cold leads on this page"]') === 1, "the select-all checkbox has an accessible name");
+  check(await count('[data-testid="checkbox-select-all-cold"][aria-label^="Select"]') === 1, "the select-all checkbox has an accessible name");
   check(await count('[data-testid^="checkbox-cold-lead-"][aria-label^="Select Cold"]') >= 3, "each row checkbox is named for its contact");
   check(Number(await b.evaluate(`document.querySelector('[data-testid="text-cold-leads-total"]')?.textContent`)) >= 3, "the total comes from the server aggregate");
 

@@ -1,3 +1,5 @@
+import { volumeText } from "@/lib/record-text";
+import { formatBusinessDate, formatMoney } from "@shared/crm-format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { consentState } from "@/lib/contact-header-presentation";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -105,7 +107,7 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
         {s?.doNotContact && s.dncReason && (
           <p className="text-xs text-muted-foreground">
             DNC reason: <span className="font-medium">{s.dncReason}</span>
-            {s.dncDate && ` — ${new Date(s.dncDate).toLocaleDateString()}`}
+            {s.dncDate && ` — ${formatBusinessDate(s.dncDate)}`}
           </p>
         )}
 
@@ -216,8 +218,8 @@ export function OverviewTab({ contact, dealsCount, totalDealVolume, openTicketsC
             <CardTitle className="text-base">Contact Details</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <DetailRow label="Vertical" value={contact.vertical} />
-            <DetailRow label="Monthly Volume" value={contact.monthlyVolume} />
+            <DetailRow label="Industry" value={contact.vertical} />
+            <DetailRow label="Monthly volume" value={volumeText(contact.monthlyVolume)} />
             <DetailRow label="Current Provider" value={contact.currentProvider} />
             <DetailRow label="Preferred Channel" value={contact.preferredChannel} />
             {/* #1146 — Company size (employee count) */}
@@ -272,14 +274,14 @@ export function OverviewTab({ contact, dealsCount, totalDealVolume, openTicketsC
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Deals</span>
-                <span className="font-medium" data-testid="text-deal-count">{dealsCount ?? "Unknown"}</span>
+                <span className="text-muted-foreground">Deals</span>
+                <span className="font-medium" data-testid="text-deal-count">{dealsCount ?? "Not available"}</span>
               </div>
               {/* Deal volume is unknown until the authorized overview projection includes deals. */}
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Deal Volume</span>
+                <span className="text-muted-foreground">Monthly volume on deals</span>
                 <span className="font-medium" data-testid="text-total-deal-volume">
-                  {totalDealVolume === null ? "Unknown" : `$${totalDealVolume.toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo`}
+                  {totalDealVolume === null ? "Not recorded" : `${formatMoney(totalDealVolume, { cents: false })} a month`}
                 </span>
               </div>
               <div className="flex justify-between">

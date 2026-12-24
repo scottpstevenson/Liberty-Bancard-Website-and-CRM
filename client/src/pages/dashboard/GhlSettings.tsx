@@ -1,27 +1,36 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Settings, CheckCircle2, XCircle, Key, MapPin, Calendar, Activity, Mail, Clock, Zap, ArrowRightLeft, Send, Database, AlertTriangle, RefreshCw, Shield, ShieldAlert, ShieldCheck, GitBranch } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { getApiErrorMessage } from "@/lib/ghlTruth";
-import { useToast } from "@/hooks/use-toast";
+import { useEffect, useState, type ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useLocation, useSearch } from "wouter";
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { formatBusinessDateTime, formatDurationMinutes, plural } from "@shared/crm-format";
 import type { GhlActivityLog, MessageTemplate, SlaConfig } from "@shared/schema";
-import { GhlSyncControlCard } from "@/components/dashboard/GhlSyncControlCard";
-import { GhlInboundSyncCard } from "@/components/dashboard/GhlInboundSyncCard";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { ContentWorkspace } from "@/components/dashboard/ContentWorkspace";
 import { GhlCommandAction } from "@/components/dashboard/GhlCommandAction";
+import { GhlInboundSyncCard } from "@/components/dashboard/GhlInboundSyncCard";
+import { GhlSyncControlCard } from "@/components/dashboard/GhlSyncControlCard";
 import { InboundAcknowledgementCard } from "@/components/dashboard/InboundAcknowledgementCard";
 import { MessageTemplateEditor, ReceiptWordingPreview } from "@/components/dashboard/MessageTemplateEditor";
-import { ContentWorkspace } from "@/components/dashboard/ContentWorkspace";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { humanErrorMessage, toReadableText } from "@/lib/api-error";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 interface PipelineStagesResult {
   matchingPolicy: "explicit_ids_only";
-  pipelines: Array<{ id: string; name: string; stages: Array<{ id: string; name: string }> }>;
+  /** null: GoHighLevel has not been read, or could not be. */
+  pipelines: Array<{ id: string; name: string; stages: Array<{ id: string; name: string }> }> | null;
+  pipelinesAsOf?: string | null;
+  pipelinesStatus?: string;
   localStages: Array<{ id: number; pipeline: string; stageName: string }>;
 }
 
@@ -67,9 +76,9 @@ interface AdminHealthResult {
 
 interface SyncStatus {
   configured: boolean;
-  totalContacts: number;
-  syncedToGhl: number;
-  unsyncedToGhl: number;
+  totalContacts: number | null;
+  syncedToGhl: number | null;
+  unsyncedToGhl: number | null;
   lastSyncTo: any;
   lastSyncFrom: any;
   hotLeadSync?: { timestamp: string; synced: number; failed: number; total: number };
@@ -89,10 +98,10 @@ interface EntitySyncStatus {
 
 interface SyncDashboard {
   configured: boolean;
-  totalContacts: number;
-  syncedToGhl: number;
-  unsyncedToGhl: number;
-  totalDeals: number;
+  totalContacts: number | null;
+  syncedToGhl: number | null;
+  unsyncedToGhl: number | null;
+  totalDeals: number | null;
   entitySyncStatuses: EntitySyncStatus[];
   entityStatuses: Record<string, {
     lastSyncAt: string | null;
@@ -138,63 +147,79 @@ interface CircuitStatus {
 }
 
 interface BackfillStatus {
-  totalContacts: number;
-  missingGhlId: number;
+  totalContacts: number | null;
+  missingGhlId: number | null;
 }
 
-function StatusIndicator({ configured }: { configured: boolean | null }) {
-  if (configured === true) return <CheckCircle2 className="w-5 h-5 text-green-500" />;
-  if (configured === false) return <XCircle className="w-5 h-5 text-red-500" />;
-  return <AlertTriangle className="w-5 h-5 text-muted-foreground" />;
+type Section = "connection" | "sync" | "activity" | "messages" | "stages" | "times";
+const SECTIONS: Array<[Section, string]> = [
+  ["connection", "Connection"], ["sync", "Sync"], ["activity", "Activity"], ["messages", "Messages"], ["stages", "Stage mapping"], ["times", "Response times"],
+];
+
+/** Nothing has loaded yet: say whether it is on its way or what went wrong. */
+function Waiting({ query, subject }: { query: { isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown }; subject: string }) {
+  return query.isError
+    ? <ReadProblem error={query.error} subject={subject} onRetry={() => void query.refetch()} retrying={query.isFetching} />
+    : <div className="space-y-2" role="status" aria-label={`Loading ${subject.toLowerCase()}`}>{[1, 2, 3].map((n) => <div key={n} className="h-10 animate-pulse rounded-md bg-muted" />)}</div>;
 }
+function Fact({ label, children, testId, attention = false }: { label: string; children: ReactNode; testId?: string; attention?: boolean }) {
+  return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className={`mt-0.5 font-medium tabular-nums ${attention ? "text-amber-700 dark:text-amber-400" : ""}`} data-testid={testId}>{children}</dd></div>;
+}
+const when = (value: string | null | undefined, empty = "Never") => (value ? formatBusinessDateTime(value) : empty);
+const setText = (value: boolean | null | undefined) => (value === true ? "Set" : value === false ? "Not set" : "Could not be checked");
+const DIRECTIONS: Record<string, string> = { inbound: "Received", outbound: "Sent", to_ghl: "To GoHighLevel", from_ghl: "From GoHighLevel" };
 
 export default function GhlSettings() {
   const { toast } = useToast();
   const { user } = useAuth();
-  const canEditTemplates = user?.role === "admin" || user?.role === "manager";
+  const isAdmin = user?.role === "admin";
+  const canEditTemplates = isAdmin || user?.role === "manager";
+  // Each section reads only what it shows, once it is opened.
+  // The section is in the address, so a refresh or a shared link opens the same one.
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const address = new URLSearchParams(search);
+  // Links to one piece of content carry no section; the content workspace is under Messages.
+  const contentLink = address.has("content") || address.has("package");
+  const [openedOn] = useState<Section>(contentLink ? "messages" : "connection");
+  const section: Section = SECTIONS.find(([value]) => value === address.get("section"))?.[0] ?? (contentLink ? "messages" : openedOn);
+  const setSection = (value: Section) => {
+    const params = new URLSearchParams(search);
+    params.set("section", value);
+    navigate(`${window.location.pathname}${params.size ? `?${params}` : ""}`, { replace: true });
+  };
   const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null);
   const [draftStageMappings, setDraftStageMappings] = useState<SemanticStageMapping[]>([]);
   const [selectedLocalPipeline, setSelectedLocalPipeline] = useState("");
   const [draftExternalPipelineIds, setDraftExternalPipelineIds] = useState<Record<string, string>>({});
-  const [outboundControlsOpen, setOutboundControlsOpen] = useState(true);
+  const [outboundControlsOpen, setOutboundControlsOpen] = useState(false);
 
-  const { data: status, isLoading: statusLoading } = useQuery<GhlStatus>({
-    queryKey: ["/api/ghl/status"],
+  const statusRead = useCrmQuery<GhlStatus>({ queryKey: ["/api/ghl/status"] });
+  const healthRead = useCrmQuery<AdminHealthResult>({ queryKey: ["/api/admin/ghl-health"], refetchInterval: 60_000, retry: false, staleTime: 25_000 });
+  const syncRead = useCrmQuery<SyncDashboard>({ queryKey: ["/api/ghl/sync-dashboard"], refetchInterval: 30_000, enabled: section === "sync" });
+  const syncStatusRead = useCrmQuery<SyncStatus>({ queryKey: ["/api/ghl/sync-status"], refetchInterval: 30_000, enabled: section === "sync" });
+  const backfillRead = useCrmQuery<BackfillStatus>({ queryKey: ["/api/admin/backfill-ghl-contacts/status"], enabled: section === "sync" });
+  const circuitRead = useCrmQuery<CircuitStatus>({ queryKey: ["/api/ghl/circuit-status"], refetchInterval: 30_000, retry: false, enabled: section === "sync" });
+  const activityRead = useCrmQuery<GhlActivityLog[]>({ queryKey: ["/api/ghl/activity"], enabled: section === "activity" });
+  const templatesRead = useCrmQuery<MessageTemplate[]>({ queryKey: ["/api/message-templates"], enabled: section === "messages" });
+  const slaRead = useCrmQuery<SlaConfig[]>({ queryKey: ["/api/sla-configs"], enabled: section === "times" });
+  const stagesRead = useCrmQuery<PipelineStagesResult>({
+    queryKey: ["/api/admin/ghl/pipeline-stages"], retry: false, enabled: section === "stages",
+    refetchInterval: (query) => query.state.data?.pipelinesStatus === "preparing" ? 5_000 : false,
   });
+  const stageMapRead = useCrmQuery<StageMapResult>({ queryKey: ["/api/admin/ghl/stage-map"], retry: false, enabled: section === "stages" });
 
-  const { data: adminHealth } = useQuery<AdminHealthResult>({
-    queryKey: ["/api/admin/ghl-health"],
-    refetchInterval: 60_000,
-    retry: false,
-    staleTime: 25_000,
-  });
-
-  const { data: healthResult } = useQuery<HealthCheckResult>({
-    queryKey: ["/api/ghl/health-check"],
-    refetchInterval: 60000,
-  });
-
-  const { data: syncStatus, isError: syncStatusError } = useQuery<SyncStatus>({
-    queryKey: ["/api/ghl/sync-status"],
-    refetchInterval: 15000,
-  });
-
-  const { data: syncDashboard, isError: syncDashboardError } = useQuery<SyncDashboard>({
-    queryKey: ["/api/ghl/sync-dashboard"],
-    refetchInterval: 30000,
-  });
-
-  const { data: activity, isLoading: activityLoading } = useQuery<GhlActivityLog[]>({
-    queryKey: ["/api/ghl/activity"],
-  });
-
-  const { data: templates, isLoading: templatesLoading } = useQuery<MessageTemplate[]>({
-    queryKey: ["/api/message-templates"],
-  });
-
-  const { data: slaConfigs, isLoading: slaLoading } = useQuery<SlaConfig[]>({
-    queryKey: ["/api/sla-configs"],
-  });
+  const { data: status } = statusRead;
+  const { data: adminHealth } = healthRead;
+  const { data: syncDashboard } = syncRead;
+  const { data: syncStatus } = syncStatusRead;
+  const { data: backfillStatus } = backfillRead;
+  const { data: circuitStatus } = circuitRead;
+  const { data: activity } = activityRead;
+  const { data: templates } = templatesRead;
+  const { data: slaConfigs } = slaRead;
+  const { data: pipelineStages, isLoading: stagesLoading, isError: stagesError, refetch: refetchStages } = stagesRead;
+  const { data: savedStageMap, isError: stageMapError } = stageMapRead;
 
   const testConnectionMutation = useMutation({
     mutationFn: async () => {
@@ -202,66 +227,18 @@ export default function GhlSettings() {
       return res.json() as Promise<HealthCheckResult>;
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/ghl/health-check"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ghl-health"] });
       if (data.connected) {
-        toast({ title: "GHL Connected", description: `Location: ${data.locationName} (${data.latencyMs}ms)` });
+        toast({ title: "GoHighLevel is connected", description: data.locationName ? `Location: ${data.locationName}` : undefined });
       } else {
-        toast({ title: "Connection Failed", description: data.error || "Could not reach GHL", variant: "destructive" });
+        toast({ title: "GoHighLevel did not answer", description: data.error || "Check the connection settings, then test again.", variant: "destructive" });
       }
     },
     onError: (error: unknown) => toast({
       title: "Connection test failed",
-      description: getApiErrorMessage(error, "The GHL health probe could not be completed."),
+      description: humanErrorMessage(error, "The connection could not be tested."),
       variant: "destructive",
     }),
-  });
-
-  const syncToGhlMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/ghl/sync-all-to-ghl"),
-    onSuccess: () => {
-      toast({ title: "Sync Started", description: "Pushing contacts to GHL" });
-      queryClient.invalidateQueries({ queryKey: ["/api/ghl/sync-status"] });
-    },
-    onError: (error: unknown) => toast({
-      title: "GHL sync request failed",
-      description: getApiErrorMessage(error, "Could not start the contact sync."),
-      variant: "destructive",
-    }),
-  });
-
-  const syncHotLeadsMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/ghl/sync-hot-leads", { limit: 100 }),
-    onSuccess: () => {
-      toast({ title: "Hot Lead Sync Started", description: "Syncing up to 100 hot lead contacts to GHL" });
-      queryClient.invalidateQueries({ queryKey: ["/api/ghl/sync-status"] });
-    },
-    onError: (error: unknown) => toast({
-      title: "Hot lead sync request failed",
-      description: getApiErrorMessage(error, "Could not start the hot lead sync."),
-      variant: "destructive",
-    }),
-  });
-
-  const { data: backfillStatus } = useQuery<BackfillStatus>({
-    queryKey: ["/api/admin/backfill-ghl-contacts/status"],
-    refetchInterval: 0,
-  });
-
-  const { data: circuitStatus } = useQuery<CircuitStatus>({
-    queryKey: ["/api/ghl/circuit-status"],
-    refetchInterval: 30000,
-    retry: false,
-  });
-
-  // ── Stage Mapping ──────────────────────────────────────────────────────────
-  const { data: pipelineStages, isLoading: stagesLoading, isError: stagesError, refetch: refetchStages } = useQuery<PipelineStagesResult>({
-    queryKey: ["/api/admin/ghl/pipeline-stages"],
-    retry: false,
-  });
-
-  const { data: savedStageMap, isError: stageMapError } = useQuery<StageMapResult>({
-    queryKey: ["/api/admin/ghl/stage-map"],
-    retry: false,
   });
 
   useEffect(() => {
@@ -286,523 +263,190 @@ export default function GhlSettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ghl/stage-map"] });
-      toast({ title: "Semantic stage map saved", description: "The server validated the explicit pipeline and stage ID mappings." });
+      toast({ title: "Stage mapping saved" });
     },
     onError: (error: unknown) => toast({
-      title: "Could not save semantic stage map",
-      description: getApiErrorMessage(error, "The server rejected the stage mapping."),
+      title: "Stage mapping was not saved",
+      description: humanErrorMessage(error, "The server rejected the stage mapping."),
       variant: "destructive",
     }),
   });
 
-  if (statusLoading) {
-    return (
-      <div className="flex items-center justify-center h-64" data-testid="ghlsettings-loading">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   const localPipelineOptions = Array.from(new Set((pipelineStages?.localStages ?? []).map((stage) => stage.pipeline)));
   const visibleLocalStages = (pipelineStages?.localStages ?? []).filter((stage) => stage.pipeline === selectedLocalPipeline);
   const stageMapChanged = JSON.stringify(draftStageMappings) !== JSON.stringify(savedStageMap?.mappings ?? []);
+  const connection = !adminHealth ? "unknown" : adminHealth.status === "ok" ? "connected" : adminHealth.status === "unconfigured" ? "unconfigured"
+    : ["expired", "slow"].includes(adminHealth.status) ? "failing" : "unknown";
+  const connectionText = { connected: "Connected", unconfigured: "Not set up", failing: adminHealth?.status === "expired" ? "Access has expired" : "Not answering", unknown: healthRead.isLoading ? "Checking" : "Could not be checked" }[connection];
+  const windowed = syncDashboard?.activityWindow;
 
   return (
-    <div className="space-y-6" data-testid="ghlsettings-page">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <div className="flex items-center gap-3">
-            <Settings className="w-5 h-5 text-muted-foreground" />
-            <h2 className="text-xl font-semibold" data-testid="text-ghlsettings-title">GHL Integration Settings</h2>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">Bring GHL contact information into this database without changing GHL records or enabling outbound messages</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            onClick={() => testConnectionMutation.mutate()}
-            disabled={testConnectionMutation.isPending}
-            className="gap-2"
-            data-testid="button-test-connection"
-          >
-            {testConnectionMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-            Test Connection
-          </Button>
-        </div>
+    <div className="space-y-4" data-testid="ghlsettings-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold" data-testid="text-ghlsettings-title">GoHighLevel settings</h2>
+        <Button variant="outline" onClick={() => testConnectionMutation.mutate()} disabled={testConnectionMutation.isPending} className="min-h-11 gap-2" data-testid="button-test-connection">
+          {testConnectionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          {testConnectionMutation.isPending ? "Testing" : "Test connection"}
+        </Button>
       </div>
 
-      {adminHealth && (() => {
-        const healthState = adminHealth.status === "ok" ? "connected" :
-          adminHealth.status === "unconfigured" ? "unconfigured" :
-          adminHealth.status === "expired" || adminHealth.status === "slow" ? "disconnected" : "unknown";
-        return (
-          <div
-            data-testid="card-ghl-admin-health"
-            className={`flex items-start gap-4 p-4 rounded-lg border text-sm ${
-              healthState === "connected"
-                ? "bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800 text-green-900 dark:text-green-100"
-                : healthState === "unknown"
-                ? "bg-muted border-border text-foreground"
-                : "bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-100"
-            }`}
-          >
-            {healthState === "connected"
-              ? <CheckCircle2 className="w-5 h-5 shrink-0 text-green-600 dark:text-green-400 mt-0.5" />
-              : healthState === "unknown"
-              ? <AlertTriangle className="w-5 h-5 shrink-0 text-muted-foreground mt-0.5" />
-              : healthState === "unconfigured"
-              ? <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-              : <XCircle className="w-5 h-5 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />}
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold">
-                {healthState === "connected" ? "GHL API connected (health probe)" :
-                 healthState === "unconfigured" ? "GHL is not configured" :
-                 healthState === "disconnected" ? `GHL API probe failed (${adminHealth.status})` :
-                 "GHL connection status unknown"}
-              </p>
-              <div className="flex flex-wrap gap-x-6 gap-y-1 mt-1 text-xs opacity-80">
-                <span>Last successful sync: {adminHealth.lastSync ? new Date(adminHealth.lastSync).toLocaleString() : "No recorded success"}</span>
-                <span>Historical failures (24h): {adminHealth.failureCount ?? "Unknown"}</span>
-                {adminHealth.latencyMs != null && <span>Latency: {adminHealth.latencyMs}ms</span>}
-                {adminHealth.locationName && <span>Location: {adminHealth.locationName}</span>}
-                <span>Probe checked: {adminHealth.checkedAt ? new Date(adminHealth.checkedAt).toLocaleString() : "Unknown"}</span>
-                {adminHealth.cached && <span>Cached probe response</span>}
-              </div>
-              {adminHealth.error && (
-                <p className="text-xs mt-1 opacity-80">{adminHealth.error}</p>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
+        <TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="GoHighLevel settings sections">
+          {SECTIONS.map(([value, label]) => <TabsTrigger key={value} value={value} className="min-h-11" data-testid={`tab-ghl-section-${value}`}>{label}</TabsTrigger>)}
+        </TabsList>
 
-      {healthResult && (
-        <Alert variant={healthResult.connected ? "default" : "destructive"} data-testid="alert-health-result">
-          {healthResult.connected ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-          <AlertDescription>
-            {healthResult.connected
-              ? `Connected to GHL. Location: ${healthResult.locationName}. Latency: ${healthResult.latencyMs}ms.`
-              : `Connection failed: ${healthResult.error}`}
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <GhlInboundSyncCard canControl={user?.role === "admin"} />
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card data-testid="card-ghl-connection">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Connection Status</CardTitle>
-            <Activity className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {(() => {
-              const connected = healthResult?.connected ?? (
-                adminHealth
-                  ? adminHealth.status === "ok"
-                  : null
-              );
-              return (
-            <div className="flex items-center gap-2">
-              <StatusIndicator configured={connected} />
-              <span className="text-lg font-semibold" data-testid="text-ghl-connection-status">
-                {connected === true ? "Connected" : connected === false ? "Not connected" : "Unknown"}
-              </span>
-            </div>
-              );
-            })()}
-            {healthResult?.locationName && (
-              <p className="text-xs text-muted-foreground mt-1" data-testid="text-ghl-location-name">{healthResult.locationName}</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-ghl-apikey">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">API Token</CardTitle>
-            <Key className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {(() => {
-              const tokenConfigured = status
-                ? Boolean(status.hasApiKey || status.hasPrivateToken)
-                : null;
-              return (
-            <div className="flex items-center gap-2">
-              <StatusIndicator configured={tokenConfigured} />
-              <span className="text-lg font-semibold" data-testid="text-ghl-apikey-status">
-                {tokenConfigured === null ? "Unknown" : tokenConfigured ? "Configured" : "Not set"}
-              </span>
-            </div>
-              );
-            })()}
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-ghl-locationid">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Location ID</CardTitle>
-            <MapPin className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-2">
-              <StatusIndicator configured={status ? status.hasLocationId : null} />
-              <span className="text-lg font-semibold" data-testid="text-ghl-locationid-status">
-                {status ? (status.hasLocationId ? "Configured" : "Not set") : "Unknown"}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-ghl-calendarid">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Calendar ID</CardTitle>
-            <Calendar className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-2">
-              <StatusIndicator configured={status ? status.hasCalendarId : null} />
-              <span className="text-lg font-semibold" data-testid="text-ghl-calendarid-status">
-                {status ? (status.hasCalendarId ? "Configured" : "Not set") : "Unknown"}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {syncStatus && (
-        <Card data-testid="card-ghl-sync-status">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <ArrowRightLeft className="w-4 h-4 text-muted-foreground" />
-              <CardTitle className="text-base">Sync Status</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Total Contacts</p>
-                <p className="text-lg font-semibold" data-testid="text-sync-total">{syncStatus.totalContacts}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Synced to GHL</p>
-                <p className="text-lg font-semibold text-green-600" data-testid="text-sync-synced">{syncStatus.syncedToGhl}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Unsynced</p>
-                <p className="text-lg font-semibold text-amber-600" data-testid="text-sync-unsynced">{syncStatus.unsyncedToGhl}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Last Sync</p>
-                <p className="text-sm font-medium" data-testid="text-sync-last">
-                  {syncStatus.lastSyncTo?.timestamp
-                    ? new Date(syncStatus.lastSyncTo.timestamp).toLocaleString()
-                    : "Never"}
+        <TabsContent value="connection" className="space-y-4">
+          <Card data-testid="card-ghl-admin-health">
+            <CardContent className="space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-2 font-semibold" data-testid="card-ghl-connection">
+                  {connection === "connected" ? <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden="true" />
+                    : connection === "failing" ? <XCircle className="h-5 w-5 text-red-600 dark:text-red-400" aria-hidden="true" />
+                    : <AlertTriangle className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                  <span data-testid="text-ghl-connection-status">{connectionText}</span>
+                  {adminHealth?.locationName && <span className="font-normal text-muted-foreground" data-testid="text-ghl-location-name">{adminHealth.locationName}</span>}
                 </p>
+                <ReadAge asOf={adminHealth?.checkedAt} failed={healthRead.isError} refreshing={healthRead.isFetching} onRefresh={() => void healthRead.refetch()} testId="ghl-health-age" />
               </div>
-            </div>
-            {syncStatus.hotLeadSync && (
-              <div className="mt-3 pt-3 border-t text-sm" data-testid="text-hot-lead-sync-result">
-                <p className="text-muted-foreground">Last Hot Lead Sync: {new Date(syncStatus.hotLeadSync.timestamp).toLocaleString()}</p>
-                <p>{syncStatus.hotLeadSync.synced} synced, {syncStatus.hotLeadSync.failed} failed of {syncStatus.hotLeadSync.total} total</p>
-              </div>
-            )}
-            {syncStatus.hotLeadEnrollment && (
-              <div className="mt-2 text-sm" data-testid="text-hot-lead-enrollment-result">
-                <p className="text-muted-foreground">Last Hot Lead Enrollment: {new Date(syncStatus.hotLeadEnrollment.timestamp).toLocaleString()}</p>
-                <p>{syncStatus.hotLeadEnrollment.enrolled} enrolled, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {syncStatusError && (
-        <Alert variant="destructive" data-testid="alert-ghl-sync-status-unavailable">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>Sync status is unavailable; current contact counts and last successful sync are unknown.</AlertDescription>
-        </Alert>
-      )}
+              <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-5">
+                <Fact label="Access token" testId="text-ghl-apikey-status">{setText(status && Boolean(status.hasApiKey || status.hasPrivateToken))}</Fact>
+                <Fact label="Location" testId="text-ghl-locationid-status">{setText(status?.hasLocationId)}</Fact>
+                <Fact label="Calendar" testId="text-ghl-calendarid-status">{setText(status?.hasCalendarId)}</Fact>
+                <Fact label="Last successful sync">{adminHealth ? when(adminHealth.lastSync) : "—"}</Fact>
+                <Fact label="Failures, last 24 hours" attention={(adminHealth?.failureCount ?? 0) > 0}>{countText(adminHealth?.failureCount)}</Fact>
+              </dl>
+              {connection === "failing" && <p className="text-sm text-muted-foreground">{adminHealth?.status === "expired" ? "GoHighLevel refused the access token. Replace it in the server settings, then test the connection." : "GoHighLevel did not answer in time. The CRM keeps working with the contacts it already has."}</p>}
+            </CardContent>
+          </Card>
 
-      {syncDashboard && (
-        <Card data-testid="card-sync-dashboard">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-muted-foreground" />
-              <CardTitle className="text-base">Sync Health Dashboard</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Total Contacts</p>
-                <p className="text-lg font-semibold" data-testid="text-dashboard-contacts">{syncDashboard.totalContacts}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Synced Contacts</p>
-                <p className="text-lg font-semibold text-green-600" data-testid="text-dashboard-synced">{syncDashboard.syncedToGhl}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Unsynced</p>
-                <p className="text-lg font-semibold text-amber-600" data-testid="text-dashboard-unsynced">{syncDashboard.unsyncedToGhl}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Total Deals</p>
-                <p className="text-lg font-semibold" data-testid="text-dashboard-deals">{syncDashboard.totalDeals}</p>
-              </div>
-            </div>
+          <GhlInboundSyncCard canControl={isAdmin} />
 
-            {Object.keys(syncDashboard.entityStatuses || {}).length > 0 && (
-              <Table data-testid="table-entity-sync-status">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Entity Type</TableHead>
-                    <TableHead>Last Sync</TableHead>
-                    <TableHead>Direction</TableHead>
-                    <TableHead>Synced</TableHead>
-                    <TableHead>Errors</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {Object.entries(syncDashboard.entityStatuses).map(([entityType, status]) => (
-                    <TableRow key={entityType} data-testid={`row-sync-entity-${entityType}`}>
-                      <TableCell className="text-sm font-medium capitalize">{entityType}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : "Never"}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="text-xs">
-                          {status.lastSyncDirection || "-"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-green-600" data-testid={`text-sync-count-${entityType}`}>
-                        {status.syncedCount || 0}
-                        {status.localCount != null && (
-                          <span className="text-muted-foreground ml-1">/ {status.localCount} local</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {status.errorCount != null && status.errorCount > 0 ? (
-                          <span className="text-red-600 flex items-center gap-1" data-testid={`text-error-count-${entityType}`}>
-                            <AlertTriangle className="w-3 h-3" />
-                            {status.errorCount}
-                          </span>
-                        ) : status.errorCount === 0 ? (
-                          <span className="text-muted-foreground">0</span>
-                        ) : (
-                          <span className="text-muted-foreground">Unknown</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {status.lastError ? (
-                          <Badge variant="destructive" className="text-xs" data-testid={`badge-sync-error-${entityType}`}>
-                            Error
-                          </Badge>
-                        ) : status.lastSyncAt && status.errorCount === 0 ? (
-                          <Badge variant="outline" className="text-xs">
-                            No recorded error
-                          </Badge>
-                        ) : (
-                          <Badge variant="secondary" className="text-xs">Unknown</Badge>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
+          <details className="rounded-lg border p-4" data-testid="card-ghl-instructions">
+            <summary className="cursor-pointer text-sm font-medium">How to set up the connection</summary>
+            <p className="mt-3 text-sm text-muted-foreground" data-testid="text-ghl-instructions">A developer sets these values in the server's private settings. They are never entered or shown here.</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+              <li>Private integration token: <code className="text-xs">GHL_PRIVATE_INTEGRATION_TOKEN</code>, or the older <code className="text-xs">GHL_API_KEY</code></li>
+              <li>Location: <code className="text-xs">GHL_LOCATION_ID</code></li>
+              <li>Calendar: <code className="text-xs">GHL_CALENDAR_ID</code></li>
+            </ul>
+          </details>
+        </TabsContent>
 
-            {Object.keys(syncDashboard.entityStatuses || {}).length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-entity-sync">
-                No entity sync data yet. Sync operations will appear here once performed.
-              </p>
-            )}
+        <TabsContent value="sync" className="space-y-4">
+          <Card data-testid="card-sync-dashboard">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+              <CardTitle className="text-base">Contacts and deals</CardTitle>
+              {syncDashboard && <ReadAge asOf={syncRead.dataUpdatedAt} failed={syncRead.isError} refreshing={syncRead.isFetching} onRefresh={() => { void syncRead.refetch(); void syncStatusRead.refetch(); void circuitRead.refetch(); }} testId="ghl-sync-age" />}
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!syncDashboard ? <div data-testid="alert-ghl-sync-dashboard-unavailable"><Waiting query={syncRead} subject="Sync totals" /></div> : <>
+                <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-5" data-testid="card-ghl-sync-status">
+                  <Fact label="Contacts" testId="text-sync-total">{countText(syncDashboard.totalContacts)}</Fact>
+                  <Fact label="In GoHighLevel" testId="text-sync-synced">{countText(syncDashboard.syncedToGhl)}</Fact>
+                  <Fact label="Not in GoHighLevel" testId="text-sync-unsynced">{countText(syncDashboard.unsyncedToGhl)}</Fact>
+                  <Fact label="Deals" testId="text-dashboard-deals">{countText(syncDashboard.totalDeals)}</Fact>
+                  <Fact label="Contacts last sent" testId="text-sync-last">{syncStatus ? when(syncStatus.lastSyncTo?.timestamp) : "—"}</Fact>
+                </dl>
+                {syncStatus?.hotLeadSync && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-sync-result">Hot leads last sent {when(syncStatus.hotLeadSync.timestamp)}: {syncStatus.hotLeadSync.synced} sent and {syncStatus.hotLeadSync.failed} failed of {syncStatus.hotLeadSync.total}.</p>}
+                {syncStatus?.hotLeadEnrollment && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-enrollment-result">Hot leads last enrolled {when(syncStatus.hotLeadEnrollment.timestamp)}: {syncStatus.hotLeadEnrollment.enrolled} enrolled, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked.</p>}
+                {Object.keys(syncDashboard.entityStatuses ?? {}).length === 0
+                  ? <p className="text-sm text-muted-foreground" data-testid="text-no-entity-sync">Nothing has been synced yet. Each kind of record appears here after its first sync.</p>
+                  : (
+                    <Table data-testid="table-entity-sync-status">
+                      <TableHeader><TableRow><TableHead>Records</TableHead><TableHead>Last sync</TableHead><TableHead>Direction</TableHead><TableHead>Synced</TableHead><TableHead>Errors</TableHead></TableRow></TableHeader>
+                      <TableBody>
+                        {Object.entries(syncDashboard.entityStatuses).map(([entityType, entry]) => (
+                          <TableRow key={entityType} data-testid={`row-sync-entity-${entityType}`}>
+                            <TableCell className="font-medium">{plainLabel(entityType)}</TableCell>
+                            <TableCell>{when(entry.lastSyncAt)}</TableCell>
+                            <TableCell>{entry.lastSyncDirection ? DIRECTIONS[entry.lastSyncDirection] ?? plainLabel(entry.lastSyncDirection) : "—"}</TableCell>
+                            <TableCell data-testid={`text-sync-count-${entityType}`}>{countText(entry.syncedCount)}{entry.syncedCount != null && entry.localCount != null && ` of ${countText(entry.localCount)}`}</TableCell>
+                            <TableCell data-testid={`text-error-count-${entityType}`} className={entry.errorCount > 0 ? "font-medium text-destructive" : undefined}>{countText(entry.errorCount)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+              </>}
+            </CardContent>
+          </Card>
 
-            {/* Wave 7: Sync Authority Guard Metrics */}
-            {(syncDashboard.circuitState || syncDashboard.failedSyncsLast24h !== undefined) && (
-              <div className="mt-4 pt-4 border-t space-y-3" data-testid="section-sync-authority-guard">
-                <p className="text-sm font-semibold flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-muted-foreground" />
-                  Sync Authority Guard (Wave 7)
-                </p>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                  <div>
-                    <p className="text-muted-foreground">Circuit State</p>
-                    <div className="flex items-center gap-1 mt-0.5">
-                      {syncDashboard.circuitState?.open
-                        ? <ShieldAlert className="w-4 h-4 text-red-500" />
-                        : syncDashboard.circuitState?.open === false
-                          ? <ShieldCheck className="w-4 h-4 text-muted-foreground" />
-                          : <AlertTriangle className="w-4 h-4 text-muted-foreground" />}
-                      <span className={`font-semibold ${syncDashboard.circuitState?.open ? "text-red-600" : "text-muted-foreground"}`}
-                        data-testid="text-circuit-state">
-                        {syncDashboard.circuitState?.open === true ? "OPEN" : syncDashboard.circuitState?.open === false ? "Closed" : "Unknown"}
-                      </span>
-                      {syncDashboard.circuitState && (
-                        <span className="text-muted-foreground text-xs">
-                          ({syncDashboard.circuitState.consecutiveFailures}/{syncDashboard.circuitState.threshold})
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Failed Syncs (24h)</p>
-                    <p className={`font-semibold ${syncDashboard.failedSyncsLast24h == null ? "text-muted-foreground" : syncDashboard.failedSyncsLast24h > 0 ? "text-red-600" : "text-muted-foreground"}`}
-                      data-testid="text-failed-syncs-24h">
-                      {syncDashboard.failedSyncsLast24h ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Missing GHL IDs (all contacts with an email)</p>
-                    <p className={`font-semibold ${syncDashboard.missingGhlContactId == null ? "text-muted-foreground" : syncDashboard.missingGhlContactId > 0 ? "text-amber-600" : "text-muted-foreground"}`}
-                      data-testid="text-missing-ghl-ids">
-                      {syncDashboard.missingGhlContactId ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Opt-Out Events (24h)</p>
-                    <p className="font-semibold" data-testid="text-optout-events">
-                      {syncDashboard.optOutEventsLast24h ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Webhook Events (24h)</p>
-                    <p className="font-semibold" data-testid="text-webhook-events">
-                      {syncDashboard.webhookEventsLast24h ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Permission Checks (24h)</p>
-                    <p className="font-semibold" data-testid="text-perm-checks">
-                      {syncDashboard.permissionCheckCallsLast24h ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Custom-Field Write Errors (422, 24h)</p>
-                    <p className={`font-semibold ${syncDashboard.fieldWriteErrors422 == null ? "text-muted-foreground" : syncDashboard.fieldWriteErrors422 > 0 ? "text-amber-600" : "text-muted-foreground"}`}
-                      data-testid="text-field-write-errors">
-                      {syncDashboard.fieldWriteErrors422 ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Email-Rejected 422s (24h)</p>
-                    <p className="font-semibold text-muted-foreground" data-testid="text-email-validation-422">
-                      {syncDashboard.emailValidation422Count ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Other 422s (24h)</p>
-                    <p className="font-semibold text-muted-foreground" data-testid="text-unclassified-422">
-                      {syncDashboard.unclassified422Count ?? "Unknown"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">GHL Webhook Secret</p>
-                    <div className="flex items-center gap-1 mt-0.5">
-                      {circuitStatus?.ghlWebhookSecretConfigured === true
-                        ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
-                        : circuitStatus?.ghlWebhookSecretConfigured === false
-                          ? <XCircle className="w-3.5 h-3.5 text-red-500" />
-                          : <AlertTriangle className="w-3.5 h-3.5 text-muted-foreground" />}
-                      <span className={`text-xs font-medium ${circuitStatus?.ghlWebhookSecretConfigured === true ? "text-green-600" : circuitStatus?.ghlWebhookSecretConfigured === false ? "text-red-600" : "text-muted-foreground"}`}
-                        data-testid="text-webhook-secret-status">
-                        {circuitStatus?.ghlWebhookSecretConfigured === true ? "Set" : circuitStatus?.ghlWebhookSecretConfigured === false ? "Not set" : "Unknown"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
+          {syncDashboard && (
+            <Card data-testid="section-sync-authority-guard">
+              <CardHeader className="pb-2"><CardTitle className="text-base">Last {windowed?.hours ?? 24} hours</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                  <Fact label="Automatic pause" testId="text-circuit-state" attention={syncDashboard.circuitState?.open === true}>
+                    {syncDashboard.circuitState?.open === true ? "On, sync is paused" : syncDashboard.circuitState?.open === false ? `Off (${syncDashboard.circuitState.consecutiveFailures} of ${syncDashboard.circuitState.threshold} failures)` : "—"}
+                  </Fact>
+                  <Fact label="Failed syncs" testId="text-failed-syncs-24h" attention={(syncDashboard.failedSyncsLast24h ?? 0) > 0}>{countText(syncDashboard.failedSyncsLast24h)}</Fact>
+                  <Fact label="Contacts with an email but no GoHighLevel match" testId="text-missing-ghl-ids">{countText(syncDashboard.missingGhlContactId)}</Fact>
+                  <Fact label="Opt-outs received" testId="text-optout-events">{countText(syncDashboard.optOutEventsLast24h)}</Fact>
+                  <Fact label="Updates received" testId="text-webhook-events">{countText(syncDashboard.webhookEventsLast24h)}</Fact>
+                  <Fact label="Permission checks" testId="text-perm-checks">{countText(syncDashboard.permissionCheckCallsLast24h)}</Fact>
+                  <Fact label="Custom field errors" testId="text-field-write-errors" attention={(syncDashboard.fieldWriteErrors422 ?? 0) > 0}>{countText(syncDashboard.fieldWriteErrors422)}</Fact>
+                  <Fact label="Email addresses refused" testId="text-email-validation-422">{countText(syncDashboard.emailValidation422Count)}</Fact>
+                  <Fact label="Other refused updates" testId="text-unclassified-422">{countText(syncDashboard.unclassified422Count)}</Fact>
+                  <Fact label="Secret for incoming updates" testId="text-webhook-secret-status">{setText(circuitStatus?.ghlWebhookSecretConfigured)}</Fact>
+                </dl>
                 {syncDashboard.hasPermissionFieldGap && (
-                  <Alert variant="default" className="border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="alert-permission-field-gap">
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
-                    <AlertDescription className="text-amber-800 dark:text-amber-200 text-xs">
-                      <strong>Permission field gap detected:</strong> GHL returned 422 errors when writing lb_* custom fields. This means GHL workflows may not see the contactability gate fields. Go to GHL → Settings → Custom Fields and create the required lb_* fields, then run a force-sync below.
-                    </AlertDescription>
+                  <Alert data-testid="alert-permission-field-gap">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertDescription>GoHighLevel refused the contact permission fields, so its workflows may not see who can be contacted. In GoHighLevel, open Settings, then Custom Fields, add the fields whose names start with lb_, then update a contact's permissions below.</AlertDescription>
                   </Alert>
                 )}
-
-                {syncDashboard.activityWindow && (
-                  <p className="text-xs text-muted-foreground" data-testid="text-activity-window">
-                    24h counts as of {new Date(syncDashboard.activityWindow.asOf).toLocaleString()}, all contacts
-                    {Object.values(syncDashboard.activityWindow.availability).every(Boolean) ? "" : " (some sections unavailable, shown as Unknown)"}
+                {windowed && !Object.values(windowed.availability).every(Boolean) && <p className="text-xs text-muted-foreground" data-testid="text-activity-window">Some of these counts could not be read. They show a dash.</p>}
+                {syncDashboard.circuitState?.lastTripAt && (
+                  <p className="text-xs text-muted-foreground">Last paused {when(syncDashboard.circuitState.lastTripAt)}.
+                    {syncDashboard.circuitState.lastEvent?.action === "GHL_CIRCUIT_CLOSED" && <span data-testid="text-circuit-last-event"> Resumed {when(syncDashboard.circuitState.lastEvent.at)}.</span>}
+                    {circuitStatus?.lastTripReason && <span data-testid="text-circuit-trip-reason"> Reason: {toReadableText(circuitStatus.lastTripReason, { fallback: "GoHighLevel kept refusing updates" })}</span>}
                   </p>
                 )}
-                {syncDashboard.circuitState?.lastTripAt && (
-                  <div className="text-xs text-muted-foreground">
-                    <p>Last circuit trip: {new Date(syncDashboard.circuitState.lastTripAt).toLocaleString()}</p>
-                    {syncDashboard.circuitState.lastEvent && syncDashboard.circuitState.lastEvent.action === "GHL_CIRCUIT_CLOSED" && (
-                      <p data-testid="text-circuit-last-event">Closed again: {new Date(syncDashboard.circuitState.lastEvent.at).toLocaleString()}</p>
-                    )}
-                    {circuitStatus?.lastTripReason && (
-                      <p className="text-amber-700 dark:text-amber-400 mt-0.5" data-testid="text-circuit-trip-reason">Reason: {circuitStatus.lastTripReason}</p>
-                    )}
-                  </div>
-                )}
-
-                {/* Recent 422 error rows (last 10) */}
                 {(syncDashboard.recent422Errors?.length ?? 0) > 0 && (
-                  <div className="mt-3">
-                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">Recent 422 errors (last 10, classified):</p>
-                    <div className="overflow-x-auto rounded border border-amber-200 dark:border-amber-800">
-                      <table className="text-xs w-full" data-testid="table-recent-422-errors">
-                        <thead className="bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300">
-                          <tr>
-                            <th className="px-2 py-1 text-left">Contact ID</th>
-                            <th className="px-2 py-1 text-left">Operation</th>
-                            <th className="px-2 py-1 text-left">Status</th>
-                            <th className="px-2 py-1 text-left">Kind</th>
-                            <th className="px-2 py-1 text-left">Time</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {syncDashboard.recent422Errors!.map((row, i) => (
-                            <tr key={i} className="border-t border-amber-100 dark:border-amber-900">
-                              <td className="px-2 py-1">{row.contactId ?? "—"}</td>
-                              <td className="px-2 py-1">{row.operation ?? "—"}</td>
-                              <td className="px-2 py-1">{row.httpStatus ?? 422}</td>
-                              <td className="px-2 py-1">{row.kind === "field_write" ? "Custom field" : row.kind === "email_validation" ? "Email rejected" : "Unclassified"}</td>
-                              <td className="px-2 py-1">{row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <details>
+                    <summary className="cursor-pointer text-sm font-medium">Recent refused updates ({syncDashboard.recent422Errors!.length})</summary>
+                    <Table data-testid="table-recent-422-errors">
+                      <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Contact</TableHead><TableHead>What was refused</TableHead></TableRow></TableHeader>
+                      <TableBody>{syncDashboard.recent422Errors!.map((row, i) => (
+                        <TableRow key={i}>
+                          <TableCell>{when(row.createdAt, "—")}</TableCell>
+                          <TableCell>{row.contactId ? <a className="font-medium text-primary hover:underline" href={`/dashboard/contacts/${row.contactId}`}>Open contact</a> : "—"}</TableCell>
+                          <TableCell>{row.kind === "field_write" ? "Custom field" : row.kind === "email_validation" ? "Email address" : "Other"}</TableCell>
+                        </TableRow>))}</TableBody>
+                    </Table>
+                  </details>
                 )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {syncDashboardError && (
-        <Alert variant="destructive" data-testid="alert-ghl-sync-dashboard-unavailable">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>Historical entity counts, sync error counters, and recent write errors are unavailable.</AlertDescription>
-        </Alert>
-      )}
+              </CardContent>
+            </Card>
+          )}
 
-      {/* Provider-write controls are distinct and not needed by the one-way import. */}
+          <Card data-testid="card-ghl-backfill">
+            <CardHeader className="pb-2"><CardTitle className="text-base">Match existing contacts</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Finds the GoHighLevel contact with the same email for contacts that are not matched yet.</p>
+              {backfillStatus && <p className="text-sm"><span data-testid="text-backfill-missing">{countText(backfillStatus.missingGhlId)}</span> of <span data-testid="text-backfill-total">{countText(backfillStatus.totalContacts)}</span> contacts are not matched.</p>}
+              {isAdmin && <GhlCommandAction title="Match contacts" description="Runs in the background. Progress and any problem appear here." endpoint="/api/admin/backfill-ghl-contacts" testId="ghl-backfill-command" statusEndpointToInvalidate="/api/admin/backfill-ghl-contacts/status" />}
+            </CardContent>
+          </Card>
+
       {user?.role === "admin" && <details
         className="rounded-lg border p-4"
         open={outboundControlsOpen}
         data-testid="section-ghl-outgoing-controls"
         onToggle={event => setOutboundControlsOpen(event.currentTarget.open)}
       >
-        <summary className="cursor-pointer text-sm font-medium">Outgoing contact export to GHL — status, blockers and controls (separate from incoming sync)</summary>
+        <summary className="cursor-pointer text-sm font-medium">Sending contacts to GoHighLevel</summary>
         {outboundControlsOpen && <div className="mt-4 space-y-4">
-        <Alert><AlertDescription>These controls govern writes from Liberty to GHL only. Incoming GHL → Liberty synchronization does not depend on them, and a green connection badge above does not mean the outgoing worker is selected or running. Native-trigger review applies only to writes back to GHL.</AlertDescription></Alert>
+        <Alert><AlertDescription>These controls only cover changes this CRM makes in GoHighLevel. Bringing contacts in does not depend on them.</AlertDescription></Alert>
         <GhlSyncControlCard canControl />
         <Card data-testid="card-force-permission-sync">
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-muted-foreground" />
-            <CardTitle className="text-base">Force Contact Permission Sync</CardTitle>
-          </div>
+          <CardTitle className="text-base">Update contact permissions for one contact</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <GhlCommandAction
-            title="Force contact permission sync"
-            description="Queue a server-authorized permission-field projection for one contact. HTTP 202 means queued, not completed; the actual field-write result is shown after polling."
+            title="Update contact permissions"
+            description="Sends one contact's permission settings to GoHighLevel. The result appears here when it finishes."
             endpoint="/api/ghl/sync-contact"
             contactIdRequired
             testId="ghl-permission-command"
@@ -813,103 +457,46 @@ export default function GhlSettings() {
        </div>}
        </details>}
 
-      <Card data-testid="card-ghl-instructions">
-        <CardHeader>
-          <CardTitle className="text-base">Configuration Instructions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground" data-testid="text-ghl-instructions">
-            To enable the GoHighLevel integration, set the following environment secrets in your Replit project:
-          </p>
-          <ul className="mt-3 space-y-2 text-sm">
-            <li className="flex items-center gap-2">
-              <Key className="w-4 h-4 text-muted-foreground" />
-              <span className="font-medium">Private integration token or legacy API key</span>
-              <span className="text-muted-foreground">- configure GHL_PRIVATE_INTEGRATION_TOKEN (preferred) or GHL_API_KEY</span>
-            </li>
-            <li className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-muted-foreground" />
-              <code className="bg-muted px-2 py-0.5 rounded text-xs">GHL_LOCATION_ID</code>
-              <span className="text-muted-foreground">- Your GHL location identifier</span>
-            </li>
-            <li className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-muted-foreground" />
-              <code className="bg-muted px-2 py-0.5 rounded text-xs">GHL_CALENDAR_ID</code>
-              <span className="text-muted-foreground">- Your GHL calendar identifier</span>
-            </li>
-          </ul>
-        </CardContent>
-      </Card>
+        </TabsContent>
 
-      <Card data-testid="card-ghl-activity">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Mail className="w-4 h-4 text-muted-foreground" />
-            <CardTitle className="text-base">Recent GHL Activity</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {activityLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : !activity || activity.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-ghl-activity-empty">
-              No recent GHL activity
-            </p>
-          ) : (
-            <Table data-testid="table-ghl-activity">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Direction</TableHead>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Subject</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Date</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {activity.map((entry) => (
-                  <TableRow key={entry.id} data-testid={`row-ghl-activity-${entry.id}`}>
-                    <TableCell>
-                      <Badge variant="outline" className="text-xs">
-                        {entry.direction}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">{entry.channel}</TableCell>
-                    <TableCell className="text-sm">{entry.subject || "-"}</TableCell>
-                    <TableCell>
-                      <Badge variant={entry.status === "sent" ? "default" : "secondary"} className="text-xs">
-                        {entry.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {entry.createdAt ? new Date(entry.createdAt).toLocaleDateString() : "-"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+        <TabsContent value="activity">
+          <Card data-testid="card-ghl-activity">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+              <CardTitle className="text-base">Latest messages and changes</CardTitle>
+              {activity && <ReadAge asOf={activityRead.dataUpdatedAt} failed={activityRead.isError} refreshing={activityRead.isFetching} onRefresh={() => void activityRead.refetch()} testId="ghl-activity-age" />}
+            </CardHeader>
+            <CardContent>
+              {!activity ? <Waiting query={activityRead} subject="Activity" />
+                : activity.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-ghl-activity-empty">No GoHighLevel activity yet.</p>
+                : (
+                  <Table data-testid="table-ghl-activity">
+                    <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Direction</TableHead><TableHead>Channel</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                      {activity.map((entry) => (
+                        <TableRow key={entry.id} data-testid={`row-ghl-activity-${entry.id}`}>
+                          <TableCell className="whitespace-nowrap">{when(entry.createdAt as unknown as string, "—")}</TableCell>
+                          <TableCell>{DIRECTIONS[entry.direction] ?? plainLabel(entry.direction)}</TableCell>
+                          <TableCell>{plainLabel(entry.channel)}</TableCell>
+                          <TableCell>{entry.subject || "No subject"}</TableCell>
+                          <TableCell><Badge variant="outline">{plainLabel(entry.status)}</Badge></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
+        <TabsContent value="messages" className="space-y-4">
       <Card data-testid="card-message-templates">
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <Mail className="w-4 h-4 text-muted-foreground" />
-            <CardTitle className="text-base">Message Templates</CardTitle>
-          </div>
+          <CardTitle className="text-base">Message templates</CardTitle>
         </CardHeader>
         <CardContent>
-          {templatesLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : !templates || templates.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-templates-empty">
-              No message templates configured
-            </p>
+          {!templates ? <Waiting query={templatesRead} subject="Message templates" />
+          : templates.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-templates-empty">No message templates yet.</p>
           ) : (
             <Table data-testid="table-message-templates">
               <TableHeader>
@@ -925,8 +512,8 @@ export default function GhlSettings() {
                 {templates.map((t) => (
                   <TableRow key={t.id} data-testid={`row-template-${t.id}`}>
                     <TableCell className="text-sm font-medium">{t.name}</TableCell>
-                    <TableCell className="text-sm">{t.category}</TableCell>
-                    <TableCell className="text-sm">{t.channel}</TableCell>
+                    <TableCell className="text-sm">{plainLabel(t.category)}</TableCell>
+                    <TableCell className="text-sm">{plainLabel(t.channel)}</TableCell>
                     <TableCell>
                       <Badge variant={t.isActive ? "default" : "secondary"} className="text-xs">
                         {t.isActive ? "Active" : "Inactive"}
@@ -958,47 +545,14 @@ export default function GhlSettings() {
 
       <InboundAcknowledgementCard canControl={user?.role === "admin"} />
 
-      <Card data-testid="card-ghl-backfill">
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-muted-foreground" />
-              <CardTitle className="text-base">GHL Contact ID Backfill</CardTitle>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Looks up existing GHL contacts by email for local contacts missing a GHL Contact ID. The operation runs as a durable, bounded server command. Starting the command only queues work.
-          </p>
-          {backfillStatus && (
-            <div className="flex gap-6 text-sm">
-              <span data-testid="text-backfill-total">Total contacts: <strong>{backfillStatus.totalContacts}</strong></span>
-              <span data-testid="text-backfill-missing">
-                Missing GHL ID:{" "}
-                <strong className={backfillStatus.missingGhlId > 0 ? "text-amber-600" : "text-muted-foreground"}>
-                  {backfillStatus.missingGhlId}
-                </strong>
-              </span>
-            </div>
-          )}
-          {user?.role === "admin" && <GhlCommandAction
-            title="Backfill missing GHL contact IDs"
-            description="Queues a durable backfill command. Progress, bounded steps, terminal failures, and actual errors are polled from the server-provided command status URL."
-            endpoint="/api/admin/backfill-ghl-contacts"
-            testId="ghl-backfill-command"
-            statusEndpointToInvalidate="/api/admin/backfill-ghl-contacts/status"
-          />}
-        </CardContent>
-      </Card>
+        </TabsContent>
 
-      {/* ── Semantic GHL Pipeline Stage Mapping ─────────────────────────────── */}
+        <TabsContent value="stages">
       <Card data-testid="card-ghl-stage-map">
         <CardHeader>
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              <GitBranch className="w-4 h-4 text-muted-foreground" />
-              <CardTitle className="text-base">Pipeline Stage Mapping</CardTitle>
+              <CardTitle className="text-base">Pipeline stage mapping</CardTitle>
             </div>
             <div className="flex gap-2 flex-wrap">
               <Button
@@ -1010,18 +564,18 @@ export default function GhlSettings() {
                 data-testid="button-refresh-stages"
               >
                 {stagesLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                Refresh discovery
+                Read GoHighLevel stages again
               </Button>
               {user?.role === "admin" && (
                 <Button
                   size="sm"
                   onClick={() => saveStageMapMutation.mutate(draftStageMappings)}
-                  disabled={saveStageMapMutation.isPending || !stageMapChanged}
+                  disabled={saveStageMapMutation.isPending || !stageMapChanged || !savedStageMap}
                   className="gap-2"
                   data-testid="button-save-stage-map"
                 >
                   {saveStageMapMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  Save explicit ID mappings
+                  Save mapping
                 </Button>
               )}
             </div>
@@ -1029,59 +583,51 @@ export default function GhlSettings() {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Map existing local pipeline/stage IDs to existing GHL pipeline/stage IDs. Displayed names are labels only and never select a match automatically. This screen does not create or mutate remote GHL stages.
+            Choose which GoHighLevel stage each CRM stage matches. Nothing is matched by name, and nothing changes in GoHighLevel.
           </p>
 
           {stageMapError && (
             <Alert variant="destructive">
               <AlertTriangle className="w-4 h-4" />
-              <AlertDescription>Version 2 semantic stage mappings are unavailable. Legacy title mappings will not be used as authority.</AlertDescription>
+              <AlertDescription>The saved mapping could not be read. Saving is off until it loads.</AlertDescription>
             </Alert>
           )}
           {stagesError && (
             <Alert variant="destructive" data-testid="alert-stage-discovery-unavailable">
               <AlertTriangle className="w-4 h-4" />
               <AlertDescription>
-                Local semantic stage IDs and read-only GHL pipeline/stage identities are unavailable. No title-based mapping is substituted.
+                The CRM stages could not be read. Try again in a moment.
               </AlertDescription>
             </Alert>
           )}
           {savedStageMap?.legacyDeprecated && Object.keys(savedStageMap.legacyStageMap ?? {}).length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-100" data-testid="text-legacy-stage-map">
-              Deprecated legacy title-keyed map is read-only ({Object.keys(savedStageMap.legacyStageMap ?? {}).length} entr{Object.keys(savedStageMap.legacyStageMap ?? {}).length === 1 ? "y" : "ies"}). It is not used to choose or save semantic mappings.
+              An older mapping by stage name ({plural(Object.keys(savedStageMap.legacyStageMap ?? {}).length, "entry", "entries")}) is kept for reference only. It is not used.
             </div>
           )}
-          {((pipelineStages?.pipelines?.length ?? 0) > 0 || localPipelineOptions.length > 0) && (
-            <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2" data-testid="text-pipeline-id">
-              {localPipelineOptions.length > 0 ? (
-                <div className="space-y-1">
-                  <div className="text-xs text-muted-foreground">Local pipeline</div>
-                  <Select value={selectedLocalPipeline} onValueChange={setSelectedLocalPipeline}>
-                    <SelectTrigger aria-label="Select local pipeline"><SelectValue placeholder="Choose local pipeline" /></SelectTrigger>
-                    <SelectContent>
-                      {localPipelineOptions.map((pipelineId) => (
-                        <SelectItem key={pipelineId} value={pipelineId}>{pipelineId}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="text-sm text-muted-foreground">Local pipeline identity: Unknown</div>
-              )}
-              <div className="text-xs text-muted-foreground">
-                <div>Existing GHL pipelines discovered: {pipelineStages?.pipelines?.length ?? "Unknown"}</div>
-                <div>Mapping policy: {pipelineStages?.matchingPolicy ?? "Unknown"}</div>
-              </div>
+          {pipelineStages && !pipelineStages.pipelines?.length && (
+            <p className="rounded-md border p-3 text-sm" role="status" data-testid="text-ghl-stages-unavailable">
+              {pipelineStages.pipelinesStatus === "preparing" ? "Reading the GoHighLevel stages now." : "The GoHighLevel stages could not be read, so mapping is off. Check the connection, then read them again."}
+            </p>
+          )}
+          {pipelineStages?.pipelinesAsOf && <ReadAge asOf={pipelineStages.pipelinesAsOf} failed={pipelineStages.pipelinesStatus === "stale"} testId="ghl-stages-age" />}
+          {localPipelineOptions.length > 1 && (
+            <div className="max-w-xs space-y-1" data-testid="text-pipeline-id">
+              <div className="text-xs text-muted-foreground">CRM pipeline</div>
+              <Select value={selectedLocalPipeline} onValueChange={setSelectedLocalPipeline}>
+                <SelectTrigger aria-label="CRM pipeline" className="min-h-11"><SelectValue placeholder="Choose a pipeline" /></SelectTrigger>
+                <SelectContent>{localPipelineOptions.map((pipelineId) => <SelectItem key={pipelineId} value={pipelineId}>{plainLabel(pipelineId)}</SelectItem>)}</SelectContent>
+              </Select>
             </div>
           )}
 
           {stagesLoading && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading local and existing GHL pipeline identities…
+              <Loader2 className="w-4 h-4 animate-spin" /> Loading stages
             </div>
           )}
           {!stagesLoading && pipelineStages && visibleLocalStages.length === 0 && (
-            <div className="text-sm text-muted-foreground py-4 text-center">No local stages were returned for this pipeline.</div>
+            <div className="text-sm text-muted-foreground py-4 text-center">This pipeline has no stages.</div>
           )}
           {!stagesLoading && visibleLocalStages.length > 0 && (
             <div className="space-y-3" data-testid="table-stage-map">
@@ -1092,14 +638,10 @@ export default function GhlSettings() {
                 const mappingKey = `${localStage.pipeline}:${localStage.id}`;
                 const externalPipelineId = draftExternalPipelineIds[mappingKey] ?? current?.ghlPipelineId ?? pipelineStages?.pipelines?.[0]?.id ?? "";
                 const selectedExternalPipeline = pipelineStages?.pipelines?.find((pipeline) => pipeline.id === externalPipelineId);
-                const selectedGhlStage = selectedExternalPipeline?.stages.find((stage) => stage.id === current?.ghlStageId);
                 return (
                   <div key={`${localStage.pipeline}-${localStage.id}`} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center">
                     <div className="min-w-0">
                       <div className="text-sm font-medium">{localStage.stageName}</div>
-                      <div className="break-all font-mono text-xs text-muted-foreground">
-                        Local pipeline ID: {localStage.pipeline} · Local stage ID: {localStage.id}
-                      </div>
                     </div>
                     <div className="min-w-0">
                       <div className="mb-2">
@@ -1113,15 +655,15 @@ export default function GhlSettings() {
                             ));
                           }}
                         >
-                          <SelectTrigger aria-label={`Choose GHL pipeline for ${localStage.stageName}`} data-testid={`select-ghl-pipeline-${localStage.id}`}>
-                            <SelectValue placeholder="Choose an existing GHL pipeline" />
+                          <SelectTrigger aria-label={`GoHighLevel pipeline for ${localStage.stageName}`} data-testid={`select-ghl-pipeline-${localStage.id}`}>
+                            <SelectValue placeholder="Choose a pipeline" />
                           </SelectTrigger>
                           <SelectContent>
                             {pipelineStages?.pipelines?.length
                               ? pipelineStages.pipelines.map((pipeline) => (
-                                  <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name} — {pipeline.id}</SelectItem>
+                                  <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name}</SelectItem>
                                 ))
-                              : <SelectItem value="__unavailable" disabled>GHL pipeline IDs unavailable</SelectItem>}
+                              : <SelectItem value="__unavailable" disabled>GoHighLevel pipelines not read</SelectItem>}
                           </SelectContent>
                         </Select>
                       </div>
@@ -1143,22 +685,18 @@ export default function GhlSettings() {
                           });
                         }}
                       >
-                        <SelectTrigger aria-label={`Map ${localStage.stageName} by GHL stage ID`} data-testid={`select-ghl-stage-${localStage.id}`}>
-                          <SelectValue placeholder="Select an existing GHL stage" />
+                        <SelectTrigger aria-label={`GoHighLevel stage for ${localStage.stageName}`} data-testid={`select-ghl-stage-${localStage.id}`}>
+                          <SelectValue placeholder="Choose a stage" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="__unmapped">Not explicitly mapped</SelectItem>
+                          <SelectItem value="__unmapped">Not mapped</SelectItem>
                           {(selectedExternalPipeline?.stages ?? []).map((ghlStage) => (
                             <SelectItem key={ghlStage.id} value={ghlStage.id}>
-                              {ghlStage.name} — {ghlStage.id}
+                              {ghlStage.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                      <div className="mt-1 break-all text-xs text-muted-foreground">
-                        GHL pipeline ID: {(current?.ghlPipelineId ?? externalPipelineId) || "Unknown"} · GHL stage ID: {current?.ghlStageId ?? "Not explicitly mapped"}
-                        {selectedGhlStage ? ` (${selectedGhlStage.name})` : ""}
-                      </div>
                     </div>
                   </div>
                 );
@@ -1168,56 +706,31 @@ export default function GhlSettings() {
         </CardContent>
       </Card>
 
-      <Card data-testid="card-sla-configs">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-muted-foreground" />
-            <CardTitle className="text-base">SLA Configurations</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {slaLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : !slaConfigs || slaConfigs.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-sla-empty">
-              No SLA configurations defined
-            </p>
-          ) : (
-            <Table data-testid="table-sla-configs">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Entity Type</TableHead>
-                  <TableHead>Stage</TableHead>
-                  <TableHead>Max Duration</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {slaConfigs.map((sla) => (
-                  <TableRow key={sla.id} data-testid={`row-sla-${sla.id}`}>
-                    <TableCell className="text-sm font-medium">{sla.name}</TableCell>
-                    <TableCell className="text-sm">{sla.entityType}</TableCell>
-                    <TableCell className="text-sm">{sla.stage || "-"}</TableCell>
-                    <TableCell className="text-sm">
-                      {sla.maxDurationMinutes >= 60
-                        ? `${Math.floor(sla.maxDurationMinutes / 60)}h ${sla.maxDurationMinutes % 60}m`
-                        : `${sla.maxDurationMinutes}m`}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={sla.isActive ? "default" : "secondary"} className="text-xs">
-                        {sla.isActive ? "Active" : "Inactive"}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+        </TabsContent>
+
+        <TabsContent value="times">
+          <Card data-testid="card-sla-configs">
+            <CardHeader className="pb-2"><CardTitle className="text-base">Response time limits</CardTitle></CardHeader>
+            <CardContent>
+              {!slaConfigs ? <Waiting query={slaRead} subject="Response time limits" />
+                : slaConfigs.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-sla-empty">No response time limits yet.</p>
+                : (
+                  <Table data-testid="table-sla-configs">
+                    <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Applies to</TableHead><TableHead>Stage</TableHead><TableHead>Time allowed</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                    <TableBody>{slaConfigs.map((sla) => (
+                      <TableRow key={sla.id} data-testid={`row-sla-${sla.id}`}>
+                        <TableCell className="font-medium">{sla.name}</TableCell>
+                        <TableCell>{plainLabel(sla.entityType)}</TableCell>
+                        <TableCell>{sla.stage ? plainLabel(sla.stage) : "Any"}</TableCell>
+                        <TableCell>{formatDurationMinutes(sla.maxDurationMinutes)}</TableCell>
+                        <TableCell><Badge variant="outline">{sla.isActive ? "Active" : "Inactive"}</Badge></TableCell>
+                      </TableRow>))}</TableBody>
+                  </Table>
+                )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

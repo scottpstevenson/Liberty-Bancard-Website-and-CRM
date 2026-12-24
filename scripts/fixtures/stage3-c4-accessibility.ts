@@ -7,16 +7,16 @@ export async function runC4Accessibility(h:Awaited<ReturnType<typeof stage3BHttp
     "docs/certification/stage3-c4/browser",{realInput:true,startupTimeoutMs:30000});
   try{
     await b.navigate("/mobile");await b.waitFor(/Switch to desktop view/);
-    await b.waitFor(/Native appointments are unavailable/);
+    await b.waitFor(/Appointments could not be loaded/);
     await b.click('[data-testid="button-switch-to-desktop"]');
     await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
     for(const theme of ["light","dark"])for(const width of [320,390,768,1280,1440]){
       await b.call("Emulation.setDeviceMetricsOverride",{width,height:1000,deviceScaleFactor:1,mobile:false});
       for(const [url,ready,target] of [
-        ["/dashboard/portfolio",/C4 Useful Business/,'main input[placeholder^="Search by name"]'],
-        ["/dashboard/onboarding?tab=board",/Onboarding Operations Board/,"main h1"],
-        ["/dashboard/onboarding-kickoff",/Closed Won Sales → linked Onboarding preparation/,"main h1"],
-        ["/dashboard/terminal-roi",/Terminal Recommendation Forecasts/,'[data-testid="button-terminal-report-more"]'],
+        ["/dashboard/portfolio",/C4 Useful Business/,'main input[placeholder^="Search by"]'],
+        ["/dashboard/onboarding?tab=board",/Document checklists/,"main h1"],
+        ["/dashboard/onboarding-kickoff",/The won deal stays as it is/,"main h1"],
+        ["/dashboard/terminal-roi",/Terminal payback/,'[data-testid="button-terminal-report-more"]'],
       ] as const){
         console.log(`C4 accessibility: ${theme}/${width} ${url}`);
         // Let the real ThemeProvider read the persisted theme on navigation.

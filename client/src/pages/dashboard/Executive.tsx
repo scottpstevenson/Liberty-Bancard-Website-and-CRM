@@ -1,205 +1,58 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LineChart, Line, ResponsiveContainer, Tooltip as RTooltip } from "recharts";
-import {
-  TrendingUp, TrendingDown, Minus, RefreshCw, Target, DollarSign,
-  BarChart3, Users, ChevronDown, ChevronUp, Sparkles, Bot, Zap,
-} from "lucide-react";
+import { formatBusinessDateTime, formatMoney, formatRate, plural } from "@shared/crm-format";
+import { RefreshCw, Target } from "lucide-react";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface RepBreakdown {
-  agentId: number;
-  name: string;
-  initials: string;
-  dealsClosed: number;
-  revenue: number;
-  grossProfit: number;
-  proposalsSent: number;
-  prevDealsClosed: number;
-  prevRevenue: number;
-  goalStatus: "green" | "yellow" | "red" | "none";
+type GoalStatus = "green" | "yellow" | "red" | "none";
+interface RepBreakdown { agentId: number; name: string; dealsClosed: number; revenue: number; prevDealsClosed: number; goalStatus: GoalStatus }
+interface CoachingCard { agentId: number; name: string; coaching: string }
+interface GoalVsActual { key: string; label: string; goal: number; actual: number; pct: number; status: GoalStatus }
+interface Snapshot {
+  weekStart: string; weekEnd: string;
+  closedWonRevenue: number; prevClosedWonRevenue: number; grossProfit: number; netProfit: number; prevGrossMarginPct: number;
+  pipelineValue: number; pipelineByStageSummary: Array<{ stage: string; count: number; value: number }>;
+  newDealsClosed: number; prevDealsClosed: number; proposalsSent: number; statementsReceived: number; meetingsBooked: number;
+  perRepBreakdown: RepBreakdown[]; goalsVsActuals: GoalVsActual[];
+  basis: { wonDeals: number; wonVolumeMissing: number; wonGrossMissing: number; wonNetMissing: number; prevWonDeals: number; prevWonVolumeMissing: number; prevWonGrossMissing: number; openDeals: number; openValueMissing: number; activityDays: number };
+  gptBriefing?: string | null; claudeCoaching?: CoachingCard[] | null; generatedAt?: string | null; briefingWeekStart?: string;
 }
+interface ExecutiveGoal { id: number; key: string; value: string; periodType: string }
 
-interface CoachingCard {
-  agentId: number;
-  name: string;
-  coaching: string;
-}
-
-interface GoalVsActual {
-  key: string;
-  label: string;
-  goal: number;
-  actual: number;
-  pct: number;
-  status: "green" | "yellow" | "red" | "none";
-}
-
-interface LiveSnapshot {
-  weekStart: string;
-  weekEnd: string;
-  closedWonRevenue: number;
-  prevClosedWonRevenue: number;
-  revenueWoW: number;
-  grossMarginPct: number;
-  netMarginPct: number;
-  prevGrossMarginPct: number;
-  pipelineValue: number;
-  pipelineByStageSummary: Array<{ stage: string; count: number; value: number }>;
-  newDealsClosed: number;
-  prevDealsClosed: number;
-  proposalsSent: number;
-  prevProposalsSent: number;
-  statementsReceived: number;
-  meetingsBooked: number;
-  outreachAttempts: number;
-  perRepBreakdown: RepBreakdown[];
-  goalsVsActuals: GoalVsActual[];
-  gptBriefing?: string | null;
-  claudeCoaching?: CoachingCard[] | null;
-  generatedAt?: string | null;
-}
-
-interface StoredSnapshot {
-  weekStart: string;
-  closedWonRevenue: string;
-  grossProfit: string;
-  netProfit: string;
-  grossMarginPct: string;
-  netMarginPct: string;
-  pipelineValue: string;
-  newDealsClosed: number;
-  proposalsSent: number;
-  statementsReceived: number;
-  meetingsBooked: number;
-  outreachAttempts: number;
-  perRepBreakdown: RepBreakdown[] | null;
-  goalsVsActuals: GoalVsActual[] | null;
-  gptBriefing: string | null;
-  claudeCoaching: CoachingCard[] | null;
-  generatedAt: string | null;
-  createdAt: string;
-}
-
-interface SnapshotResponse {
-  source: "stored" | "live";
-  snapshot: StoredSnapshot | LiveSnapshot;
-}
-
-interface ExecutiveGoal {
-  id: number;
-  key: string;
-  value: string;
-  periodType: string;
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function numVal(v: string | number | undefined | null): number {
-  if (v == null) return 0;
-  if (typeof v === "number") return v;
-  return parseFloat(v) || 0;
-}
-
-function fmt(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
-  return `$${n.toFixed(0)}`;
-}
-
-function statusColor(s: string): string {
-  if (s === "green") return "text-green-600";
-  if (s === "yellow") return "text-amber-500";
-  if (s === "red") return "text-red-500";
-  return "text-muted-foreground";
-}
-
-function statusBg(s: string): string {
-  if (s === "green") return "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400";
-  if (s === "yellow") return "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400";
-  if (s === "red") return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400";
-  return "bg-muted text-muted-foreground";
-}
-
-function WoWBadge({ delta }: { delta: number }) {
-  if (delta > 0) return (
-    <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 gap-1 text-xs">
-      <TrendingUp className="w-3 h-3" />+{delta}%
-    </Badge>
-  );
-  if (delta < 0) return (
-    <Badge variant="destructive" className="gap-1 text-xs">
-      <TrendingDown className="w-3 h-3" />{delta}%
-    </Badge>
-  );
-  return (
-    <Badge variant="secondary" className="gap-1 text-xs">
-      <Minus className="w-3 h-3" />0%
-    </Badge>
-  );
-}
-
-function Sparkline({ data }: { data: Array<{ week: string; value: number }> }) {
-  if (!data || data.length < 2) return <div className="h-8 w-16 bg-muted/40 rounded" />;
-  return (
-    <div className="h-8 w-16">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
-          <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-          <RTooltip contentStyle={{ fontSize: 11 }} formatter={(v: number) => [fmt(v), ""]} />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-// ─── Goal fields config ───────────────────────────────────────────────────────
+const day = (value: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", ...options });
+const week = (start: string, end?: string) => end ? `${day(start)} to ${day(end, { month: "short", day: "numeric", year: "numeric" })}` : day(start, { month: "short", day: "numeric", year: "numeric" });
+const GOAL_LABEL: Record<GoalStatus, string> = { green: "On track", yellow: "Behind", red: "Well behind", none: "No goal" };
 
 const GOAL_FIELDS = [
-  { key: "weekly_revenue", label: "Weekly Revenue ($)", placeholder: "e.g. 50000" },
-  { key: "weekly_deals", label: "Weekly Deals Closed", placeholder: "e.g. 10" },
-  { key: "weekly_proposals", label: "Weekly Proposals Sent", placeholder: "e.g. 25" },
-  { key: "weekly_statements", label: "Weekly Statements Received", placeholder: "e.g. 30" },
-  { key: "gross_margin_pct", label: "Gross Margin % Target", placeholder: "e.g. 35" },
-  { key: "rep_deals_closed", label: "Per-Rep Weekly Deal Goal", placeholder: "e.g. 3" },
+  { key: "weekly_revenue", label: "Monthly volume won, per week ($)", placeholder: "50000" },
+  { key: "weekly_deals", label: "Deals won per week", placeholder: "10" },
+  { key: "weekly_proposals", label: "Proposals sent per week", placeholder: "25" },
+  { key: "weekly_statements", label: "Statements received per week", placeholder: "30" },
+  { key: "gross_margin_pct", label: "Gross margin (%)", placeholder: "35" },
+  { key: "rep_deals_closed", label: "Deals won per rep, per week", placeholder: "3" },
 ];
 
-// ─── Goal Modal ───────────────────────────────────────────────────────────────
-
-function GoalModal({
-  open, onClose, currentGoals,
-}: {
-  open: boolean;
-  onClose: () => void;
-  currentGoals: ExecutiveGoal[];
-}) {
+function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoals: ExecutiveGoal[] }) {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const f of GOAL_FIELDS) {
-      const found = currentGoals.find(g => g.key === f.key);
-      init[f.key] = found ? found.value : "";
-    }
-    return init;
-  });
-
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(GOAL_FIELDS.map(f => [f.key, Number(currentGoals.find(g => g.key === f.key)?.value) ? currentGoals.find(g => g.key === f.key)!.value : ""])));
   const mutation = useMutation({
     mutationFn: async () => {
-      const goals = GOAL_FIELDS
-        .filter(f => values[f.key]?.trim())
-        .map(f => ({ key: f.key, value: parseFloat(values[f.key]), periodType: "weekly" }));
+      // A goal that was set and is now blank is saved as 0, which every report reads as no goal.
+      const goals = GOAL_FIELDS.filter(f => values[f.key]?.trim() || currentGoals.some(g => g.key === f.key && Number(g.value)))
+        .map(f => ({ key: f.key, value: parseFloat(values[f.key]) || 0, periodType: "weekly" }));
       await apiRequest("PUT", "/api/executive/goals", goals);
     },
     onSuccess: () => {
@@ -208,452 +61,116 @@ function GoalModal({
       qc.invalidateQueries({ queryKey: ["/api/executive/snapshot"] });
       onClose();
     },
-    onError: (e: any) => toast({ title: "Failed to save goals", description: e.message, variant: "destructive" }),
+    onError: (e) => toast({ title: "Goals were not saved", description: plainError(e), variant: "destructive" }),
   });
-
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Target className="w-4 h-4 text-primary" />
-            Set Weekly Goals
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
+        <DialogHeader className="border-b p-4 pr-12"><DialogTitle>Weekly goals</DialogTitle><DialogDescription>Leave a goal blank to stop tracking it.</DialogDescription></DialogHeader>
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {GOAL_FIELDS.map(f => (
             <div key={f.key} className="space-y-1">
-              <Label htmlFor={`goal-${f.key}`} className="text-sm">{f.label}</Label>
-              <Input
-                id={`goal-${f.key}`}
-                type="number"
-                min={0}
-                placeholder={f.placeholder}
-                value={values[f.key]}
-                onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))}
-              />
+              <Label htmlFor={`goal-${f.key}`}>{f.label}</Label>
+              <Input id={`goal-${f.key}`} type="number" min={0} placeholder={f.placeholder} value={values[f.key]} onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))} />
             </div>
           ))}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
-            {mutation.isPending ? "Saving…" : "Save Goals"}
-          </Button>
+        <DialogFooter className="gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <Button variant="outline" className="min-h-11" onClick={onClose}>Cancel</Button>
+          <Button className="min-h-11" onClick={() => mutation.mutate()} disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : "Save goals"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
-
 export default function Executive() {
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const isAdmin = (user as any)?.role === "admin";
-  const [goalModalOpen, setGoalModalOpen] = useState(false);
-  const [expandedRep, setExpandedRep] = useState<number | null>(null);
+  const isAdmin = user?.role === "admin";
+  const [goalsOpen, setGoalsOpen] = useState(false);
 
-  const { data: snapResp, isLoading: snapLoading } = useQuery<SnapshotResponse>({
-    queryKey: ["/api/executive/snapshot"],
-    staleTime: 5 * 60_000,
-  });
-
-  const { data: history = [] } = useQuery<StoredSnapshot[]>({
-    queryKey: ["/api/executive/snapshots"],
-    staleTime: 10 * 60_000,
-  });
-
-  const { data: goals = [] } = useQuery<ExecutiveGoal[]>({
-    queryKey: ["/api/executive/goals"],
-    staleTime: 60_000,
-  });
-
-  const refreshMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/executive/refresh"),
-    onSuccess: () => {
-      toast({ title: "Snapshot refreshed", description: "AI briefing and coaching updated." });
+  const snapshot = useQuery<{ asOf: string; snapshot: Snapshot }>({ queryKey: ["/api/executive/snapshot"], staleTime: 60_000 });
+  const { data: goals = [] } = useQuery<ExecutiveGoal[]>({ queryKey: ["/api/executive/goals"], staleTime: 60_000 });
+  const refresh = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/executive/refresh")).json() as Promise<{ snapshot?: { gptBriefing?: string | null } }>,
+    onSuccess: (r) => {
+      toast(r.snapshot?.gptBriefing ? { title: "Briefing updated" } : { title: "No briefing was written", description: "The writing assistant did not answer. The figures on this page are up to date.", variant: "destructive" });
       qc.invalidateQueries({ queryKey: ["/api/executive/snapshot"] });
-      qc.invalidateQueries({ queryKey: ["/api/executive/snapshots"] });
     },
-    onError: (e: any) => toast({ title: "Refresh failed", description: e.message, variant: "destructive" }),
+    onError: (e) => toast({ title: "The briefing was not updated", description: plainError(e), variant: "destructive" }),
   });
 
-  const raw = snapResp?.snapshot as any;
+  if (snapshot.isError) return <CrmDataState state="unavailable" message="The weekly summary could not be loaded." onRetry={() => void snapshot.refetch()} />;
+  if (!snapshot.data) return <div className="space-y-4" role="status" aria-label="Loading weekly summary"><Skeleton className="h-8 w-56" /><Skeleton className="h-28 w-full" /><Skeleton className="h-48 w-full" /></div>;
 
-  // Normalise stored vs live snapshots
-  const revenue = numVal(raw?.closedWonRevenue);
-  const prevRevenue = numVal(raw?.prevClosedWonRevenue);
-  const revenueWoW = raw?.revenueWoW ?? (prevRevenue > 0 ? Math.round(((revenue - prevRevenue) / prevRevenue) * 100) : 0);
-  const grossMargin = numVal(raw?.grossMarginPct);
-  const netMargin = numVal(raw?.netMarginPct);
-  const prevGrossMargin = numVal(raw?.prevGrossMarginPct);
-  const pipeline = numVal(raw?.pipelineValue);
-  const dealsClosed = raw?.newDealsClosed ?? 0;
-  const prevDeals = raw?.prevDealsClosed ?? 0;
-  const proposals = raw?.proposalsSent ?? 0;
-  const statements = raw?.statementsReceived ?? 0;
-  const meetings = raw?.meetingsBooked ?? 0;
-  const weekStart = raw?.weekStart ?? "";
-
-  const perRep: RepBreakdown[] = raw?.perRepBreakdown ?? [];
-  const goalsVsActuals: GoalVsActual[] = raw?.goalsVsActuals ?? [];
-  const gptBriefing: string | null = raw?.gptBriefing ?? null;
-  const claudeCoaching: CoachingCard[] = raw?.claudeCoaching ?? [];
-  const pipelineStages: Array<{ stage: string; count: number; value: number }> = raw?.pipelineByStageSummary ?? [];
-
-  // Sparkline history from stored snapshots
-  const revSparkline = history.slice().reverse().slice(-8).map(s => ({
-    week: s.weekStart,
-    value: numVal(s.closedWonRevenue),
-  }));
-  const marginSparkline = history.slice().reverse().slice(-8).map(s => ({
-    week: s.weekStart,
-    value: numVal(s.grossMarginPct),
-  }));
-
-  const generatedAt = raw?.generatedAt
-    ? new Date(raw.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-    : null;
+  const s = snapshot.data.snapshot, b = s.basis;
+  const volume = !b.wonDeals ? "—" : b.wonVolumeMissing === b.wonDeals ? "Not recorded" : formatMoney(Math.round(s.closedWonRevenue));
+  const previousVolume = !b.prevWonDeals ? "no deals won the week before" : b.prevWonVolumeMissing === b.prevWonDeals ? "not recorded the week before" : `${formatMoney(Math.round(s.prevClosedWonRevenue))} the week before`;
+  const marginKnown = b.wonDeals > 0 && !b.wonVolumeMissing && !b.wonGrossMissing && s.closedWonRevenue > 0;
+  const activity = (n: number) => b.activityDays ? n.toLocaleString("en-US") : "Not recorded";
+  const trackedGoals = s.goalsVsActuals.filter(g => g.goal > 0);
+  const otherWins = s.newDealsClosed - s.perRepBreakdown.reduce((sum, r) => sum + r.dealsClosed, 0);
+  const coaching = s.claudeCoaching ?? [];
+  const writeButton = isAdmin && <Button variant="outline" className="min-h-11" onClick={() => refresh.mutate()} disabled={refresh.isPending} data-testid="button-executive-refresh"><RefreshCw className={`mr-2 h-4 w-4 ${refresh.isPending ? "animate-spin" : ""}`} aria-hidden="true" />{refresh.isPending ? "Writing…" : s.gptBriefing ? "Write a new briefing" : "Write briefing"}</Button>;
 
   return (
-    <div className="space-y-6 p-0" data-testid="executive-dashboard">
-      {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-primary" />
-            Executive Intelligence
-          </h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {weekStart ? `Week of ${weekStart}` : "Current week"} · AI-powered performance briefing
-          </p>
+    <div className="space-y-6" data-testid="executive-dashboard">
+      <section className="space-y-4 rounded-xl border bg-card p-4" aria-labelledby="executive-title">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="executive-title" className="text-lg font-semibold">This week <span className="text-sm font-normal text-muted-foreground">{week(s.weekStart, s.weekEnd)}</span></h2>
+          {isAdmin && <Button variant="outline" className="min-h-11" onClick={() => setGoalsOpen(true)}><Target className="mr-2 h-4 w-4" aria-hidden="true" />Set goals</Button>}
         </div>
-        <div className="flex gap-2 flex-wrap">
-          {isAdmin && (
-            <Button size="sm" variant="outline" onClick={() => setGoalModalOpen(true)}>
-              <Target className="w-4 h-4 mr-1" /> Set Goals
-            </Button>
-          )}
-          {isAdmin && (
-            <Button
-              size="sm"
-              onClick={() => refreshMutation.mutate()}
-              disabled={refreshMutation.isPending}
-            >
-              <RefreshCw className={`w-4 h-4 mr-1 ${refreshMutation.isPending ? "animate-spin" : ""}`} />
-              {refreshMutation.isPending ? "Refreshing…" : "Refresh Now"}
-            </Button>
-          )}
-        </div>
-      </div>
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt className="text-sm text-muted-foreground">Deals won</dt><dd className="text-2xl font-semibold tabular-nums">{s.newDealsClosed}</dd><dd className="text-xs text-muted-foreground">{s.prevDealsClosed} the week before</dd></div>
+          <div><dt className="text-sm text-muted-foreground">Monthly volume won</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-revenue">{volume}</dd><dd className="text-xs text-muted-foreground">{b.wonVolumeMissing > 0 && b.wonVolumeMissing < b.wonDeals ? `${plural(b.wonVolumeMissing, "deal")} with no volume left out · ` : ""}{previousVolume}</dd></div>
+          <div><dt className="text-sm text-muted-foreground">Estimated gross margin</dt><dd className="text-2xl font-semibold tabular-nums">{!b.wonDeals ? "—" : marginKnown ? formatRate(s.grossProfit, s.closedWonRevenue, 2) : "Not recorded"}</dd><dd className="text-xs text-muted-foreground">{!b.wonDeals ? "No deals won this week" : marginKnown ? `Net ${b.wonNetMissing ? "not recorded" : formatRate(s.netProfit, s.closedWonRevenue, 2)} · of monthly volume` : "Needs volume and profit on every won deal"}</dd></div>
+          <div><dt className="text-sm text-muted-foreground">Open pipeline, monthly revenue</dt><dd className="text-2xl font-semibold tabular-nums">{!b.openDeals ? "—" : b.openValueMissing === b.openDeals ? "Not recorded" : formatMoney(Math.round(s.pipelineValue))}</dd><dd className="text-xs text-muted-foreground">{plural(b.openDeals, "open deal")}{b.openValueMissing > 0 ? `, ${b.openValueMissing} without an estimate` : ""}</dd></div>
+        </dl>
+        <dl className="grid grid-cols-3 gap-4 border-t pt-3 text-sm">
+          {([["Proposals sent", s.proposalsSent], ["Statements received", s.statementsReceived], ["Meetings booked", s.meetingsBooked]] as const).map(([label, n]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{activity(n)}</dd></div>)}
+        </dl>
+        <p className="text-xs text-muted-foreground">Volume and margin are the estimates written on each deal, not money received. As of {formatBusinessDateTime(snapshot.data.asOf)}.</p>
+      </section>
 
-      {/* ── KPI Cards Row ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Revenue */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-primary" /> Revenue This Week
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {snapLoading ? <Skeleton className="h-9 w-24 mb-2" /> : (
-              <>
-                <div className="text-3xl font-bold" data-testid="text-revenue">{fmt(revenue)}</div>
-                <div className="flex items-center gap-2 mt-1">
-                  <WoWBadge delta={revenueWoW} />
-                  <span className="text-xs text-muted-foreground">vs {fmt(prevRevenue)} last wk</span>
-                </div>
-                {revSparkline.length > 1 && <div className="mt-2"><Sparkline data={revSparkline} /></div>}
-              </>
-            )}
-          </CardContent>
-        </Card>
+      {trackedGoals.length > 0 && <Card>
+        <CardHeader className="pb-3"><CardTitle className="text-base">Goals this week</CardTitle></CardHeader>
+        <CardContent><ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{trackedGoals.map(g => {
+          const show = (n: number) => g.key === "weekly_revenue" ? formatMoney(Math.round(n)) : g.key === "gross_margin_pct" ? `${n}%` : n.toLocaleString("en-US");
+          const unknown = g.key === "gross_margin_pct" ? !marginKnown : g.key === "weekly_revenue" ? b.wonDeals > 0 && b.wonVolumeMissing === b.wonDeals : ["weekly_proposals", "weekly_statements"].includes(g.key) && !b.activityDays;
+          return <li key={g.key} className="space-y-1 text-sm"><p className="flex justify-between gap-2"><span>{g.label}</span><span className="tabular-nums">{unknown ? "Not recorded" : show(g.actual)} of {show(g.goal)}</span></p>{!unknown && <><Progress value={Math.min(g.pct, 100)} className="h-2" aria-label={`${g.label}: ${g.pct}% of goal`} /><p className="text-xs text-muted-foreground">{g.pct}% · {GOAL_LABEL[g.status]}</p></>}</li>;
+        })}</ul></CardContent>
+      </Card>}
 
-        {/* Gross Margin */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-primary" /> Margin Health
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {snapLoading ? <Skeleton className="h-9 w-20 mb-2" /> : (
-              <>
-                <div className="text-3xl font-bold">{grossMargin.toFixed(1)}%</div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  Gross · Net {netMargin.toFixed(1)}%
-                </div>
-                <div className="flex items-center gap-2 mt-1">
-                  <WoWBadge delta={Math.round((grossMargin - prevGrossMargin) * 10) / 10} />
-                  <span className="text-xs text-muted-foreground">vs {prevGrossMargin.toFixed(1)}% last wk</span>
-                </div>
-                {marginSparkline.length > 1 && <div className="mt-2"><Sparkline data={marginSparkline} /></div>}
-              </>
-            )}
-          </CardContent>
-        </Card>
+      {s.perRepBreakdown.length > 0 && <Card>
+        <CardHeader className="pb-3"><CardTitle className="text-base">Deals won by rep</CardTitle></CardHeader>
+        <CardContent><ul className="divide-y">{s.perRepBreakdown.map(r => (
+          <li key={r.agentId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+            <span className="min-w-0 flex-1 basis-40 font-medium">{r.name}</span>
+            <span className="tabular-nums">{plural(r.dealsClosed, "deal")} <span className="text-muted-foreground">({r.prevDealsClosed} the week before)</span></span>
+            <span className="tabular-nums">{r.dealsClosed ? r.revenue ? formatMoney(Math.round(r.revenue)) : "Volume not recorded" : "—"}</span>
+            {r.goalStatus !== "none" && <Badge variant={r.goalStatus === "red" ? "destructive" : "secondary"}>{GOAL_LABEL[r.goalStatus]}</Badge>}
+          </li>))}
+          {otherWins > 0 && <li className="flex justify-between gap-4 py-3 text-sm"><span className="font-medium">Not assigned to a sales rep</span><span className="tabular-nums">{plural(otherWins, "deal")}</span></li>}</ul></CardContent>
+      </Card>}
 
-        {/* Pipeline */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-primary" /> Active Pipeline
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {snapLoading ? <Skeleton className="h-9 w-24 mb-2" /> : (
-              <>
-                <div className="text-3xl font-bold">{fmt(pipeline)}</div>
-                <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
-                  {pipelineStages.slice(0, 3).map(s => (
-                    <div key={s.stage} className="flex justify-between">
-                      <span className="truncate max-w-[130px]">{s.stage}</span>
-                      <span className="font-medium ml-2">{s.count}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Activity */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-              <Zap className="w-4 h-4 text-primary" /> Activity
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {snapLoading ? <Skeleton className="h-9 w-24 mb-2" /> : (
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Deals closed</span>
-                  <span className="font-semibold">{dealsClosed} <span className="text-xs text-muted-foreground">(prev: {prevDeals})</span></span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Proposals sent</span>
-                  <span className="font-semibold">{proposals}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Statements</span>
-                  <span className="font-semibold">{statements}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Meetings booked</span>
-                  <span className="font-semibold">{meetings}</span>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── Goals vs Actuals ── */}
-      {goalsVsActuals.filter(g => g.goal > 0).length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <Target className="w-4 h-4 text-primary" /> Goals vs Actuals
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {goalsVsActuals.filter(g => g.goal > 0).map(g => (
-                <div key={g.key} className="space-y-1">
-                  <div className="text-xs text-muted-foreground">{g.label}</div>
-                  <div className={`text-lg font-bold ${statusColor(g.status)}`}>
-                    {g.key.includes("revenue") ? fmt(g.actual) : g.key.includes("pct") ? `${g.actual}%` : g.actual}
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        g.status === "green" ? "bg-green-500" : g.status === "yellow" ? "bg-amber-400" : "bg-red-400"
-                      }`}
-                      style={{ width: `${Math.min(g.pct, 100)}%` }}
-                    />
-                  </div>
-                  <div className="text-xs text-muted-foreground">{g.pct}% of goal</div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* ── Team Leaderboard ── */}
-      {perRep.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary" /> Team Leaderboard
-              <span className="text-xs font-normal text-muted-foreground ml-1">— Week of {weekStart}</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/30">
-                    <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Rep</th>
-                    <th className="text-right px-3 py-2.5 font-medium text-muted-foreground">Deals</th>
-                    <th className="text-right px-3 py-2.5 font-medium text-muted-foreground">Revenue</th>
-                    <th className="text-right px-3 py-2.5 font-medium text-muted-foreground">WoW Δ</th>
-                    <th className="text-right px-4 py-2.5 font-medium text-muted-foreground">Goal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {perRep.map((r) => {
-                    const dealDelta = r.dealsClosed - r.prevDealsClosed;
-                    return (
-                      <tr key={r.agentId} className="border-b hover:bg-muted/20 transition-colors">
-                        <td className="px-4 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-semibold text-primary flex-shrink-0">
-                              {r.initials}
-                            </div>
-                            <span className="font-medium">{r.name}</span>
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-semibold">{r.dealsClosed}</td>
-                        <td className="px-3 py-2.5 text-right">{fmt(r.revenue)}</td>
-                        <td className="px-3 py-2.5 text-right">
-                          {dealDelta > 0
-                            ? <span className="text-green-600 font-medium">+{dealDelta}</span>
-                            : dealDelta < 0
-                            ? <span className="text-red-500 font-medium">{dealDelta}</span>
-                            : <span className="text-muted-foreground">—</span>}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          {r.goalStatus !== "none"
-                            ? <Badge className={`text-xs ${statusBg(r.goalStatus)}`}>{r.goalStatus}</Badge>
-                            : <span className="text-muted-foreground text-xs">—</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* ── GPT-4o Executive Briefing ── */}
-      <Card className="border-primary/20">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <Bot className="w-4 h-4 text-primary" />
-            Executive Briefing
-            <Badge variant="outline" className="ml-1 text-xs font-normal">GPT-4o</Badge>
-            {generatedAt && (
-              <span className="ml-auto text-xs font-normal text-muted-foreground">
-                Generated {generatedAt}
-              </span>
-            )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {snapLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-5/6" />
-              <Skeleton className="h-4 w-4/6" />
-            </div>
-          ) : gptBriefing ? (
-            <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed whitespace-pre-wrap">
-              {gptBriefing}
-            </div>
-          ) : (
-            <div className="text-center py-6 text-muted-foreground text-sm">
-              <Bot className="w-8 h-8 mx-auto mb-2 opacity-40" />
-              <p>No briefing yet. Click <strong>Refresh Now</strong> to generate.</p>
-            </div>
-          )}
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3"><CardTitle className="text-base">Written briefing</CardTitle>{writeButton}</CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {s.gptBriefing ? <>
+            <p className="text-xs text-muted-foreground">Written by AI on {formatBusinessDateTime(s.generatedAt)}{s.briefingWeekStart && s.briefingWeekStart !== s.weekStart ? `, for the week of ${week(s.briefingWeekStart)}` : ""}. Check it against the figures above.</p>
+            <div className="max-w-prose whitespace-pre-wrap leading-relaxed">{s.gptBriefing}</div>
+          </> : <p className="text-muted-foreground">No briefing has been written yet.{isAdmin ? "" : " An admin can write one."}</p>}
         </CardContent>
       </Card>
 
-      {/* ── Claude Per-Rep Coaching Cards ── */}
-      {claudeCoaching.length > 0 && (
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="w-4 h-4 text-primary" />
-            <h3 className="text-sm font-semibold">Per-Rep Coaching</h3>
-            <Badge variant="outline" className="text-xs font-normal">Claude</Badge>
-            <span className="text-xs text-muted-foreground ml-1">— empathetic, actionable</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {claudeCoaching.map(card => {
-              const repData = perRep.find(r => r.agentId === card.agentId || r.name.toLowerCase() === card.name.toLowerCase());
-              const isExpanded = expandedRep === card.agentId;
-              return (
-                <Card key={card.agentId || card.name} className="border-muted/60">
-                  <CardHeader className="pb-2 pt-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary">
-                          {repData?.initials ?? card.name.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div>
-                          <div className="text-sm font-semibold leading-tight">{card.name}</div>
-                          {repData && (
-                            <div className="text-xs text-muted-foreground">
-                              {repData.dealsClosed} deals · {fmt(repData.revenue)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      {repData?.goalStatus && repData.goalStatus !== "none" && (
-                        <Badge className={`text-xs ${statusBg(repData.goalStatus)}`}>
-                          {repData.goalStatus}
-                        </Badge>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className={`text-sm text-muted-foreground leading-relaxed ${isExpanded ? "" : "line-clamp-3"}`}>
-                      {card.coaching}
-                    </div>
-                    {card.coaching.length > 180 && (
-                      <button
-                        className="mt-1 text-xs text-primary flex items-center gap-0.5 hover:underline"
-                        onClick={() => setExpandedRep(isExpanded ? null : card.agentId)}
-                      >
-                        {isExpanded ? <><ChevronUp className="w-3 h-3" /> Less</> : <><ChevronDown className="w-3 h-3" /> More</>}
-                      </button>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {coaching.length > 0 && <Card>
+        <CardHeader className="pb-3"><CardTitle className="text-base">Coaching notes by rep</CardTitle></CardHeader>
+        <CardContent><ul className="divide-y">{coaching.map(c => <li key={c.agentId || c.name} className="py-2 text-sm"><details><summary className="min-h-11 cursor-pointer py-2 font-medium">{c.name}</summary><p className="max-w-prose pb-2 leading-relaxed text-muted-foreground">{c.coaching}</p></details></li>)}</ul></CardContent>
+      </Card>}
 
-      {claudeCoaching.length === 0 && !snapLoading && (
-        <Card className="border-dashed">
-          <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            <Sparkles className="w-8 h-8 mx-auto mb-2 opacity-40" />
-            <p>Per-rep coaching cards will appear here after the first AI refresh.</p>
-            {isAdmin && (
-              <Button size="sm" className="mt-3" onClick={() => refreshMutation.mutate()} disabled={refreshMutation.isPending}>
-                <RefreshCw className="w-3.5 h-3.5 mr-1" /> Generate Now
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Goal Modal */}
-      <GoalModal
-        open={goalModalOpen}
-        onClose={() => setGoalModalOpen(false)}
-        currentGoals={goals}
-      />
+      {goalsOpen && <GoalModal onClose={() => setGoalsOpen(false)} currentGoals={goals} />}
     </div>
   );
 }

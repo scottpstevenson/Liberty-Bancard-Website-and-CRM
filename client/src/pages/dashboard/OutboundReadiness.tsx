@@ -1,6 +1,8 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/crm/CrmPresentation";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -97,11 +99,10 @@ function GateBadge({ ok, loading }: { ok: boolean | null; loading?: boolean }) {
 
 function GateRow({ label, ok, loading, note }: { label: string; ok: boolean | null; loading?: boolean; note?: string }) {
   return (
-    <div className="flex items-center justify-between py-1.5 text-sm">
-      <div className="flex items-center gap-2">
-        <StatusIcon ok={ok} loading={loading} />
-        <span>{label}</span>
-        {note && <span className="text-xs text-muted-foreground">— {note}</span>}
+    <div className="flex items-start justify-between gap-3 py-2 text-sm">
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="mt-0.5 shrink-0"><StatusIcon ok={ok} loading={loading} /></span>
+        <span className="min-w-0">{label}{note && <span className="block break-words text-xs text-muted-foreground sm:ml-2 sm:inline">{note}</span>}</span>
       </div>
       <GateBadge ok={ok} loading={loading} />
     </div>
@@ -128,6 +129,7 @@ function ChannelToggle({
 // ── Main component ──────────────────────────────────────────────────────────────
 
 export default function OutboundReadiness() {
+  const [confirmResume, setConfirmResume] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -176,7 +178,7 @@ export default function OutboundReadiness() {
     try {
       const res = await apiRequest("POST", "/api/admin/gmail-oauth/verify");
       setGmailVerifyResult(await res.json());
-    } catch (err: any) { setGmailVerifyResult({ success: false, error: err.message }); }
+    } catch (err: any) { setGmailVerifyResult({ success: false, error: humanErrorMessage(err) }); }
     finally { setVerifying(false); }
   }
 
@@ -242,7 +244,7 @@ export default function OutboundReadiness() {
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
       <PageHeader
         title="Outbound Launch Readiness"
-        subtitle="All channels paused until every required gate passes. Configure Gmail OAuth, verify GHL channels, run attestations, and monitor send health."
+        subtitle="Outreach stays paused until every check below passes."
       />
 
       {/* ── Global status banner ── */}
@@ -250,7 +252,7 @@ export default function OutboundReadiness() {
         <Shield className="h-5 w-5 shrink-0" />
         <div className="flex-1">
           <p className="font-semibold text-sm">
-            {globalPaused ? "Outbound is GLOBALLY PAUSED — no sequences will fire" : "⚠ Outbound is LIVE — all active enrollments will fire"}
+            {globalPaused ? "Outreach is paused. No sequence will send." : "Outreach is live. Active sequences can send."}
           </p>
           {settings?.outboundGlobalPausedReason && (
             <p className="text-xs mt-0.5">{settings.outboundGlobalPausedReason}</p>
@@ -261,35 +263,46 @@ export default function OutboundReadiness() {
           variant={globalPaused ? "default" : "destructive"}
           disabled={isChanging || settingsLoading}
           data-testid="btn-toggle-global-pause"
-          onClick={() => channelMutation.mutate({ outboundGlobalPaused: !globalPaused })}
+          onClick={() => globalPaused ? setConfirmResume(true) : channelMutation.mutate({ outboundGlobalPaused: true })}
         >
           {isChanging ? <Loader2 className="h-3 w-3 animate-spin" /> : globalPaused ? <Unlock className="h-3 w-3 mr-1" /> : <Lock className="h-3 w-3 mr-1" />}
-          {globalPaused ? "Resume Outbound" : "Pause All Outbound"}
+          {globalPaused ? "Resume outreach" : "Pause all outreach"}
         </Button>
       </div>
+      <AlertDialog open={confirmResume} onOpenChange={setConfirmResume}>
+        <AlertDialogContent data-testid="dialog-confirm-resume">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resume outreach?</AlertDialogTitle>
+            <AlertDialogDescription>Active sequences can start emailing and texting real contacts as soon as you resume. Channels paused below stay paused.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Keep paused</AlertDialogCancel>
+            <AlertDialogAction className="min-h-11" data-testid="btn-confirm-resume" onClick={() => channelMutation.mutate({ outboundGlobalPaused: false })}>Resume outreach</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ── Launch Gate Checklist ── */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4" /> Launch Gate Checklist</CardTitle>
+          <CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4" /> Checks before launch</CardTitle>
           <CardDescription>
-            All required gates must pass before enabling outbound. Run{" "}
-            <code className="text-xs font-mono bg-muted px-1 rounded">npx tsx scripts/test-outbound-readiness.ts</code> for the full server-side check.
+            Every check must pass before you resume outreach. Checks marked as not read here are confirmed on the server.
           </CardDescription>
         </CardHeader>
         <CardContent className="divide-y">
-          <GateRow label="Global pause ON (safe start)" ok={globalPaused} />
-          <GateRow label="Credential encryption key set" ok={encryptionOk} loading={gmailLoading}
+          <GateRow label="Outreach is paused" ok={globalPaused} />
+          <GateRow label="Saved passwords are encrypted" ok={encryptionOk} loading={gmailLoading}
             note={gmail?.encryptionDetail ?? "CREDENTIAL_ENCRYPTION_KEY"} />
-          <GateRow label="Gmail OAuth connected" ok={gmailOk} loading={gmailLoading}
-            note={gmail?.email ?? (gmail?.secretsPresent ? "OAuth not completed" : "Secrets not set")} />
-          <GateRow label="Cold email domain + sender verified" ok={coldEmailOk} loading={coldProbeLoading}
+          <GateRow label="Gmail is connected" ok={gmailOk} loading={gmailLoading}
+            note={gmail?.email ?? (gmail?.secretsPresent ? "Sign-in not finished" : "Not set up on the server")} />
+          <GateRow label="Cold email domain and sender verified" ok={coldEmailOk} loading={coldProbeLoading}
             note={coldProbe ? `${coldProbe.detectedDomain ?? "(via attestation)"} — ${coldProbe.method}` : undefined} />
-          <GateRow label="SMS number + A2P 10DLC attested" ok={smsOk} loading={smsProbeLoading}
+          <GateRow label="Text number approved by carriers" ok={smsOk} loading={smsProbeLoading}
             note={smsProbe ? (smsProbe.smsSendingNumber ?? (smsProbe.numberAttestation ? "via attestation" : "not verified")) : undefined} />
-          <GateRow label="GHL webhook signing configured" ok={null} note="GHL_WEBHOOK_SIGNATURE_PUBLIC_KEY (Ed25519, current) or GHL_WEBHOOK_SECRET (HMAC-SHA256, legacy fallback)" />
-          <GateRow label="Compliance mailing address" ok={null} note="compliance_mailing_address system setting" />
-          <GateRow label="Unsubscribe token secret" ok={null} note="UNSUBSCRIBE_TOKEN_SECRET env var" />
+          <GateRow label="GoHighLevel messages are signed" ok={null} note="Not read here" />
+          <GateRow label="Mailing address for email footers" ok={null} note="Not read here" />
+          <GateRow label="Unsubscribe links are signed" ok={null} note="Not read here" />
           <GateRow label="Daily email cap configured" ok={(settings?.outboundDailyEmailCap ?? 0) > 0}
             note={`${settings?.outboundDailyEmailCap ?? "?"}/day`} />
         </CardContent>
@@ -303,23 +316,23 @@ export default function OutboundReadiness() {
         {/* ── Per-channel pause controls ── */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><Activity className="h-4 w-4" /> Per-Channel Controls</CardTitle>
-            <CardDescription>Pause individual channels independently of the global switch.</CardDescription>
+            <CardTitle className="text-base flex items-center gap-2"><Activity className="h-4 w-4" /> Channels</CardTitle>
+            <CardDescription>Pause one channel without pausing the rest.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
             {settingsLoading ? (
               <div className="flex items-center gap-2 py-4 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
             ) : (
               <>
-                <ChannelToggle label="All Email" description="Block every email send (cold + department + Gmail) — defaults paused until explicitly released"
+                <ChannelToggle label="All Email" description="Pauses every outgoing email, including department mail."
                   checked={settings?.emailChannelPaused ?? true}
                   onChange={(v) => channelMutation.mutate({ emailChannelPaused: v })} disabled={isChanging} />
                 <Separator />
-                <ChannelToggle label="Cold Email Only" description="Block cold outreach (GHL / SMTP from Scott@mail.libertybancard.com) — defaults paused"
+                <ChannelToggle label="Cold Email Only" description="Pauses first-contact email from Scott@mail.libertybancard.com."
                   checked={settings?.coldEmailChannelPaused ?? true}
                   onChange={(v) => channelMutation.mutate({ coldEmailChannelPaused: v })} disabled={isChanging} />
                 <Separator />
-                <ChannelToggle label="SMS" description="Block all GHL SMS sends from sequence steps — defaults paused until explicitly released"
+                <ChannelToggle label="SMS" description="Pauses every text sent by a sequence."
                   checked={settings?.smsChannelPaused ?? true}
                   onChange={(v) => channelMutation.mutate({ smsChannelPaused: v })} disabled={isChanging} />
                 <Separator />
@@ -648,7 +661,7 @@ export default function OutboundReadiness() {
             <div className="space-y-3 text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-md border p-3 text-center">
-                  <p className="text-xs text-muted-foreground mb-1">Idempotency key format</p>
+                  <p className="text-xs text-muted-foreground mb-1">Duplicate-send key format</p>
                   <code className="text-xs font-mono text-purple-700 bg-purple-50 px-2 py-1 rounded">seq-{"{enrollId}"}-s{"{stepOrder}"}</code>
                 </div>
                 <div className="rounded-md border p-3 text-center">

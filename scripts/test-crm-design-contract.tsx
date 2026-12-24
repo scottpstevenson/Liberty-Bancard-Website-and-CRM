@@ -56,4 +56,16 @@ const row=document.querySelector('[data-testid="directory-row-42"]')!;
 await act(async()=>{row.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"Enter",bubbles:true}))});
 assert.equal(opened,2,"keyboard opens same canonical record");
 await act(async()=>{root.unmount()});dom.window.close();
+// Shared colour and dialog rules: the status shades pages use must stay readable in both themes.
+const {readFileSync}=await import("node:fs");
+const theme=readFileSync("client/src/styles/crm-theme.css","utf8");
+const luminance=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+const contrast=(a:string,b:string)=>{const [hi,lo]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (hi+.05)/(lo+.05)};
+const shades=(mode:string)=>[...theme.matchAll(/^(.*text-(\w+)-500.*)\{ color: (#[0-9a-f]{6}); \}$/gm)].filter(m=>m[1].startsWith(mode)).map(m=>[m[2],m[3]] as const);
+const light=shades("html:not(.dark)"),dark=shades(".dark");
+assert.ok(light.length>=8&&dark.length>=16,"both themes cover the status shades");
+for(const [name,hex] of light)assert.ok(contrast(hex,"#ffffff")>=4.5,`light ${name} reaches 4.5:1`);
+for(const [name,hex] of dark)assert.ok(contrast(hex,"#0f1729")>=4.5,`dark ${name} reaches 4.5:1`);
+assert.match(theme,/\.crm-dialog-footer[^{]*\{\s*position: sticky/,"dialog buttons stay at the bottom");
+assert.match(theme,/\.dark [^\n]*\[class~="bg-primary"\]\[class~="text-primary-foreground"\] \{ --primary: 215/,"a dark theme heading is not a white slab");
 console.log("PASS CRM design: 13 workspaces, role projections, local tab ownership, legacy task context, accessible table and independent actions");

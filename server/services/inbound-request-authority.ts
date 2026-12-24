@@ -29,8 +29,10 @@ import {
   type InboundRequest,
 } from "@shared/schema";
 import { outsideRequestTrash, inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
+import { possibleTestRequest } from "./possible-staff-test";
 import { resolveWorkAssignee, workPrincipalFields, WorkCommandError } from "./work-item-command";
 import { auditChange } from "./audit-change";
+import { sameOwnerEmail } from "./owner-email";
 import { getRecordedDefaultOwnerId } from "./inbound-default-owner";
 import { WEBSITE_LANE_SOURCE_PROGRAMS, laneSourceKey } from "./website-email-contracts";
 import { z } from "zod";
@@ -520,6 +522,10 @@ export async function transitionInboundEffectByKey(input: {
   return result.length === 1;
 }
 
+/** Assignment reason recorded when an admin or manager approves a request and chooses its owner. */
+export const REVIEW_APPROVED_ASSIGNMENT = "REVIEW_APPROVED_ASSIGNMENT";
+/** Prefix of the terminal reason of a request a reviewer rejected; the suffix is the chosen reason. */
+export const REVIEW_REJECTED_PREFIX = "REVIEW_REJECTED_";
 type AssignmentPolicy = { version: string; reps: Array<{ id: string; active?: boolean; territory?: string; capacity?: number; load?: number; serviceHours?: Record<string, unknown> }> };
 function readAssignmentPolicy(): { policy: AssignmentPolicy | null; hash: string } {
   const raw = process.env.INBOUND_ASSIGNMENT_POLICY_JSON;
@@ -557,9 +563,10 @@ export async function evaluateInboundAssignment(input: {
     if (!request) throw new Error("INBOUND_REQUEST_NOT_FOUND");
     // Only an actual assignment is immutable. A review-required decision (class review, unavailable context, missing
     // policy) is a pending obligation that a later, genuinely different evaluation may supersede with a new ordinal.
+    // A manager's reviewed approval names the owner outright, so the newest one outranks any automatic decision.
     const [accepted] = await tx.select().from(inboundAssignmentDecisions)
       .where(and(eq(inboundAssignmentDecisions.requestId,input.requestId),isNotNull(inboundAssignmentDecisions.assignedTo)))
-      .orderBy(asc(inboundAssignmentDecisions.decisionOrdinal)).limit(1);
+      .orderBy(sql`CASE WHEN ${inboundAssignmentDecisions.reasonCode}=${REVIEW_APPROVED_ASSIGNMENT} THEN -${inboundAssignmentDecisions.decisionOrdinal}-1 ELSE ${inboundAssignmentDecisions.decisionOrdinal} END`).limit(1);
     if ((request.contactId && input.contactId && request.contactId!==input.contactId) ||
       (request.dealId && input.dealId && request.dealId!==input.dealId)) throw new Error("INBOUND_REQUEST_LINK_CHANGED");
     const contactId = input.contactId ?? request.contactId;
@@ -621,16 +628,16 @@ export async function evaluateInboundAssignment(input: {
       throw new WorkCommandError(`${INBOUND_CONTEXT_UNAVAILABLE_PREFIX} Review the retained request; no linked work was created.`,409);
     }
     const owns = (email:string) => !!contact && !contact.archivedAt && contact.recordClass==="production" &&
-      contact.assignedTo===email && (!dealId || (!!deal && !deal.archivedAt && deal.recordClass==="production" &&
-        deal.contactId===contact.id && deal.owner===email));
+      sameOwnerEmail(contact.assignedTo,email) && (!dealId || (!!deal && !deal.archivedAt && deal.recordClass==="production" &&
+        deal.contactId===contact.id && sameOwnerEmail(deal.owner,email)));
     let result:{status:string;assignedTo:string|null;reasonCode:string;policyVersion:string;reviewOwner?:string|null};
     if (accepted) {
       let current = accepted.assignedTo ? resolved.get(accepted.assignedTo) : undefined;
-      if (accepted.assignedTo && !current && accepted.reasonCode==="DEFAULT_OWNER_ASSIGNED") {
-        // A default-owner assignment names a management account, which is never a sales-rep identity.
+      if (accepted.assignedTo && !current && (accepted.reasonCode==="DEFAULT_OWNER_ASSIGNED" || accepted.reasonCode===REVIEW_APPROVED_ASSIGNMENT)) {
+        // A default-owner or reviewed assignment can name a management account, which is never a sales-rep identity.
         try {
           const management = await resolveWorkAssignee(accepted.assignedTo,tx,principals,false);
-          if (["admin","manager"].includes(management.role || "")) current = management;
+          if (accepted.reasonCode===REVIEW_APPROVED_ASSIGNMENT || ["admin","manager"].includes(management.role || "")) current = management;
         } catch(error) { if (!(error instanceof WorkCommandError)) throw error; }
       }
       result = {...accepted,status:accepted.assignedTo && (!current || !owns(current.email!)) ? "review_required":accepted.status,
@@ -649,7 +656,7 @@ export async function evaluateInboundAssignment(input: {
       ((a.load ?? 0)-(b.load ?? 0)) || a.id.localeCompare(b.id)).map(r=>resolved.get(r.id)!).find(u=>owns(u.email!));
     // Automatic default-owner rule. Applies only when no rep owns/qualifies, the contact (and deal) are production and
     // either unowned or already the default owner's. A record that belongs to anyone else is never taken over.
-    const sameEmail = (a:string|null|undefined,b:string) => !!a && a.toLowerCase()===b.toLowerCase();
+    const sameEmail = sameOwnerEmail;
     const defaultOwnerEmail = defaultOwner?.email ?? null;
     const defaultOwnerMayTake = !!defaultOwnerEmail && !classReview && !selected && !!contact && !contact.archivedAt &&
       contact.recordClass==="production" && (!contact.assignedTo || sameEmail(contact.assignedTo,defaultOwnerEmail)) &&
@@ -766,6 +773,120 @@ async function completeInternalEffects(requestId: string, effectKeys: readonly s
   }
   if (completed.size !== effectKeys.length) throw new Error("INBOUND_INTERNAL_EFFECT_TRANSITION_FAILED");
 }
+
+const REVIEWED_EFFECTS = ["assignment", "sales_work", "sales_sla"] as const;
+
+async function recordReviewDecision(tx: InboundTx, request: InboundRequest, input: {
+  status: "assigned" | "review_required"; assignedTo: string | null; reasonCode: string; actorId: string;
+}): Promise<number> {
+  const [row] = await tx.select({ next: sql<number>`coalesce(max(${inboundAssignmentDecisions.decisionOrdinal}), -1) + 1` })
+    .from(inboundAssignmentDecisions).where(eq(inboundAssignmentDecisions.requestId, request.id));
+  const ordinal = Number(row?.next ?? 0);
+  await tx.insert(inboundAssignmentDecisions).values({
+    requestId: request.id, decisionOrdinal: ordinal, status: input.status, assignedTo: input.assignedTo,
+    reasonCode: input.reasonCode, policyVersion: "reviewed-request", policyHash: readAssignmentPolicy().hash, territory: null,
+    capacitySnapshot: { mode: "reviewer_choice", reps: [] },
+    serviceHoursSnapshot: { mode: "not_enforced", configured: false, reason: "Reviewer choice" },
+    actorType: "user", actorId: input.actorId, priorAssignee: request.assignedTo, fence: ordinal,
+  });
+  return ordinal;
+}
+
+/** The request's follow-up task, locked, or null when none was ever created. */
+async function lockRequestTask(tx: InboundTx, requestId: string) {
+  const [task] = await tx.select({ id: tasks.id, status: tasks.status, authorityState: tasks.authorityState, completedAt: tasks.completedAt,
+    deletedAt: tasks.deletedAt, dueDate: tasks.dueDate, contactId: tasks.contactId, terminalReason: tasks.terminalReason, title: tasks.title,
+    source: tasks.source }).from(inboundRequestWorkLinks).innerJoin(tasks, eq(tasks.id, inboundRequestWorkLinks.taskId))
+    .where(and(eq(inboundRequestWorkLinks.requestId, requestId), eq(inboundRequestWorkLinks.workType, "task"))).for("update", { of: tasks });
+  return task ?? null;
+}
+
+async function requestTaskCopy(request: InboundRequest) {
+  return (request.sourceType === "statement_upload" ? await statementReviewCopy(request.id, request.contactId) : inquiryReviewCopy(request))
+    ?? { title: "Follow up inbound sales request", description: `Inbound ${request.sourceType} request (reference ${inboundShortRef(request.id)})` };
+}
+
+/**
+ * Finish a sales request a reviewer approved, in the caller's transaction: the chosen owner is recorded, the one existing
+ * follow-up task gets that owner with its contact and deal, and the request's internal steps settle. The caller has already
+ * approved the records and written their owner. Completed human work is never reopened and nothing external is sent.
+ */
+export async function completeReviewedApproval(tx: InboundTx, input: {
+  request: InboundRequest; contactId: number; dealId: number | null; ownerEmail: string; actorId: string;
+}): Promise<{ revision: number; taskId: number | null; lifecycleState: string }> {
+  const { request } = input;
+  const revision = await recordReviewDecision(tx, request, { status: "assigned", assignedTo: input.ownerEmail,
+    reasonCode: REVIEW_APPROVED_ASSIGNMENT, actorId: input.actorId });
+  const dueDate = request.slaDueAt ?? inboundSlaDueAt("sales_request", request.sourceReceivedAt);
+  const copy = await requestTaskCopy(request);
+  const linked = await lockRequestTask(tx, request.id);
+  let taskId = linked?.id ?? null;
+  if (!linked) {
+    const created = await storage.createAuthorityTask({
+      contactId: input.contactId, dealId: input.dealId ?? undefined, ...copy, assignedTo: input.ownerEmail, dueDate: dueDate ?? undefined,
+      status: "pending", priority: "normal", source: "inbound_request", automationKey: `inbound-sales:${request.id}`,
+    }, { producer: "inbound_request", commandKey: `inbound:${request.id}:task`, issueKey: `inbound-sales:${request.id}`,
+      context: { requestId: request.id, assignmentReason: REVIEW_APPROVED_ASSIGNMENT } }, tx);
+    await linkInboundWork({ requestId: request.id, workType: "task", taskId: created.id }, tx);
+    taskId = created.id;
+  } else {
+    if (linked.deletedAt || !recordOf(await tx.execute(sql`SELECT crm_work_is_active('task',${linked.id}) AS active`)).active) {
+      throw new WorkCommandError("The follow-up task for this request is in Trash. Restore it, then approve the request.", 409);
+    }
+    const rejectedTask = linked.terminalReason?.startsWith(REVIEW_REJECTED_PREFIX) ?? false;
+    const open = !linked.completedAt && !["completed", "cancelled", "canceled"].includes(linked.status ?? "pending");
+    if (open || rejectedTask) {
+      const [updated] = await tx.update(tasks).set({
+        contactId: input.contactId, dealId: input.dealId, ...copy, assignedTo: input.ownerEmail, canonicalAssignee: input.ownerEmail,
+        dueDate: linked.dueDate ?? dueDate, ...(rejectedTask ? { status: "pending", authorityState: "open" as const, terminalReason: null } : {}),
+        authorityFence: sql`${tasks.authorityFence} + 1`,
+      }).where(eq(tasks.id, linked.id)).returning({ fence: tasks.authorityFence, state: tasks.authorityState });
+      await tx.insert(taskAuthorityEvents).values({
+        taskId: linked.id, eventKey: `inbound-review-approved:${request.id}:${revision}`, eventType: "inbound_review_approved",
+        producer: "inbound_request", commandKey: `inbound:${request.id}:task`, fence: updated.fence, fromState: linked.authorityState,
+        toState: updated.state, payload: { requestId: request.id, contactId: input.contactId, dealId: input.dealId, assignedTo: input.ownerEmail },
+      });
+      await auditChange({ actorType: "user", userId: input.actorId, action: "task_updated", entityType: "task", entityId: linked.id,
+        before: { contactId: linked.contactId, status: linked.status }, after: { contactId: input.contactId, dealId: input.dealId, assignedTo: input.ownerEmail } }, tx);
+    }
+  }
+  // A rejected request suppressed these; approving it again is the one way they resume.
+  await tx.update(inboundRequestEffects).set({ state: "sent", terminalReason: "INTERNAL_AUTHORITY_COMPLETED", updatedAt: new Date() })
+    .where(and(eq(inboundRequestEffects.requestId, request.id), inArray(inboundRequestEffects.effectKey, [...REVIEWED_EFFECTS]),
+      sql`(${inboundRequestEffects.state} IN ('held','ready','attempting') OR (${inboundRequestEffects.state}='suppressed' AND ${inboundRequestEffects.terminalReason} LIKE ${`${REVIEW_REJECTED_PREFIX}%`}))`));
+  const effects = await tx.select({ state: inboundRequestEffects.state }).from(inboundRequestEffects).where(and(
+    eq(inboundRequestEffects.requestId, request.id), eq(inboundRequestEffects.required, true), eq(inboundRequestEffects.externalSideEffect, false)));
+  const lifecycleState = request.lifecycleState === "completed" ? "completed" : decideInboundLifecycle(effects, "review_required", "accepted");
+  await tx.update(inboundRequests).set({ assignedTo: input.ownerEmail, assignmentStatus: "assigned", dealId: request.dealId ?? input.dealId,
+    slaDueAt: dueDate, lifecycleState, terminalReason: lifecycleState === "failed" ? "REQUIRED_INTERNAL_EFFECT_FAILED" : null, updatedAt: new Date(),
+  }).where(eq(inboundRequests.id, request.id));
+  return { revision, taskId, lifecycleState };
+}
+
+/** Close a request a reviewer rejected. The request, contact, deal and task all stay readable; open follow-up is cancelled. */
+export async function closeReviewedRejection(tx: InboundTx, input: { request: InboundRequest; reason: string; actorId: string }): Promise<{ revision: number }> {
+  const { request } = input;
+  const reasonCode = `${REVIEW_REJECTED_PREFIX}${input.reason.toUpperCase()}`;
+  const revision = await recordReviewDecision(tx, request, { status: "review_required", assignedTo: null, reasonCode, actorId: input.actorId });
+  const task = await lockRequestTask(tx, request.id);
+  if (task && !task.deletedAt && !task.completedAt && !["completed", "cancelled", "canceled"].includes(task.status ?? "pending")) {
+    const [updated] = await tx.update(tasks).set({ status: "cancelled", authorityState: "cancelled", terminalReason: reasonCode,
+      authorityFence: sql`${tasks.authorityFence} + 1` }).where(eq(tasks.id, task.id)).returning({ fence: tasks.authorityFence });
+    await tx.insert(taskAuthorityEvents).values({ taskId: task.id, eventKey: `inbound-review-rejected:${request.id}:${revision}`, eventType: "transition",
+      producer: "inbound_request", commandKey: `inbound:${request.id}:task`, fence: updated.fence, fromState: task.authorityState, toState: "cancelled",
+      terminalReason: reasonCode, payload: { requestId: request.id } });
+    await auditChange({ actorType: "user", userId: input.actorId, action: "task_updated", entityType: "task", entityId: task.id,
+      before: { status: task.status }, after: { status: "cancelled", terminalReason: reasonCode } }, tx);
+  }
+  await tx.update(inboundRequestEffects).set({ state: "suppressed", terminalReason: reasonCode, updatedAt: new Date() }).where(and(
+    eq(inboundRequestEffects.requestId, request.id), inArray(inboundRequestEffects.effectKey, [...REVIEWED_EFFECTS]),
+    inArray(inboundRequestEffects.state, ["held", "ready", "attempting"])));
+  await tx.update(inboundRequests).set({ lifecycleState: "cancelled", terminalReason: reasonCode, assignmentStatus: "review_required",
+    updatedAt: new Date() }).where(eq(inboundRequests.id, request.id));
+  return { revision };
+}
+
+const recordOf = (result: unknown): Record<string, unknown> => ((result as { rows?: Record<string, unknown>[] }).rows ?? [])[0] ?? {};
 
 /** Settle the internal booking projection inside the authenticated appointment receipt transaction. */
 export async function settleVerifiedBookingProjection(
@@ -1393,7 +1514,7 @@ export async function listInboundRequests(input: {
   lifecycleState?: string;
   /** Exact short reference (or prefix of at least four characters) as quoted by the requester. */
   shortRef?: string;
-  recordView?: "operational" | "staff_tests" | "all";
+  recordView?: "operational" | "possible_tests" | "staff_tests" | "all";
   /** One of the Today/Overview intake populations. Uses the very predicate that counts it (inbound-request-summary.ts). */
   cohort?: { kind: InboundIntakeCohort; windowDays?: number };
 }) {
@@ -1401,6 +1522,7 @@ export async function listInboundRequests(input: {
   const offset = Math.max(input.offset || 0, 0);
   const filters = [outsideRequestTrash(sql`${inboundRequests.id}`), sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
   const staffTest = inboundStaffTestEvidence(sql`${inboundRequests.id}`, sql`${inboundRequests.contactId}`, sql`${inboundRequests.attributionRefs}`);
+  const possibleTest = sql<boolean>`(NOT ${staffTest} AND ${possibleTestRequest(sql`${inboundRequests.id}`, sql`${inboundRequests.contactId}`, sql`${inboundRequests.attributionRefs}`)})`;
   if (input.sourceClass) filters.push(eq(inboundRequests.sourceClass, input.sourceClass));
   if (input.lifecycleState) filters.push(eq(inboundRequests.lifecycleState, input.lifecycleState));
   const ref = parseInboundShortRef(input.shortRef);
@@ -1408,10 +1530,13 @@ export async function listInboundRequests(input: {
   if (ref) filters.push(sql`${inboundRequests.id}::text LIKE ${`${ref}%`}`);
   if (!ref && input.recordView === "operational") filters.push(sql`NOT ${staffTest}`);
   if (!ref && input.recordView === "staff_tests") filters.push(staffTest);
+  if (!ref && input.recordView === "possible_tests") filters.push(possibleTest);
   if (input.cohort) filters.push(sql`${inboundRequests.id} IN (${inboundIntakeCohortIds(input.cohort.kind, input.cohort.windowDays)})`);
-  return db.select({ ...getTableColumns(inboundRequests), staffTest }).from(inboundRequests)
+  // Newest first; in the everyday view a request whose name reads like a staff test waits behind the real ones.
+  const newest = [desc(inboundRequests.createdAt), desc(inboundRequests.id)];
+  return db.select({ ...getTableColumns(inboundRequests), staffTest, possibleTest }).from(inboundRequests)
     .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(inboundRequests.createdAt), desc(inboundRequests.id))
+    .orderBy(...(!ref && input.recordView === "operational" ? [asc(possibleTest), ...newest] : newest))
     .limit(limit)
     .offset(offset);
 }

@@ -2,6 +2,8 @@ import { readDeadline } from "@/lib/read-deadline";
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { prepareWorkCreation, acknowledgeWorkCreation } from "./work-create-intent";
 import { clearProtectedToasts } from "@/hooks/use-toast";
+import { ApiRequestError } from "./api-error";
+export { ApiRequestError, humanErrorMessage, describeReadError } from "./api-error";
 
 export function getCsrfToken(): string | null {
   const match = document.cookie.match(
@@ -13,21 +15,18 @@ export function getCsrfToken(): string | null {
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
-    throw new Error(`${res.status}: ${text}`);
+    throw new ApiRequestError(res.status, text);
   }
 }
 
 /**
- * apiRequest() throws `Error(\`${status}: ${text}\`)` on a non-OK response,
- * where `text` is the raw response body — usually a JSON error object like
- * `{"error":"typed_confirmation_required","reason":"..."}`. Callers that
- * need to branch on the server's structured error code (not just show the
- * message) should catch the thrown error and pass its `.message` through
- * this helper rather than re-deriving JSON parsing inline. Returns an empty
- * object (no `code`/`reason`) for non-JSON bodies (e.g. an HTML error page)
- * instead of throwing.
+ * apiRequest() and the default query function throw `ApiRequestError`: `status`, `code` and `rawBody` are typed, and
+ * `userMessage` is the sentence to show. Its `.message` is still `"<status>: <raw body>"`, so callers that branch on
+ * the server's structured code can pass either the error or its message here. Returns an empty object for a body
+ * that is not a JSON object (e.g. an HTML error page) instead of throwing.
  */
-export function parseApiRequestError(message: string): { code?: string; reason?: string } {
+export function parseApiRequestError(error: string | Error): { code?: string; reason?: string } {
+  const message = error instanceof ApiRequestError ? error.rawBody : typeof error === "string" ? error : error.message;
   const jsonStart = message.indexOf("{");
   if (jsonStart < 0) return {};
   try {

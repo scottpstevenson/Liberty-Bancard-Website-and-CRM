@@ -20,6 +20,7 @@ import {
   type Cr04Channel,
   type Cr04ReadyFilters,
 } from "../services/cr04-cohort-ready-authority";
+import { sameOwnerEmail } from "../services/owner-email";
 
 function actorScope(req: Request): Cr04ActorScope | null {
   const user = req.user as any;
@@ -149,7 +150,7 @@ export function registerOutreachQueueRoutes(app: Express) {
       if (!Number.isInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Invalid contact ID" });
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Contact not found" });
-      if (scope.role !== "admin" && contact.assignedTo !== scope.email) {
+      if (scope.role !== "admin" && !sameOwnerEmail(contact.assignedTo, scope.email)) {
         return res.status(404).json({ message: "Contact not found" });
       }
       const decisions = await Promise.all(
@@ -298,7 +299,7 @@ export function registerOutreachQueueRoutes(app: Express) {
       const contactId = Number(req.params.id);
       if (!Number.isInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Invalid contact ID" });
       const contact = await storage.getContact(contactId);
-      if (!contact || (scope.role !== "admin" && contact.assignedTo !== scope.email)) {
+      if (!contact || (scope.role !== "admin" && !sameOwnerEmail(contact.assignedTo, scope.email))) {
         return res.status(404).json({ message: "Contact not found" });
       }
       await pool.query("UPDATE contacts SET outreach_queue_skipped_at=NOW() WHERE id=$1", [contactId]);

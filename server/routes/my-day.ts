@@ -13,6 +13,7 @@ import { revenuePredicateSql } from "../services/revenue-read-authority";
 import { crmDayWindow } from "@shared/crm-time-window";
 import { APP_TIMEZONE } from "../config";
 import { authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
+import { ownerEmailSql } from "../services/owner-email";
 
 const ALLOWED_ACTIVITY_TYPES = ["call", "email", "sms", "meeting", "voicemail"] as const;
 
@@ -129,7 +130,7 @@ export function registerMyDayRoutes(app: Express) {
         .select()
         .from(contacts)
         .where(and(
-           eq(contacts.assignedTo, agentEmail),
+           ownerEmailSql(contacts.assignedTo, agentEmail),
            revenuePredicateSql(user, "contact"),
         ))
         .orderBy(
@@ -239,7 +240,7 @@ export function registerMyDayRoutes(app: Express) {
       // #1107 — First-contact rate: use contacts.assignedTo ownership (not deal-linked IDs)
       // Both numerator and denominator use the same predicate so they cover the same population.
       // agentEmail / agentFullName already defined above in the canonical contact list section
-      const ownershipFilter = and(eq(contacts.assignedTo, agentEmail), revenuePredicateSql(user, "contact"));
+      const ownershipFilter = and(ownerEmailSql(contacts.assignedTo, agentEmail), revenuePredicateSql(user, "contact"));
       const [totalContactsResult, contactedResult] = await Promise.all([
         db.select({ count: sql<number>`cast(count(*) as integer)` })
           .from(contacts)

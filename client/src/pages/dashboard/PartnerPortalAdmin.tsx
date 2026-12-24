@@ -1,26 +1,15 @@
-/**
- * /dashboard/partner-portal — Admin/Manager view of partner program health.
- *
- * Shows:
- * - Live merchants per partner and their residual earnings
- * - Referral pipeline status (pending → boarded → earning)
- * - Go-live notifications sent
- * - Monthly digest status
- */
+/** /dashboard/partner-portal: each partner with the referrals they sent and what became of them. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader, CrmPage, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { readFailureKind, metricAvailability } from "@/lib/query-state";
-import {
-  Users, DollarSign, TrendingUp, Building2, Search,
-  RefreshCw, Loader2, CheckCircle, Clock, ArrowRight,
-} from "lucide-react";
-import { formatOpenPipelineVolume, summarizeOpenPipelineVolume, type PartnerPipelineRecord } from "@shared/partner-response";
+import { ChevronDown, Loader2, Search } from "lucide-react";
+import { formatBusinessDate, formatMoney, plural } from "@shared/crm-format";
+import { summarizeOpenPipelineVolume, type PartnerPipelineRecord } from "@shared/partner-response";
 
 type PipelineRow = {
   id: number;
@@ -34,27 +23,8 @@ type PipelineRow = {
 
 type EnrichedPartner = PartnerPipelineRecord;
 
-const STAGE_COLORS: Record<string, string> = {
-  pending:   "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300",
-  contacted: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
-  boarded:   "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300",
-  earning:   "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
-};
-
-function stageLabel(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function fmtDate(d: string | null | undefined) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
-function fmtCurrency(value: string | number | null | undefined): string {
-  const num = typeof value === "number" ? value : parseFloat(String(value ?? "0"));
-  if (isNaN(num)) return "$0";
-  return num.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-}
+const STAGE_LABEL: Record<PipelineRow["pipelineStage"], string> = { pending: "New", contacted: "Contacted", boarded: "Converted", earning: "Paid" };
+const PARTNER_STATUS: Record<string, string> = { active: "Active", pending: "Waiting for approval", suspended: "Suspended", inactive: "Inactive" };
 
 function PartnerPipelineCard({ partner }: { partner: EnrichedPartner }) {
   const [expanded, setExpanded] = useState(false);
@@ -76,7 +46,7 @@ function PartnerPipelineCard({ partner }: { partner: EnrichedPartner }) {
         else pipelineStage = "pending";
         return {
           id: r.id,
-          merchantName: r.referredCompany || r.referredName || "—",
+          merchantName: r.referredCompany || r.referredName || "Name not recorded",
           status: r.status,
           pipelineStage,
           commissionEarned: parseFloat(r.commissionAmount || r.incentiveAmount || "0"),
@@ -95,31 +65,9 @@ function PartnerPipelineCard({ partner }: { partner: EnrichedPartner }) {
 
   return (
     <Card data-testid={`partner-card-${partner.id}`}>
-      <button className="w-full text-left" onClick={() => setExpanded(e => !e)}>
-        <CardHeader className="pb-3">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <CardTitle className="text-base">{partner.companyName}</CardTitle>
-              <Badge variant={partner.status === "active" ? "default" : "secondary"} className="text-xs">
-                {partner.status}
-              </Badge>
-              {partner.partnerCategory && (
-                <Badge variant="outline" className="text-xs capitalize">{partner.partnerCategory}</Badge>
-              )}
-            </div>
-            <div className="flex items-center gap-4 text-sm">
-              <span className="text-muted-foreground">
-                {partner.referredMerchantCount || 0} merchants
-              </span>
-              <span className="text-primary font-semibold">
-                {formatOpenPipelineVolume(partner, fmtCurrency)} open volume
-              </span>
-              <span className="text-muted-foreground text-xs">
-                {partner.email}
-              </span>
-            </div>
-          </div>
-        </CardHeader>
+      <button type="button" aria-expanded={expanded} className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4 text-left text-sm" onClick={() => setExpanded(e => !e)}>
+        <span className="min-w-0"><span className="break-words font-semibold">{partner.companyName || partner.contactName}</span><span className="block break-all text-muted-foreground">{partner.email || "No email recorded"}</span></span>
+        <span className="flex flex-wrap items-center gap-3 text-muted-foreground"><span>{plural(partner.referredMerchantCount || 0, "merchant")}</span><Badge variant={partner.status === "active" ? "secondary" : "outline"}>{PARTNER_STATUS[partner.status ?? "pending"] ?? "Unknown"}</Badge><ChevronDown className={`h-4 w-4 ${expanded ? "rotate-180" : ""}`} aria-hidden="true" /></span>
       </button>
 
       {expanded && (
@@ -134,47 +82,12 @@ function PartnerPipelineCard({ partner }: { partner: EnrichedPartner }) {
             <p className="text-sm text-muted-foreground py-3" data-testid="partner-referrals-empty">No referrals on record for this partner yet.</p>
           ) : (
             <>
-              {/* Stage summary */}
-              <div className="grid grid-cols-4 gap-2 mb-4">
-                {(["pending", "contacted", "boarded", "earning"] as const).map(stage => (
-                  <div key={stage} className="rounded-lg border border-border p-2 text-center">
-                    <p className="text-xs text-muted-foreground capitalize">{stage}</p>
-                    <p className="text-lg font-bold">{stageCounts[stage]}</p>
-                  </div>
-                ))}
-              </div>
-
-              {/* Referral rows */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="text-left pb-2 text-muted-foreground font-medium">Merchant</th>
-                      <th className="text-left pb-2 text-muted-foreground font-medium">Stage</th>
-                      <th className="text-right pb-2 text-muted-foreground font-medium">Commission</th>
-                      <th className="text-right pb-2 text-muted-foreground font-medium">Referred</th>
-                      <th className="text-right pb-2 text-muted-foreground font-medium">Converted</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {referrals.map(r => (
-                      <tr key={r.id} className="border-b border-border last:border-0">
-                        <td className="py-2 font-medium text-foreground">{r.merchantName}</td>
-                        <td className="py-2">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${STAGE_COLORS[r.pipelineStage] || ""}`}>
-                            {stageLabel(r.pipelineStage)}
-                          </span>
-                        </td>
-                        <td className="py-2 text-right text-foreground">
-                          {r.commissionEarned > 0 ? fmtCurrency(r.commissionEarned) : "—"}
-                        </td>
-                        <td className="py-2 text-right text-muted-foreground text-xs">{fmtDate(r.createdAt)}</td>
-                        <td className="py-2 text-right text-muted-foreground text-xs">{fmtDate(r.convertedAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <p className="mb-2 text-sm text-muted-foreground">{(["pending", "contacted", "boarded", "earning"] as const).filter(stage => stageCounts[stage]).map(stage => `${stageCounts[stage]} ${STAGE_LABEL[stage].toLowerCase()}`).join(", ")}</p>
+              <ul className="divide-y text-sm">{referrals.map(r => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                  <span className="min-w-0"><span className="break-words font-medium">{r.merchantName}</span><span className="block text-muted-foreground">Referred {formatBusinessDate(r.createdAt)}{r.convertedAt ? `, converted ${formatBusinessDate(r.convertedAt)}` : ""}</span></span>
+                  <span className="text-muted-foreground">{r.commissionEarned > 0 ? `${formatMoney(r.commissionEarned)} commission recorded, ` : ""}{STAGE_LABEL[r.pipelineStage]}</span>
+                </li>))}</ul>
             </>
           )}
         </CardContent>
@@ -193,7 +106,7 @@ export default function PartnerPortalAdmin() {
   const partners = partnersRead.data ?? [];
   const readFailed = partnersRead.isError;
   // Pending, real zero, forbidden and unavailable stay distinct; a failed read is never shown as zero.
-  const metric = (value: string | number) => isLoading ? "…" : partnersRead.data === undefined && readFailed ? "Unavailable" : value;
+  const metric = (value: string | number) => isLoading ? "…" : partnersRead.data === undefined && readFailed ? "Could not be loaded" : value;
 
   const filtered = partners.filter(p => {
     if (!search.trim()) return true;
@@ -211,103 +124,20 @@ export default function PartnerPortalAdmin() {
   const earningPartners = partners.filter(p => (p.totalConversions ?? 0) > 0).length;
 
   return (
-    <CrmPage className="space-y-6" data-testid="page-partner-portal-admin">
-      <PageHeader
-        title="Partner Portal"
-        subtitle="Track referring partners, their merchant pipeline, and residual earnings"
-        actions={
-          <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="button-refresh">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Refresh
-          </Button>
-        }
-      />
-
-      {/* KPIs */}
+    <CrmPage className="space-y-4" data-testid="page-partner-portal-admin">
+      <PageHeader title="Partner portal" />
       <ScopedMetricStrip className="grid-cols-2 sm:grid-cols-4 md:grid-cols-4 xl:grid-cols-4" scopeId="PartnerPortalAdmin" availability={metricAvailability(partnersRead)}>
-        <Card data-testid="kpi-active-partners">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Users className="w-4 h-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Active Partners</p>
-                <p className="text-xl font-bold">{metric(activePartners)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-total-referrals">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
-                <Building2 className="w-4 h-4 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Total Referrals</p>
-                <p className="text-xl font-bold">{metric(totalReferrals)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-pipeline-value">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-green-100 dark:bg-green-900/40 flex items-center justify-center">
-                <DollarSign className="w-4 h-4 text-green-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground" title={pipelineSummary.status === "complete" ? "Total processing volume on open sales deals for referred contacts. Not revenue." : `Total processing volume on open sales deals for referred contacts. Not revenue. ${pipelineSummary.unknownDeals} open deal(s) have no usable amount and are not included.`}>Open Pipeline Volume</p>
-                <p className="text-xl font-bold">{metric(pipelineSummary.total === null ? "Unavailable" : `${fmtCurrency(pipelineSummary.total)}${pipelineSummary.status === "partial" ? " (partial)" : ""}`)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card data-testid="kpi-earning-partners">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-purple-100 dark:bg-purple-900/40 flex items-center justify-center">
-                <TrendingUp className="w-4 h-4 text-purple-600" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Earning Partners</p>
-                <p className="text-xl font-bold">{metric(earningPartners)}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        {([["Active partners", activePartners, "kpi-active-partners"], ["Referred merchants", totalReferrals, "kpi-total-referrals"], ["Partners with a conversion", earningPartners, "kpi-earning-partners"],
+          ["Card volume on open deals", pipelineSummary.total === null ? "Not recorded" : `${formatMoney(pipelineSummary.total)}${pipelineSummary.status === "partial" ? " so far" : ""}`, "kpi-pipeline-value"]] as const).map(([label, value, testId]) => (
+          <Card key={testId} data-testid={testId}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{metric(value)}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no usable volume</p>}</CardContent></Card>))}
       </ScopedMetricStrip>
-
-      {/* Pipeline automation status */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Automation Status</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-green-50 dark:bg-green-900/10">
-            <CheckCircle className="w-5 h-5 text-green-600 shrink-0" />
-            <div>
-              <p className="text-sm font-medium">Go-Live Notifications</p>
-              <p className="text-xs text-muted-foreground">Auto-email to referring partner when deal reaches Closed Won</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-green-50 dark:bg-green-900/10">
-            <CheckCircle className="w-5 h-5 text-green-600 shrink-0" />
-            <div>
-              <p className="text-sm font-medium">Monthly Residuals Digest</p>
-              <p className="text-xs text-muted-foreground">Auto-email on 1st of each month with earnings summary</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
 
       {/* Partner list */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            className="pl-9"
+            aria-label="Search partners" className="min-h-11 pl-9 text-base md:text-sm"
             placeholder="Search partners…"
             value={search}
             onChange={e => setSearch(e.target.value)}

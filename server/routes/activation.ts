@@ -1465,7 +1465,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
     try {
       const [
         pausedRaw, pausedReasonRaw, capRaw,
-        emailChannelPausedRaw, smsChannelPausedRaw, coldEmailChannelPausedRaw,
+        emailChannelPausedRaw, smsChannelPausedRaw, coldEmailChannelPausedRaw, pause,
       ] = await Promise.all([
         storage.getSystemSetting("outboundGlobalPaused"),
         storage.getSystemSetting("outboundGlobalPausedReason"),
@@ -1473,10 +1473,13 @@ export function registerActivationRoutes(app: Express, dependencies: {
         storage.getSystemSetting("emailChannelPaused"),
         storage.getSystemSetting("smsChannelPaused"),
         storage.getSystemSetting("coldEmailChannelPaused"),
+        import("../services/outbound-pause-authority").then((authority) => authority.getPauseState()),
       ]);
 
-      const outboundGlobalPaused = pausedRaw === true || pausedRaw === "true";
-      const outboundGlobalPausedReason = typeof pausedReasonRaw === "string" ? pausedReasonRaw : null;
+      // The pause control decides whether anything sends; the older setting can only add a pause, never report one lifted.
+      const outboundGlobalPaused = pause.state !== "unpaused" || pausedRaw === true || pausedRaw === "true";
+      const outboundGlobalPausedReason = typeof pausedReasonRaw === "string" ? pausedReasonRaw
+        : pause.source === "safe_default" ? "Sending is paused until an administrator confirms the sending settings." : pause.reason;
       const outboundDailyEmailCap = typeof capRaw === "number" ? capRaw : parseInt(String(capRaw ?? "200"), 10) || 200;
       const emailChannelPaused    = emailChannelPausedRaw === true    || emailChannelPausedRaw === "true";
       const smsChannelPaused      = smsChannelPausedRaw === true      || smsChannelPausedRaw === "true";

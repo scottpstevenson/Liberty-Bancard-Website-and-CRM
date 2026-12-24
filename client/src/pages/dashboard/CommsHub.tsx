@@ -1,16 +1,12 @@
 import { Link as DashboardLink } from "wouter";
 import {StoredInboxScope} from '@/components/communications/StoredInboxScope';
 /**
- * CommsHub — Unified Communications Hub
+ * CommsHub — one Inbox for every inbound channel.
  *
- * Single chronological feed of all inbound channels:
- *   email / SMS / GHL chat / voicemail / site (live-chat)
- *
- * Two-panel layout:
- *   left  = scrollable item list with filter pills + smart filters
- *   right = conversation panel (cross-channel thread + channel-appropriate reply)
+ * CRM inbox layout: message list, open message, and the linked record beside it. Phones and tablets show one pane at a
+ * time with a Back button; the linked record opens from the message header there.
  */
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
@@ -20,13 +16,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Mail, MessageSquare, Phone, Voicemail, Globe, RefreshCw, Loader2,
-  AlertTriangle, Search, X, Send, ArrowLeft, ExternalLink, Bot,
-  CheckCircle2, Link2, Volume2, Play, Clock, Flag, User, Inbox,
-} from "lucide-react";
+import { Mail, MessageSquare, Phone, Voicemail, Globe, RefreshCw, Loader2, AlertTriangle, Search, Send, ArrowLeft, CheckCircle2, Link2, Volume2, User, Inbox, Info } from "lucide-react";
 import { apiRequest, protectedContextToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { INBOX_FEED_REFRESH_MS, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
@@ -34,10 +26,19 @@ import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { format, formatDistanceToNow } from "date-fns";
 import { useMessageDraft } from "@/hooks/use-message-draft";
-import { CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
+import { PageTitle } from "@/components/ui/page-header";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState } from "@/lib/inbox-source";
 import { buildInboxWorkspaceHref, inboxWorkspaceState } from "@/lib/crm-destination-state";
 import { InternalConversationWork } from "@/components/communications/InternalConversationWork";
+import { ConversationFilterBar, useConversationSourceFilters } from "@/components/communications/ConversationSourceFilters";
+import { InboxRecordPanel, UnknownSenderPanel } from "@/components/communications/InboxRecordPanel";
+import { MailboxReadStatus, type MailboxStatus } from "@/components/communications/MailboxReadStatus";
+import { backOnly, InboxPanes, RecordSheet } from "@/components/communications/InboxPanes";
+import { conversationFilterParams, encodeConversationFilter, type ConversationFilter } from "@/lib/conversation-source-filter";
+import { inboxSourceLabel, inboxSourceLabels } from "@/lib/inbox-source-labels";
+import { readSource } from "@/lib/communication-queue";
+import { formatAge, formatBusinessDateTime, formatPhone, plural } from "@shared/crm-format";
 import { UnifiedConversationQueue } from "@/components/communications/UnifiedConversationQueue";
 import SentEmail from "./SentEmail";
 import SalesInbox from "./SalesInbox";
@@ -63,7 +64,12 @@ interface InboxItem {
   intentLabel: string | null;
   confidence: number | null;
   isRead: boolean | null;
-  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unmapped_contact";
+  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unlinked_message_read" | "unmapped_contact";
+  senderName?: string | null;
+  senderAddress?: string | null;
+  version?: number | null;
+  hasRecording?: boolean;
+  durationSeconds?: number | null;
   assignedTo?: string | null;
   aiIntent?: string | null;
   phone?: string;
@@ -106,7 +112,7 @@ const CHANNEL_META: Record<string, { label: string; icon: React.ReactNode; color
     pillColor: "bg-green-500",
   },
   ghl_chat: {
-    label: "GHL Chat",
+    label: "Web chat",
     icon: <MessageSquare className="w-3.5 h-3.5" />,
     color: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400",
     pillColor: "bg-purple-500",
@@ -118,7 +124,7 @@ const CHANNEL_META: Record<string, { label: string; icon: React.ReactNode; color
     pillColor: "bg-orange-500",
   },
   site: {
-    label: "Site Chat",
+    label: "Website chat",
     icon: <Globe className="w-3.5 h-3.5" />,
     color: "bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-400",
     pillColor: "bg-teal-500",
@@ -141,15 +147,7 @@ const INTENT_META: Record<string, { label: string; color: string }> = {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function formatTime(dateStr: string): string {
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return "Time unavailable";
-    const now = new Date();
-    const diff = now.getTime() - d.getTime();
-    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}m ago`;
-    if (diff < 24 * 60 * 60 * 1000) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return d.toLocaleDateString([], { month: "short", day: "numeric" });
-  } catch { return ""; }
+  return dateStr && Number.isFinite(Date.parse(dateStr)) ? `${formatAge(dateStr)} ago` : "Time not recorded";
 }
 
 function formatDuration(seconds: number | null | undefined): string {
@@ -158,6 +156,8 @@ function formatDuration(seconds: number | null | undefined): string {
   const s = seconds % 60;
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
+
+const isUnlinked = (item: Pick<InboxItem, "detailAccess">) => item.detailAccess?.startsWith("unlinked_") === true;
 
 // ─── Item Card ──────────────────────────────────────────────────────────────
 
@@ -169,8 +169,8 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
   return (
     <button
       className={cn(
-        "w-full text-left px-4 py-3 border-b border-border/60 hover:bg-accent/50 transition-colors",
-        selected && "bg-accent",
+        "w-full text-left px-4 py-3 border-b border-border/60 hover:bg-muted/60 transition-colors",
+        selected && "bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary/10",
         !item.isRead && "bg-primary/[0.03]",
         !openState.openable && "cursor-not-allowed opacity-80 hover:bg-transparent"
       )}
@@ -196,27 +196,27 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
             <span className={cn("text-sm font-medium truncate", !item.isRead && "font-semibold")}>
               {item.contactName}
             </span>
-            <span className="text-[10px] text-muted-foreground shrink-0 ml-1">{formatTime(item.receivedAt)}</span>
+            <time className="text-xs text-muted-foreground shrink-0 ml-1" dateTime={item.receivedAt} title={formatBusinessDateTime(item.receivedAt)}>{formatTime(item.receivedAt)}</time>
           </div>
 
           {/* Channel badge + company */}
           <div className="flex items-center gap-1.5 mb-1">
-            <Badge className={cn("text-[10px] px-1.5 py-0 h-4 gap-0.5 font-normal", meta.color)}>
+            <Badge className={cn("text-xs px-1.5 py-0 gap-0.5 font-normal", meta.color)}>
               {meta.icon}
               {meta.label}
             </Badge>
             {item.companyName && (
-              <span className="text-[10px] text-muted-foreground truncate">{item.companyName}</span>
+              <span className="text-xs text-muted-foreground truncate">{item.companyName}</span>
             )}
-            {(item.detailAccess === "unlinked_email_read" || item.detailAccess === "unlinked_chat_read") && (
-              <span className="text-[10px] text-muted-foreground">No CRM contact</span>
+            {isUnlinked(item) && (
+              <span className="text-xs text-muted-foreground">No CRM contact</span>
             )}
           </div>
 
           {!openState.openable && (
-            <p id={`inbox-unmapped-${item.id}`} className="mb-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+            <p id={`inbox-unmapped-${item.id}`} className="mb-1 text-xs font-medium text-amber-700 dark:text-amber-400"
               data-testid={`inbox-unmapped-${item.id}`}>
-              Not linked to a contact · cannot be opened here
+              Not linked to a contact. Cannot be opened here.
             </p>
           )}
           {/* Preview text */}
@@ -224,20 +224,20 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Volume2 className="w-3 h-3 shrink-0" />
               <span className="truncate">
-                Voicemail{item.voicemailDuration ? ` · ${formatDuration(item.voicemailDuration)}` : ""}
-                {item.transcript ? ` · "${item.transcript.slice(0, 60)}…"` : ""}
+                Voicemail{item.durationSeconds ? ` · ${formatDuration(item.durationSeconds)}` : ""}
+                {item.body ? ` · ${item.body.slice(0, 80)}` : ""}
               </span>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground truncate">
-              {item.preview || item.body}
+              {item.subject ? <><span className="text-foreground">{item.subject}</span> · </> : null}{item.preview || item.body}
             </p>
           )}
 
           {/* AI intent badge */}
           {intentMeta && (
             <div className="mt-1">
-              <Badge className={cn("text-[10px] px-1.5 py-0 h-4 font-normal", intentMeta.color)}>
+              <Badge className={cn("text-xs px-1.5 py-0 font-normal", intentMeta.color)}>
                 {intentMeta.label}
               </Badge>
             </div>
@@ -245,7 +245,7 @@ function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: bool
 
           {/* Assigned to chip */}
           {item.assignedTo && (
-            <div className="flex items-center gap-0.5 mt-0.5 text-[10px] text-muted-foreground">
+            <div className="flex items-center gap-0.5 mt-0.5 text-xs text-muted-foreground">
               <User className="w-2.5 h-2.5" />
               {item.assignedTo}
             </div>
@@ -295,7 +295,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
       const res = await apiRequest("GET", `/api/sms-inbox/thread/${item.ghlConversationId}`, undefined, undefined, signal);
       return res.json();
     },
-    enabled: item.channel === "sms" && !!item.ghlConversationId,
+    enabled: item.channel === "sms" && !!item.contactId && !!item.ghlConversationId,
     staleTime: 15000,
     refetchInterval: item.channel === "sms" ? 15000 : false,
   });
@@ -353,41 +353,32 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
   const canReply = !!item.contactId && item.channel !== "voicemail";
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full flex-col overflow-y-auto">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-border shrink-0">
-        <Button variant="ghost" size="icon" className="h-7 w-7 lg:hidden" onClick={onBack} aria-label="Back">
-          <ArrowLeft className="w-4 h-4" />
+        <Button variant="ghost" className={cn("-ml-2 min-h-11 gap-1.5 px-2", backOnly)} onClick={onBack} aria-label="Back to messages" data-testid="button-inbox-back">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Messages</span>
         </Button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-sm">{item.contactName}</span>
-            <Badge className={cn("text-[10px] px-1.5 py-0 h-4 gap-0.5 font-normal", meta.color)}>
+            <Badge className={cn("text-xs px-1.5 py-0 gap-0.5 font-normal", meta.color)}>
               {meta.icon}
               {meta.label}
             </Badge>
             {item.intentLabel && INTENT_META[item.intentLabel] && (
-              <Badge className={cn("text-[10px] px-1.5 py-0 h-4 font-normal", INTENT_META[item.intentLabel].color)}>
+              <Badge className={cn("text-xs px-1.5 py-0 font-normal", INTENT_META[item.intentLabel].color)}>
                 {INTENT_META[item.intentLabel].label}
               </Badge>
             )}
           </div>
-          {item.phone && <p className="text-xs text-muted-foreground">{item.phone}</p>}
+          {item.phone && <p className="text-xs text-muted-foreground">{formatPhone(item.phone)}</p>}
           {item.companyName && <p className="text-xs text-muted-foreground">{item.companyName}</p>}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {item.contactId && (
-            <DashboardLink
-              href={`/dashboard/contacts/${item.contactId}`}
-              className="text-xs text-sky-600 hover:underline flex items-center gap-0.5"
-              data-testid="thread-contact-link"
-            >
-              <ExternalLink className="w-3 h-3" />
-              View Contact
-            </DashboardLink>
-          )}
+          {(item.contactId || isUnlinked(item)) && <RecordSheet label={item.contactId ? "Record" : "Link sender"} title={item.contactName}><RecordAside item={item} /></RecordSheet>}
           {item.channel === "site" && item.liveChatStatus === "active" && (
-            <Badge className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
+            <Badge className="text-xs bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
               Active
             </Badge>
           )}
@@ -405,48 +396,37 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               <p className="text-sm font-medium">Voicemail from {item.contactName}</p>
               <p className="text-xs text-muted-foreground">
                 {formatTime(item.receivedAt)}
-                {item.voicemailDuration ? ` · ${formatDuration(item.voicemailDuration)}` : ""}
+                {item.durationSeconds ? ` · ${formatDuration(item.durationSeconds)}` : ""}
               </p>
             </div>
-            {item.voicemailUrl && (
-              <a
-                href={item.voicemailUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0"
-              >
-                <Button variant="outline" size="sm" className="gap-1.5 text-xs">
-                  <Play className="w-3.5 h-3.5" />
-                  Play
-                </Button>
-              </a>
-            )}
           </div>
-          {item.transcript && (
-            <div className="mt-3 p-3 bg-background rounded-lg border border-border">
-              <p className="text-[10px] text-muted-foreground mb-1 uppercase tracking-wide font-medium">Transcript</p>
-              <p className="text-sm leading-relaxed">{item.transcript}</p>
+          {item.body ? (
+            <div className="mt-3 rounded-lg border border-border bg-background p-3">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Transcript</p>
+              <p className="text-sm leading-relaxed" data-testid="selected-source-message">{item.body}</p>
             </div>
-          )}
-          {!item.transcript && (
-            <p className="text-xs text-muted-foreground mt-2">No transcript available. Click Play to listen.</p>
-          )}
+          ) : <p className="mt-2 text-sm text-muted-foreground">No transcript was saved.</p>}
+          {item.hasRecording && <p className="mt-2 text-xs text-muted-foreground">Listen to the recording in HighLevel.</p>}
         </div>
       )}
 
       {/* Thread / message history */}
-      <ScrollArea className="flex-1 min-h-0 p-4">
+      <ScrollArea className="min-h-[10rem] flex-1 p-4 [@container_(max-width:960px)]:min-h-0 [@container_(max-width:960px)]:flex-none">
         {/* SMS thread */}
         {item.channel === "sms" && (
           <>
-            {smsLoading ? (
+            {item.body && !(smsThread?.messages || []).some((msg: any) => msg.body === item.body) && (
+              <div className="mb-3 rounded-xl border bg-card p-3"><p className="mb-1 text-xs font-medium text-muted-foreground">Selected message · {formatBusinessDateTime(item.receivedAt)}</p>
+                <p className="whitespace-pre-wrap break-words text-sm" data-testid="selected-source-message">{item.body}</p></div>
+            )}
+            {!item.contactId || !item.ghlConversationId ? null : smsLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
             ) : smsError ? (
-              <div className="py-8 text-center" role="alert"><p className="text-sm text-destructive">SMS conversation history is unavailable.</p><Button variant="outline" className="mt-3" onClick={() => void retrySms()}>Retry history</Button></div>
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2" role="alert"><p className="text-sm text-destructive">Earlier SMS messages could not be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void retrySms()}>Try again</Button></div>
             ) : (smsThread?.messages || []).length === 0 ? (
-              <p className="text-center text-sm text-muted-foreground py-6">No messages yet.</p>
+              item.body ? null : <p className="text-center text-sm text-muted-foreground py-6">No messages yet.</p>
             ) : (
               <div className="space-y-3">
                 {(smsThread?.messages || []).map((msg: any) => {
@@ -458,7 +438,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                         isOut ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
                       )}>
                         <p>{msg.body}</p>
-                        <p className={cn("text-[10px] mt-1", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                        <p className={cn("text-xs mt-1", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
                           {formatTime(msg.dateAdded)}
                         </p>
                       </div>
@@ -478,7 +458,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
             ) : liveChatError ? (
-              <div className="py-8 text-center" role="alert"><p className="text-sm text-destructive">Site conversation history is unavailable.</p><Button variant="outline" className="mt-3" onClick={() => void retryLiveChat()}>Retry history</Button></div>
+              <div className="py-8 text-center" role="alert"><p className="text-sm text-destructive">This chat could not be loaded.</p><Button variant="outline" className="mt-3" onClick={() => void retryLiveChat()}>Retry history</Button></div>
             ) : (liveChatData?.messages || []).length === 0 ? (
               <p className="text-center text-sm text-muted-foreground py-6">No messages yet.</p>
             ) : (
@@ -488,7 +468,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                   return (
                     <div key={msg.id} className={cn("flex gap-2 items-end", isAgent ? "flex-row-reverse" : "flex-row")}>
                       <div className={cn(
-                        "w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0",
+                        "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0",
                         isAgent ? "bg-foreground text-background" : "bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400"
                       )}>
                         {isAgent ? "A" : "V"}
@@ -500,7 +480,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                         )}>
                           {msg.content}
                         </div>
-                        <p className={cn("text-[10px] text-muted-foreground mt-0.5", isAgent ? "text-right" : "text-left")}>
+                        <p className={cn("text-xs text-muted-foreground mt-0.5", isAgent ? "text-right" : "text-left")}>
                           {msg.senderName || (isAgent ? "Agent" : "Visitor")} · {formatTime(msg.createdAt)}
                         </p>
                       </div>
@@ -516,11 +496,10 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         {(item.channel === "email" || item.channel === "ghl_chat") && (
           <>
             {!item.contactId ? (
-              <div className="text-center py-8">
-                <Bot className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-              <p className="mb-3 text-xs text-muted-foreground">{item.channel === "email" ? "Email" : "Chat message"} from a sender without a CRM contact</p>
+              <div className="py-2">
+              <p className="mb-3 text-xs text-muted-foreground">{item.channel === "email" ? "Email" : "Chat message"} from a sender without a CRM contact · {formatBusinessDateTime(item.receivedAt)}</p>
               {item.body ? <p className="whitespace-pre-wrap break-words text-left text-sm" data-testid="selected-source-message">{item.body}</p>
-                : <p className="text-sm text-muted-foreground">{item.channel === "email" ? "The source did not supply an email body." : "The source did not supply message text."}</p>}
+                : <p className="text-sm text-muted-foreground">{item.channel === "email" ? "No email text was saved." : "No message text was saved."}</p>}
               </div>
             ) : threadLoading ? (
               <div className="flex items-center justify-center py-8">
@@ -535,9 +514,9 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               <div className="text-center py-8">
                 <Inbox className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
                 {item.body ? <div className="min-w-0 text-left">
-                  <p className="mb-2 text-xs text-muted-foreground">Selected incoming source message · canonical history contains no additional messages</p>
+                  <p className="mb-2 text-xs text-muted-foreground">Selected message · no earlier messages saved</p>
                   <p className="whitespace-pre-wrap break-all text-sm" data-testid="selected-source-message">{item.body}</p>
-                </div> : <p className="text-sm text-muted-foreground">Canonical history contains no messages. Selected source content is unavailable.</p>}
+                </div> : <p className="text-sm text-muted-foreground">No message text was saved.</p>}
               </div>
             ) : (
               <div className="space-y-3">
@@ -556,13 +535,13 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                         "max-w-[80%] rounded-xl px-3 py-2.5 text-sm",
                         isOut ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
                       )}>
-                        <div className={cn("flex items-center gap-1.5 mb-1 text-[10px]", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                        <div className={cn("flex items-center gap-1.5 mb-1 text-xs", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
                           <span>{chMeta.icon}</span>
                           <span className="capitalize">{event.channel.replace("_", " ")}</span>
                           {event.subject && <span>· {event.subject}</span>}
                         </div>
                         <p className="whitespace-pre-wrap break-words leading-relaxed">{event.body || "(no content)"}</p>
-                        <p className={cn("text-[10px] mt-1.5", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                        <p className={cn("text-xs mt-1.5", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
                           {formatTime(event.createdAt)}
                           {event.intent && ` · ${event.intent}`}
                         </p>
@@ -575,24 +554,19 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
           </>
         )}
 
-        {/* Original message (for voicemail and fallback) */}
-        {item.channel === "voicemail" && !item.transcript && (
-          <div className="py-4 text-center text-sm text-muted-foreground">
-            Voicemail transcription not available.
-          </div>
-        )}
       </ScrollArea>
 
       {item.contactId && <InternalConversationWork key={item.id} sourceKey={item.id}/>}
       {/* Reply input */}
       {canReply && (
-        <div className="p-4 border-t border-border shrink-0">
-          <p className="mb-2 text-xs text-muted-foreground"><Badge variant="outline">Customer-visible reply draft</Badge> Channel: {CHANNEL_META[item.channel]?.label ?? item.channel} · Sender identity must be verified before release.</p>
-          <div className="mb-3 rounded-md p-3 text-sm" data-crm-paused="true" role="status">
-            {outbound.reason} Your draft is saved only when you choose Save draft.
+        <div className="p-3 border-t border-border shrink-0">
+          <p className="mb-1.5 text-xs text-muted-foreground"><span className="font-medium text-foreground">Reply by {item.channel === "email" ? "email" : item.channel === "sms" ? "SMS" : "chat"}.</span> The customer sees this text once it is sent.</p>
+          <div className="mb-1.5 rounded-md px-2.5 py-1 text-xs" data-crm-paused="true" role="status">
+            {outbound.reason.replace(/[.\s]*$/, ".")} Choose Save draft to keep your text.
           </div>
           <div className="flex gap-2">
             <Textarea
+              rows={2}
               placeholder={
                 item.channel === "sms" ? "Reply via SMS…"
                 : item.channel === "site" ? "Reply to visitor…"
@@ -600,7 +574,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               }
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              className="resize-none min-h-[70px] text-sm"
+              className="resize-none !min-h-[60px] text-base md:text-sm"
               aria-label={`Draft reply for ${CHANNEL_META[item.channel]?.label ?? item.channel}`}
               data-testid="thread-reply-input"
             />
@@ -609,12 +583,12 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
             <p className="text-xs text-muted-foreground">
               {draft.error ? `Draft issue: ${draft.error}` : draft.savedAt ? `Saved ${formatDistanceToNow(new Date(draft.savedAt), { addSuffix: true })}` : "Not sent · Enter adds a line"}
             </p>
-            <Button variant="outline" disabled={!replyText.trim() || !draft.ready || draft.loading || draft.save.isPending}
+            <Button variant="outline" className="min-h-11" disabled={!replyText.trim() || !draft.ready || draft.loading || draft.save.isPending}
               onClick={() => draft.save.mutate({ subject: item.subject || `Re: Your inquiry`, body: replyText })}
               data-testid="thread-save-draft">
               {draft.save.isPending ? "Saving…" : "Save draft"}
             </Button>
-            <Button disabled aria-disabled="true" title={outbound.reason} data-crm-paused="true" data-testid="thread-reply-send">
+            <Button className="min-h-11" disabled aria-disabled="true" title={outbound.reason} data-crm-paused="true" data-testid="thread-reply-send">
               <Send className="w-4 h-4" /> Send paused
             </Button>
           </div>
@@ -623,7 +597,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
             onClick={() => draft.ready
               ? draft.retrySave({ subject: item.subject || "Re: Your inquiry", body: replyText })
               : draft.reopen()}>
-            {draft.ready ? "Retry saving draft" : "Reopen authorized draft"}
+            {draft.ready ? "Retry saving draft" : "Reopen saved draft"}
           </Button>}
         </div>
       )}
@@ -632,13 +606,13 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         <div className="px-4 pb-3 shrink-0">
           <div className="flex gap-2 flex-wrap">
             {canLinkAnonymousChat && (
-              <div className="w-full rounded-md border border-amber-200 bg-amber-50 p-3 space-y-2" data-testid="live-chat-link-contact">
-                <p className="text-xs font-medium text-amber-900">Link this anonymous chat before handing it to an agent.</p>
+              <div className="w-full rounded-md border border-amber-200 bg-amber-50 p-3 space-y-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="live-chat-link-contact">
+                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">Link this anonymous chat before handing it to an agent.</p>
                 <Input
                   value={linkSearch}
                   onChange={(event) => setLinkSearch(event.target.value)}
                   placeholder="Search contact name or email"
-                  className="h-8 bg-background text-xs"
+                  className="min-h-11 bg-background text-base md:text-sm"
                   data-testid="live-chat-contact-search"
                 />
                 {contactSearch.data?.map((contact) => (
@@ -646,7 +620,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                     key={contact.id}
                     variant="outline"
                     size="sm"
-                    className="mr-1 h-7 text-xs"
+                    className="mr-1 min-h-11 text-sm"
                     onClick={() => linkContactMutation.mutate(contact.id)}
                     disabled={linkContactMutation.isPending}
                     data-testid={`live-chat-link-contact-${contact.id}`}
@@ -655,31 +629,31 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                     {contact.firstName} {contact.lastName} · {contact.email}
                   </Button>
                 ))}
-                {contactSearch.isError && <p role="alert" className="text-xs text-destructive">Authorized contact search failed. <button type="button" className="underline" onClick={() => void contactSearch.refetch()}>Retry</button></p>}
-                {contactSearch.isLoading && <p role="status" className="text-xs text-muted-foreground">Searching authorized contacts…</p>}
+                {contactSearch.isError && <p role="alert" className="text-xs text-destructive">Contact search did not work. <button type="button" className="underline" onClick={() => void contactSearch.refetch()}>Retry</button></p>}
+                {contactSearch.isLoading && <p role="status" className="text-xs text-muted-foreground">Searching…</p>}
               </div>
             )}
             {item.liveChatStatus === "active" && chatId && (
               <Button
                 variant="outline"
                 size="sm"
-                className="text-xs gap-1"
+                className="min-h-11 text-sm gap-1"
                 onClick={async () => {
                   try {
                     await apiRequest("PATCH", `/api/live-chat/sessions/${chatId}`, { status: "closed" });
                     toast({ title: "Chat closed" });
                     queryClient.invalidateQueries({ queryKey: ["/api/inbox/items"] });
                   } catch {
-                    toast({ title: "Failed to close chat", variant: "destructive" });
+                    toast({ title: "The chat was not closed", variant: "destructive" });
                   }
                 }}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Close Chat
+                Close chat
               </Button>
             )}
             {item.pageUrl && (
-              <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
                 <Globe className="w-3 h-3" />
                 {item.pageUrl}
               </span>
@@ -691,21 +665,18 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
   );
 }
 
+/** The record beside the message, or the link step when the sender is unknown. */
+function RecordAside({ item }: { item: InboxItem }) {
+  if (item.contactId) return <InboxRecordPanel contactId={item.contactId} />;
+  if (isUnlinked(item)) return <UnknownSenderPanel key={item.id} sourceKey={item.id} version={item.version ?? null} sender={item.senderName ?? item.contactName} address={item.senderAddress ?? null} />;
+  return <p className="text-sm text-muted-foreground">{item.channel === "site" ? "This website visitor is not linked to a contact." : "No contact is linked to this message."}</p>;
+}
+
 // ─── Main Component ─────────────────────────────────────────────────────────
 
-/** Plain names for the inbox sources, used when a source is unavailable. */
-const SOURCE_LABELS: Record<string, string> = {
-  email_audit: "CRM email records", ghl_sms: "HighLevel SMS", ghl_email: "HighLevel email", ghl_chat: "HighLevel web chat", ghl_voicemail: "HighLevel voicemail", live_chat: "Site chat",
-};
-
-const CHANNEL_FILTERS: { key: ChannelType; label: string; icon: React.ReactNode }[] = [
-  { key: "all", label: "All", icon: <Inbox className="w-3.5 h-3.5" /> },
-  { key: "email", label: "Email", icon: <Mail className="w-3.5 h-3.5" /> },
-  { key: "sms", label: "SMS", icon: <Phone className="w-3.5 h-3.5" /> },
-  { key: "voicemail", label: "Voicemail", icon: <Voicemail className="w-3.5 h-3.5" /> },
-  { key: "ghl_chat", label: "Chat", icon: <MessageSquare className="w-3.5 h-3.5" /> },
-  { key: "site", label: "Site chat", icon: <Globe className="w-3.5 h-3.5" /> },
-];
+const CHANNEL_SOURCE: Record<string, string> = { sms: "ghl_sms", ghl_chat: "ghl_chat", voicemail: "ghl_voicemail", site: "live_chat" };
+const INBOX_SOURCES = { all: "All sources", email: "All email", ...inboxSourceLabels };
+const MESSAGE_STATES = { all: "All messages", unread: "Unread", needs_reply: "Needs reply" };
 
 export default function CommsHub() {
   const locationSearch = useSearch();
@@ -723,18 +694,20 @@ export default function CommsHub() {
     const active = rail?.querySelector<HTMLElement>('[aria-current="page"]');
     if (rail && active) rail.scrollLeft += active.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth-active.offsetWidth)/2;
   }, [view]);
+  // The shared filters follow the reader between tabs.
+  const keep = params.get("crmQueue"), carry = (href: string) => keep ? `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams({ crmQueue: keep })}` : href;
   const tabs = [
     { view: "queue", label: "All conversations", icon: Inbox, href: "/dashboard/comms-hub" },
     { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub?view=inbox" },
     ...(showGmail ? [{ view: "gmail", label: "Scott’s Gmail", icon: Mail, href: "/dashboard/comms-hub?view=gmail" }] : []),
     ...(showSales ? [{ view: "sales", label: "Sales inbox", icon: Mail, href: "/dashboard/comms-hub?view=sales" }] : []),
-    { view: "sent", label: "Sent Emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
+    { view: "sent", label: "Sent emails", icon: Send, href: "/dashboard/comms-hub?view=sent" },
   ];
 
   return (
     <>
       <nav ref={mailboxTabs} aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
-          {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
+          {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.view === "sent" ? tab.href : carry(tab.href)} aria-current={tab.view === view ? "page" : undefined}
             className={cn("inline-flex shrink-0 min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
           </Link>)}
@@ -745,12 +718,21 @@ export default function CommsHub() {
 }
 
 function ContactInbox() {
-  const { toast } = useToast();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [, navigate] = useLocation();
   const locationSearch = useSearch();
   const workspace = inboxWorkspaceState(locationSearch);
+  const { filters } = useConversationSourceFilters();
+  const [searchAll, setSearchAll] = useState("");
+  /** One address change for the selection and the shared filters, so Back undoes both together. */
+  const go = (patch: Partial<Pick<typeof workspace, "channel" | "filter" | "search" | "thread">>, options: { filters?: ConversationFilter; replace?: boolean } = {}) => {
+    const url = new URL(buildInboxWorkspaceHref(window.location.href, patch), window.location.origin);
+    const kept = encodeConversationFilter(options.filters ?? filters);
+    if (kept) url.searchParams.set("crmQueue", kept); else url.searchParams.delete("crmQueue");
+    navigate(`${url.pathname}${url.search}${url.hash}`, { replace: options.replace ?? false });
+    window.dispatchEvent(new Event("liberty:urlparamchange"));
+  };
   useEffect(() => {
     const legacy = new URLSearchParams(locationSearch).get("tab");
     if ((legacy === "messages" || legacy === "live-chat") && workspace.issues.length === 0) {
@@ -761,23 +743,27 @@ function ContactInbox() {
     }
   }, [locationSearch, navigate]);
   const channelFilter = workspace.channel as ChannelType;
-  const smartFilter = workspace.filter as SmartFilter;
+  const messageState = workspace.filter !== "all" ? workspace.filter as SmartFilter : filters.filter;
   const search = workspace.search;
-  const { data, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = useCrmInfiniteQuery<{
+  const wholeInbox = !!searchAll && searchAll === search.trim();
+  const work = { ...filters, filter: messageState };
+  const { data, isLoading, isError, isFetching, refetch, hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = useCrmInfiniteQuery<{
     items: InboxItem[];
     knownFilteredCount: number;
     totalIsExact: boolean;
     resultScope: "all_sources_exhausted" | "partial_source_pages" | "retained_local_messages";
     complete: boolean;
     hasMoreKnown: boolean;
-    sourceStatus: Array<{ source: string; status: "ok" | "failed" | "not_configured"; fetched: number; truncated: boolean; errorCode?: string }>;
+    sourceStatus: Array<Parameters<typeof readSource>[0] & { fetched: number; truncated: boolean }>;
     nextCursor: string | null;
-    ghlConfigured: boolean;
   }>({
-      queryKey: ["/api/inbox/items", { channel: channelFilter, filter: smartFilter, limit: 60 }],
+    queryKey: ["/api/inbox/items", { channel: channelFilter, limit: 60, work, q: wholeInbox ? searchAll : "" }],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ channel: channelFilter, filter: smartFilter, limit: "60" });
+      const params = conversationFilterParams(work);
+      params.set("channel", channelFilter);
+      params.set("limit", "60");
+      if (wholeInbox) params.set("q", searchAll);
       if (typeof pageParam === "string" && pageParam) params.set("cursor", pageParam);
       const res = await apiRequest("GET", `/api/inbox/items?${params.toString()}`, undefined, undefined, signal);
       const body = await res.json();
@@ -793,16 +779,22 @@ function ContactInbox() {
   const pages = data?.pages ?? [];
   const allItems = pages.flatMap(page => page.items);
   const lastPage = pages.at(-1);
-  const inboxDegraded = Boolean(lastPage && !lastPage.complete);
   // Sources whose latest answer was a failure. An empty list from one of these is "unavailable", never "no messages".
-  const failedSources = Array.from(new Set(
-    (pages.at(-1)?.sourceStatus ?? []).filter((source) => source.status === "failed").map((source) => SOURCE_LABELS[source.source] ?? source.source),
-  ));
-  const unconnectedSources = (lastPage?.sourceStatus ?? []).filter(source => source.status === "not_configured");
+  const sources = (lastPage?.sourceStatus ?? []).map(readSource);
+  const failedSources = Array.from(new Set(sources.filter(source => source.state === "unavailable").map(source => inboxSourceLabel(source.source))));
+  const unconnectedSources = sources.filter(source => source.state === "not_connected");
+  const historyLoading = sources.some(source => source.state === "loading");
+  const inboxDegraded = failedSources.length > 0 || unconnectedSources.length > 0 || historyLoading;
+  const statuses: MailboxStatus[] = sources.map(source => ({
+    id: source.source, label: inboxSourceLabel(source.source), partial: false, failed: false,
+    state: source.state === "unavailable" ? "Not available" : source.state === "not_connected" ? "Not connected" : "OK",
+    loading: source.state === "loading" ? { percent: source.percent } : null,
+    lastSyncAt: source.lastSyncAt, newestMessageAt: source.newestMessageAt, local: source.source === "email_audit" || source.source === "live_chat",
+  }));
 
-  // Client-side search filter
+  // Typing filters the loaded messages at once; Search all looks through every saved message.
   const items = allItems.filter((item) => {
-    if (!search.trim()) return true;
+    if (!search.trim() || wholeInbox) return true;
     const q = search.toLowerCase().trim();
     return (
       (item.contactName || "").toLowerCase().includes(q) ||
@@ -815,8 +807,6 @@ function ContactInbox() {
   });
 
   const unreadCount = allItems.filter(i => i.isRead === false).length;
-  const voicemailCount = allItems.filter(i => i.channel === "voicemail").length;
-  const siteActiveCount = allItems.filter(i => i.channel === "site" && i.liveChatStatus === "active").length;
   const selectedSource = useQuery({
     queryKey: ["/api/inbox/items", workspace.thread],
     enabled: !!workspace.thread && workspace.issues.length === 0,
@@ -828,21 +818,22 @@ function ContactInbox() {
   });
   const source = selectedSource.data;
   const loaded = allItems.find(item => item.id === workspace.thread);
+  const text = (value: unknown) => typeof value === "string" ? value : undefined;
   // Loaded-only media/model hints may supplement this occurrence, but never
   // supply its current contact, channel, body or source identity.
   const selected: InboxItem | null = source ? {
     ...loaded, id: source.id, contactId: source.contactId,
-    contactName: (source.detailAccess === "unlinked_email_read" || source.detailAccess === "unlinked_chat_read") &&
-      loaded?.detailAccess === source.detailAccess
-      ? loaded.contactName : source.contactName || "Unidentified contact",
+    contactName: isUnlinked(source) ? text(source.senderName) ?? (loaded?.detailAccess === source.detailAccess ? loaded?.contactName : undefined) ?? "Unknown sender"
+      : source.contactName || "Name not recorded",
     companyName: source.companyName || "", channel: source.channel,
     body: source.body ?? "", direction: "inbound", receivedAt: source.receivedAt || "",
     subject: source.subject ?? loaded?.subject, preview: source.preview ?? undefined,
     isRead: source.isRead, detailAccess: source.detailAccess, intentLabel: loaded?.intentLabel ?? null, confidence: loaded?.confidence ?? null,
-    ghlConversationId: typeof source.ghlConversationId === "string" ? source.ghlConversationId : undefined,
-    liveChatSessionId: typeof source.liveChatSessionId === "string" ? source.liveChatSessionId : undefined,
-    liveChatStatus: typeof source.liveChatStatus === "string" ? source.liveChatStatus : undefined,
-    pageUrl: typeof source.pageUrl === "string" ? source.pageUrl : undefined,
+    senderName: text(source.senderName) ?? null, senderAddress: text(source.senderAddress) ?? null, version: typeof source.version === "number" ? source.version : null,
+    ghlConversationId: text(source.ghlConversationId),
+    liveChatSessionId: text(source.liveChatSessionId),
+    liveChatStatus: text(source.liveChatStatus),
+    pageUrl: text(source.pageUrl),
   } : null;
   const showPanel = !!workspace.thread;
   // Refresh the open conversation once when the feed's view of its contact changes (new reply, read state) instead of on a
@@ -858,239 +849,113 @@ function ContactInbox() {
     lastFeedStamp.current = feedStamp;
   }, [feedStamp, workspace.thread, selected?.id]);
 
-  const handleSelect = (item: InboxItem) => {
-    navigate(buildInboxWorkspaceHref(window.location.href, { thread: item.id }), { replace: false });
-  };
-
-  const handleBack = () => {
-    navigate(buildInboxWorkspaceHref(window.location.href, { thread: "" }), { replace: false });
-  };
-  const changeWorkspace = (patch: Partial<Pick<typeof workspace, "channel" | "filter" | "search" | "thread">>, replace = false) =>
-    navigate(buildInboxWorkspaceHref(window.location.href, patch), { replace });
+  const handleBack = () => go({ thread: "" });
+  const sourceChoice = filters.source !== "all" ? filters.source : channelFilter === "email" ? "email" : CHANNEL_SOURCE[channelFilter] ?? "all";
+  const chooseSource = (next: string) => next === "email"
+    ? go({ channel: "email", thread: "" }, { filters: { ...filters, source: "all" } })
+    : go({ channel: "all", thread: "" }, { filters: { ...filters, source: next as ConversationFilter["source"] } });
 
   return (
-    <div className="crm-page crm-inbox-workspace flex flex-col" data-testid="comms-hub">
-      {/* ── Page header ── */}
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap shrink-0">
-        <div>
-          <CrmPageHeader title="Inbox" />
-          <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
-              <Badge variant="destructive" className="text-xs" data-testid="badge-unread-count">
-                {unreadCount} on page
-              </Badge>
-            )}
-          </div>
-          {lastPage?.resultScope==="retained_local_messages"&&<StoredInboxScope/>}
-          <details className="liberty-inbox-sources text-sm">
-          <summary className="cursor-pointer font-medium py-2">{inboxDegraded?"Some sources disconnected":"Inbox sources and help"}</summary>
-          <p className="text-sm text-muted-foreground">
-            View CRM email records, HighLevel messages and site chat.
-            {user?.role === "admin" && <> <DashboardLink className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</DashboardLink>{". "}
-              <a className="underline" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">Open Gmail</a></>}
+    <div className="crm-page crm-inbox-workspace flex flex-col !pt-2" data-testid="comms-hub">
+      {/* One header row, then one filter row. On phones and tablets an open message takes the whole screen. */}
+      <div className={cn("!mb-2 !block shrink-0", showPanel && "max-lg:!hidden")}>
+        <PageTitle className="sr-only">Inbox</PageTitle>
+        <ConversationFilterBar value={work} onChange={next => go({ filter: next.filter, thread: "" }, { filters: { ...next, filter: "all" } })}
+          search={search} onSearch={value => { setSearchAll(""); go({ search: value, thread: "" }, { replace: true }); }} instantSearch searchLabel="Search loaded messages" searchTestId="input-search-inbox"
+          source={{ value: sourceChoice, options: INBOX_SOURCES, onChange: chooseSource }}
+          state={{ value: messageState, options: MESSAGE_STATES, onChange: next => go({ filter: next as SmartFilter, thread: "" }, { filters: { ...filters, filter: "all" } }) }} />
+        <MailboxReadStatus sources={statuses} onRetry={() => void refetch()}
+          lead={unreadCount > 0 ? <Badge variant="secondary" className="mt-3 text-xs md:mt-2" data-testid="badge-unread-count">{unreadCount} unread on page</Badge> : null}
+          actions={<>
+            <details className="liberty-inbox-sources min-w-0 text-sm open:order-last open:w-full">
+              <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-1.5 text-muted-foreground hover:text-foreground md:min-h-9 [&::-webkit-details-marker]:hidden"><Info className="size-4" aria-hidden="true" /><span className="sr-only sm:not-sr-only">About this inbox</span></summary>
+              {lastPage?.resultScope === "retained_local_messages" && <StoredInboxScope />}
+              <p className="pb-2 text-sm text-muted-foreground" data-testid="text-site-scope">
+                Website chat shows conversations visitors start in the chat box. Website forms and statement uploads are not chat messages. Review them in Intake or your review tasks.
+                {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
+              </p>
+            </details>
+            <Button variant="ghost" className="min-h-11 min-w-11 px-2 md:min-h-9 md:px-3" onClick={() => void refetch()} disabled={isFetching} data-testid="button-refresh-inbox">
+              <RefreshCw className={cn("size-4 sm:mr-1.5", isFetching && "motion-safe:animate-spin")} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Refresh</span>
+            </Button>
+          </>} />
+        {failedSources.length > 0 && (
+          <p className="text-sm text-destructive" role="alert" data-testid="inbox-failed-sources">
+            Not available right now: {failedSources.join(", ")}. This is not an all-clear: messages may be missing.{" "}
+            <button type="button" className="underline" onClick={() => void refetch()} data-testid="button-retry-failed-sources">Retry</button>
           </p>
-          <p className="text-xs text-muted-foreground" data-testid="text-site-scope">
-            Site chat shows conversations visitors start in the website chat. Website forms and statement uploads are not chat messages; review them in Intake or your review tasks.
-            {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
-          </p>
-          </details>
-          {failedSources.length > 0 && (
-            <p className="mt-1 text-xs text-destructive" role="alert" data-testid="inbox-failed-sources">
-              Unavailable right now: {failedSources.join(", ")}. Missing messages from these sources are not an all-clear.{" "}
-              <button type="button" className="underline" onClick={() => void refetch()} data-testid="button-retry-failed-sources">Retry</button>
-            </p>
-          )}
-          {inboxDegraded && (
-            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="inbox-partial-state">
-              {unconnectedSources.length > 0 && `Sources not connected: ${unconnectedSources.map(source => SOURCE_LABELS[source.source] ?? source.source).join(", ")}. `}
-              {hasNextPage ? "Load more messages below." : "Showing messages from the sources that responded."}
-            </p>
-          )}
-          {workspace.issues?.map((issue, index) => <p key={`${issue.key}-${index}`} className="mt-1 text-xs text-amber-700" role="status">{issue.reason}</p>)}
-        </div>
-        <div className="flex items-center gap-2">
-          {voicemailCount > 0 && (
-            <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 gap-1">
-              <Voicemail className="w-3 h-3" />
-              {voicemailCount} voicemail{voicemailCount !== 1 ? "s" : ""} on page
-            </Badge>
-          )}
-          {siteActiveCount > 0 && (
-            <Badge className="bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-400 gap-1">
-              <Globe className="w-3 h-3" />
-              {siteActiveCount} live on page
-            </Badge>
-          )}
-          <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="button-refresh-inbox">
-            <RefreshCw className="w-4 h-4 mr-1" />
-            Refresh
-          </Button>
-        </div>
+        )}
+        {unconnectedSources.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="inbox-partial-state">Not connected: {unconnectedSources.map(item => inboxSourceLabel(item.source)).join(", ")}.</p>}
+        {workspace.issues?.map((issue, index) => <p key={`${issue.key}-${index}`} className="mt-1 text-xs text-amber-700 dark:text-amber-300" role="status">{issue.reason}</p>)}
       </div>
 
-      {/* ── Channel filter pills ── */}
-      <div className="liberty-inbox-filters flex items-center gap-1.5 flex-wrap mb-2 shrink-0">
-        <label className="md:hidden flex-1 text-sm">Channel
-          <select className="block w-full border rounded-md bg-card px-2" value={channelFilter} onChange={e=>changeWorkspace({channel:e.target.value as typeof channelFilter,thread:""})}>
-            {CHANNEL_FILTERS.map(f=><option key={f.key} value={f.key}>{f.label}</option>)}
-          </select>
-        </label>
-        <label className="md:hidden flex-1 text-sm">Show
-          <select className="block w-full border rounded-md bg-card px-2" value={smartFilter} onChange={e=>changeWorkspace({filter:e.target.value as SmartFilter,thread:""})}>
-            <option value="all">All messages</option><option value="unread">Unread</option><option value="needs_reply">Needs reply</option>
-          </select>
-        </label>
-        {CHANNEL_FILTERS.map((f) => (
-          <Button
-            key={f.key}
-            variant={channelFilter === f.key ? "default" : "outline"}
-            size="sm"
-            className="h-7 text-xs gap-1.5 px-2.5"
-            onClick={() => changeWorkspace({ channel: f.key, thread: "" })}
-            aria-pressed={channelFilter === f.key}
-            data-testid={`filter-channel-${f.key}`}
-          >
-            {f.icon}
-            {f.label}
-          </Button>
-        ))}
-        <div className="w-px h-4 bg-border mx-1" />
-        {/* Smart filters */}
-        {(["all", "unread", "needs_reply"] as SmartFilter[]).map((f) => (
-          <Button
-            key={f}
-            variant={smartFilter === f ? "secondary" : "ghost"}
-            size="sm"
-            className="h-7 text-xs px-2.5"
-            onClick={() => changeWorkspace({ filter: f, thread: "" })}
-            aria-pressed={smartFilter === f}
-            data-testid={`filter-smart-${f}`}
-          >
-            {f === "all" ? "All" : f === "unread" ? "Unread" : "Needs Reply"}
-          </Button>
-        ))}
-      </div>
-
-      {/* ── Two-panel layout ── */}
-      <div className="crm-inbox-container flex-1 min-w-0 min-h-0">
-      <div className="crm-inbox-layout">
-        {/* Left panel — item list */}
-        <Card className={cn(
-          "crm-inbox-list flex flex-col min-w-0 min-h-0",
-          showPanel && "crm-inbox-list-selected"
-        )} data-testid="card-item-list">
-          {/* Search */}
-          <div className="p-3 border-b border-border shrink-0">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-              <Input
-                placeholder="Search loaded messages"
-                aria-label="Search loaded messages"
-                value={search}
-                onChange={(e) => changeWorkspace({ search: e.target.value, thread: "" }, true)}
-                className="pl-8 h-8 text-sm"
-                data-testid="input-search-inbox"
-              />
-              {search && (
-                <button
-                  type="button"
-                  aria-label="Clear inbox search"
-                  onClick={() => changeWorkspace({ search: "", thread: "" }, true)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Item list */}
+      <InboxPanes open={showPanel} list={<>
           <ScrollArea className="flex-1 min-h-0">
             {isLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+              <div className="flex items-center justify-center py-12" role="status">
+                <Loader2 className="w-5 h-5 motion-safe:animate-spin text-muted-foreground" aria-hidden="true" /><span className="sr-only">Loading messages</span>
               </div>
             ) : isError ? (
               <div className="text-center py-8 px-4 text-sm text-muted-foreground" role="alert">
-                <AlertTriangle className="w-5 h-5 text-yellow-500 mx-auto mb-2" />
-                <p>Failed to load inbox. No empty state is assumed.</p>
-                <Button variant="outline" className="mt-3" onClick={() => void refetch()}>Retry</Button>
-              </div>
-            ) : inboxDegraded && items.length === 0 ? (
-              <div className="text-center py-12 px-4">
-                <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-500" />
-                 {search && <p className="text-sm text-foreground mb-2">No loaded messages match your search</p>}
-                <p className="text-sm text-muted-foreground">
-                  {failedSources.length > 0 ? `${failedSources.join(", ")} could not be loaded; ` : "Inbox sources are unavailable or incomplete; "}this is not a confirmed empty inbox.
-                </p>
-                <Button variant="outline" className="mt-3 min-h-11" onClick={() => void refetch()} data-testid="button-inbox-retry">Retry</Button>
+                <AlertTriangle className="w-5 h-5 text-yellow-500 mx-auto mb-2" aria-hidden="true" />
+                <p>Messages could not be loaded.</p>
+                <Button variant="outline" className="mt-3 min-h-11" onClick={() => void refetch()}>Try again</Button>
               </div>
             ) : items.length === 0 ? (
               <div className="text-center py-12 px-4">
-                <Inbox className="w-8 h-8 mx-auto mb-3 text-muted-foreground/40" />
-                <p className="text-sm text-muted-foreground">
-                  {search ? "No loaded messages match your search" : "No messages in this view"}
+                {inboxDegraded ? <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-500" aria-hidden="true" /> : <Inbox className="w-8 h-8 mx-auto mb-3 text-muted-foreground/40" aria-hidden="true" />}
+                <p className="text-sm text-foreground">
+                  {search ? wholeInbox ? "No saved messages match your search" : "No loaded messages match your search" : filters.sender === "unknown" ? "No messages from unknown senders" : "No messages in this view"}
                 </p>
+                {inboxDegraded && <p className="mt-1 text-sm text-muted-foreground">{failedSources.length > 0 ? `${failedSources.join(", ")} could not be loaded, so this may not be everything.` : historyLoading ? "Older messages are still loading, so this may not be everything." : "Some sources are not connected, so this may not be everything."}</p>}
+                {search && !wholeInbox && <Button variant="outline" className="mt-3 min-h-11" onClick={() => setSearchAll(search.trim())} data-testid="button-search-all">Search all messages</Button>}
+                {inboxDegraded && <Button variant="outline" className="mt-3 ml-2 min-h-11" onClick={() => void refetch()} data-testid="button-inbox-retry">Try again</Button>}
               </div>
             ) : (
               <div>
                 {items.map((item) => (
-                  <ItemCard
-                    key={item.id}
-                    item={item}
-                    selected={selected?.id === item.id}
-                    onClick={() => handleSelect(item)}
-                  />
+                  <ItemCard key={item.id} item={item} selected={workspace.thread === item.id} onClick={() => go({ thread: item.id })} />
                 ))}
               </div>
             )}
           </ScrollArea>
 
-          {/* Footer count */}
           {!isLoading && items.length > 0 && (
-            <div className="px-4 py-2 border-t border-border shrink-0">
-              <p className="text-[10px] text-muted-foreground">
-                {items.length} {search ? "matching messages" : "messages"} loaded
+            <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-1.5 border-t border-border shrink-0">
+              <p className="text-xs text-muted-foreground">
+                {search ? `${plural(items.length, "match", "matches")}${wholeInbox ? "" : " in loaded messages"}` : `${items.length} of ${plural(lastPage?.knownFilteredCount ?? items.length, "message")}`}
               </p>
+              {search && !wholeInbox && <button type="button" className="min-h-11 text-xs font-medium text-primary hover:underline md:min-h-8" onClick={() => setSearchAll(search.trim())} data-testid="button-search-all">Search all messages</button>}
             </div>
           )}
-          {(hasNextPage || isFetchNextPageError) && <div className="border-t p-2">
-            {isFetchNextPageError && <p role="alert" className="mb-2 text-xs text-destructive">More source messages could not be loaded. Your current list is unchanged.</p>}
-              <Button className="w-full" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+          {(hasNextPage || isFetchNextPageError) && <div className="border-t p-2 shrink-0">
+            {isFetchNextPageError && <p role="alert" className="mb-2 text-xs text-destructive">More messages could not be loaded. Your list is unchanged.</p>}
+            <Button className="w-full min-h-11" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
               {isFetchingNextPage ? "Loading messages…" : isFetchNextPageError ? "Retry loading more" : "Load more messages"}
             </Button>
           </div>}
-        </Card>
-
-        {/* Right panel — conversation / thread */}
-        <Card className={cn(
-          "crm-inbox-thread flex flex-col min-w-0 min-h-0",
-          !showPanel && "crm-inbox-thread-unselected"
-        )} data-testid="card-thread-panel">
+        </>} reader={<>
           {workspace.thread && workspace.issues.length === 0 && selectedSource.isError ? (
             <div className="p-4">
               <CrmDataState state="unavailable"
                 message="This message couldn’t be opened. Refresh the Inbox and try again."
                 onRetry={() => void selectedSource.refetch()} />
-              <Button variant="outline" onClick={handleBack}>Clear unavailable selection</Button>
+              <Button variant="outline" className="mt-3 min-h-11" onClick={handleBack}>Back to messages</Button>
             </div>
           ) : workspace.thread && workspace.issues.length === 0 && !selected ? (
-            <div className="p-4"><CrmDataState state="loading" message="Loading authorized source message" /></div>
+            <div className="p-4"><CrmDataState state="loading" message="Opening message…" /></div>
           ) : !selected ? (
-            <div className="flex-1 flex items-center justify-center">
+            <div className="flex-1 flex items-center justify-center p-6">
               <div className="text-center">
-                <Inbox className="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" />
-                <p className="text-sm text-muted-foreground font-medium">{workspace.thread ? "This thread is not present in the loaded authorized source window." : "Select a message to view the conversation"}</p>
-                <p className="text-xs text-muted-foreground mt-1">{workspace.thread ? "Clear the selection or refresh this channel; no other record was substituted." : "Source and channel identity remain attached to each thread."}</p>
-                {workspace.thread && <Button variant="outline" className="mt-3" onClick={handleBack}>Clear unavailable selection</Button>}
+                <Inbox className="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" aria-hidden="true" />
+                <p className="text-sm text-muted-foreground font-medium">{workspace.thread ? "This message is not available to you." : "Select a message to read it"}</p>
+                {workspace.thread && <Button variant="outline" className="mt-3 min-h-11" onClick={handleBack}>Back to messages</Button>}
               </div>
             </div>
           ) : (
             <ThreadPanel key={`${protectedContextToken()}:${selected.id}:${selected.channel}`} item={selected} onBack={handleBack} />
           )}
-        </Card>
-      </div>
-      </div>
+        </>} record={selected ? <RecordAside item={selected} /> : null} />
     </div>
   );
 }

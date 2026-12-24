@@ -5,7 +5,7 @@ export const defaultSavedLayout:SavedLayout={version:1,columns:[],sorts:[],viewT
 export const workspaceColumnSlots:Record<string,Array<string|null>>={
  contact:[null,'name','company','email','phone','vertical','tags','status','lifecycle','lastActivity','lastContacted','lastTouch','owner',null],
  task:[null,'title','owner','dueDate','priority','status','related',null],
- deal:['name','stage','owner','volume','nextFollowUp','updatedAt'],
+ deal:['name','stage','owner','volume','nextFollowUp','updatedAt',null],
  ticket:[null,null,'subject','category','priority','status','dueDate','comments','owner','createdAt'],
 };
 export const requiredViewColumns:Record<string,string[]>={contact:['name','owner'],task:['title'],deal:['name'],ticket:['subject']};

@@ -1,5 +1,6 @@
 import { useDiscoverySource } from "./use-discovery-source";
-import { useCallback, useEffect, useState } from "react";
+import { useFormSignals } from "./use-form-signals";
+import { createElement, Fragment, useCallback, useEffect, useState } from "react";
 import {
   checkIntakeStatus, checkStatementStatus, claimStatementAnalytics, classifyStatementResponse, clearIntent,
   clearStatementIntent, loadIntent, loadStatementIntent, recordStatementOutcome, saveStatementIntent, sendStatementUpload,
@@ -21,7 +22,9 @@ export type PublicIntakeState =
  */
 export function usePublicIntake(form: IntakeForm, path: string) {
   const [state, setState] = useState<PublicIntakeState>({ phase: "idle" });
-  const { field: sourceField, answer } = useDiscoverySource();
+  const { field: discoveryField, answer } = useDiscoverySource();
+  const { field: signalField, headers: signalHeaders } = useFormSignals();
+  const sourceField = createElement(Fragment, null, discoveryField, signalField);
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState<string | null>(null);
 
@@ -45,8 +48,8 @@ export function usePublicIntake(form: IntakeForm, path: string) {
   const submit = useCallback(async (payload: Record<string, unknown>) => {
     setCheckNote(null);
     setState({ phase: "submitting" });
-    return apply(await submitPublicIntake(form, path, payload, answer.current?.value));
-  }, [apply, form, path]);
+    return apply(await submitPublicIntake(form, path, payload, answer.current?.value, signalHeaders()));
+  }, [apply, form, path, signalHeaders]);
 
   const check = useCallback(async () => {
     setChecking(true);
@@ -89,7 +92,9 @@ export type StatementUploadState =
  */
 export function usePublicStatementUpload() {
   const [state, setState] = useState<StatementUploadState>({ phase: "idle" });
-  const { field: sourceField, answer } = useDiscoverySource();
+  const { field: discoveryField, answer } = useDiscoverySource();
+  const { field: signalField, headers: signalHeaders } = useFormSignals();
+  const sourceField = createElement(Fragment, null, discoveryField, signalField);
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState<string | null>(null);
 
@@ -118,6 +123,7 @@ export function usePublicStatementUpload() {
   }, []);
 
   const submit = useCallback(async (fields: Record<string, string>, file: File) => {
+    const formHeaders = signalHeaders(); // Read before the form can leave the page.
     setCheckNote(null);
     setState({ phase: "uploading", percent: 0 });
     const fingerprint = await statementFingerprint(fields, file);
@@ -129,11 +135,11 @@ export function usePublicStatementUpload() {
     formData.append("statementFile", file);
     const sent = await sendStatementUpload(formData, intent.key, (percent) => {
       setState(percent >= 100 ? { phase: "confirming" } : { phase: "uploading", percent });
-    }, answer.current?.value);
+    }, answer.current?.value, formHeaders);
     const outcome: StatementOutcome = sent ? classifyStatementResponse(sent.status, sent.text) : { kind: "unresolved", receipt: intent.receipt, reason: "network" };
     recordStatementOutcome(intent, outcome);
     return apply(outcome);
-  }, [apply]);
+  }, [apply, signalHeaders]);
 
   const check = useCallback(async () => {
     setChecking(true);

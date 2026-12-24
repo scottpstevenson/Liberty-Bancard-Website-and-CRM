@@ -1,3 +1,4 @@
+import { crmChangesBlocked } from "./crm-protection";
 import { isProcessorBoardingWorkerSelected } from "./background-profile";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -237,6 +238,7 @@ export function startPayarcLifecycleWorker(
   workerStarted = true;
   console.log(JSON.stringify({event:"payarc_lifecycle:started",signatureEmailsEnabled:process.env.PAYARC_SIGNATURE_ENABLED === "true",statusSyncEnabled:process.env.PAYARC_STATUS_SYNC_ENABLED === "true"}));
   const timer = setInterval(() => {
+    if (crmChangesBlocked()) return; // Held while the database protection check is failing.
     void reconcilePayarcCases(refresh).catch(() =>
       console.error("[PayarcLifecycle] reconciliation failed"),
     );

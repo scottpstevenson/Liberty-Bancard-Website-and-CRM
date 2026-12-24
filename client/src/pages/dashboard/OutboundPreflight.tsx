@@ -1,15 +1,13 @@
-import { PageTitle } from "@/components/ui/page-header";
 import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, CheckCircle2, Pause, XCircle } from "lucide-react";
 import { Helmet } from "react-helmet-async";
-import {
-  Card, CardContent, CardHeader, CardTitle, CardDescription,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import {
-  CheckCircle2, XCircle, AlertTriangle, Loader2, RefreshCw,
-  Rocket, ShieldCheck, Pause, BarChart2, TrendingUp, Mail, MessageSquareOff,
-} from "lucide-react";
 import { Link } from "wouter";
+import { plural } from "@shared/crm-format";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { Button } from "@/components/ui/button";
+import { PageTitle } from "@/components/ui/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toReadableText } from "@/lib/api-error";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -58,25 +56,21 @@ function CheckIcon({ status }: { status: PreflightCheck["status"] }) {
   return <XCircle className="h-5 w-5 text-red-500 shrink-0" />;
 }
 
-function StatusBadge({ status }: { status: PreflightCheck["status"] }) {
-  const styles: Record<PreflightCheck["status"], string> = {
-    pass: "bg-green-50 text-green-700 border-green-200",
-    warn: "bg-amber-50 text-amber-700 border-amber-200",
-    fail: "bg-red-50 text-red-700 border-red-200",
-    blocked: "bg-blue-50 text-blue-700 border-blue-200",
-  };
-  const labels: Record<PreflightCheck["status"], string> = {
-    pass: "PASS",
-    warn: "WARN",
-    fail: "FAIL",
-    blocked: "BLOCKED",
-  };
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${styles[status]}`}>
-      {labels[status]}
-    </span>
-  );
-}
+const STATUS_LABEL: Record<PreflightCheck["status"], string> = { pass: "Passed", warn: "Review", fail: "Failed", blocked: "Paused" };
+/** A rate over nothing sent is not 0%. */
+const rate = (percent: number, sent: number) => sent ? `${percent}%` : "—";
+
+/** The server's checks in plain words; the first sentence is for a pass, the second for anything else. */
+const CHECK_TEXT: Record<string, [label: string, pass: string, other: string]> = {
+  ghl_token: ["GoHighLevel access", "An access token is saved.", "No valid access token is saved."],
+  active_sequences: ["Campaign packages in place", "Every current package has its campaign and sequence. This does not permit sending.", "A current package is missing its campaign or sequence, or could not be read."],
+  package_qualification: ["Campaign packages reviewed", "Every current package has approved, unchanged content.", "At least one package has content that is not approved or has changed since approval."],
+  bounce_handler: ["Bounced email handling", "Bounced addresses are recorded.", "Bounces cannot be received until GoHighLevel is connected."],
+  reply_stop: ["Stop after a reply", "A reply pauses the contact's sequence.", "Replies cannot pause a sequence until GoHighLevel is connected."],
+  global_pause: ["Sending pause", "The pause is off.", "The pause is on, so nothing is sent."],
+  sending_identity: ["Sending address", "A sending address is set up.", "No sending address is set up."],
+  daily_cap: ["Daily email limit", "", "No daily limit is set."],
+};
 
 // ── Links from check ID to the relevant settings page ─────────────────────────
 
@@ -91,260 +85,81 @@ const CHECK_LINKS: Record<string, { label: string; href: string }> = {
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export default function OutboundPreflight() {
-  const { data, isLoading, isError, refetch, isFetching } = useQuery<PreflightReport>({
-    queryKey: ["/api/admin/outbound-preflight"],
-    refetchInterval: 60_000,
-  });
-
-  const { data: metrics } = useQuery<CohortMetrics>({
-    queryKey: ["/api/admin/outbound/cohort-metrics"],
-    refetchInterval: 5 * 60_000,
-  });
-
-  const { data: zbUsage, isLoading: zbUsageLoading } = useQuery<ZeroBounceUsage>({
-    queryKey: ["/api/admin/settings/zerobounce-usage"],
-    refetchInterval: 60_000,
-  });
-
-  const verdict = data?.verdict ?? null;
-  const verdictStyle = verdict === "GO"
-    ? { bg: "bg-green-50 border-green-200", text: "text-green-700", icon: <Rocket className="h-6 w-6 text-green-600" /> }
-    : verdict === "BLOCKED"
-      ? { bg: "bg-blue-50 border-blue-200", text: "text-blue-700", icon: <Pause className="h-6 w-6 text-blue-600" /> }
-      : { bg: "bg-red-50 border-red-200", text: "text-red-700", icon: <ShieldCheck className="h-6 w-6 text-red-600" /> };
+  const report = useQuery<PreflightReport>({ queryKey: ["/api/admin/outbound-preflight"], refetchInterval: 60_000 });
+  const cohort = useQuery<CohortMetrics>({ queryKey: ["/api/admin/outbound/cohort-metrics"], refetchInterval: 5 * 60_000 });
+  const validation = useQuery<ZeroBounceUsage>({ queryKey: ["/api/admin/settings/zerobounce-usage"], refetchInterval: 60_000 });
+  const data = report.data, metrics = cohort.data;
+  const verdict = data && {
+    GO: { icon: CheckCircle2, title: "Every check passes", detail: "This page only reports. It cannot start sending." },
+    BLOCKED: { icon: Pause, title: "Sending is paused", detail: "This is the safe state. Nothing goes out while the pause is on." },
+    "NO-GO": { icon: XCircle, title: "Some checks need attention", detail: "Sending will not work until the failed checks are fixed." },
+  }[data.verdict];
 
   return (
-    <>
-      <Helmet>
-        <title>Outbound Preflight — Liberty Bancard</title>
-      </Helmet>
-
-      <div className="p-6 max-w-3xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <PageTitle className="text-2xl font-bold flex items-center gap-2">
-              <Rocket className="h-6 w-6 text-primary" />
-              Outbound Preflight
-            </PageTitle>
-            <p className="text-sm text-muted-foreground mt-1">
-              Read-only readiness report. This page cannot enable or launch outbound sends.
-              {data && (
-                <span className="ml-2 text-xs">
-                  Checked at {new Date(data.timestamp).toLocaleTimeString()}
-                </span>
-              )}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            <span className="ml-1.5">Refresh</span>
-          </Button>
+    <div className="mx-auto max-w-4xl space-y-4 p-4 md:p-6">
+      <Helmet><title>Sending readiness — Liberty Bancard</title></Helmet>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <PageTitle className="text-2xl font-semibold">Sending readiness</PageTitle>
+          <p className="mt-1 text-sm text-muted-foreground">What has to be in place before outreach can send. Nothing can be sent from here.</p>
         </div>
+        {data && <ReadAge asOf={data.timestamp} refreshing={report.isFetching} failed={report.isError} onRefresh={() => void report.refetch()} testId="preflight-age" />}
+      </div>
 
-        {/* Verdict banner */}
-        {isLoading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Running preflight checks…
-          </div>
-        ) : isError ? (
-          <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-            Failed to load preflight report. Check server logs.
-          </div>
-        ) : verdict && (
-          <div className={`flex items-center gap-4 p-5 rounded-lg border ${verdictStyle.bg}`}>
-            {verdictStyle.icon}
+      {report.isLoading && <div role="status" aria-label="Checking readiness" className="space-y-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-64 w-full" /></div>}
+      {report.isError && !data && <ReadProblem error={report.error} subject="The readiness report" onRetry={() => void report.refetch()} retrying={report.isFetching} testId="preflight-problem" />}
+      {data && verdict && (
+        <section className="rounded-lg border" aria-label="Readiness checks">
+          <div className="flex items-center gap-3 border-b p-4">
+            <verdict.icon className="h-6 w-6 shrink-0" aria-hidden="true" />
             <div>
-              <p className={`text-xl font-bold ${verdictStyle.text}`}>
-                {verdict === "GO" ? "GO — All checks pass (reporting only)" :
-                 verdict === "BLOCKED" ? "⏸ BLOCKED — Outbound paused (safe state)" :
-                 "🚫 NO-GO — Issues must be resolved"}
-              </p>
-              {data?.summary && (
-                <p className="text-sm mt-1 text-muted-foreground">
-                  {data.summary.pass} pass · {data.summary.warn} warn · {data.summary.fail} fail · {data.summary.blocked} blocked
-                </p>
-              )}
+              <h2 className="font-semibold">{verdict.title}</h2>
+              <p className="text-sm text-muted-foreground">{verdict.detail} {data.summary.pass} passed, {data.summary.warn} to review, {data.summary.fail} failed, {data.summary.blocked} paused.</p>
             </div>
           </div>
-        )}
-
-        {/* Check table */}
-        {data?.checks && (
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Launch Gate Checks</CardTitle>
-              <CardDescription>
-                Each check maps to a platform subsystem. Click the fix link to navigate directly to the relevant settings.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="divide-y">
-                {data.checks.map((check) => (
-                  <div key={check.id} className="flex items-start gap-3 py-3">
-                    <CheckIcon status={check.status} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-medium">{check.label}</p>
-                        <StatusBadge status={check.status} />
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">{check.detail}</p>
-                      {check.status !== "pass" && CHECK_LINKS[check.id] && (
-                        <Link
-                          href={CHECK_LINKS[check.id].href}
-                          className="text-xs text-primary underline mt-1 inline-block"
-                        >
-                          → Fix: {CHECK_LINKS[check.id].label}
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Launching from this page is retired. Preparation is governed and ends held with sending off. */}
-        <Card className="border-blue-200" data-testid="preflight-governed-preparation">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-blue-600" />
-              Preparation is governed and stays held
-            </CardTitle>
-            <CardDescription>
-              This page only reports readiness. It cannot start outbound. Current preparation runs through the reviewed
-              readiness and release controls and ends held, with sending off.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            <Link href="/dashboard/outbound-readiness">
-              <Button size="sm" variant="outline">Open Outbound Readiness</Button>
-            </Link>
-            <Link href="/dashboard/activation">
-              <Button size="sm" variant="outline">Open Go-Live Controls</Button>
-            </Link>
-          </CardContent>
-        </Card>
-
-        {/* Live Send Monitoring */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <BarChart2 className="h-4 w-4 text-muted-foreground" />
-              Live Send Monitoring
-            </CardTitle>
-            <CardDescription>
-              Cohort metrics from the past 7 days. Refreshes every 5 minutes.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {metrics ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="rounded-lg border bg-card p-3 text-center">
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide">Sends / hr</p>
-                  <p className="text-2xl font-bold mt-1">{metrics.sendsPerHour}</p>
-                  <p className="text-xs text-muted-foreground">{metrics.sends24h} in 24h</p>
+          <ul className="divide-y">
+            {data.checks.map((check) => { const known = CHECK_TEXT[check.id]; return (
+              <li key={check.id} className="flex items-start gap-3 p-4">
+                <CheckIcon status={check.status} />
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium">{known?.[0] ?? check.label} <span className="font-normal text-muted-foreground">{STATUS_LABEL[check.status]}</span></p>
+                  <p className="mt-0.5 break-words text-muted-foreground">{known?.[check.status === "pass" ? 1 : 2] || toReadableText(check.detail)}</p>
                 </div>
-                <div className={`rounded-lg border p-3 text-center ${metrics.bounceRate7d > 5 ? "border-red-200 bg-red-50" : "bg-card"}`}>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide flex items-center justify-center gap-1">
-                    <TrendingUp className="h-3 w-3" /> Bounce Rate
-                  </p>
-                  <p className={`text-2xl font-bold mt-1 ${metrics.bounceRate7d > 5 ? "text-red-600" : ""}`}>
-                    {metrics.bounceRate7d}%
-                  </p>
-                  <p className="text-xs text-muted-foreground">{metrics.bounces7d} bounces / 7d</p>
-                </div>
-                <div className="rounded-lg border bg-card p-3 text-center">
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide flex items-center justify-center gap-1">
-                    <Mail className="h-3 w-3" /> Reply Rate
-                  </p>
-                  <p className="text-2xl font-bold mt-1">{metrics.replyRate7d}%</p>
-                  <p className="text-xs text-muted-foreground">{metrics.replies7d} replies / 7d</p>
-                </div>
-                <div className={`rounded-lg border p-3 text-center ${metrics.optOutRate7d > 1 ? "border-amber-200 bg-amber-50" : "bg-card"}`}>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide flex items-center justify-center gap-1">
-                    <MessageSquareOff className="h-3 w-3" /> Opt-Out Rate
-                  </p>
-                  <p className={`text-2xl font-bold mt-1 ${metrics.optOutRate7d > 1 ? "text-amber-700" : ""}`}>
-                    {metrics.optOutRate7d}%
-                  </p>
-                  <p className="text-xs text-muted-foreground">{metrics.optouts7d} opt-outs / 7d</p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground py-4 justify-center">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading metrics…
-              </div>
-            )}
-            {metrics && metrics.sends7d === 0 && (
-              <p className="text-xs text-muted-foreground text-center mt-3">
-                No outbound sends recorded in the past 7 days. Metrics will populate once sends are active.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+                {check.status !== "pass" && CHECK_LINKS[check.id] && <Link href={CHECK_LINKS[check.id].href} className="inline-flex min-h-11 shrink-0 items-center text-sm underline underline-offset-2 md:min-h-0">{CHECK_LINKS[check.id].label}</Link>}
+              </li>
+            ); })}
+          </ul>
+        </section>
+      )}
 
-        {/* ── ZeroBounce Usage ── */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-violet-600" />
-              ZeroBounce Usage
-            </CardTitle>
-            <CardDescription>
-              Daily email validation usage reported by the application.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {zbUsageLoading ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-              </div>
-            ) : zbUsage ? (
-              <div className="rounded-md border px-4 py-3">
-                <span className="text-2xl font-bold font-mono">{zbUsage.usedToday.toLocaleString()}</span>
-                <p className="text-xs text-muted-foreground mt-1">validation attempts today (UTC)</p>
-                <p className="text-xs text-muted-foreground mt-2">Reported usage only; no application-local daily ceiling is applied.</p>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">Usage data unavailable.</p>
-            )}
-          </CardContent>
-        </Card>
+      <section className="rounded-lg border p-4" aria-label="Recent sending" data-testid="preflight-recent-sending">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Last 7 days</h2>
+          {metrics && <ReadAge asOf={cohort.dataUpdatedAt} refreshing={cohort.isFetching} failed={cohort.isError} testId="preflight-metrics-age" />}
+        </div>
+        {metrics ? (
+          <dl className="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            {[
+              ["Sent", metrics.sends7d.toLocaleString("en-US"), `${metrics.sends24h.toLocaleString("en-US")} in the last 24 hours`],
+              ["Bounce rate", rate(metrics.bounceRate7d, metrics.sends7d), plural(metrics.bounces7d, "bounce")],
+              ["Reply rate", rate(metrics.replyRate7d, metrics.sends7d), plural(metrics.replies7d, "reply", "replies")],
+              ["Opt-out rate", rate(metrics.optOutRate7d, metrics.sends7d), plural(metrics.optouts7d, "opt-out")],
+            ].map(([label, value, detail]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd><dd className="text-xs text-muted-foreground">{detail}</dd></div>)}
+          </dl>
+        ) : cohort.isError ? <div className="mt-3"><ReadProblem error={cohort.error} subject="Recent sending" onRetry={() => void cohort.refetch()} retrying={cohort.isFetching} testId="preflight-metrics-problem" /></div>
+          : <Skeleton className="mt-3 h-16 w-full" />}
+        <p className="mt-4 border-t pt-3 text-sm text-muted-foreground" data-testid="preflight-validation-usage">
+          {validation.data ? `${plural(validation.data.usedToday, "email address", "email addresses")} checked by ZeroBounce today.` : validation.isError ? "Today's ZeroBounce usage could not be loaded." : "Loading today's ZeroBounce usage."}
+        </p>
+      </section>
 
-        {/* Explainer */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">How to use this page</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground space-y-1.5">
-            <p>
-              <span className="font-medium text-green-600">PASS</span> — Check is satisfied. No action needed.
-            </p>
-            <p>
-              <span className="font-medium text-amber-600">WARN</span> — Not required to launch, but recommended (e.g. daily cap).
-            </p>
-            <p>
-              <span className="font-medium text-red-600">FAIL</span> — Blocking issue. Outbound sends will not work until resolved.
-            </p>
-            <p>
-              <span className="font-medium text-blue-600">BLOCKED</span> — Global outbound pause is active (normal safe state before launch).
-              This page cannot change it. Review the state on the{" "}
-              <Link href="/dashboard/outbound-readiness" className="underline text-primary">Outbound Readiness</Link> page.
-            </p>
-            <p className="pt-1">
-              This page auto-refreshes every 60 seconds. Run the pre-deploy gate for a full 27-suite compliance check before enabling live traffic.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    </>
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm" data-testid="preflight-governed-preparation">
+        <p>Prepared outreach stays on hold until an administrator reviews and releases it.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline" className="min-h-11 md:min-h-9"><Link href="/dashboard/outbound-readiness">Outbound readiness</Link></Button>
+          <Button asChild size="sm" variant="outline" className="min-h-11 md:min-h-9"><Link href="/dashboard/activation">Go-live controls</Link></Button>
+        </div>
+      </section>
+    </div>
   );
 }

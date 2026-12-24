@@ -1,5 +1,7 @@
 import {assertInboxVisibility,communicationVisibility} from '../services/communications/message-visibility';
 import {readStoredInbox} from '../services/communications/stored-inbox';
+import {readInboxRecord} from '../services/communications/inbox-record';
+import {linkUnknownSender,readInboxProjection,unlinkedDetailAccess} from '../services/communications/unknown-sender';
 import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {z} from 'zod';
 /**
@@ -93,14 +95,12 @@ export interface InboxItem {
   liveChatSessionId?: string | null;
   liveChatStatus?: string | null;
   pageUrl?: string | null;
-  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unmapped_contact";
+  detailAccess?: "authorized_read" | "unlinked_email_read" | "unlinked_chat_read" | "unlinked_message_read" | "unmapped_contact";
 }
 
 function unlinkedInboxAccess(sourceId: string, channel: string | null, locationId?: string) {
-  const isProviderMessage = !!locationId && sourceId.startsWith(`ghl:${encodeURIComponent(locationId)}::message:`);
-  if (channel === "email" && (isProviderMessage || /^audit:local::email:[1-9]\d*$/.test(sourceId))) return "unlinked_email_read";
-  if (channel === "ghl_chat" && isProviderMessage) return "unlinked_chat_read";
-  return undefined;
+  const access = unlinkedDetailAccess(sourceId, channel, locationId);
+  return access === "unmapped_contact" ? undefined : access;
 }
 
 /** Stable, gap-free merge. Provider continuations may advance through the
@@ -232,10 +232,10 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
   app.get("/api/inbox/send-state", isDashboardUser, async (_req,res)=>{
     const pause=await getPauseState();
     const reason=pause.source==="safe_default"
-      ? pause.reason || "Outbound pause authority unavailable; outbound actions remain disabled."
-      : pause.state==="paused" ? pause.reason || "Outbound is paused."
-      : pause.state==="activating" ? pause.reason || "Outbound activation is pending; sending is blocked."
-      : "Channel delivery readiness is unverified; outbound actions remain disabled.";
+      ? "Sending is paused until an administrator confirms the sending settings."
+      : pause.state==="paused" ? !pause.reason||/fail-closed/i.test(pause.reason) ? "Sending is paused." : pause.reason
+      : pause.state==="activating" ? pause.reason || "Sending is being turned on and is not available yet."
+      : "Sending is off until delivery is confirmed for this channel.";
     res.setHeader("Cache-Control","no-store");
     res.json({state:pause.state,reason,source:pause.source,epoch:pause.epoch.toString(),
       availability:pause.source==="database"?"available":"unavailable",canSend:false,
@@ -279,8 +279,8 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
       const email=resolved.channel==='email'||resolved.channel==='ghl_chat',policy=resolvePolicy('support');
       res.set('Cache-Control','private, no-store');
       return res.json({channel:email?'email':resolved.channel,from:email?policy.from:null,
-        displayName:email?policy.displayName:resolved.channel==='site'?'Signed-in staff · website chat':'Provider sender not observed',
-        state:email?'Reply policy selected; transport readiness unverified':'Sender not verified for external delivery',canSend:false});
+        displayName:email?policy.displayName:resolved.channel==='site'?'You, in website chat':'Sending number not confirmed',
+        state:email?'Delivery from this address is not confirmed yet':resolved.channel==='site'?'Chat replies are not turned on':'The sender is not confirmed yet',canSend:false});
     }catch(error){serverError(res,error);}
   });
 
@@ -325,11 +325,13 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         const access = observed?.contactId === null
           ? unlinkedInboxAccess(sourceId, observed.sourceItemType, providerConfig()?.locationId) : undefined;
         if (observed && access) {
+          const extra = await readInboxProjection(sourceId);
           res.setHeader("Cache-Control", "no-store");
           return res.json({
             id: sourceId, contactId: null, contactName: "Unlinked sender", companyName: null,
+            senderName: extra?.projection?.sender ?? null, senderAddress: extra?.projection?.senderAddress ?? null, version: extra?.version ?? null,
             channel: observed.sourceItemType, detailAccess: access, body: observed.sourceBody,
-            subject: null, preview: null, isRead: null, receivedAt: observed.sourceReceivedAt,
+            subject: extra?.projection?.subject ?? null, preview: null, isRead: null, receivedAt: observed.sourceReceivedAt,
             createdAt: observed.createdAt, updatedAt: observed.updatedAt,
           });
         }
@@ -354,6 +356,32 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         createdAt: resolved.item.createdAt, updatedAt: resolved.item.updatedAt,
       });
     } catch (error) { serverError(res, error); }
+  });
+
+  // Contact, company, deal, owner and next step beside an open message. Read only.
+  app.get("/api/inbox/contacts/:id/record", isDashboardUser, async (req, res) => {
+    try {
+      const contactId = Number(req.params.id);
+      if (!Number.isSafeInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Invalid contact ID" });
+      if (!await authorizeContactAccess(req, res, contactId)) return;
+      const actor = req.user as { role: string; email: string }, { pool } = await import("../db");
+      const record = await readInboxRecord(pool, contactId, { role: actor.role, email: actor.email });
+      res.setHeader("Cache-Control", "private, no-store");
+      return record ? res.json(record) : res.status(404).json({ message: "Contact unavailable" });
+    } catch (error) { serverError(res, error); }
+  });
+
+  // Link an unknown sender to one contact. Local only: no reply, no contact creation and no provider call.
+  app.post("/api/inbox/items/:id/link-contact", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const body = z.object({ contactId: z.number().int().positive().max(2147483647), expectedVersion: z.number().int().positive() }).strict().parse(req.body);
+      if (!await authorizeContactAccess(req, res, body.contactId)) return;
+      res.json(await linkUnknownSender({ actor: bindWorkActor(req.user), sourceKey: String(req.params.id), ...body }));
+    } catch (error) {
+      if (error instanceof z.ZodError) return res.status(400).json({ message: "Choose a contact, then link again." });
+      if (error instanceof WorkCommandError) return res.status(error.status).json({ message: error.message });
+      serverError(res, error);
+    }
   });
 
   // ─── POST /api/inbox/items/:id/classify ───────────────────────────────────

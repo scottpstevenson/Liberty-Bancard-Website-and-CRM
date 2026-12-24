@@ -50,14 +50,15 @@ export function registerFinanceReview(app:Express){
    const report=await readFinanceReview(bindWorkActor(req.user),period,tx);
    await operationsPrincipal(tx,bindWorkActor(req.user),["admin","manager"]);
    const ids=[...new Set(report.rows.filter(r=>r.state==="reconciled"&&!r.superseded&&r.dealId).map(r=>Number(r.dealId)))];
-   const touches=ids.length?(await tx.execute(sql`SELECT deal_id AS "dealId",source,campaign,touched_at AS "touchedAt" FROM crm_attribution_touches WHERE deal_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND touched_at<(to_date(${period},'YYYY-MM')+interval '1 month') AT TIME ZONE 'UTC' ORDER BY touched_at,id`)).rows:[];
+   const touches=ids.length?(await tx.execute(sql`SELECT deal_id AS "dealId",source,campaign,touched_at AS "touchedAt" FROM crm_attribution_touches WHERE deal_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND touched_at<(to_date(${period},'YYYY-MM')+interval '1 month') AT TIME ZONE 'America/New_York' ORDER BY touched_at,id`)).rows:[];
    const lineage=ids.length?(await tx.execute(sql`SELECT d.id,d.inbound_request_id AS "inquiryId",d.boarding_status AS "boardingStatus",d.go_live_date AS "goLiveDate",
     (SELECT jsonb_agg(a.id ORDER BY a.id) FROM merchant_applications a WHERE a.deal_id=d.id) AS "applicationIds",
     (SELECT jsonb_agg(jsonb_build_object('id',m.id,'status',m.status,'activatedAt',m.activated_at) ORDER BY m.id) FROM merchant_mids m WHERE m.deal_id=d.id) AS "registeredMids"
     FROM deals d WHERE d.id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) ORDER BY d.id`)).rows:[];
    const lines=report.rows.filter(r=>!r.superseded).map(r=>{const linked=touches.filter(t=>t.dealId===r.dealId);return {...r,lineage:lineage.find(l=>l.id===r.dealId)??null,firstTouch:linked[0]??null,influencedTouches:linked.slice(1),attributed:r.state==="reconciled"&&linked.length>0}});
    const totals=(attributed:boolean)=>exactCurrencyTotals(lines.filter(r=>r.attributed===attributed) as unknown as Array<{currency:string;amountCents:string}>);
-   return {rule:"first recorded touch by occurrence time before accounting period end; influenced touches listed separately, never added to first-touch revenue",period,asOf:report.asOf,
+   const started=(await tx.execute(sql`SELECT started_at FROM crm_attribution_coverage`)).rows[0]?.started_at;
+   return {historyStart:started?new Date(started as string).toISOString():null,rule:"first recorded touch by occurrence time before accounting period end; influenced touches listed separately, never added to first-touch revenue",period,asOf:report.asOf,
     lines,attributedAmounts:totals(true),unattributedAmounts:totals(false),
     coverage:{activeLines:lines.length,linkedOpportunities:ids.length,withTouches:new Set(touches.map(t=>t.dealId)).size},lineageBasis:"current stored checkpoints; not an event-time conversion funnel",paymentExecution:"not_observed"};
   },{isolationLevel:"repeatable read"});res.set("Cache-Control","private, no-store").json(result);

@@ -4,6 +4,8 @@ import {PartnerOrganizationWorkspace} from "@/components/crm/PartnerOrganization
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "wouter";
 import { getCsrfToken } from "@/lib/queryClient";
+import { formatBusinessDate, formatMoney, plural } from "@shared/crm-format";
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { SEO } from "@/components/SEO";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -100,6 +102,8 @@ export default function PartnerOrgDashboard() {
   // Team management state
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
+  const [teamError, setTeamError] = useState(false);
+  const [proposalsError, setProposalsError] = useState(false);
   const [showInviteForm, setShowInviteForm] = useState(false);
   const [inviteForm, setInviteForm] = useState({ firstName: "", lastName: "", email: "", password: "", role: "member" });
   const [inviting, setInviting] = useState(false);
@@ -138,11 +142,9 @@ export default function PartnerOrgDashboard() {
     setTeamLoading(true);
     try {
       const res = await fetch("/api/partner-org/team", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setTeamMembers(data);
-      }
-    } catch {}
+      if (!res.ok) throw new Error("team");
+      setTeamMembers(await res.json()); setTeamError(false);
+    } catch { setTeamError(true); }
     finally { setTeamLoading(false); }
   };
 
@@ -162,15 +164,15 @@ export default function PartnerOrgDashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast({ title: data.message || "Login failed", variant: "destructive" });
+        toast({ title: data.message || "You could not be signed in", variant: "destructive" });
         return;
       }
       setSession(data);
       setLoading(true);
       setLoading(false);
-      toast({ title: `Welcome back, ${data.user.firstName}!` });
+      toast({ title: `Welcome, ${data.user.firstName}` });
     } catch {
-      toast({ title: "Network error — please try again", variant: "destructive" });
+      toast({ title: "We could not reach the server. Try again.", variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
@@ -186,8 +188,9 @@ export default function PartnerOrgDashboard() {
     setProposalsLoading(true);
     try {
       const res = await fetch("/api/partner-org/proposals", { credentials: "include" });
-      if (res.ok) setProposals(await res.json());
-    } catch {}
+      if (!res.ok) throw new Error("proposals");
+      setProposals(await res.json()); setProposalsError(false);
+    } catch { setProposalsError(true); }
     finally { setProposalsLoading(false); }
   };
 
@@ -209,15 +212,15 @@ export default function PartnerOrgDashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast({ title: data.message || "Failed to create proposal", variant: "destructive" });
+        toast({ title: data.message || "The proposal was not created", variant: "destructive" });
         return;
       }
-      toast({ title: "Proposal created!", description: "Copy the link below to share it." });
+      toast({ title: "Proposal created", description: "Copy its link to share it." });
       setProposalForm({ merchantName: "", merchantEmail: "", merchantMonthlyVolume: "", merchantEffectiveRate: "", pricingPlan: "interchangePlus", customMessage: "" });
       setShowNewProposalForm(false);
       loadProposals();
     } catch {
-      toast({ title: "Network error — please try again", variant: "destructive" });
+      toast({ title: "We could not reach the server. Try again.", variant: "destructive" });
     } finally {
       setCreatingProposal(false);
     }
@@ -239,13 +242,13 @@ export default function PartnerOrgDashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast({ title: data.message || "Failed to send", variant: "destructive" });
+        toast({ title: data.message || "The proposal was not sent", variant: "destructive" });
         return;
       }
-      toast({ title: "Proposal sent!", description: `Delivered to ${proposal.merchantEmail}` });
+      toast({ title: "Proposal sent", description: `Delivered to ${proposal.merchantEmail}` });
       loadProposals();
     } catch {
-      toast({ title: "Network error — please try again", variant: "destructive" });
+      toast({ title: "We could not reach the server. Try again.", variant: "destructive" });
     } finally {
       setSendingProposalId(null);
     }
@@ -257,10 +260,11 @@ export default function PartnerOrgDashboard() {
       const headers: Record<string, string> = {};
       const csrf = getCsrfToken();
       if (csrf) headers["X-CSRF-Token"] = csrf;
-      await fetch(`/api/partner-org/proposals/${id}`, { method: "DELETE", headers, credentials: "include" });
+      const res = await fetch(`/api/partner-org/proposals/${id}`, { method: "DELETE", headers, credentials: "include" });
+      if (!res.ok) throw new Error("delete");
       loadProposals();
-      toast({ title: "Proposal deleted." });
-    } catch {}
+      toast({ title: "Proposal deleted" });
+    } catch { toast({ title: "The proposal was not deleted", description: "Try again.", variant: "destructive" }); }
   };
 
   const proposalStatusBadge = (p: Proposal) => {
@@ -288,15 +292,15 @@ export default function PartnerOrgDashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast({ title: data.message || "Invite failed", variant: "destructive" });
+        toast({ title: data.message || "The team member was not added", variant: "destructive" });
         return;
       }
-      toast({ title: `${inviteForm.firstName} has been added to your team!` });
+      toast({ title: `${inviteForm.firstName} was added to your team` });
       setInviteForm({ firstName: "", lastName: "", email: "", password: "", role: "member" });
       setShowInviteForm(false);
       loadTeam();
     } catch {
-      toast({ title: "Network error — please try again", variant: "destructive" });
+      toast({ title: "We could not reach the server. Try again.", variant: "destructive" });
     } finally {
       setInviting(false);
     }
@@ -304,22 +308,15 @@ export default function PartnerOrgDashboard() {
 
   const primaryColor = session?.org.primaryColor || "#2563eb";
 
-  const stageColor = (stage: string) => {
-    if (stage === "Closed Won") return "bg-green-100 text-green-800";
-    if (stage === "Closed Lost") return "bg-red-100 text-red-800";
-    if (stage === "Proposal Sent") return "bg-blue-100 text-blue-800";
-    return "bg-gray-100 text-gray-800";
-  };
-
   if (authAction) {
-    return <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+    return <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
       <Card className="w-full max-w-sm"><CardContent className="p-8 space-y-4">
         <h1 className="text-xl font-bold">{actionDone ? "Password updated" : "Set your password"}</h1>
         {actionValid === null ? <Loader2 className="w-5 h-5 animate-spin" /> : actionValid === false ?
           <p className="text-sm text-muted-foreground">This link is invalid or expired.</p> : actionDone ?
           <p className="text-sm text-muted-foreground">You can now sign in.</p> :
           <><Input type="password" autoComplete="new-password" value={actionPassword} onChange={e => setActionPassword(e.target.value)} placeholder="At least 8 characters" />
-          <Button className="w-full" onClick={submitAuthAction} disabled={submitting || actionPassword.length < 8}>Set Password</Button></>}
+          <Button className="w-full" onClick={submitAuthAction} disabled={submitting || actionPassword.length < 8}>Set password</Button></>}
       </CardContent></Card>
     </div>;
   }
@@ -337,15 +334,15 @@ export default function PartnerOrgDashboard() {
   // Logged in but wrong org — show 403 instead of silently falling to the login form
   if (wrongOrg) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+      <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
         <Card className="w-full max-w-sm shadow-lg border-0">
           <CardContent className="p-8 text-center">
             <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 bg-red-50">
               <Building2 className="w-7 h-7 text-red-500" />
             </div>
-            <h1 className="text-xl font-bold text-gray-900 mb-2">Access Denied</h1>
-            <p className="text-sm text-gray-500 mb-6">
-              You are logged in to a different partner organization and cannot access this dashboard.
+            <h1 className="text-xl font-bold text-foreground mb-2">This is a different organization</h1>
+            <p className="text-sm text-muted-foreground mb-6">
+              You are signed in to another partner organization, so this page is not available to you.
             </p>
             <Button
               variant="outline"
@@ -357,7 +354,7 @@ export default function PartnerOrgDashboard() {
                 setSession(null);
               }}
             >
-              Log out and switch organization
+              Sign out and switch
             </Button>
           </CardContent>
         </Card>
@@ -368,7 +365,7 @@ export default function PartnerOrgDashboard() {
   // Login screen
   if (!session) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+      <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
         <SEO title="Partner Portal Login" description="Log in to your white-label partner dashboard" path={`/partner-org/${slug}`} noindex={true} />
         <Card className="w-full max-w-sm shadow-lg border-0">
           <CardContent className="p-8">
@@ -379,8 +376,8 @@ export default function PartnerOrgDashboard() {
               >
                 <Building2 className="w-7 h-7" style={{ color: primaryColor }} />
               </div>
-              <h1 className="text-2xl font-bold text-gray-900">Partner Portal</h1>
-              {slug && <p className="text-sm text-gray-500 mt-1 capitalize">{slug.replace(/-/g, " ")}</p>}
+              <h1 className="text-2xl font-bold text-foreground">Partner portal</h1>
+              {slug && <p className="text-sm text-muted-foreground mt-1 capitalize">{slug.replace(/-/g, " ")}</p>}
             </div>
             <div className="space-y-4">
               <div>
@@ -414,9 +411,9 @@ export default function PartnerOrgDashboard() {
                 disabled={submitting}
                 data-testid="button-login"
               >
-                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><LogIn className="w-4 h-4" /> Log In</>}
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><LogIn className="w-4 h-4" /> Sign in</>}
               </Button>
-              <p className="text-xs text-center text-gray-400">
+              <p className="text-xs text-center text-muted-foreground">
                 Need access? Contact your organization administrator.
               </p>
             </div>
@@ -431,11 +428,11 @@ export default function PartnerOrgDashboard() {
   const isAdmin = session.user.role === "admin";
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-background">
       <SEO title={`${orgName} Partner Dashboard`} description="Your organization workspace and reviewed merchant status" path={`/partner-org/${slug}`} noindex={true} />
 
       {/* Header */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
+      <header className="bg-card border-b  sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             {session.org.logoUrl ? (
@@ -448,14 +445,14 @@ export default function PartnerOrgDashboard() {
                 {orgName}
               </div>
             )}
-            <span className="text-xs text-gray-400 hidden sm:block">Partner Dashboard</span>
+            <span className="text-xs text-muted-foreground hidden sm:block">Partner portal</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-sm text-gray-600 hidden sm:block">
+            <span className="text-sm text-muted-foreground hidden sm:block">
               {session.user.firstName} {session.user.lastName}
             </span>
             <Button variant="outline" size="sm" onClick={handleLogout} className="gap-2" data-testid="button-logout">
-              <LogOut className="w-4 h-4" /> Log Out
+              <LogOut className="w-4 h-4" /> Sign out
             </Button>
           </div>
         </div>
@@ -463,10 +460,10 @@ export default function PartnerOrgDashboard() {
 
       <main className="max-w-6xl mx-auto px-4 py-8">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900" data-testid="text-dashboard-title">
-            Welcome back, {session.user.firstName}
+          <h1 className="text-2xl font-bold text-foreground" data-testid="text-dashboard-title">
+            Welcome, {session.user.firstName}
           </h1>
-          <p className="text-gray-500 text-sm mt-1">{orgName} — Partner Dashboard</p>
+          <p className="text-muted-foreground text-sm mt-1">{orgName}</p>
         </div>
 
         <div className="space-y-6">
@@ -476,41 +473,40 @@ export default function PartnerOrgDashboard() {
               if (v === "team") loadTeam();
               if (v === "proposals") loadProposals();
             }}>
-              <TabsList className="portal-tab-strip flex max-w-full flex-nowrap justify-start overflow-x-auto">
-                <TabsTrigger value="workspace" data-testid="tab-workspace">Company workspace</TabsTrigger>
-                <TabsTrigger value="proposals" data-testid="tab-proposals">
-                  <FileText className="w-3.5 h-3.5 mr-1.5" />Proposals
-                </TabsTrigger>
+              <ViewSelect label="Section" value={portalTab==="team"&&!isAdmin?"workspace":portalTab} onChange={v=>setPortalTab(v as typeof portalTab)}
+                options={[{value:"workspace",label:"Merchants and applications"},{value:"proposals",label:"Proposals"},...(isAdmin?[{value:"team",label:"Team"}]:[])]} />
+              <div className="hidden md:block"><TabsList>
+                <TabsTrigger value="workspace" data-testid="tab-workspace">Merchants and applications</TabsTrigger>
+                <TabsTrigger value="proposals" data-testid="tab-proposals">Proposals</TabsTrigger>
                 {isAdmin && <TabsTrigger value="team" data-testid="tab-team">Team</TabsTrigger>}
-              </TabsList>
+              </TabsList></div>
 
               <TabsContent value="workspace" forceMount className="data-[state=inactive]:hidden"><PartnerOrganizationWorkspace orgId={session.org.id} userId={session.user.id} onAccessLost={clearPartnerSession}/></TabsContent>
 
               <TabsContent value="proposals">
                 <Card className="border-0 shadow-sm">
                   <CardHeader className="pb-3 flex flex-row items-center justify-between">
-                    <CardTitle className="text-base">Co-Branded Proposals ({proposals.length})</CardTitle>
+                    <CardTitle className="text-base">Proposals ({proposals.length})</CardTitle>
                     {!showNewProposalForm && (
                       <Button
-                        size="sm"
-                        className="gap-2"
+                        className="min-h-11 gap-2"
                         style={{ backgroundColor: primaryColor }}
                         onClick={() => setShowNewProposalForm(true)}
                         data-testid="button-new-proposal"
                       >
-                        <Plus className="w-4 h-4" /> New Proposal
+                        <Plus className="w-4 h-4" /> New proposal
                       </Button>
                     )}
                   </CardHeader>
                   <CardContent>
                     {/* New proposal form */}
                     {showNewProposalForm && (
-                      <div className="border border-gray-200 rounded-lg p-5 mb-6 bg-gray-50">
+                      <div className="border  rounded-lg p-5 mb-6 bg-muted/30">
                         <div className="flex items-center justify-between mb-4">
-                          <h3 className="font-semibold text-gray-900 text-sm">Create New Proposal</h3>
+                          <h3 className="font-semibold text-foreground text-sm">New proposal</h3>
                           <button
                             onClick={() => setShowNewProposalForm(false)}
-                            className="text-gray-400 hover:text-gray-600"
+                            className="text-muted-foreground hover:text-muted-foreground"
                             data-testid="button-cancel-proposal"
                           >
                             <X className="w-4 h-4" />
@@ -518,7 +514,7 @@ export default function PartnerOrgDashboard() {
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div className="sm:col-span-2">
-                            <Label htmlFor="prop-merchant">Merchant / Business Name *</Label>
+                            <Label htmlFor="prop-merchant">Business name (required)</Label>
                             <Input
                               id="prop-merchant"
                               value={proposalForm.merchantName}
@@ -528,7 +524,7 @@ export default function PartnerOrgDashboard() {
                             />
                           </div>
                           <div>
-                            <Label htmlFor="prop-email">Merchant Email</Label>
+                            <Label htmlFor="prop-email">Business email</Label>
                             <Input
                               id="prop-email"
                               type="email"
@@ -539,21 +535,21 @@ export default function PartnerOrgDashboard() {
                             />
                           </div>
                           <div>
-                            <Label>Pricing Plan</Label>
+                            <Label>Pricing plan</Label>
                             <Select value={proposalForm.pricingPlan} onValueChange={v => setProposalForm(f => ({ ...f, pricingPlan: v }))}>
                               <SelectTrigger data-testid="select-proposal-plan">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="interchangePlus">Interchange Plus (Most Transparent)</SelectItem>
-                                <SelectItem value="cashDiscount">Cash Discount (0% for Business)</SelectItem>
-                                <SelectItem value="flatRate">Flat Rate (Predictable)</SelectItem>
-                                <SelectItem value="tieredReduction">Tiered Reduction (Gradual Savings)</SelectItem>
+                                <SelectItem value="interchangePlus">Interchange plus</SelectItem>
+                                <SelectItem value="cashDiscount">Cash discount</SelectItem>
+                                <SelectItem value="flatRate">Flat rate</SelectItem>
+                                <SelectItem value="tieredReduction">Tiered reduction</SelectItem>
                               </SelectContent>
                             </Select>
                           </div>
                           <div>
-                            <Label htmlFor="prop-volume">Monthly Processing Volume ($)</Label>
+                            <Label htmlFor="prop-volume">Monthly card volume ($)</Label>
                             <Input
                               id="prop-volume"
                               value={proposalForm.merchantMonthlyVolume}
@@ -563,7 +559,7 @@ export default function PartnerOrgDashboard() {
                             />
                           </div>
                           <div>
-                            <Label htmlFor="prop-rate">Current Effective Rate (%)</Label>
+                            <Label htmlFor="prop-rate">Current effective rate (%)</Label>
                             <Input
                               id="prop-rate"
                               value={proposalForm.merchantEffectiveRate}
@@ -573,7 +569,7 @@ export default function PartnerOrgDashboard() {
                             />
                           </div>
                           <div className="sm:col-span-2">
-                            <Label htmlFor="prop-message">Personal Message (optional)</Label>
+                            <Label htmlFor="prop-message">Message (optional)</Label>
                             <Textarea
                               id="prop-message"
                               value={proposalForm.customMessage}
@@ -586,14 +582,13 @@ export default function PartnerOrgDashboard() {
                         </div>
                         <div className="flex gap-3 mt-4">
                           <Button
-                            size="sm"
-                            className="gap-2"
+                            className="min-h-11 gap-2"
                             style={{ backgroundColor: primaryColor }}
                             onClick={handleCreateProposal}
                             disabled={creatingProposal}
                             data-testid="button-create-proposal"
                           >
-                            {creatingProposal ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4" /> Create Proposal</>}
+                            {creatingProposal ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4" /> Create proposal</>}
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => setShowNewProposalForm(false)}>
                             Cancel
@@ -604,11 +599,13 @@ export default function PartnerOrgDashboard() {
 
                     {/* Proposals list */}
                     {proposalsLoading ? (
-                      <div className="flex items-center gap-2 py-10 justify-center text-gray-500">
+                      <div className="flex items-center gap-2 py-10 justify-center text-muted-foreground">
                         <Loader2 className="w-5 h-5 animate-spin" /> Loading proposals...
                       </div>
+                    ) : proposalsError ? (
+                      <div role="alert" className="text-sm">Proposals could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void loadProposals()}>Try again</Button></div>
                     ) : proposals.length === 0 ? (
-                      <div className="text-center py-14 text-gray-400">
+                      <div className="text-center py-14 text-muted-foreground">
                         <FileText className="w-10 h-10 mx-auto mb-3 opacity-40" />
                         <p className="font-medium mb-1">No proposals yet</p>
                         <p className="text-xs max-w-sm mx-auto">
@@ -620,30 +617,30 @@ export default function PartnerOrgDashboard() {
                         {proposals.map(proposal => (
                           <div
                             key={proposal.id}
-                            className="border border-gray-200 rounded-lg p-4 bg-white hover:border-gray-300 transition-colors"
+                            className="border  rounded-lg p-4 bg-card "
                             data-testid={`card-proposal-${proposal.id}`}
                           >
                             <div className="flex items-start justify-between gap-3 flex-wrap">
                               <div>
                                 <div className="flex items-center gap-2 flex-wrap mb-1">
-                                  <span className="font-semibold text-gray-900 text-sm" data-testid={`text-proposal-merchant-${proposal.id}`}>
+                                  <span className="font-semibold text-foreground text-sm" data-testid={`text-proposal-merchant-${proposal.id}`}>
                                     {proposal.merchantName}
                                   </span>
                                   {proposalStatusBadge(proposal)}
                                 </div>
-                                <div className="text-xs text-gray-500 space-y-0.5">
+                                <div className="text-sm text-muted-foreground space-y-0.5">
                                   {proposal.merchantEmail && <div>Email: {proposal.merchantEmail}</div>}
-                                  {proposal.merchantMonthlyVolume && <div>Volume: ${parseFloat(proposal.merchantMonthlyVolume || "0").toLocaleString()}/mo</div>}
-                                  {proposal.merchantEffectiveRate && <div>Current Rate: {proposal.merchantEffectiveRate}%</div>}
-                                  <div>Created: {proposal.createdAt ? new Date(proposal.createdAt).toLocaleDateString() : "—"}</div>
+                                  {proposal.merchantMonthlyVolume && <div>Card volume: {formatMoney(proposal.merchantMonthlyVolume)} a month</div>}
+                                  {proposal.merchantEffectiveRate && <div>Current rate: {proposal.merchantEffectiveRate}%</div>}
+                                  <div>Created: {formatBusinessDate(proposal.createdAt)}</div>
                                   {proposal.viewCount > 0 && (
                                     <div className="text-blue-600 font-medium">
-                                      Viewed {proposal.viewCount}× {proposal.viewedAt ? `— last ${new Date(proposal.viewedAt).toLocaleDateString()}` : ""}
+                                      Viewed {plural(proposal.viewCount, "time")}{proposal.viewedAt ? `, last on ${formatBusinessDate(proposal.viewedAt)}` : ""}
                                     </div>
                                   )}
                                   {proposal.acceptedAt && (
                                     <div className="text-green-600 font-medium">
-                                      Accepted {new Date(proposal.acceptedAt).toLocaleDateString()}
+                                      Accepted {formatBusinessDate(proposal.acceptedAt)}
                                     </div>
                                   )}
                                 </div>
@@ -652,16 +649,16 @@ export default function PartnerOrgDashboard() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="gap-1.5 text-xs h-8"
+                                  className="min-h-11 gap-1.5"
                                   onClick={() => {
                                     navigator.clipboard.writeText(proposal.viewerUrl);
-                                    toast({ title: "Proposal link copied!" });
+                                    toast({ title: "Link copied" });
                                   }}
                                   data-testid={`button-copy-proposal-${proposal.id}`}
                                 >
-                                  <Copy className="w-3 h-3" /> Copy Link
+                                  <Copy className="w-3 h-3" /> Copy link
                                 </Button>
-                                <Button size="sm" variant="outline" className="gap-1.5 text-xs h-8" data-testid={`button-view-proposal-${proposal.id}`} asChild>
+                                <Button size="sm" variant="outline" className="min-h-11 gap-1.5" data-testid={`button-view-proposal-${proposal.id}`} asChild>
                                   <a href={proposal.viewerUrl} target="_blank" rel="noopener noreferrer">
                                     <ExternalLink className="w-3 h-3" /> Preview
                                   </a>
@@ -669,7 +666,7 @@ export default function PartnerOrgDashboard() {
                                 {proposal.merchantEmail && (
                                   <Button
                                     size="sm"
-                                    className="gap-1.5 text-xs h-8"
+                                    className="min-h-11 gap-1.5"
                                     style={{ backgroundColor: primaryColor }}
                                     onClick={() => handleSendProposal(proposal)}
                                     disabled={sendingProposalId === proposal.id}
@@ -678,14 +675,14 @@ export default function PartnerOrgDashboard() {
                                     {sendingProposalId === proposal.id ? (
                                       <Loader2 className="w-3 h-3 animate-spin" />
                                     ) : (
-                                      <><Send className="w-3 h-3" /> Send Email</>
+                                      <><Send className="w-3 h-3" /> Send email</>
                                     )}
                                   </Button>
                                 )}
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="gap-1.5 text-xs h-8 text-red-600 hover:text-red-700"
+                                  aria-label={`Delete the proposal for ${proposal.merchantName}`} className="min-h-11 text-destructive"
                                   onClick={() => handleDeleteProposal(proposal.id)}
                                   data-testid={`button-delete-proposal-${proposal.id}`}
                                 >
@@ -705,28 +702,27 @@ export default function PartnerOrgDashboard() {
                 <TabsContent value="team">
                   <Card className="border-0 shadow-sm">
                     <CardHeader className="pb-3 flex flex-row items-center justify-between">
-                      <CardTitle className="text-base">Team Members</CardTitle>
+                      <CardTitle className="text-base">Team</CardTitle>
                       {!showInviteForm && (
                         <Button
-                          size="sm"
-                          className="gap-2"
+                          className="min-h-11 gap-2"
                           style={{ backgroundColor: primaryColor }}
                           onClick={() => setShowInviteForm(true)}
                           data-testid="button-invite-member"
                         >
-                          <UserPlus className="w-4 h-4" /> Invite Member
+                          <UserPlus className="w-4 h-4" /> Add member
                         </Button>
                       )}
                     </CardHeader>
                     <CardContent>
                       {/* Invite form */}
                       {showInviteForm && (
-                        <div className="border border-gray-200 rounded-lg p-5 mb-6 bg-gray-50">
+                        <div className="border  rounded-lg p-5 mb-6 bg-muted/30">
                           <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-semibold text-gray-900 text-sm">Invite a Team Member</h3>
+                            <h3 className="font-semibold text-foreground text-sm">Add a team member</h3>
                             <button
                               onClick={() => setShowInviteForm(false)}
-                              className="text-gray-400 hover:text-gray-600"
+                              className="text-muted-foreground hover:text-muted-foreground"
                               data-testid="button-cancel-invite"
                             >
                               <X className="w-4 h-4" />
@@ -734,7 +730,7 @@ export default function PartnerOrgDashboard() {
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
-                              <Label htmlFor="invite-first">First Name *</Label>
+                              <Label htmlFor="invite-first">First name (required)</Label>
                               <Input
                                 id="invite-first"
                                 value={inviteForm.firstName}
@@ -744,7 +740,7 @@ export default function PartnerOrgDashboard() {
                               />
                             </div>
                             <div>
-                              <Label htmlFor="invite-last">Last Name</Label>
+                              <Label htmlFor="invite-last">Last name</Label>
                               <Input
                                 id="invite-last"
                                 value={inviteForm.lastName}
@@ -754,7 +750,7 @@ export default function PartnerOrgDashboard() {
                               />
                             </div>
                             <div>
-                              <Label htmlFor="invite-email">Email *</Label>
+                              <Label htmlFor="invite-email">Email (required)</Label>
                               <Input
                                 id="invite-email"
                                 type="email"
@@ -765,7 +761,7 @@ export default function PartnerOrgDashboard() {
                               />
                             </div>
                             <div>
-                              <Label htmlFor="invite-password">Initial Password *</Label>
+                              <Label htmlFor="invite-password">First password (at least 8 characters)</Label>
                               <Input
                                 id="invite-password"
                                 type="password"
@@ -782,22 +778,21 @@ export default function PartnerOrgDashboard() {
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="member">Member — can view pipeline and leads</SelectItem>
-                                  <SelectItem value="admin">Admin — can also invite team members</SelectItem>
+                                  <SelectItem value="member">Member: can view merchants and proposals</SelectItem>
+                                  <SelectItem value="admin">Admin: can also add team members</SelectItem>
                                 </SelectContent>
                               </Select>
                             </div>
                           </div>
                           <div className="flex gap-3 mt-4">
                             <Button
-                              size="sm"
-                              className="gap-2"
+                              className="min-h-11 gap-2"
                               style={{ backgroundColor: primaryColor }}
                               onClick={handleInvite}
                               disabled={inviting}
                               data-testid="button-submit-invite"
                             >
-                              {inviting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><UserPlus className="w-4 h-4" /> Add Member</>}
+                              {inviting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><UserPlus className="w-4 h-4" /> Add member</>}
                             </Button>
                             <Button size="sm" variant="outline" onClick={() => setShowInviteForm(false)}>
                               Cancel
@@ -808,52 +803,23 @@ export default function PartnerOrgDashboard() {
 
                       {/* Team list */}
                       {teamLoading ? (
-                        <div className="flex items-center gap-2 py-8 justify-center text-gray-500">
+                        <div className="flex items-center gap-2 py-8 justify-center text-muted-foreground">
                           <Loader2 className="w-5 h-5 animate-spin" /> Loading team...
                         </div>
+                      ) : teamError ? (
+                        <div role="alert" className="text-sm">The team could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void loadTeam()}>Try again</Button></div>
                       ) : teamMembers.length === 0 ? (
-                        <div className="text-center py-12 text-gray-400">
+                        <div className="text-center py-12 text-muted-foreground">
                           <Users className="w-10 h-10 mx-auto mb-3 opacity-40" />
                           <p>No team members yet.</p>
-                          <p className="text-xs mt-1">Invite sub-agents or partners to give them access to this dashboard.</p>
+                          <p className="text-xs mt-1">Add someone to give them access to this portal.</p>
                         </div>
                       ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="border-b border-gray-100">
-                                <th className="text-left py-3 px-4 text-gray-500 font-medium">Name</th>
-                                <th className="text-left py-3 px-4 text-gray-500 font-medium">Email</th>
-                                <th className="text-left py-3 px-4 text-gray-500 font-medium">Role</th>
-                                <th className="text-left py-3 px-4 text-gray-500 font-medium">Status</th>
-                                <th className="text-right py-3 px-4 text-gray-500 font-medium">Added</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {teamMembers.map(member => (
-                                <tr key={member.id} className="border-b border-gray-50 hover:bg-gray-50" data-testid={`row-member-${member.id}`}>
-                                  <td className="py-3 px-4 font-medium text-gray-900">
-                                    {member.firstName} {member.lastName}
-                                  </td>
-                                  <td className="py-3 px-4 text-gray-600">{member.email}</td>
-                                  <td className="py-3 px-4">
-                                    <Badge variant={member.role === "admin" ? "default" : "secondary"} className="text-xs capitalize">
-                                      {member.role}
-                                    </Badge>
-                                  </td>
-                                  <td className="py-3 px-4">
-                                    <Badge variant={member.status === "active" ? "default" : "secondary"} className="text-xs capitalize">
-                                      {member.status}
-                                    </Badge>
-                                  </td>
-                                  <td className="py-3 px-4 text-right text-gray-400 text-xs">
-                                    {member.createdAt ? new Date(member.createdAt).toLocaleDateString() : "—"}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        <ul className="divide-y">{teamMembers.map(member => (
+                          <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" data-testid={`row-member-${member.id}`}>
+                            <span className="min-w-0"><span className="block font-medium">{member.firstName} {member.lastName}</span><span className="block break-all text-muted-foreground">{member.email}</span></span>
+                            <span className="text-muted-foreground">{member.role === "admin" ? "Admin" : "Member"}, {member.status === "active" ? "active" : member.status === "invited" ? "invited" : "not active"}. Added {formatBusinessDate(member.createdAt)}</span>
+                          </li>))}</ul>
                       )}
                     </CardContent>
                   </Card>
@@ -864,10 +830,10 @@ export default function PartnerOrgDashboard() {
             {/* Partner link */}
             <Card className="border-0 shadow-sm mt-6">
               <CardContent className="p-5">
-                <p className="text-sm font-medium text-gray-700 mb-2">Your Branded Partner Page</p>
-                <p className="text-xs text-gray-500 mb-3">Share this URL with prospects. All leads submitted through it are automatically attributed to your organization.</p>
+                <p className="text-sm font-medium text-foreground mb-2">Your public page</p>
+                <p className="text-xs text-muted-foreground mb-3">Share this URL with prospects. All leads submitted through it are automatically attributed to your organization.</p>
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 bg-gray-50 border border-gray-200 rounded px-3 py-2 text-sm font-mono text-gray-700 truncate">
+                  <code className="flex-1 bg-muted/30 border  rounded px-3 py-2 text-sm font-mono text-foreground truncate">
                     {window.location.origin}/partner/{session.org.slug}
                   </code>
                   <Button
@@ -875,7 +841,7 @@ export default function PartnerOrgDashboard() {
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(`${window.location.origin}/partner/${session.org.slug}`);
-                      toast({ title: "Partner link copied!" });
+                      toast({ title: "Link copied" });
                     }}
                     data-testid="button-copy-link"
                   >
@@ -887,7 +853,7 @@ export default function PartnerOrgDashboard() {
         </div>
       </main>
 
-      <footer className="border-t border-gray-200 mt-16 py-6 text-center text-xs text-gray-400">
+      <footer className="border-t  mt-16 py-6 text-center text-xs text-muted-foreground">
         <p>Powered by <a href="https://libertybancard.com" className="underline">Liberty Bancard</a></p>
       </footer>
     </div>

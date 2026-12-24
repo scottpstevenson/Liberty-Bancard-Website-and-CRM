@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Bookmark, X, Save, Pencil, Copy, Pin } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Archive, Bookmark, ChevronDown, X, Save, Pencil, Copy, Pin } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import type { SavedFilter } from "@shared/schema";
 
@@ -21,10 +22,18 @@ interface SavedFilterBarProps {
   entityType: string;
   currentFilters: Record<string, unknown>;
   onApplyFilter: (filters: Record<string, unknown>) => void;
+  /** Shows one "Saved views" button that opens the same controls, for pages where a row of views would push the records down. */
+  compact?: boolean;
 }
 
+/** "Off" values are not filters: a view with every switch off must not look like something worth saving. */
+const isSet=(value:unknown)=>value!==""&&value!=="all"&&value!==undefined&&value!==null&&value!==false&&value!=="false";
+/** Board or list is stored twice, with the filters and with the layout. The layout is the one a person can edit, so it decides. */
+const withSavedViewType=(entityType:string,filters:Record<string,unknown>,layout:{viewType:'table'|'board'})=>
+  entityType==='deal'?{...filters,viewMode:layout.viewType==='board'?'kanban':'list'}:filters;
+
 type WorkspaceView=SavedFilter&{version:number;pinned:boolean;editable:boolean;archivedAt:string|null;layout:{version:1;columns:string[];sorts:{field:string;direction:'asc'|'desc'}[];viewType:'table'|'board'}};
-export default function SavedFilterBar({ entityType, currentFilters, onApplyFilter }: SavedFilterBarProps) {
+export default function SavedFilterBar({ entityType, currentFilters, onApplyFilter, compact=false }: SavedFilterBarProps) {
   const { toast } = useToast();
   const actor=useCrmActorIdentity(),search=useSearch(),currentLayout=useSavedViewLayout(entityType);
   const currentActor=useRef(actor);currentActor.current=actor;
@@ -61,16 +70,17 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
       queryClient.invalidateQueries({ queryKey: ["/api/saved-filters"] });
       setSaveDialogOpen(false);
       setFilterName("");creationIntent.current={fingerprint:"",commandId:crypto.randomUUID()};
-      toast({ title: "Filter saved" });
+      toast({ title: "View saved" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to save filter", description: err.message, variant: "destructive" });
+      toast({ title: "View not saved", description: err.message, variant: "destructive" });
     },
   });
 
   const duplicateView=useMutation({onMutate:()=>actor,mutationFn:(filter:WorkspaceView)=>apiRequest('POST',`/api/records/views/${filter.id}/duplicate`,{name:(filter.name+' copy').slice(0,90),commandId:crypto.randomUUID()}),onSuccess:(_result,_variables,submitted)=>{if(submitted!==currentActor.current)return;void queryClient.invalidateQueries({queryKey:['/api/saved-filters']});},onError:(e:Error)=>toast({title:'View not duplicated',description:e.message,variant:'destructive'})});
   const editView=useMutation({onMutate:()=>actor,mutationFn:async({filter,updates}:{filter:WorkspaceView;updates:Record<string,unknown>})=>apiRequest('PATCH',`/api/records/views/${filter.id}`,{...updates,expectedVersion:filter.version,commandId:crypto.randomUUID()}),
-    onSuccess:(_data,variables,submitted)=>{if(submitted!==currentActor.current)return;if(variables.filter.id===activeFilterId&&variables.updates.layout)publishSavedViewLayout(entityType,actor,variables.updates.layout);setEditing(null);void queryClient.invalidateQueries({queryKey:['/api/saved-filters']});},
+    onSuccess:(_data,variables,submitted)=>{if(submitted!==currentActor.current)return;if(variables.filter.id===activeFilterId&&variables.updates.layout){publishSavedViewLayout(entityType,actor,variables.updates.layout);
+      if(entityType==='deal')onApplyFilter(withSavedViewType(entityType,variables.filter.filters as Record<string,unknown>,normalizeViewLayout(entityType,variables.updates.layout).layout));}setEditing(null);void queryClient.invalidateQueries({queryKey:['/api/saved-filters']});},
     onError:(e:Error)=>toast({title:'View not updated',description:e.message,variant:'destructive'})});
   const deleteFilterMutation = useMutation({
     onMutate:()=>actor,
@@ -86,11 +96,11 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
       toast({ title: "View archived" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to delete filter", description: err.message, variant: "destructive" });
+      toast({ title: "View not archived", description: err.message, variant: "destructive" });
     },
   });
 
-  const hasActiveFilters = Object.values(currentFilters).some(v => v !== "" && v !== "all" && v !== undefined && v !== null);
+  const hasActiveFilters = Object.values(currentFilters).some(isSet);
 
   const creationIntent=useRef({fingerprint:"",commandId:crypto.randomUUID()});
   const handleSave = () => {
@@ -104,13 +114,13 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
   const appliedView=useRef<string|null>(null),layoutScope=useRef<string|null>(null);
   const handleApply = (filter: {id:number;entityType:string;filters:unknown;layout:unknown}) => {
     if(filter.entityType!==entityType||!savedView.safeParse(filter).success){
-      toast({title:"This saved view uses an older format. Save a new view.",variant:"destructive"});return;
+      toast({title:"This saved view cannot be opened",description:"It was saved in an older format. Set your filters again and save a new view.",variant:"destructive"});return;
     }
     appliedView.current=actor+':'+entityType+':'+filter.id;
     setActiveFilterId(filter.id);
-    onApplyFilter(filter.filters as Record<string, unknown>);
-    const url=new URL(window.location.href);url.searchParams.set('savedView',String(filter.id));window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
     const presentation=normalizeViewLayout(entityType,filter.layout);
+    onApplyFilter(withSavedViewType(entityType,filter.filters as Record<string, unknown>,presentation.layout));
+    const url=new URL(window.location.href);url.searchParams.set('savedView',String(filter.id));window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
     if(presentation.needsReview)toast({title:'Saved preferences need review',description:'Obsolete columns or sorts were ignored. The saved filters still apply.'});
     publishSavedViewLayout(entityType,actor,presentation.layout);
   };
@@ -132,7 +142,9 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
     const url=new URL(window.location.href);url.searchParams.delete('savedView');window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
   };
 
-  return (
+  const activeName=savedFilters?.find(view=>view.id===activeFilterId)?.name;
+  const canSave=compact||hasActiveFilters||currentLayout.columns.length>0||currentLayout.sorts.length>0;
+  const bar=(
     <div className="flex items-center gap-2 flex-wrap" data-testid="saved-filter-bar">
       {isError&&<button type="button" className="text-sm underline" onClick={()=>refetch()}>Saved views unavailable · Retry</button>}
       {!!savedFilters?.length&&<Bookmark className="w-4 h-4 text-muted-foreground shrink-0" />}
@@ -156,7 +168,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
             {archived?<Button variant="outline" size="sm" disabled={editView.isPending} onClick={()=>editView.mutate({filter,updates:{archived:false}})}>Restore</Button>:<Button
               variant="ghost"
               size="icon"
-              className="h-5 w-5"
+              className="h-8 w-8"
               onClick={(e) => { e.stopPropagation(); deleteFilterMutation.mutate(filter.id); }}
               aria-label={`Archive view ${filter.name}`}
               data-testid={`button-delete-filter-${filter.id}`}
@@ -167,7 +179,9 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
         ))
       )}
 
-      <Button variant="ghost" size="sm" onClick={()=>setArchived(v=>!v)}>{archived?'Active views':'Archived views'}</Button>
+      {savedFilters&&!savedFilters.length&&(compact||archived)&&<p className="text-sm text-muted-foreground">{archived?'No archived views.':'No saved views yet. Set filters and a layout, then save them as a view.'}</p>}
+      <Button type="button" variant={archived?"secondary":"outline"} size="sm" className="gap-1" aria-pressed={archived} data-testid="toggle-archived-views"
+        title={archived?'Show active views again':'Show views you archived, to restore them'} onClick={()=>setArchived(v=>!v)}><Archive className="h-3 w-3" aria-hidden="true"/>Archived views</Button>
       <Dialog open={!!editing} onOpenChange={open=>{if(!open)setEditing(null);}}><DialogContent className="max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>Edit saved view</DialogTitle><DialogDescription>Choose visible columns, arrange their order and set a sort for the loaded records.</DialogDescription></DialogHeader>
       <label className="text-sm">View name<Input value={viewName} onChange={e=>setViewName(e.target.value)} maxLength={90}/></label>
       <fieldset className="grid grid-cols-2 gap-2"><legend className="text-sm mb-2">Saved column preferences</legend>{Object.entries(savedViewColumns[entityType]??{}).map(([key,label])=><label key={key} className="text-sm flex gap-2 items-center"><input type="checkbox" disabled={requiredViewColumns[entityType]?.includes(key)} checked={requiredViewColumns[entityType]?.includes(key)||columns.split(',').map(v=>v.trim()).includes(key)} onChange={e=>{const chosen=columns.split(',').map(v=>v.trim()).filter(Boolean).filter(v=>v!==key);if(e.target.checked)chosen.push(key);setColumns(chosen.join(', '));}}/>{label}{requiredViewColumns[entityType]?.includes(key)?' (always shown)':''}</label>)}</fieldset>
@@ -191,7 +205,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
         </Button>
       )}
 
-      {(hasActiveFilters||currentLayout.columns.length>0||currentLayout.sorts.length>0) && (
+      {canSave && !archived && (
         <Button
           variant="outline"
           size="sm"
@@ -200,7 +214,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
           data-testid="button-save-filter"
         >
           <Save className="w-3 h-3" />
-          Save Filter
+          Save current view
         </Button>
       )}
 
@@ -211,7 +225,7 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <Input
-              placeholder="Filter name..."
+              placeholder="View name" aria-label="View name"
               value={filterName}
               onChange={(e) => setFilterName(e.target.value)}
               data-testid="input-filter-name"
@@ -234,4 +248,10 @@ export default function SavedFilterBar({ entityType, currentFilters, onApplyFilt
       </Dialog>
     </div>
   );
+  if(!compact)return bar;
+  return <Popover>
+    <PopoverTrigger asChild><Button type="button" variant={activeName?"secondary":"outline"} size="sm" className="max-w-[220px] gap-1 md:!h-8 md:!min-h-8" data-testid="button-saved-views">
+      <Bookmark className="h-3 w-3 shrink-0" aria-hidden="true"/><span className={activeName?"truncate":"max-md:sr-only"}>{activeName?`View: ${activeName}`:"Saved views"}</span><ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true"/></Button></PopoverTrigger>
+    <PopoverContent align="start" className="max-h-[70dvh] w-[min(440px,calc(100vw-2rem))] overflow-y-auto">{bar}</PopoverContent>
+  </Popover>;
 }

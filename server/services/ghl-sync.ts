@@ -23,6 +23,7 @@ import {
   GHL_EMAIL_VALIDATION_REJECTED,
 } from "./ghl";
 import { readGhlDashboardActivity } from "./ghl-dashboard-metrics";
+import { contactTotalsSection } from "./contact-totals";
 // Re-export the shared validation boundary so existing consumers/tests keep working.
 export { validateGhlIdentityFields, GHL_NO_USABLE_IDENTITY, GHL_EMAIL_VALIDATION_REJECTED };
 import { normalizeGhlId } from "../utils/normalize";
@@ -2138,49 +2139,57 @@ export async function syncActivityFromGhl(payload: {
   }
 }
 
-export async function getGhlSyncStatus(observedContacts?:Awaited<ReturnType<typeof storage.getContactAggregateStats>>) {
-  const contactStats = observedContacts ?? await storage.getContactAggregateStats();
-  const lastSyncTo = await storage.getSystemSetting("ghl_last_sync_to");
-  const lastSyncFrom = await storage.getSystemSetting("ghl_last_sync_from");
+/** Settings and per-entity results only; no contact counting. */
+export async function getGhlLinkStatus() {
+  const [lastSyncTo, lastSyncFrom, entitySyncStatuses] = await Promise.all([
+    storage.getSystemSetting("ghl_last_sync_to"),
+    storage.getSystemSetting("ghl_last_sync_from"),
+    db.select().from(ghlSyncStatus).catch(() => [] as Array<typeof ghlSyncStatus.$inferSelect>),
+  ]);
+  return { configured: isGhlConfigured(), lastSyncTo, lastSyncFrom, entitySyncStatuses };
+}
 
-  let entitySyncStatuses: any[] = [];
-  try {
-    const rows = await db.select().from(ghlSyncStatus);
-    entitySyncStatuses = rows;
-  } catch {
-    entitySyncStatuses = [];
-  }
-
+/** Contact totals are the last good whole-book read; null until the first one finishes. */
+export async function readGhlSyncStatus(waitMs = 4_000) {
+  const [link, totals] = await Promise.all([getGhlLinkStatus(), contactTotalsSection.read(waitMs)]);
+  const active = totals.value?.active ?? null;
   return {
-    configured: isGhlConfigured(),
-    totalContacts: contactStats.total,
-    syncedToGhl: contactStats.syncedToGhl,
-    unsyncedToGhl: contactStats.total - contactStats.syncedToGhl,
-    lastSyncTo,
-    lastSyncFrom,
-    entitySyncStatuses,
+    ...link,
+    totalContacts: active?.total ?? null,
+    syncedToGhl: active?.syncedToGhl ?? null,
+    unsyncedToGhl: active ? active.total - active.syncedToGhl : null,
+    contactTotalsAsOf: totals.asOf,
+    contactTotalsStatus: totals.status,
   };
 }
 
+/** For reports that need every number: waits for the first read and fails instead of returning a gap. */
+export async function getGhlSyncStatus() {
+  const status = await readGhlSyncStatus(30_000);
+  if (status.totalContacts === null || status.syncedToGhl === null || status.unsyncedToGhl === null) throw new Error("CONTACT_TOTALS_UNAVAILABLE");
+  return { ...status, totalContacts: status.totalContacts, syncedToGhl: status.syncedToGhl, unsyncedToGhl: status.unsyncedToGhl };
+}
+
 export async function getFullSyncDashboard() {
-  const baseStatus = await getGhlSyncStatus();
+  // Independent reads run together; the contact totals are shared with every other GoHighLevel panel.
+  const [baseStatus, dealStats, activity, totals] = await Promise.all([
+    readGhlSyncStatus(),
+    storage.getDealAggregateStats(),
+    // Windowed audit/activity metrics come from scoped SQL aggregates (one asOf, one window, one scope). A failed
+    // section is null (unavailable), never zero, and no row cap can hide a late matching event.
+    readGhlDashboardActivity(db),
+    contactTotalsSection.read(4_000),
+  ]);
 
-  const dealStats = await storage.getDealAggregateStats();
-
-  let entityStatuses: Record<string, any> = {};
-  try {
-    const rows = await db.select().from(ghlSyncStatus);
-    for (const row of rows) {
-      entityStatuses[row.entityType] = {
-        lastSyncAt: row.lastSyncAt,
-        lastSyncDirection: row.lastSyncDirection,
-        syncedCount: row.syncedCount,
-        errorCount: row.errorCount,
-        lastError: row.lastError,
-      };
-    }
-  } catch {
-    entityStatuses = {};
+  const entityStatuses: Record<string, any> = {};
+  for (const row of baseStatus.entitySyncStatuses) {
+    entityStatuses[row.entityType] = {
+      lastSyncAt: row.lastSyncAt,
+      lastSyncDirection: row.lastSyncDirection,
+      syncedCount: row.syncedCount,
+      errorCount: row.errorCount,
+      lastError: row.lastError,
+    };
   }
 
   if (!entityStatuses["contacts"]) entityStatuses["contacts"] = {};
@@ -2193,9 +2202,6 @@ export async function getFullSyncDashboard() {
   // ── Wave 7: Expanded Sync Authority metrics ────────────────────────────────
   const circuitStatus = getGhlCircuitStatus();
 
-  // Windowed audit/activity metrics come from scoped SQL aggregates (one asOf, one window, one scope). A failed
-  // section is null (unavailable), never zero, and no row cap can hide a late matching event.
-  const activity = await readGhlDashboardActivity(db);
   const failedSyncsLast24h = activity.failedSyncs;
   const optOutEventsLast24h = activity.optOutEvents;
   const lastCircuitTripAt = activity.lastCircuitTripAt;
@@ -2205,13 +2211,8 @@ export async function getFullSyncDashboard() {
   const emailValidation422Count = activity.emailValidation422;
   const unclassified422Count = activity.unclassified422;
   const recent422Errors = activity.recent422;
-  let missingGhlContactId: number | null = null;
-  try {
-    // Exact count over every contact (the previous first-5000 sample under-reported on a larger book).
-    const r = await db.execute(sql`SELECT count(*)::int AS n FROM contacts WHERE ghl_contact_id IS NULL AND COALESCE(btrim(email), '') <> ''`);
-    missingGhlContactId = Number(((r as any).rows ?? r)[0]?.n ?? NaN);
-    if (!Number.isFinite(missingGhlContactId)) missingGhlContactId = null;
-  } catch { missingGhlContactId = null; }
+  // Exact count over every contact, from the shared whole-book read.
+  const missingGhlContactId = totals.value?.emailWithoutGhlId ?? null;
   const hasPermissionFieldGap = fieldWriteErrors422 === null ? null : fieldWriteErrors422 > 0;
 
   return {

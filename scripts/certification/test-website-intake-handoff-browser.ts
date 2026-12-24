@@ -183,13 +183,18 @@ try {
   await step("Lookup", async () => {
     await view(1280, "light");
     await b!.navigate("/dashboard/lead-ops?tab=pipeline");
-    // The two asynchronously loaded call cards mount above the lookup. Wait for
-    // their actual state and the initial list before aiming the real pointer.
+    await until(async () => await present('[data-testid="input-inbound-ref"]') &&
+      await present(`[data-testid="inbound-row-${pdf.ref}"]`), "lookup input and initial request list");
+    check(!(await present('[data-testid="ghl-call-status"], [data-testid="google-voice-status"]')), "The request list comes first; phone call capture stays closed below it");
+    await b!.click('[data-testid="phone-capture"] > summary');
     for (const status of ["ghl-call-status", "google-voice-status"]) {
       await until(async () => await present(`[data-testid="${status}"], [data-testid="${status}-unavailable"]`), status);
     }
-    await until(async () => await present('[data-testid="input-inbound-ref"]') &&
-      await present(`[data-testid="inbound-row-${pdf.ref}"]`), "lookup input and initial request list");
+    check(true, "Opening phone call capture shows both call sources");
+    check(!(await present(`[data-testid="link-work-${pdf.ref}"]`)), "In the full list a request keeps its details closed");
+    await b!.click(`[data-testid="button-details-${pdf.ref}"]`);
+    await until(async () => await present(`[data-testid="link-work-${pdf.ref}"]`) && await present('[data-testid="button-statement-recovery"]'), "request details open on demand");
+    check((await text(`[data-testid="inbound-row-${pdf.ref}"]`)).includes(pdf.ref), "The opened details show the reference, the review task and the retry control");
     await b!.set('[data-testid="input-inbound-ref"]', "zz");
     await b!.click('[data-testid="button-inbound-ref-lookup"]');
     await until(async () => await present('[data-testid="text-inbound-ref-error"]'), "malformed reference message");
@@ -239,7 +244,7 @@ try {
   await step("Receipt settings", async () => {
     for (const [width, theme] of [[1280, "light"], [768, "dark"], [390, "dark"], [390, "light"]] as const) {
       await view(width, theme);
-      await b!.navigate("/dashboard/ghl-integration?tab=settings");
+      await b!.navigate("/dashboard/ghl-integration?tab=settings&section=messages");
       await until(async () => await present('[data-testid="card-inbound-acknowledgements"]'), `receipt settings at ${width}/${theme}`);
       const label = `Receipt settings ${width}px ${theme}`;
       const card = await text('[data-testid="card-inbound-acknowledgements"]');

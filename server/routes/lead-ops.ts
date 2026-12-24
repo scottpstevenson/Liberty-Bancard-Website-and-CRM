@@ -1,5 +1,7 @@
 import {preparingLeadHealth} from '@shared/lead-health-read';
-import {readSnapshot} from '../services/read-snapshot';
+import { sunbizCorpusSection } from "../services/sunbiz-corpus";
+import { readRegistryPage } from "../services/registry-page";
+import { canonicalBusinessTotalsSection } from "../services/canonical-business-totals";
 import { serverError } from "../utils/server-error";
 import type { Express } from "express";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
@@ -25,6 +27,8 @@ import { buildCanonicalBusinessEmailDisplay } from "../services/canonical-busine
 import { sanitizeAuditPayload } from "../services/audit-sanitizer";
 import { backgroundJobs, contacts, inboundAcknowledgements, inboundAssignmentDecisions, inboundRequestEffects, inboundRequestWorkLinks, sdrMerchants, tasks } from "@shared/schema";
 import { readInboundRowEvidence } from "../services/inbound-row-evidence";
+import { requestSourceLabel } from "@shared/new-requests";
+import { submittedRequestIdentity } from "@shared/submitted-request";
 import { retiredPilotEntrance } from "../services/pilot-entrance-retirement";
 import { safeSfpFailureDiagnostics } from "../services/cro03/sfp-failure-diagnostics";
 import { registerSfpReadyHeldOperatorRoutes } from "./sfp-ready-held-operator";
@@ -137,7 +141,7 @@ export function registerLeadOpsRoutes(app: Express) {
       // refused; it never widens into the unfiltered list.
       let cohort: { kind: InboundIntakeCohort; windowDays: number } | undefined;
       const recordView = req.query.recordView;
-      if (recordView !== undefined && recordView !== "operational" && recordView !== "staff_tests" && recordView !== "all") {
+      if (recordView !== undefined && recordView !== "operational" && recordView !== "possible_tests" && recordView !== "staff_tests" && recordView !== "all") {
         return res.status(400).json({ error: "INVALID_RECORD_VIEW", message: "Choose a valid request view." });
       }
       if (req.query.cohort !== undefined) {
@@ -160,9 +164,10 @@ export function registerLeadOpsRoutes(app: Express) {
       // Operator context for each row: business name, the request's own work item, and the receipt state. All of it is
       // already-recorded identity; no statement content, file name or financial figure is read.
       const contactIds = [...new Set(rows.map((row) => row.contactId).filter((id): id is number => typeof id === "number"))];
-      const businessByContact = new Map(contactIds.length
-        ? (await db.select({ id: contacts.id, companyName: contacts.companyName }).from(contacts).where(inArray(contacts.id, contactIds)))
-            .map((c) => [c.id, c.companyName?.trim() || null] as const)
+      const contactById = new Map(contactIds.length
+        ? (await db.select({ id: contacts.id, companyName: contacts.companyName, firstName: contacts.firstName, lastName: contacts.lastName,
+            phone: contacts.phone, email: contacts.email, monthlyVolume: contacts.monthlyVolume }).from(contacts).where(inArray(contacts.id, contactIds)))
+            .map((c) => [c.id, c] as const)
         : []);
       const workLinks = requestIds.length
         ? await db.select({
@@ -229,11 +234,16 @@ export function registerLeadOpsRoutes(app: Express) {
         const statementReview = rowEffects.find((e) => e.effectKey === "statement_review");
         const work = workByRequest.get(row.id);
         const receipt = receiptByRequest.get(row.id);
+        const contact = row.contactId ? contactById.get(row.contactId) : undefined;
+        const submitted = submittedRequestIdentity({ attributionRefs: row.attributionRefs, submittedEmail: row.submittedEmail, contact });
         return {
         requestReceipt: row.id,
         shortRef: inboundShortRef(row.id),
-        businessName: row.contactId ? businessByContact.get(row.contactId) ?? null : null,
+        ...submitted,
+        source: requestSourceLabel(row.sourceType, tracking?.utmSource),
         staffTest: row.staffTest,
+        // A name that reads like a staff test; a person decides (see possible-staff-test.ts).
+        possibleTest: row.possibleTest,
         // True only when the statement could not reach, or did not finish in, its processor: the file is retained and
         // the review work exists, but nobody should assume automatic processing happened.
         processingNeedsAttention: row.sourceType === "statement_upload" && Boolean(statementReview)
@@ -375,92 +385,33 @@ export function registerLeadOpsRoutes(app: Express) {
 
   // ── GET /api/lead-ops/stats ────────────────────────────────────────────────
   // Aggregate stats for the entire sunbiz entity lead pool.
-  app.get("/api/lead-ops/stats", requireRole("admin", "manager"), async (req, res) => {
-    const snapshot=await readSnapshot('lead-ops:stats:v2',10000,async()=>{
-    const sampledAt = new Date().toISOString();
-    let stats: Record<string, unknown> | null = null;
-    let verticals: any[] | null = null;
-    let statsError: string | null = null;
-    let verticalsError: string | null = null;
-    const asSafeCount = (value: unknown): number => {
-      const count = Number(value);
-      if (!Number.isSafeInteger(count) || count < 0) throw new Error("aggregate_count_out_of_range");
-      return count;
-    };
-    try {
-      stats = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL statement_timeout = '2500ms'`);
-        const result = await tx.execute(sql`
-          SELECT
-            COUNT(*)::bigint AS total,
-            COUNT(*) FILTER (WHERE enrichment_status = 'enriched')::bigint AS processing_completed,
-            COUNT(*) FILTER (WHERE enrichment_status = 'pending')::bigint AS pending_processing,
-            COUNT(*) FILTER (WHERE enrichment_status = 'processing')::bigint AS processing,
-            COUNT(*) FILTER (WHERE enrichment_status = 'failed')::bigint AS failed,
-            COUNT(*) FILTER (WHERE score = 'hot')::bigint AS hot,
-            COUNT(*) FILTER (WHERE score = 'warm')::bigint AS warm,
-            COUNT(*) FILTER (WHERE score = 'cold')::bigint AS cold,
-            COUNT(*) FILTER (
-              WHERE NULLIF(BTRIM(email), '') IS NOT NULL
-                 OR NULLIF(BTRIM(owner_email), '') IS NOT NULL
-            )::bigint AS current_email_inventory,
-            COUNT(*) FILTER (
-              WHERE NULLIF(BTRIM(phone), '') IS NOT NULL
-                 OR NULLIF(BTRIM(owner_phone), '') IS NOT NULL
-            )::bigint AS current_phone_inventory,
-            COUNT(*) FILTER (
-              WHERE (NULLIF(BTRIM(email), '') IS NOT NULL OR NULLIF(BTRIM(owner_email), '') IS NOT NULL)
-                AND (NULLIF(BTRIM(phone), '') IS NOT NULL OR NULLIF(BTRIM(owner_phone), '') IS NOT NULL)
-            )::bigint AS contactable,
-            COUNT(*) FILTER (WHERE NULLIF(BTRIM(owner_name), '') IS NOT NULL)::bigint AS has_owner_name
-          FROM sunbiz_entities
-        `);
-        const record = rows(result)[0];
-        if (!record) return null;
-        return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, asSafeCount(value)]));
-      });
-    } catch (err: any) {
-      statsError = String(err?.code ?? "aggregate_unavailable");
-      console.error("[LeadOps] stats aggregate unavailable:", err?.message);
-    }
-    try {
-      verticals = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL statement_timeout = '2500ms'`);
-        const result = await tx.execute(sql`
-          SELECT vertical, COUNT(*)::bigint AS count,
-                 COUNT(*) FILTER (WHERE score = 'hot')::bigint AS hot_count
-          FROM sunbiz_entities
-          WHERE vertical IS NOT NULL
-          GROUP BY vertical
-          ORDER BY COUNT(*) DESC
-          LIMIT 25
-        `);
-        return rows(result).map((row: any) => ({
-          vertical: row.vertical,
-          count: asSafeCount(row.count),
-          hot_count: asSafeCount(row.hot_count),
-        }));
-      });
-    } catch (err: any) {
-      verticalsError = String(err?.code ?? "aggregate_unavailable");
-      console.error("[LeadOps] vertical stats unavailable:", err?.message);
-    }
-    return {
-      ...(stats ?? {
-        total: null, processing_completed: null, pending_processing: null, processing: null,
-        failed: null, hot: null, warm: null, cold: null, current_email_inventory: null,
-        current_phone_inventory: null, contactable: null, has_owner_name: null,
-      }),
-      statsAvailable: stats !== null,
-      statsUnavailableReason: statsError,
-      verticals,
-      verticalsAvailable: verticals !== null,
-      verticalsUnavailableReason: verticalsError,
-      sampledAt,
+  app.get("/api/lead-ops/stats", requireRole("admin", "manager"), async (_req, res) => {
+    const read = await sunbizCorpusSection.read(5_000);
+    const corpus = read.value;
+    // null = not counted yet or unavailable, never zero.
+    res.set("Cache-Control", "private, no-store").json({
+      total: corpus?.total ?? null,
+      processing_completed: corpus?.enriched ?? null,
+      pending_processing: corpus?.pending ?? null,
+      processing: corpus?.processing ?? null,
+      failed: corpus?.failed ?? null,
+      hot: corpus?.hot ?? null,
+      warm: corpus?.warm ?? null,
+      cold: corpus?.cold ?? null,
+      current_email_inventory: corpus?.inventory.email ?? null,
+      current_phone_inventory: corpus?.inventory.phone ?? null,
+      contactable: corpus?.inventory.contactable ?? null,
+      has_owner_name: corpus?.inventory.ownerName ?? null,
+      statsAvailable: corpus !== null,
+      statsUnavailableReason: corpus ? null : read.status,
+      verticals: corpus?.verticalCounts.filter((row) => row.vertical !== null).slice(0, 25)
+        .map(({ vertical, count, hot }) => ({ vertical, count, hot_count: hot })) ?? null,
+      verticalsAvailable: corpus !== null,
+      verticalsUnavailableReason: corpus ? null : read.status,
+      sampledAt: read.asOf,
+      status: read.status,
       scope: "exact_full_corpus_if_available",
-    };
-    },value=>value.statsAvailable&&value.verticalsAvailable);
-    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
+    });
   });
 
   // ── GET /api/lead-ops/entities ─────────────────────────────────────────────
@@ -478,51 +429,22 @@ export function registerLeadOpsRoutes(app: Express) {
       const search      = req.query.search as string | undefined;
       const tagFilter   = req.query.tag as string | undefined;
 
-      // Build WHERE clause dynamically using Drizzle sql tag (safe parameterization)
-      let whereClause = sql`WHERE 1=1`;
-      if (status)    whereClause = sql`${whereClause} AND enrichment_status = ${status}`;
-      if (score)     whereClause = sql`${whereClause} AND score = ${score}`;
-      if (vertical) {
-        const vterm = `%${vertical}%`;
-        whereClause = sql`${whereClause} AND vertical ILIKE ${vterm}`;
-      }
-      if (contactable) {
-        whereClause = sql`${whereClause} AND (email IS NOT NULL OR owner_email IS NOT NULL OR phone IS NOT NULL OR owner_phone IS NOT NULL)`;
-      }
-      if (noContact) {
-        whereClause = sql`${whereClause} AND email IS NULL AND owner_email IS NULL AND phone IS NULL AND owner_phone IS NULL`;
-      }
-      if (search) {
-        const sterm = `%${search}%`;
-        whereClause = sql`${whereClause} AND (entity_name ILIKE ${sterm} OR owner_name ILIKE ${sterm} OR owner_email ILIKE ${sterm} OR email ILIKE ${sterm})`;
-      }
-      // Quiz-lead tag filter: matches entities linked from the free-analysis quiz funnel
-      // (tagged by server/routes/imports.ts and server/services/daily-outreach.ts).
-      if (tagFilter === "quiz_lead") {
-        whereClause = sql`${whereClause} AND tags && ARRAY['quiz_lead_linked','lead_free_analysis','src_quiz']::text[]`;
-      }
-
-      // The count and the page are independent scans; run them together.
-      const [countResult, rowsResult] = await Promise.all([db.execute(
-        sql`SELECT COUNT(*)::int AS total FROM sunbiz_entities ${whereClause}`
-      ), db.execute(sql`
-        SELECT id, entity_name, principal_city, principal_state, vertical, score,
-               enrichment_status, enriched_at, owner_name, owner_email, owner_phone,
-               email, phone, website, prospect_id, ai_summary, tags, created_at, updated_at
-        FROM sunbiz_entities
-        ${whereClause}
-        ORDER BY
-          CASE score WHEN 'hot' THEN 1 WHEN 'warm' THEN 2 WHEN 'cold' THEN 3 ELSE 4 END,
-          enriched_at DESC NULLS LAST,
-          created_at DESC
-        LIMIT ${limit} OFFSET ${offset}
-      `)]);
-      const total = ((countResult as any).rows ?? countResult)[0]?.total ?? 0;
-
-      res.json({ data: (rowsResult as any).rows ?? rowsResult, total, page, limit });
+      const { rows: data, total, totalAsOf } = await readRegistryPage({
+        filters: {
+          status, score, vertical, contactable, noContact, search: search?.trim() || undefined,
+          // Entities linked from the free-analysis quiz (tagged by imports and daily outreach).
+          quizLead: tagFilter === "quiz_lead",
+        },
+        order: "priority",
+        columns: sql`id, entity_name, principal_city, principal_state, vertical, score,
+          enrichment_status, enriched_at, owner_name, owner_email, owner_phone,
+          email, phone, website, prospect_id, ai_summary, tags, created_at, updated_at`,
+        limit, offset,
+      });
+      res.json({ data, total, totalAsOf, page, limit });
     } catch (err: any) {
-      console.error("[LeadOps] entities error:", err?.message);
-      res.status(500).json({ error: err?.message || "Failed to load entities" });
+      console.error("[LeadOps] entities error:", err?.code ?? err?.message);
+      res.status(503).json({ code: "REGISTRY_READ_UNAVAILABLE", message: "The registry list could not be read in time. Narrow the search or try again." });
     }
   });
 
@@ -2275,7 +2197,22 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
     const emailStatus = typeof req.query.emailStatus === "string" ? req.query.emailStatus : "";
 
     try {
-      const rows = await db.execute(sql`
+      const resolvedVertical = vertical ? resolveContactTargetVertical(vertical) ?? vertical : "";
+      const term = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const where = sql.join([
+        sql`b.record_class = 'canonical'`,
+        ...(search ? [sql`(b.canonical_name ILIKE ${term} OR b.website_domain ILIKE ${term})`] : []),
+        ...(vertical ? [sql`${sql.raw(effectiveBusinessVerticalSql("b"))} = ${resolvedVertical}`] : []),
+        ...(emailStatus ? [sql`b.email_discovery_status = ${emailStatus}`] : []),
+      ], sql` AND `);
+      // The page and the total are separate reads: only the 50 rows shown need the per-business lookups below.
+      const totalRead = search || emailStatus
+        ? db.execute(sql`SELECT count(*)::int AS total FROM businesses b WHERE ${where}`)
+            .then((r: any) => ({ total: Number((r.rows ?? r)[0].total) as number | null, asOf: new Date().toISOString() as string | null }))
+        : canonicalBusinessTotalsSection.read(2_500).then(({ value, asOf }) => ({
+            total: value && (vertical ? value.verticals.find((row) => row.vertical === resolvedVertical)?.count ?? 0 : value.total), asOf,
+          }));
+      const [rows, counted] = await Promise.all([db.execute(sql`
         SELECT
           b.id,
           b.canonical_name,
@@ -2316,18 +2253,13 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
             FROM field_route_stops frs
             LEFT JOIN users u ON u.id = frs.claimed_by_user_id
             WHERE frs.business_id = b.id AND frs.status = 'claimed'
-            ORDER BY frs.claimed_at DESC LIMIT 1)              AS field_claimed_by_email,
-          COUNT(*) OVER()::int                               AS total_count
+            ORDER BY frs.claimed_at DESC LIMIT 1)              AS field_claimed_by_email
         FROM businesses b
-        WHERE b.record_class = 'canonical'
-          AND (${search === ""} OR b.canonical_name ILIKE ${'%' + search + '%'} OR b.website_domain ILIKE ${'%' + search + '%'})
-          AND (${vertical === ""} OR ${sql.raw(effectiveBusinessVerticalSql("b"))} = ${resolveContactTargetVertical(vertical) ?? vertical})
-          AND (${emailStatus === ""} OR b.email_discovery_status = ${emailStatus})
-        ORDER BY b.created_at DESC
+        WHERE ${where}
+        ORDER BY b.created_at DESC, b.id DESC
         LIMIT ${limit} OFFSET ${offset}
-      `);
+      `), totalRead]);
       const data = (rows as any).rows ?? rows;
-      const total = Number(data[0]?.total_count ?? 0);
       const emailEvidenceByBusiness = new Map<number, any>();
       if (data.length > 0) {
         const { CLASSIFIER_VERSION } = await import("../services/cro03/sfp-vertical-classifier");
@@ -2390,7 +2322,7 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
         for (const evidence of evidenceRows) emailEvidenceByBusiness.set(Number(evidence.business_id), evidence);
       }
       const businesses = data.map((r: any) => {
-        const { total_count, ...rest } = r;
+        const rest = { ...r };
         rest.safeNextAction = deriveCanonicalBusinessSafeNextAction({
           masterLeadStatus: rest.latest_master_lead_status,
           emailDiscoveryStatus: rest.email_discovery_status,
@@ -2437,10 +2369,10 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
         }
         return rest;
       });
-      res.json({ businesses, total, limit, offset });
+      res.json({ businesses, total: counted.total, totalAsOf: counted.asOf, limit, offset });
     } catch (err: any) {
-      console.error("[LeadOps] /businesses list error:", err?.message);
-      res.status(500).json({ error: err?.message || "Failed to load businesses" });
+      console.error("[LeadOps] /businesses list error:", err?.code ?? err?.message);
+      res.status(500).json({ code: "BUSINESS_LIST_UNAVAILABLE", message: "The business list could not be read. Try again." });
     }
   });
 
@@ -2449,21 +2381,9 @@ Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick win
   // Used by the Businesses tab vertical selector; must NOT query sunbiz_entities
   // (which is the legacy table and may have different vertical classification).
   app.get("/api/lead-ops/business-verticals", requireRole("admin", "manager"), async (_req, res) => {
-    try {
-      const result = await db.execute(sql`
-        SELECT ${sql.raw(effectiveBusinessVerticalSql("b"))} AS vertical, COUNT(*)::int AS count
-        FROM businesses b
-        WHERE ${sql.raw(effectiveBusinessVerticalSql("b"))} IS NOT NULL
-          AND b.record_class = 'canonical'
-        GROUP BY ${sql.raw(effectiveBusinessVerticalSql("b"))}
-        ORDER BY count DESC
-        LIMIT 50
-      `);
-      const rows = (result as any).rows ?? result;
-      res.json({ verticals: rows.map((r: any) => ({ vertical: r.vertical, count: Number(r.count) })) });
-    } catch (err: any) {
-      res.status(500).json({ error: err?.message || "Failed to load verticals" });
-    }
+    const { value, asOf, status } = await canonicalBusinessTotalsSection.read(5_000);
+    if (!value) return res.status(503).json({ code: "BUSINESS_VERTICALS_UNAVAILABLE", message: "Business verticals are still being counted. Try again in a moment." });
+    res.json({ verticals: value.verticals.slice(0, 50), asOf, status });
   });
 
   // ── GET /api/lead-ops/budget-preview ────────────────────────────────────────

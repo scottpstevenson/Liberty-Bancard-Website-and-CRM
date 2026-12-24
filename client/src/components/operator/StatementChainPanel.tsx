@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -138,7 +139,7 @@ export default function StatementChainPanel() {
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 {query.error.kind === "denied" ? "Access denied. " : "Unavailable right now, so this is not an all-clear. "}
-                {query.error.message}
+                {humanErrorMessage(query.error)}
               </span>
             </p>
             <Button variant="outline" className="min-h-11 sm:min-h-9" onClick={() => query.refetch()} data-testid="button-chain-retry">Retry</Button>

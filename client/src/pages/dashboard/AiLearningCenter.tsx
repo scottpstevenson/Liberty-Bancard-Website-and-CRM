@@ -114,8 +114,8 @@ function DecisionTypeBar({ decisions }: { decisions: DecisionStats }) {
     <ResponsiveContainer width="100%" height={220}>
       <BarChart data={data} layout="vertical" margin={{ left: 16, right: 16 }}>
         <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-        <XAxis type="number" fontSize={11} />
-        <YAxis type="category" dataKey="type" width={140} fontSize={11} />
+        <XAxis type="number" fontSize={12} />
+        <YAxis type="category" dataKey="type" width={140} fontSize={12} />
         <Tooltip formatter={(v: number, n: string) => [n === "overrideRate" ? `${v}%` : v, n]} />
         <Bar dataKey="total" name="Total" fill="#6366f1" radius={[0, 4, 4, 0]} />
         <Bar dataKey="overrideRate" name="Override %" fill="#f59e0b" radius={[0, 4, 4, 0]} />

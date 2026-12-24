@@ -1,3 +1,6 @@
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
@@ -16,14 +19,14 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 export function PaidProviderControlsPanel() {
   const { toast } = useToast();
   const errToast = (err: unknown) => {
-    toast({ title: "Action failed", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    toast({ title: "Action failed", description: humanErrorMessage(err), variant: "destructive" });
   };
 
   const statusOverviewQuery = useQuery<any>({
     queryKey: ["/api/lead-ops/pilot/status-overview"],
     queryFn: async () => {
       const r = await fetch("/api/lead-ops/pilot/status-overview", { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     staleTime: 20_000,
@@ -37,7 +40,7 @@ export function PaidProviderControlsPanel() {
   const emergencyStopMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/lead-ops/pilot/emergency-stop-paid", { reason: "operator_emergency_stop" });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
     onSuccess: (data) => {
@@ -55,14 +58,14 @@ export function PaidProviderControlsPanel() {
     <section className="rounded-lg border bg-card p-4 space-y-2 text-sm" aria-label="CRM-wide Outscraper budget">
       <h3 className="font-semibold">CRM-wide Outscraper monthly limit</h3>
       {outscraperBudgetQuery.isLoading&&<p role="status">Reading the shared allowance…</p>}
-      {outscraperBudgetQuery.isError&&<p role="alert">Budget status unavailable. New purchases must pass the database guard.</p>}
+      {outscraperBudgetQuery.isError&&<p role="alert">Budget status unavailable. New purchases stay blocked until it can be checked.</p>}
       {outscraperBudgetQuery.data&&<>
-        <p>${(outscraperBudgetQuery.data.limitMicros/1000000).toFixed(2)} maximum per calendar month · America/New_York</p>
-        <p>${(outscraperBudgetQuery.data.committedMicros/1000000).toFixed(2)} known maximum liability committed; {outscraperBudgetQuery.data.remainingMicros==null?"remaining allowance unavailable":`$${(outscraperBudgetQuery.data.remainingMicros/1000000).toFixed(2)} remaining`}.</p>
-        {outscraperBudgetQuery.data.unknownOperations>0&&<p role="alert">New purchases blocked: {outscraperBudgetQuery.data.unknownOperations} legacy operation(s) need accounting reconciliation.</p>}
-        {!outscraperBudgetQuery.data.enrichmentPricingReady&&<p>Leads &amp; Contacts purchases require a verified endpoint-specific price.</p>}
+        <p>${(outscraperBudgetQuery.data.limitMicros/1000000).toFixed(2)} maximum per calendar month · Eastern time</p>
+        <p>${(outscraperBudgetQuery.data.committedMicros/1000000).toFixed(2)} reserved so far; {outscraperBudgetQuery.data.remainingMicros==null?"remaining allowance unavailable":`$${(outscraperBudgetQuery.data.remainingMicros/1000000).toFixed(2)} remaining`}.</p>
+        {outscraperBudgetQuery.data.unknownOperations>0&&<p role="alert">New purchases blocked: {outscraperBudgetQuery.data.unknownOperations} earlier purchases still need their cost confirmed.</p>}
+        {!outscraperBudgetQuery.data.enrichmentPricingReady&&<p>Leads &amp; Contacts purchases need a confirmed price first.</p>}
       </>}
-      <p className="text-xs text-muted-foreground">Searches, previews and existing enrichment share this allowance. This is reserved liability, not an invoice total.</p>
+      <p className="text-xs text-muted-foreground">Searches, previews and existing enrichment share this allowance. The amount is what has been set aside, not what was billed.</p>
       <DashboardLink className="underline underline-offset-2" href="/dashboard/lead-ops?tab=imports">Manage the shared Outscraper allowance</DashboardLink>
     </section>
     {/* Full telemetry snapshot */}
@@ -96,21 +99,21 @@ export function PaidProviderControlsPanel() {
       {statusOverviewQuery.data && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
           <div className="rounded border p-2">
-            <div className="text-muted-foreground">RELEASE_SHA</div>
+            <div className="text-muted-foreground">App version</div>
             <div className="font-mono truncate">{statusOverviewQuery.data.releaseSha}</div>
           </div>
           <div className="rounded border p-2">
-            <div className="text-muted-foreground">Background job profile</div>
+            <div className="text-muted-foreground">Background jobs</div>
             <div className={statusOverviewQuery.data.backgroundJobProfile === "off" ? "text-green-600" : "text-amber-600"}>
               {statusOverviewQuery.data.backgroundJobProfile}
             </div>
           </div>
           <div className="rounded border p-2">
-            <div className="text-muted-foreground">Canonical businesses</div>
+            <div className="text-muted-foreground">Businesses</div>
             <div>{statusOverviewQuery.data.eligibleCounts?.canonical_businesses ?? "—"}</div>
           </div>
           <div className="rounded border p-2">
-            <div className="text-muted-foreground">Canonical, non-DBPR</div>
+            <div className="text-muted-foreground">Businesses outside DBPR</div>
             <div>{statusOverviewQuery.data.eligibleCounts?.canonical_non_dbpr_businesses ?? "—"}</div>
           </div>
           <div className="rounded border p-2">
@@ -122,7 +125,7 @@ export function PaidProviderControlsPanel() {
             <div>{statusOverviewQuery.data.eligibleCounts?.free_enrichment_complete ?? "—"}</div>
           </div>
           <div className="rounded border p-2">
-            <div className="text-muted-foreground">master_leads rows</div>
+            <div className="text-muted-foreground">Older lead list</div>
             <div>{statusOverviewQuery.data.eligibleCounts?.master_leads_count ?? "—"}</div>
           </div>
         </div>
@@ -130,56 +133,56 @@ export function PaidProviderControlsPanel() {
       {statusOverviewQuery.data?.funnel && (
         <div className="rounded border p-2 space-y-1">
           <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
-            <span>Enrichment funnel (Gate 3)</span>
-            <span className="font-mono">as of {new Date(statusOverviewQuery.data.funnel.snapshotAt).toLocaleTimeString()}</span>
+            <span>Lookup progress</span>
+            <span >As of {new Date(statusOverviewQuery.data.funnel.snapshotAt).toLocaleTimeString()}</span>
           </div>
           {statusOverviewQuery.data.funnel.available === false && (
             <div className="text-xs text-amber-700">
-              Funnel counts unavailable: {statusOverviewQuery.data.funnel.unavailableReason ?? "query_failed"}. Counts are not inferred.
+              Funnel counts unavailable: {statusOverviewQuery.data.funnel.unavailableReason ? "the read did not finish" : "not read"}. Nothing is estimated.
             </div>
           )}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-            <div className="rounded border p-2"><div className="text-muted-foreground">Sunbiz source rows (estimate)</div><div>{statusOverviewQuery.data.funnel.sunbiz_source_rows ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Canonical businesses</div><div>{statusOverviewQuery.data.funnel.canonical_businesses ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Sunbiz records (estimate)</div><div>{statusOverviewQuery.data.funnel.sunbiz_source_rows ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Businesses</div><div>{statusOverviewQuery.data.funnel.canonical_businesses ?? "—"}</div></div>
             <div className="rounded border p-2"><div className="text-muted-foreground">Contacts linked to business</div><div>{statusOverviewQuery.data.funnel.contacts_linked_to_business ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Canonical missing domain</div><div>{statusOverviewQuery.data.funnel.canonical_missing_domain ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Businesses without a website</div><div>{statusOverviewQuery.data.funnel.canonical_missing_domain ?? "—"}</div></div>
             <div className="rounded border p-2"><div className="text-muted-foreground">Free enrichment complete</div><div>{statusOverviewQuery.data.funnel.free_enrichment_complete ?? "—"}</div></div>
             <div className="rounded border p-2"><div className="text-muted-foreground">Free enrichment queued</div><div>{statusOverviewQuery.data.funnel.free_enrichment_queued ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Paid discovered evidence (historical)</div><div>{statusOverviewQuery.data.funnel.paid_discovered_evidence_rows ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Policy eligible (historical)</div><div className="text-green-600 font-semibold">{statusOverviewQuery.data.funnel.policy_eligible ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Policy suppressed (historical)</div><div>{statusOverviewQuery.data.funnel.policy_suppressed ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Policy ineligible (historical)</div><div>{statusOverviewQuery.data.funnel.policy_ineligible ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Policy pending/discovery (historical)</div><div>{statusOverviewQuery.data.funnel.policy_pending ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Catch-all review (historical)</div><div>{statusOverviewQuery.data.funnel.policy_catch_all_review ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Ready-held businesses (current)</div><div className="text-green-600 font-semibold">{statusOverviewQuery.data.funnel.current?.readyHeldBusinesses ?? "—"}</div><div className="text-muted-foreground">{statusOverviewQuery.data.funnel.current?.readyHeldContacts ?? "—"} contacts · {statusOverviewQuery.data.funnel.current?.readyHeldUniqueAddresses ?? "—"} addresses · {statusOverviewQuery.data.funnel.current?.readyHeldPausedContacts ?? "—"} paused contacts · {statusOverviewQuery.data.funnel.current?.readyHeldPausedEnrollments ?? "—"} paused enrollments</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Found by paid lookups (past)</div><div>{statusOverviewQuery.data.funnel.paid_discovered_evidence_rows ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Eligible (past)</div><div className="text-green-600 font-semibold">{statusOverviewQuery.data.funnel.policy_eligible ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Suppressed (past)</div><div>{statusOverviewQuery.data.funnel.policy_suppressed ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Not eligible (past)</div><div>{statusOverviewQuery.data.funnel.policy_ineligible ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Pending (past)</div><div>{statusOverviewQuery.data.funnel.policy_pending ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Catch-all review (past)</div><div>{statusOverviewQuery.data.funnel.policy_catch_all_review ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Ready and on hold now</div><div className="text-green-600 font-semibold">{statusOverviewQuery.data.funnel.current?.readyHeldBusinesses ?? "—"}</div><div className="text-muted-foreground">{statusOverviewQuery.data.funnel.current?.readyHeldContacts ?? "—"} contacts · {statusOverviewQuery.data.funnel.current?.readyHeldUniqueAddresses ?? "—"} addresses · {statusOverviewQuery.data.funnel.current?.readyHeldPausedContacts ?? "—"} paused contacts · {statusOverviewQuery.data.funnel.current?.readyHeldPausedEnrollments ?? "—"} paused enrollments</div></div>
             <div className="rounded border p-2"><div className="text-muted-foreground">Verified links</div><div>{statusOverviewQuery.data.funnel.current?.verifiedLinkContacts ?? "—"} contacts · {statusOverviewQuery.data.funnel.current?.verifiedLinkBusinesses ?? "—"} businesses</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Ready-held enrollments (historical, frozen)</div><div>{statusOverviewQuery.data.funnel.ready_held_enrollments ?? "—"}</div></div>
-            <div className="rounded border p-2"><div className="text-muted-foreground">Identity quarantined</div><div>{statusOverviewQuery.data.funnel.identity_quarantined ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Ready and on hold (past)</div><div>{statusOverviewQuery.data.funnel.ready_held_enrollments ?? "—"}</div></div>
+            <div className="rounded border p-2"><div className="text-muted-foreground">Held for an identity check</div><div>{statusOverviewQuery.data.funnel.identity_quarantined ?? "—"}</div></div>
             <div className="rounded border p-2"><div className="text-muted-foreground">Contacts suppressed</div><div>{statusOverviewQuery.data.funnel.contacts_suppressed ?? "—"}</div></div>
           </div>
         </div>
       )}
       {statusOverviewQuery.data && statusOverviewQuery.data.crosswalkOnlyExcluded == null && (
-        <p className="text-xs text-muted-foreground" data-testid="crosswalk-excluded-unavailable">Crosswalk-only excluded contacts: unavailable (read failed, not zero).</p>
+        <p className="text-xs text-muted-foreground" data-testid="crosswalk-excluded-unavailable">Contacts without a confirmed business: unavailable (read failed, not zero).</p>
       )}
       {statusOverviewQuery.data?.crosswalkOnlyExcluded && (
         <div className="rounded border p-2">
-          <div className="text-xs text-muted-foreground mb-1">Crosswalk-only excluded contacts</div>
+          <div className="text-xs text-muted-foreground mb-1">Contacts without a confirmed business</div>
           <div className="flex flex-wrap gap-2 items-center text-xs">
             <span className="font-semibold text-base">{statusOverviewQuery.data.crosswalkOnlyExcluded.crosswalk_only_excluded_count ?? 0}</span>
             <span className="text-muted-foreground">
-              have no deterministic/explicit identity link — only ambiguous ({statusOverviewQuery.data.crosswalkOnlyExcluded.ambiguous_match_count ?? 0}) or
-              insufficient-evidence ({statusOverviewQuery.data.crosswalkOnlyExcluded.insufficient_evidence_count ?? 0}) crosswalk candidates. Kept in review, never promoted or dropped.
+              have no confirmed match: {statusOverviewQuery.data.crosswalkOnlyExcluded.ambiguous_match_count ?? 0} have more than one possible match and
+              {statusOverviewQuery.data.crosswalkOnlyExcluded.insufficient_evidence_count ?? 0} have too little evidence. They stay in review.
             </span>
           </div>
         </div>
       )}
       {statusOverviewQuery.data?.zbOutcomes?.length > 0 && (
         <div>
-          <div className="text-xs text-muted-foreground mb-1">ZeroBounce outcomes (contacts.email_status)</div>
+          <div className="text-xs text-muted-foreground mb-1">ZeroBounce results</div>
           <div className="flex flex-wrap gap-1">
             {statusOverviewQuery.data.zbOutcomes.map((o: any) => (
-              <span key={o.email_status} className="text-xs px-2 py-0.5 rounded bg-muted font-mono">{o.email_status}: {o.cnt}</span>
+              <span key={o.email_status} className="text-xs px-2 py-0.5 rounded bg-muted">{plainLabel(o.email_status)}: {o.cnt}</span>
             ))}
           </div>
         </div>
@@ -196,12 +199,12 @@ export function PaidProviderControlsPanel() {
                     {p.enabled ? "enabled" : "disabled"} · {p.circuitState}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-x-3 mt-1 font-mono text-[11px]">
+                <div className="grid grid-cols-2 gap-x-3 mt-1 font-mono text-xs">
                   <span>credential: {String(p.credentialPresent)}</span>
                   <span>reserved units: {p.reservedUnits ?? "unavailable"}</span>
                   <span>consumed units: {p.consumedUnits ?? "unavailable"}</span>
                   <span className="col-span-2 truncate">price: {p.currentPriceArtifactReference ?? "unavailable"}</span>
-                  <span className="col-span-2">last: {p.lastCallAt ? `${p.lastOutcome ?? "unknown"} @ ${new Date(p.lastCallAt).toLocaleString()}` : "none"}</span>
+                  <span className="col-span-2">last: {p.lastCallAt ? `${p.lastOutcome ?? "unknown"} @ ${formatBusinessDateTime(p.lastCallAt)}` : "none"}</span>
                 </div>
                 <div className="mt-1 text-muted-foreground">
                   purposes: {(p.authorizedPurposes ?? []).join(", ") || "none"}
@@ -227,7 +230,7 @@ export function PaidProviderControlsPanel() {
           <div className="font-mono mt-1">
             {statusOverviewQuery.data.zeroBounceSafety.autoRunEnabled === true ? "enabled" : statusOverviewQuery.data.zeroBounceSafety.autoRunEnabled === false ? "disabled" : "unavailable"} ·{" "}
             {statusOverviewQuery.data.zeroBounceSafety.nextAutomaticRunAt
-              ? <>next run {new Date(statusOverviewQuery.data.zeroBounceSafety.nextAutomaticRunAt).toLocaleString()}</>
+              ? <>next run {formatBusinessDateTime(statusOverviewQuery.data.zeroBounceSafety.nextAutomaticRunAt)}</>
               : statusOverviewQuery.data.zeroBounceSafety.autoRunState === "disabled" ? "no automatic run scheduled while auto-run is off"
               : statusOverviewQuery.data.zeroBounceSafety.autoRunState === "schedule_unresolved" ? `next run not computed (custom schedule ${statusOverviewQuery.data.zeroBounceSafety.autoRunSchedule ?? "unknown"})`
               : "next run unavailable"}

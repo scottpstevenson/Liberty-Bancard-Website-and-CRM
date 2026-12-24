@@ -22,7 +22,7 @@ export default function SupportHub() {
       <TabsList>
         <TabsTrigger value="tickets" data-testid="tab-support-tickets">Tickets</TabsTrigger>
         <TabsTrigger value="rfis" data-testid="tab-support-rfis">RFIs</TabsTrigger>
-        <TabsTrigger value="review-queue" data-testid="tab-support-review-queue">Review Queue</TabsTrigger>
+        <TabsTrigger value="review-queue" data-testid="tab-support-review-queue">Review queue</TabsTrigger>
       </TabsList>
       <TabsContent value="tickets"><Tickets embedded /></TabsContent>
       <TabsContent value="rfis"><RFIs /></TabsContent>

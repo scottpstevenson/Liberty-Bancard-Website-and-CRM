@@ -48,14 +48,14 @@ export async function inspectMasterRetention(tx:RecordsTx,actor:WorkActor,plan:P
    await load('boarding_outbox',sql`SELECT * FROM deal_boarding_outbox WHERE ${inIds(sql`deal_id`,dealIds)} ORDER BY id LIMIT 1001 FOR SHARE`,r=>`Opportunity #${r.deal_id} · Processor outbox #${r.id}`,r=>r.status,r=>!['delivered','cancelled','canceled','dead_letter'].includes(r.status));
    await load('stage_effects',sql`SELECT * FROM deal_stage_effect_intents WHERE ${inIds(sql`deal_id`,dealIds)} ORDER BY id LIMIT 1001 FOR SHARE`,r=>`Opportunity #${r.deal_id} · Effect #${r.id}`,r=>r.status??r.state??'unknown',r=>!['succeeded','complete','completed','cancelled','canceled','dead_letter','skipped'].includes(r.status??r.state??''));
   }
-  let reason:string|null=!root?'Master record unavailable':null;
-  if(root&&retention.state===plan.patch.retention)reason=`Local master is already ${retention.state}`;
-  if(root&&retention.state==='trashed'&&plan.patch.retention!=='restore')reason='This master is in Trash. Use Restore from Trash to recover its prior state first.';
-  if(root&&plan.patch.retention==='restore'&&retention.state!=='trashed')reason='Restore from Trash requires a trashed master.';
-  if(root&&plan.patch.retention==='trashed'&&root.record_class!=='production')reason='Resolve the master classification before Delete to Trash.';
+  let reason:string|null=!root?'This record is no longer available.':null;
+  if(root&&retention.state===plan.patch.retention)reason=`This record is already ${retention.state==='trashed'?'in Trash':retention.state}.`;
+  if(root&&retention.state==='trashed'&&plan.patch.retention!=='restore')reason='This record is in Trash. Restore it first.';
+  if(root&&plan.patch.retention==='restore'&&retention.state!=='trashed')reason='This record is not in Trash.';
+  if(root&&plan.patch.retention==='trashed'&&root.record_class!=='production')reason='This has not been confirmed as a real business, so it cannot go to Trash. You can archive it instead.';
   const target=plan.patch.retention==='restore'?retention.restore_state:plan.patch.retention;
   const blocking=details.filter(d=>d.blocking);
-  if(root&&['archived','trashed'].includes(plan.patch.retention)&&blocking.length)reason=`Resolve ${blocking.length} named open or scheduled targets through their current authorities before Archive or Delete to Trash.`;
+  if(root&&['archived','trashed'].includes(plan.patch.retention)&&blocking.length)reason=`Finish or cancel ${blocking.length} open or scheduled ${blocking.length===1?'item':'items'} linked to this record first.`;
   results.push({id,label:root?(root.legal_name??root.canonical_name):'Unavailable record',eligible:!reason,reason,before:{retention:retention.state},after:{retention:target},owner:root?.steward_user_id??null,dependencies,dependencyDetails:details,recordVersion:retention.version,fence:null,privateFingerprint:recordsHash([root??null,retention,snapshots])});
  }
  return {results,fingerprint:recordsHash([plan.kind,plan.patch,plan.reason??'',results]),matched:ids.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length};

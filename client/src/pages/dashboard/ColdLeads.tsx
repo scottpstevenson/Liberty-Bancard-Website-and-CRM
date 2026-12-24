@@ -1,20 +1,20 @@
 import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
+import { formatBusinessDate, formatPhone, plural } from "@shared/crm-format";
+import { readableCode, recordedEmail } from "@/lib/record-text";
+import { readSaveProblem } from "@/lib/record-save-error";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Line, RecordTable, type RecordColumn } from "@/components/crm/RecordTable";
+import { RowMenu } from "@/components/crm/RowMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useLocation } from "wouter";
-import {
-  Users, Clock, DollarSign, RefreshCw, ExternalLink, CheckSquare, AlertCircle,
-} from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { RefreshCw } from "lucide-react";
 
 interface ColdLead {
   id: number;
@@ -40,18 +40,14 @@ interface ColdLeadsResult {
   pageSize: number;
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
 function getLeadSourceLabel(lead: ColdLead) {
-  return lead.leadSource || lead.utmSource || lead.referralSource || "—";
+  const source = lead.leadSource || lead.utmSource || lead.referralSource;
+  return source ? readableCode(source) : "Not recorded";
 }
 
 export default function ColdLeads() {
   const [page, setPage] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [enrollingId, setEnrollingId] = useState<number | null>(null);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
@@ -74,14 +70,12 @@ export default function ColdLeads() {
       const res = await apiRequest("POST", `/api/contacts/${contactId}/re-engage`, {});
       return res.json();
     },
-    onSuccess: (result, contactId) => {
-      setEnrollingId(null);
-      toast({ title: "Request processed; no enrollment", description: result.reason || "No receipt-backed enrollment authority. No tags or provider effects were created." });
+    onSuccess: () => {
+      toast({ title: "Nothing was sent", description: "The request was recorded for review. This contact was not added to a sequence." });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts/cold-leads"] });
     },
     onError: (err: any) => {
-      setEnrollingId(null);
-      toast({ title: "Re-engage failed", description: err.message, variant: "destructive" });
+      toast({ title: "Request not recorded", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 
@@ -93,13 +87,13 @@ export default function ColdLeads() {
     onSuccess: (result) => {
       setSelectedIds(new Set());
       toast({
-        title: "Requests processed; no enrollment",
-        description: `Enrolled: ${result.enrolled}, Skipped: ${result.skipped}, Errors: ${result.errors}`,
+        title: "Nothing was sent",
+        description: `${plural(result.enrolled, "contact")} added to a sequence, ${result.skipped} held for review, ${result.errors} not recorded.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts/cold-leads"] });
     },
     onError: (err: any) => {
-      toast({ title: "Bulk re-engage failed", description: err.message, variant: "destructive" });
+      toast({ title: "Requests not recorded", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 
@@ -119,275 +113,69 @@ export default function ColdLeads() {
     }
   };
 
-  const handleReEngage = (contactId: number) => {
-    setEnrollingId(contactId);
-    reEngageMutation.mutate(contactId);
-  };
-
   const handleBulkReEngage = () => {
     if (selectedIds.size === 0) return;
     bulkReEngageMutation.mutate(Array.from(selectedIds));
   };
 
+  const nameOf = (lead: ColdLead) => [lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.companyName || "Name not recorded";
+  const missing = (text = "Not recorded") => <Line className="text-muted-foreground">{text}</Line>;
+  const columns: RecordColumn<ColdLead>[] = [
+    { key: "name", label: "Name", name: "Name", width: "24%", cell: (lead) => <><Link href={`/dashboard/contacts/${lead.id}`} title={nameOf(lead)} className="block truncate font-medium hover:underline max-md:whitespace-normal" data-testid={`text-cold-lead-name-${lead.id}`}>{nameOf(lead)}</Link>
+      {lead.companyName && lead.companyName !== nameOf(lead) && <span title={lead.companyName} className="block truncate text-xs font-normal text-muted-foreground max-md:text-sm" data-testid={`text-cold-lead-company-${lead.id}`}>{lead.companyName}</span>}</> },
+    { key: "dormant", label: "No activity for", name: "No activity for", width: "13%", cell: (lead) => <span data-testid={`text-days-dormant-${lead.id}`}><Line title={`Last activity ${formatBusinessDate(lead.lastActivityDate)}`}>{plural(lead.daysDormant, "day")}</Line></span> },
+    { key: "phone", label: "Phone", name: "Phone", width: "15%", cell: (lead) => (lead.phone ? <Line>{formatPhone(lead.phone)}</Line> : missing()) },
+    { key: "email", label: "Email", name: "Email", width: "22%", cell: (lead) => { const email = recordedEmail(lead.email); return email ? <Line title={email}>{email}</Line> : missing(); } },
+    { key: "source", label: "Source", name: "Source", width: "13%", wideOnly: true, cell: (lead) => <Line>{getLeadSourceLabel(lead)}</Line> },
+    { key: "owner", label: "Owner", name: "Owner", width: "13%", cell: (lead) => (lead.assignedTo ? <Line>{lead.assignedTo}</Line> : missing("No owner")) },
+  ];
+
   return (
-    <div className="space-y-6">
-      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Cold-lead audience" scope={`Authorized dormant sourced contacts · page ${page+1}`}/>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <PageTitle className="text-2xl font-bold tracking-tight">Cold Lead Re-engagement</PageTitle>
-          <p className="text-sm text-muted-foreground mt-1">
-            Sourced contacts with no activity for 45+ days and no active deal. Being listed here is not consent or permission to send.
+    <div className="space-y-4">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Cold-lead audience" scope={`Contacts you can open, page ${page+1}`}/>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <PageTitle className="text-xl font-semibold tracking-tight">Cold leads</PageTitle>
+          <p className="mt-1 text-sm text-muted-foreground">
+            <span data-testid="text-cold-leads-total">{isLoading ? "Counting…" : isError ? "Unavailable" : total}</span>
+            {!isLoading && !isError && <> with no activity for 45 days or more and no open deal{total > 0 && <>, <span data-testid="text-avg-days-dormant">{avgDaysDormant}</span> days on average</>}.</>}
           </p>
+          <p className="mt-1 text-sm text-muted-foreground" data-testid="re-engage-info-banner">A re-engagement request is recorded for review and sends nothing. Being listed here is not consent or permission to contact someone.</p>
         </div>
-        <div className="flex items-center gap-2">
-          {selectedIds.size > 0 && (
-            <Button
-              onClick={handleBulkReEngage}
-              disabled={bulkReEngageMutation.isPending}
-              data-testid="button-bulk-re-engage"
-              className="gap-2"
-            >
-              <RefreshCw className="w-4 h-4" />
-              {bulkReEngageMutation.isPending
-                ? "Re-engaging..."
-                : `Re-engage ${selectedIds.size} Selected`}
-            </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={() => refetch()} aria-label="Refresh cold leads" data-testid="button-refresh-cold-leads">
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Summary bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Cold Leads</p>
-              <p className="text-2xl font-bold" data-testid="text-cold-leads-total">
-                {isLoading ? <Skeleton className="h-7 w-12" /> : isError ? "Unavailable" : total}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center shrink-0">
-              <Clock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Avg Days Dormant</p>
-              <p className="text-2xl font-bold" data-testid="text-avg-days-dormant">
-                {isLoading ? <Skeleton className="h-7 w-12" /> : isError ? "Unavailable" : avgDaysDormant}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center shrink-0">
-              <DollarSign className="w-5 h-5 text-green-600 dark:text-green-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Audience revenue</p>
-              <p className="text-2xl font-bold" data-testid="text-estimated-value">
-                Unavailable
-              </p>
-              <p className="text-xs text-muted-foreground">Dormancy does not establish revenue or send permission</p>
-            </div>
-          </CardContent>
-        </Card>
+        <Button variant="outline" className="h-11 w-11 shrink-0 p-0" onClick={() => refetch()} aria-label="Refresh cold leads" data-testid="button-refresh-cold-leads">
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
 
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 p-3 bg-primary/5 rounded-md flex-wrap" data-testid="bulk-re-engage-toolbar">
-          <CheckSquare className="w-4 h-4 text-primary" />
-          <span className="text-sm font-medium" data-testid="text-selected-count">
-            {selectedIds.size} contact{selectedIds.size !== 1 ? "s" : ""} selected
-          </span>
-          <Button size="sm" onClick={handleBulkReEngage} disabled={bulkReEngageMutation.isPending} data-testid="button-toolbar-bulk-re-engage">
-            <RefreshCw className="w-4 h-4 mr-1" />
-            {bulkReEngageMutation.isPending ? "Re-engaging..." : "Re-engage Selected"}
+        <div className="flex min-h-11 flex-wrap items-center gap-2" data-testid="bulk-re-engage-toolbar" role="region" aria-label="Ticked cold leads">
+          <span className="mr-1 text-sm font-medium" data-testid="text-selected-count">{selectedIds.size} ticked</span>
+          <Button className="min-h-11" onClick={handleBulkReEngage} disabled={bulkReEngageMutation.isPending} data-testid="button-toolbar-bulk-re-engage">
+            {bulkReEngageMutation.isPending ? "Recording…" : "Request re-engagement"}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">
-            Clear
-          </Button>
+          <Button variant="ghost" className="min-h-11" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">Clear</Button>
         </div>
       )}
 
-      <div className="flex items-start gap-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 text-sm" data-testid="re-engage-info-banner">
-        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-        <span className="text-amber-700 dark:text-amber-300">
-          <strong>Manual review required.</strong> Requests are audited locally as blocked or held.
-          No activation tags, queue jobs or provider enrollment are created. Audience membership is not consent or send permission.
-        </span>
-      </div>
+      {isLoading ? <div role="status" className="space-y-2"><span className="sr-only">Loading cold leads</span>{[1, 2, 3, 4, 5].map((n) => <Skeleton key={n} className="h-14 w-full" />)}</div>
+        : isError ? <p role="alert" className="rounded-lg border p-4 text-sm">Cold leads could not be loaded. Refresh to try again.</p>
+        : !leads.length ? <div className="rounded-lg border p-6 text-center text-sm" data-testid="empty-cold-leads"><p className="font-medium">{page ? "There is nothing on this page" : "No cold leads"}</p><p className="mt-1 text-muted-foreground">A contact appears here after 45 days without activity and with no open deal.</p></div>
+        : <RecordTable caption="Cold leads" columns={columns} rows={leads} onOpen={(lead) => setLocation(`/dashboard/contacts/${lead.id}`)} rowTestId={(lead) => `cold-lead-row-${lead.id}`}
+            selection={{ selected: (lead) => selectedIds.has(lead.id), onToggle: (lead) => toggleSelect(lead.id), allSelected: selectedIds.size === leads.length, onToggleAll: toggleSelectAll, label: nameOf, testId: (lead) => `checkbox-cold-lead-${lead.id}`, allTestId: "checkbox-select-all-cold" }}
+            actions={(lead) => <RowMenu label={`Actions for ${nameOf(lead)}`} testId={`button-actions-cold-${lead.id}`}>
+              <DropdownMenuItem onSelect={() => setLocation(`/dashboard/contacts/${lead.id}`)} data-testid={`button-view-cold-lead-${lead.id}`}>Open</DropdownMenuItem>
+              <DropdownMenuItem disabled={reEngageMutation.isPending} onSelect={() => reEngageMutation.mutate(lead.id)} data-testid={`button-re-engage-${lead.id}`}>Request re-engagement</DropdownMenuItem>
+            </RowMenu>} />}
 
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <Table className="min-w-[900px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10">
-                  <Checkbox
-                    checked={leads.length > 0 && selectedIds.size === leads.length}
-                    onCheckedChange={toggleSelectAll}
-                    aria-label="Select all cold leads on this page"
-                    data-testid="checkbox-select-all-cold"
-                  />
-                </TableHead>
-                <TableHead>Name / Business</TableHead>
-                <TableHead>Lead Source</TableHead>
-                <TableHead>Days Dormant</TableHead>
-                <TableHead>Last Activity</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Rep</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    {Array.from({ length: 9 }).map((_, j) => (
-                      <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
-                    ))}
-                  </TableRow>
-                ))
-              ) : isError ? (
-                <TableRow><TableCell colSpan={9} role="alert">Cold-lead audience unavailable. Retry the read; this is not an empty result.</TableCell></TableRow>
-              ) : leads.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={9}>
-                    <div className="flex flex-col items-center justify-center py-14 text-center gap-3" data-testid="empty-cold-leads">
-                      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                        <Users className="w-6 h-6 text-muted-foreground" />
-                      </div>
-                      <p className="text-sm font-medium">No cold leads found</p>
-                      <p className="text-xs text-muted-foreground max-w-xs">
-                        Sourced contacts with no active deal and 45+ days of inactivity will appear here.
-                      </p>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                leads.map(lead => {
-                  const alreadyTagged = (lead.tags || []).includes("COLD-NO-DEAL");
-                  return (
-                    <TableRow key={lead.id} data-testid={`cold-lead-row-${lead.id}`}>
-                      <TableCell onClick={e => e.stopPropagation()}>
-                        <Checkbox
-                          checked={selectedIds.has(lead.id)}
-                          onCheckedChange={() => toggleSelect(lead.id)}
-                          aria-label={`Select ${[lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.companyName || `contact ${lead.id}`}`}
-                          data-testid={`checkbox-cold-lead-${lead.id}`}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <p className="font-medium text-sm" data-testid={`text-cold-lead-name-${lead.id}`}>
-                            {lead.firstName} {lead.lastName}
-                          </p>
-                          {lead.companyName && (
-                            <p className="text-xs text-muted-foreground" data-testid={`text-cold-lead-company-${lead.id}`}>
-                              {lead.companyName}
-                            </p>
-                          )}
-                          {alreadyTagged && (
-                            <Badge variant="secondary" className="text-xs mt-0.5" data-testid={`badge-cold-no-deal-${lead.id}`}>
-                              COLD-NO-DEAL
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground" data-testid={`text-lead-source-${lead.id}`}>
-                          {getLeadSourceLabel(lead)}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className={`text-sm font-medium ${lead.daysDormant >= 120 ? "text-red-600 dark:text-red-400" : lead.daysDormant >= 90 ? "text-orange-600 dark:text-orange-400" : "text-yellow-600 dark:text-yellow-400"}`}
-                          data-testid={`text-days-dormant-${lead.id}`}
-                        >
-                          {lead.daysDormant}d
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground" data-testid={`text-last-activity-${lead.id}`}>
-                          {formatDate(lead.lastActivityDate)}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground truncate max-w-[160px] block" data-testid={`text-email-${lead.id}`}>
-                          {lead.email || "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground" data-testid={`text-phone-${lead.id}`}>
-                          {lead.phone || "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground" data-testid={`text-assigned-rep-${lead.id}`}>
-                          {lead.assignedTo || "—"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs gap-1"
-                            onClick={() => setLocation(`/dashboard/contacts/${lead.id}`)}
-                            aria-label="View contact"
-                            data-testid={`button-view-cold-lead-${lead.id}`}
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            className="h-7 text-xs gap-1"
-                            onClick={() => handleReEngage(lead.id)}
-                            disabled={enrollingId === lead.id || reEngageMutation.isPending}
-                            data-testid={`button-re-engage-${lead.id}`}
-                          >
-                            <RefreshCw className={`w-3 h-3 ${enrollingId === lead.id ? "animate-spin" : ""}`} />
-                            {enrollingId === lead.id ? "..." : "Re-engage"}
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-4 border-t" data-testid="cold-leads-pagination">
-            <span className="text-sm text-muted-foreground">
-              Page {page + 1} of {totalPages} — {total} total cold leads
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(p => p - 1)} data-testid="button-cold-leads-prev">
-                Previous
-              </Button>
-              <Button variant="outline" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)} data-testid="button-cold-leads-next">
-                Next
-              </Button>
-            </div>
+      {totalPages > 1 && (
+        <nav aria-label="Cold lead pages" className="flex flex-wrap items-center justify-between gap-2" data-testid="cold-leads-pagination">
+          <span className="text-sm text-muted-foreground">Page {page + 1} of {totalPages}</span>
+          <div className="flex gap-2">
+            <Button variant="outline" className="min-h-11" disabled={page === 0} onClick={() => setPage(p => p - 1)} data-testid="button-cold-leads-prev">Previous</Button>
+            <Button variant="outline" className="min-h-11" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)} data-testid="button-cold-leads-next">Next</Button>
           </div>
-        )}
-      </Card>
+        </nav>
+      )}
     </div>
   );
 }

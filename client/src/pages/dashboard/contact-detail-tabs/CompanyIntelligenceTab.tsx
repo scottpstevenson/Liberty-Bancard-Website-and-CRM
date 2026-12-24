@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@shared/crm-format";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -185,7 +186,7 @@ function EmailHealthSection({ contactId }: { contactId: number }) {
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 ml-2">
                   {c.email && <span className="text-muted-foreground">{c.email}</span>}
-                  <Badge className={`${STATUS_BADGE[c.emailStatus ?? "active"] ?? "bg-gray-100 text-gray-700 border-0"} text-[10px] px-1.5 py-0`} data-testid={`location-email-status-${c.id}`}>
+                  <Badge className={`${STATUS_BADGE[c.emailStatus ?? "active"] ?? "bg-gray-100 text-gray-700 border-0"} text-xs px-1.5 py-0`} data-testid={`location-email-status-${c.id}`}>
                     {c.emailStatus ?? "active"}
                   </Badge>
                 </div>
@@ -268,7 +269,7 @@ function CounterpartyPicker({
           )}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Selecting a CRM contact creates a linked entity relationship. Optional — leave blank for external parties.
       </p>
     </div>
@@ -388,7 +389,7 @@ function MaEventsSection({ contactId }: { contactId: number }) {
         </div>
       </CardHeader>
       <CardContent>
-        {isError ? <CrmDataState state="unavailable" message="M&A / ownership observations are unavailable; no empty history is inferred." onRetry={()=>void refetch()}/> : isLoading ? (
+        {isError ? <CrmDataState state="unavailable" message="Ownership history could not be loaded." onRetry={()=>void refetch()}/> : isLoading ? (
           <Skeleton className="h-16 w-full" />
         ) : !events || events.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4" data-testid="no-ma-events">No M&amp;A events logged.</p>
@@ -399,7 +400,7 @@ function MaEventsSection({ contactId }: { contactId: number }) {
                 <div>
                   <div className="flex items-center gap-2">
                     <Badge variant="secondary" className="text-xs">{MA_EVENT_LABELS[event.eventType] ?? event.eventType}</Badge>
-                    <span className="text-xs text-muted-foreground">{new Date(event.eventDate).toLocaleDateString()}</span>
+                    <span className="text-xs text-muted-foreground">{formatBusinessDate(event.eventDate)}</span>
                     {event.counterpartyContactId && (
                       <Badge variant="outline" className="text-xs border-indigo-300 text-indigo-700">linked</Badge>
                     )}

@@ -9,8 +9,14 @@ import WinLoss from "./WinLoss";
 import OutreachAnalytics from "./OutreachAnalytics";
 import OperationsReport from "./OperationsReport";
 import { financeWorkspaceUrl, selectValue, safeParams, safeContextKeys, destinationUrl, financialViews,growthViews,funnelFilterKeys,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 
+const REPORTS = [
+  { value: "overview", label: "Overview", group: "Sales & Growth" }, { value: "movement", label: "Opportunity movement", group: "Sales & Growth" }, { value: "growth", label: "Growth Metrics", group: "Sales & Growth" },
+  { value: "conversion-funnel", label: "Conversion Funnel", group: "Sales & Growth" }, { value: "win-loss", label: "Win/Loss", group: "Sales & Growth" },
+  { value: "operations", label: "Operations", group: "Other reports" }, { value: "outreach-analytics", label: "Outreach", group: "Other reports" }, { value: "financial", label: "Financial", group: "Other reports" },
+];
 const VALID_TABS = ["overview", "movement", "growth", "win-loss", "outreach-analytics", "operations", "financial"] as const;
 type Tab = typeof VALID_TABS[number];
 
@@ -50,40 +56,41 @@ export default function ReportingHub() {
   if(tab==="financial")return <Redirect replace to={financeWorkspaceUrl(search,window.location.hash)}/>;
   return (
     <CrmPage className="space-y-5">
-      <CrmPageHeader title="Reports" description="Business performance, outreach, operations and financial views in the same authorized scope." />
+      <CrmPageHeader title="Reports" />
       <Tabs value={effectiveTab} onValueChange={goTab} className="space-y-4 min-w-0">
-        {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">{state.issues[0].reason}</p>}
-        <nav aria-label="Report areas" className="grid grid-cols-2 gap-2 border-b pb-3 md:grid-cols-4">
+        {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">This link asked for a report that does not exist, so Overview is shown.</p>}
+        <ViewSelect label="Report" testId="select-report" value={effectiveTab} onChange={v=>v==="financial"?goArea("financial"):goTab(v)} options={REPORTS}/>
+        <nav aria-label="Report areas" className="hidden gap-2 border-b pb-3 md:flex md:flex-wrap">
           <button type="button" data-testid="tab-reporting-sales-area" aria-pressed={activeArea === "sales"} onClick={() => goArea("sales")}
-            className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm font-semibold ${activeArea === "sales" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
+            className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium ${activeArea === "sales" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
             Sales &amp; Growth
           </button>
           <button type="button" data-testid="tab-reporting-operations" aria-pressed={activeArea === "operations"} onClick={() => goArea("operations")}
-            className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm font-semibold ${activeArea === "operations" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
+            className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium ${activeArea === "operations" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
             Operations
           </button>
           <button type="button" data-testid="tab-reporting-outreach" aria-pressed={activeArea === "outreach"} onClick={() => goArea("outreach")}
-            className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm font-semibold ${activeArea === "outreach" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
+            className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium ${activeArea === "outreach" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
             Outreach
           </button>
           <button type="button" data-testid="tab-reporting-financial" aria-pressed={activeArea === "financial"} onClick={() => goArea("financial")}
-            className={`min-h-11 rounded-md border px-3 py-2 text-left text-sm font-semibold ${activeArea === "financial" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
+            className={`min-h-11 rounded-md border px-4 py-2 text-sm font-medium ${activeArea === "financial" ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
             Financial
           </button>
         </nav>
         {activeArea === "sales" && (
-          <TabsList aria-label="Sales and growth views" className="grid h-auto w-full grid-cols-2 gap-1 border-b bg-transparent p-0 pb-3 sm:flex sm:justify-start">
-            <TabsTrigger value="movement">Opportunity movement</TabsTrigger>
+          <div className="hidden md:block"><TabsList aria-label="Sales and growth views" className="h-auto justify-start gap-1 bg-transparent p-0 [&_[data-state=active]]:bg-muted [&_[data-state=active]]:font-semibold">
             <TabsTrigger value="overview" data-testid="tab-reporting-overview">Overview</TabsTrigger>
+            <TabsTrigger value="movement">Opportunity movement</TabsTrigger>
             <TabsTrigger value="growth" data-testid="tab-reporting-growth">Growth Metrics</TabsTrigger>
             <TabsTrigger value="conversion-funnel" data-testid="tab-reporting-conversion-funnel">Conversion Funnel</TabsTrigger>
             <TabsTrigger value="win-loss" data-testid="tab-reporting-win-loss">Win/Loss</TabsTrigger>
-          </TabsList>
+          </TabsList></div>
         )}
         <TabsContent value="movement"><DepartmentMovementReport/></TabsContent>
         <TabsContent value="overview"><Reporting /></TabsContent>
-        <TabsContent value="growth">{growthState.issues.length?<CrmDataState state="conflict" message="Invalid growth view; no alternate report was requested."/>:<GrowthKPI />}</TabsContent>
-        <TabsContent value="conversion-funnel">{growthState.issues.length?<CrmDataState state="conflict" message="Invalid growth view; no cohort was requested."/>:<div className="space-y-5"><ConversionFunnel /><GoogleOfflineConversionsPanel /></div>}</TabsContent>
+        <TabsContent value="growth">{growthState.issues.length?<CrmDataState state="conflict" message="This link asks for a report that does not exist. Choose a report above."/>:<GrowthKPI />}</TabsContent>
+        <TabsContent value="conversion-funnel">{growthState.issues.length?<CrmDataState state="conflict" message="This link asks for a report that does not exist. Choose a report above."/>:<div className="space-y-5"><ConversionFunnel /><details className="rounded-md border bg-card"><summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">Send won deals back to Google Ads</summary><div className="p-3"><GoogleOfflineConversionsPanel /></div></details></div>}</TabsContent>
         <TabsContent value="win-loss"><WinLoss /></TabsContent>
         <TabsContent value="outreach-analytics"><OutreachAnalytics /></TabsContent>
         <TabsContent value="operations"><OperationsReport /></TabsContent>

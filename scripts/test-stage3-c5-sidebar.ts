@@ -63,7 +63,25 @@ assert.equal(active("admin", "/dashboard/no-such-page"), null);
 const layout = fs.readFileSync("client/src/pages/DashboardLayout.tsx", "utf8");
 assert.ok(layout.includes("<LibertyNavigation"));
 assert.ok(layout.includes("PageHeadingOwnerProvider") && !layout.includes("<MerchantOperationsLayout"), "C3/C4 adoption preserved");
-assert.ok(layout.includes('"LEGACY: DAILY WORK"') && layout.includes("button-sidebar-dev-mode"), "legacy entrances retained behind Dev Mode");
+assert.ok(layout.includes('"LEGACY: DAILY WORK"') && layout.includes("{isPrivileged && developerTools && ("), "legacy entrances retained behind the named developer setting");
+assert.ok(!layout.includes("button-sidebar-dev-mode"), "the sidebar offers no legacy switch to everyone");
+const setting = fs.readFileSync("client/src/pages/dashboard/SettingsIntegrations.tsx", "utf8");
+assert.ok(setting.includes("switch-developer-tools") && setting.includes('{(user?.role === "admin" || user?.role === "manager") && <DeveloperToolsSetting />}'), "the setting is offered to managers and administrators only");
+const { areaSections, areaTabs, isWidePage } = await import("../client/src/lib/liberty-navigation");
+for (const role of ["admin", "manager"]) {
+  const settings = (await import("../client/src/lib/liberty-navigation")).libertyNavigation(role).find(area => area.name === "Settings")!;
+  const shown = areaSections(role, "Settings").flatMap(section => section.items.map(item => item.href));
+  assert.deepEqual([...shown].sort(), settings.items.map(item => item.href).sort(), `${role}: every Settings page is in exactly one section`);
+  const everyday = areaSections(role, "Settings").map(section => section.label);
+  assert.ok(everyday.length <= 5 && !everyday.includes("Release tools"), `${role}: release pages are not in normal navigation`);
+  assert.ok(areaSections(role, "Settings", true).some(section => section.label === "Release tools"), `${role}: the developer setting shows them`);
+}
+assert.deepEqual(areaSections("agent", "Settings", true).map(section => section.label).includes("Release tools"), false, "the setting never adds release pages for an agent");
+for (const area of (await import("../client/src/lib/liberty-navigation")).libertyNavigation("admin")) {
+  const tabs = areaTabs(area.name, area.items);
+  assert.equal(tabs.primary.length + tabs.menus.flatMap(menu => menu.items).length, area.items.length, `${area.name}: no page is lost between the tabs and their menus`);
+}
+assert.ok(isWidePage("/dashboard/tasks-appointments") && isWidePage("/dashboard/admin-hub", "?tab=permissions") && !isWidePage("/dashboard/security"), "tables are wide, other pages share one width");
 assert.ok(layout.includes("button-logout"));
 const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
 for (const role of ["admin","manager","agent"]) {

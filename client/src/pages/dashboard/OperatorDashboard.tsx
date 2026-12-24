@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import { systemState, systemUrl, operatorViews } from "@/lib/crm-destination-state";
 import { formatRate } from "@shared/rate-evidence";
@@ -576,7 +577,7 @@ function SerperUsageLogPanel() {
         <div className="flex flex-col items-center justify-center py-12 gap-3" data-testid="serper-usage-log-error">
           <AlertTriangle className="w-8 h-8 text-red-500" />
           <p className="text-sm text-muted-foreground">
-            {(error as Error)?.message || "Failed to load Serper usage log"}
+            {humanErrorMessage(error, "The usage log could not be loaded.")}
           </p>
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             <RefreshCw className="w-4 h-4 mr-1" /> Retry
@@ -595,8 +596,8 @@ function SerperUsageLogPanel() {
                 <ResponsiveContainer>
                   <BarChart data={chartData}>
                     <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                    <XAxis dataKey="day" fontSize={11} />
-                    <YAxis fontSize={11} allowDecimals={false} />
+                    <XAxis dataKey="day" fontSize={12} />
+                    <YAxis fontSize={12} allowDecimals={false} />
                     <Tooltip />
                     <Legend />
                     <Bar dataKey="Successes" stackId="a" fill="#16a34a" />
@@ -2932,8 +2933,8 @@ function QueueMetricsPanel() {
             <ResponsiveContainer width="100%" height={160}>
               <BarChart data={historyData.history[selectedQueue]} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
-                <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={3} />
-                <YAxis tick={{ fontSize: 10 }} allowDecimals={false} width={28} />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} interval={3} />
+                <YAxis tick={{ fontSize: 12 }} allowDecimals={false} width={28} />
                 <Tooltip contentStyle={{ fontSize: 12 }} />
                 <Bar dataKey="completed" fill="#22c55e" name="Completed" radius={[2, 2, 0, 0]} />
                 <Bar dataKey="failed" fill="#ef4444" name="Failed" radius={[2, 2, 0, 0]} />
@@ -2964,7 +2965,7 @@ function QueueMetricsPanel() {
           ) : dlqUnavailable ? (
             <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground" data-testid="dlq-unavailable-state">
               <AlertTriangle className="w-8 h-8 text-amber-500" />
-              <p className="text-sm">DLQ status is unavailable; this is not a confirmed empty queue.</p>
+              <p className="text-sm">Failed jobs could not be loaded. This does not mean there are none.</p>
             </div>
           ) : dlqList.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground" data-testid="no-dlq-message">
@@ -3656,10 +3657,10 @@ function DeletedRecordsPanel() {
                           <Badge variant={meta.variant} className="text-xs">{meta.label}</Badge>
                         </td>
                         <td className="px-4 py-2 text-xs text-muted-foreground capitalize" data-testid={`text-source-${r.id}`}>
-                          {source === "webhook" ? "Webhook" : source === "sync_tick" ? "Sync tick" : source === "replit" ? "Replit" : source}
+                          {source === "webhook" ? "Webhook" : source === "sync_tick" ? "Sync tick" : source === "replit" ? "CRM" : source}
                         </td>
                         <td className="px-4 py-2 text-xs text-muted-foreground">
-                          {direction === "replit_to_ghl" ? "Replit → GHL" : direction === "ghl_to_replit" ? "GHL → Replit" : direction}
+                          {direction === "replit_to_ghl" ? "CRM to GHL" : direction === "ghl_to_replit" ? "GHL to CRM" : direction}
                         </td>
                         <td className="px-4 py-2 text-muted-foreground whitespace-nowrap text-xs">
                           {r.createdAt ? new Date(r.createdAt).toLocaleString() : "—"}
@@ -3679,8 +3680,8 @@ function DeletedRecordsPanel() {
         </CardHeader>
         <CardContent className="text-xs text-muted-foreground space-y-1">
           <p><strong>This panel is read-only.</strong> It lists recorded deletion events from the audit history (filtered in the database, newest first). It never deletes or archives anything.</p>
-          <p><strong>Replit → GHL:</strong> The GHL data sync is one-way into Replit. Archiving or deleting a record here does not delete it in GHL. Rows labelled "Sent to GHL" are historical audit events, not current behavior.</p>
-          <p><strong>GHL → Replit:</strong> When incoming GHL delete events are received and incoming sync is enabled, the matching local record is handled as recorded in the event. Incoming sync is controlled separately from the global outbound pause.</p>
+          <p><strong>CRM to GHL:</strong> The GHL data sync only brings records into this CRM. Archiving or deleting a record here does not delete it in GHL. Rows labelled "Sent to GHL" are historical audit events, not current behavior.</p>
+          <p><strong>GHL to CRM:</strong> When incoming GHL delete events are received and incoming sync is enabled, the matching local record is handled as recorded in the event. Incoming sync is controlled separately from the global outbound pause.</p>
           <p><strong>Sync-tick fallback:</strong> Detection of contacts that vanish between events applies only where <code className="bg-muted px-1 rounded">GHL_SYNC_DELETE_DETECTION=true</code> is configured.</p>
         </CardContent>
       </Card>
@@ -6064,11 +6065,11 @@ function AiHealthPanel() {
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis
                       dataKey="date"
-                      tick={{ fontSize: 10 }}
+                      tick={{ fontSize: 12 }}
                       tickFormatter={(v: string) => v.slice(5)}
                       interval="preserveStartEnd"
                     />
-                    <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
+                    <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                     <Tooltip
                       formatter={(val: number, name: string) => [val, name === "calls" ? "Completions" : "Cost ($)"]}
                       labelFormatter={(label: string) => `Date: ${label}`}
@@ -6264,12 +6265,12 @@ function AiCostPanel() {
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 10 }}
+                  tick={{ fontSize: 12 }}
                   tickLine={false}
                   interval={Math.floor(chartData.length / 6)}
                 />
                 <YAxis
-                  tick={{ fontSize: 10 }}
+                  tick={{ fontSize: 12 }}
                   tickLine={false}
                   tickFormatter={v => `$${v}`}
                   width={48}
@@ -6900,10 +6901,10 @@ function ConversionPanel() {
           <CardTitle className="text-sm font-medium">Website & CRM event activity (last {days} days)</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events. Bars are scaled to the largest count and are not conversion rates. <DashboardLink href="/dashboard/reporting?tab=growth&growthView=conversion-funnel" className="underline">Open the business journey funnel</DashboardLink>.</p>
+          <p className="text-xs text-muted-foreground mb-3">Counts of each kind of activity. Bar lengths compare counts; they are not conversion rates. <DashboardLink href="/dashboard/reporting?tab=growth&growthView=conversion-funnel" className="underline">Open the business journey funnel</DashboardLink>.</p>
           {funnelLoading ? (
             <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Loading activity…</div>
-          ) : funnelError?<p role="status">Activity source unavailable; no zero result is inferred.</p>:(
+          ) : funnelError?<p role="status">Activity could not be loaded.</p>:(
             <div className="space-y-3">
               {funnelRows.map((row, i) => {
                 const topCount = Math.max(0,...funnelRows.map(r=>r.count));
@@ -6919,7 +6920,7 @@ function ConversionPanel() {
                 );
               })}
               {funnelRows.length === 0 && (
-                <p className="text-sm text-muted-foreground">No activity observations recorded in this window.</p>
+                <p className="text-sm text-muted-foreground">No activity recorded in this period.</p>
               )}
             </div>
           )}
@@ -8649,7 +8650,7 @@ function NewLeadEnrollPanel() {
                                         setRowSaveStates(prev => ({ ...prev, [canonicalKey]: { status: "idle" } }));
                                       }, 2500);
                                     } catch (err: any) {
-                                      setRowSaveStates(prev => ({ ...prev, [canonicalKey]: { status: "error", error: err.message } }));
+                                      setRowSaveStates(prev => ({ ...prev, [canonicalKey]: { status: "error", error: humanErrorMessage(err) } }));
                                     }
                                   }}
                                 >

@@ -1,7 +1,7 @@
 import {Link} from 'wouter';
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUpRight, Check, CircleAlert, Mail, Reply, Search } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Check, CircleAlert, Reply, Search } from "lucide-react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -196,18 +196,16 @@ export default function SentEmail() {
   };
 
   return (
-    <section className="mx-auto max-w-[100rem] px-4 py-6 md:px-6 md:py-8" aria-labelledby="sent-email-title">
-      <header className="flex items-start gap-4">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Mail className="size-5" aria-hidden="true" /></span>
-        <div>
-          <PageTitle id="sent-email-title" className="text-2xl font-semibold tracking-tight">Sent Emails</PageTitle>
-          <p className="mt-1 text-sm text-muted-foreground">Search Sales, sequence and campaign email.</p>
-          {receipt && <Button variant="outline" className="mt-3 min-h-11" onClick={() => setReceipt("")}>Show all sent email</Button>}
+    <section className="mx-auto max-w-[100rem] px-3 py-3 md:px-6" aria-labelledby="sent-email-title">
+      <header>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <PageTitle id="sent-email-title" className="sr-only">Sent emails</PageTitle>
+          {receipt && <Button variant="outline" className="ml-auto min-h-11" onClick={() => setReceipt("")}>Show all sent email</Button>}
         </div>
       </header>
 
-      <div className="mt-6 overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+      <div className="mt-3 overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3">
           <form onSubmit={submitSearch} role="search" aria-label="Search sent email" className="flex w-full gap-2 sm:max-w-md">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -218,13 +216,13 @@ export default function SentEmail() {
           </form>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by outcome">
             {filters.map(filter => <Button key={filter.id} variant={filter.id === status ? "secondary" : "ghost"}
-              className={cn("h-9", filter.id === status && "text-primary")} size="sm" aria-pressed={filter.id === status} onClick={() => setStatus(filter.id)}>{filter.label}</Button>)}
+              className={cn("min-h-11 md:min-h-9", filter.id === status && "text-primary")} size="sm" aria-pressed={filter.id === status} onClick={() => setStatus(filter.id)}>{filter.label}</Button>)}
           </div>
         </div>
 
-        {query.isPending ? <CrmDataState state="loading" message="Loading send records…" />
+        {query.isPending ? <CrmDataState state="loading" message="Loading sent email…" />
           : query.isError && !query.data ? <CrmDataState state="unavailable" message="Sent email could not be loaded." onRetry={() => void query.refetch()} />
-          : !receipts.length ? <CrmDataState state="empty" message="No send records match these filters." />
+          : !receipts.length ? <CrmDataState state={search || status !== "all" ? "no-match" : "empty"} message={search ? "No sent email matches your search." : status === "all" ? "No email has been sent yet." : "Nothing is recorded for this filter. Some mail providers do not report every result."} />
           : <>
             <ul className="md:hidden" aria-label="Sent email receipts">
               {receipts.map(receipt => <ReceiptCard key={`${receipt.source}:${receipt.id}`} receipt={receipt} onOpen={openMessage} />)}

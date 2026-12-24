@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, on
   const removeNote=async(note:Note)=>{
     if(!onDeleteNote || !window.confirm("Remove this note from the current list? Its record and audit history will be retained.")) return;
     setRemoving(note.id);setActionError("");
-    try {await onDeleteNote(note.id);} catch(error:any) {setActionError(error.message ?? "Note removal unavailable");}
+    try {await onDeleteNote(note.id);} catch(error:any) {setActionError(humanErrorMessage(error, "The note was not removed."));}
     finally {setRemoving(null);}
   };
 
@@ -148,7 +149,7 @@ export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, on
                 ) : (
                   <>
                     {note.pinned && (
-                      <div className="flex items-center gap-1 text-[10px] text-yellow-600 dark:text-yellow-400 font-medium mb-1">
+                      <div className="flex items-center gap-1 text-xs text-yellow-600 dark:text-yellow-400 font-medium mb-1">
                         <Pin className="h-3 w-3" /> Pinned
                       </div>
                     )}

@@ -38,18 +38,21 @@ for (const mode of ["manual_request", "webhook", "not_observed"] as const) {
         lastUpdatedAt: mode === "not_observed" ? null : "2026-10-03T11:55:00Z",
         heartbeat: "not_observed", connectionProbe: "not_observed", backlog: "unavailable" };
       const html = renderToStaticMarkup(<GhlRuntimeObservations runtime={runtime} />);
-      assert.ok(html.includes(mode) && html.includes(owner) && html.includes(freshness));
-      assert.ok(html.includes("20-minute run-update threshold"));
+      assert.ok(html.includes({ manual_request: "started by hand", webhook: "started by GHL", not_observed: "no run recorded" }[mode]));
+      assert.ok(html.includes({ lease_observed: "a run is in progress", lease_expired: "stopped before finishing", not_observed: "no run in progress" }[owner]));
+      assert.ok(html.includes({ current: ", recent", stale: ", out of date", not_observed: ", never" }[freshness]));
+      assert.ok(!/not_observed|lease_|manual_request/.test(html), "no raw codes on screen");
+      assert.ok(html.includes("counts as recent for 20 minutes"));
       assert.ok(html.includes(runtime.asOf));
-      for (const lane of ["Legacy GHL queue", "Enrichment", "SLA", "Outbound communications"])
-        assert.ok(html.includes(`${lane}: owner, heartbeat, checkpoint and backlog unavailable`));
-      assert.ok(html.includes("not verified native inventory or semantic equivalence"));
+      assert.ok(html.includes("does not test the GHL connection"));
+      for (const lane of ["outgoing sync", "enrichment", "deadline checks", "sending"]) assert.ok(html.includes(lane));
+      assert.ok(html.includes("not confirmed matches in GHL"));
       assert.ok(!html.includes("healthy"));
     }
   }
 }
 const missingIncoming = renderToStaticMarkup(<GhlRuntimeObservations />);
-assert.ok(missingIncoming.includes("Incoming run mode: unavailable"));
-assert.ok(missingIncoming.includes("connection probe: unavailable"));
-assert.ok(!missingIncoming.includes("20-minute"));
+assert.ok(missingIncoming.includes("Incoming sync: unknown; unknown."));
+assert.ok(missingIncoming.includes("Checked: unknown"));
+assert.ok(!missingIncoming.includes("20 minutes"));
 console.log("PASS 27 incoming mode/lease/freshness diagnostic renders plus unavailable read; separate owner classes and unmapped-native limits, no probes/providers");

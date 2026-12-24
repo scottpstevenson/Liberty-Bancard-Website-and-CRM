@@ -2,23 +2,31 @@ import {masterStateSql,activeMasterSql,assertActiveMaster} from './master-retent
 import {sql} from 'drizzle-orm';
 import {db} from '../db';
 import {companies} from '../../shared/schema';
-import {companyPredicate,pinCompany} from './company-authority';
+import {companyPredicate,mainContactSql,pinCompany} from './company-authority';
+import {auditChange} from './audit-change';
 import {recordsActor,recordsCommand,recordRows,recordsHash,type RecordsTx} from './records-command';
 import {revenuePredicateSql} from './revenue-read-authority';
 import {taskReadPredicate} from './task-read-authority';
 import {WorkCommandError,type WorkActor} from './work-item-command';
 
 /** All counts are scoped children; company membership never grants access to a sibling. */
-export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'active'|'archived'|'all'='active'){
+export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'active'|'archived'|'all'='active',options:{includeTest?:boolean;owner?:'mine'|'none'}={}){
  return db.transaction(async tx=>{
   const p=await recordsActor(tx,actor),pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
   const people=sql`SELECT contacts.id FROM contacts JOIN contact_companies cc ON cc.contact_id=contacts.id
    WHERE cc.company_id=companies.id AND ${revenuePredicateSql(p,'contact',{recordClass:'production'})}`;
   const opportunities=sql`${revenuePredicateSql(p,'deal')} AND (deals.company_id=companies.id OR (deals.company_id IS NULL AND deals.contact_id IN (${people})))`;
-  const filter=sql`${companyPredicate(p)} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
-  const totals=recordRows(await tx.execute(sql`SELECT count(*)::int total FROM companies WHERE ${filter}`))[0];
+  const isTest=sql`companies.record_class IN ('test','demo','synthetic')`;
+  const owner=options.owner==='mine'?sql`AND companies.steward_user_id=${p.id}`:options.owner==='none'?sql`AND companies.steward_user_id IS NULL`:sql``;
+  const matching=sql`${companyPredicate(p)} ${owner} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
+  const filter=options.includeTest?matching:sql`${matching} AND NOT ${isTest}`;
+  const totals=recordRows(await tx.execute(sql`SELECT count(*) FILTER(WHERE ${options.includeTest?sql`TRUE`:sql`NOT ${isTest}`})::int total,count(*) FILTER(WHERE ${isTest})::int "testMatches" FROM companies WHERE ${matching}`))[0];
+  // An empty result needs a true reason: nothing assigned, everything put away, or only this search is empty.
+  const scope=totals.total?null:recordRows(await tx.execute(sql`SELECT count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='active' AND NOT ${isTest})::int active,
+   count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='archived')::int archived,count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='trashed')::int trashed FROM companies WHERE ${companyPredicate(p)}`))[0];
   const items=recordRows(await tx.execute(sql`SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
-   (SELECT concat_ws(' ',first_name,last_name) FROM users WHERE id=companies.steward_user_id) AS "workspaceSteward",
+   steward_user_id AS "ownerId",(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=companies.steward_user_id) AS "workspaceSteward",
+   ${mainContactSql(p)} AS "mainContact",
    (SELECT count(*)::int FROM contacts WHERE contacts.id IN (${people})) AS "contactCount",
    (SELECT count(*)::int FROM deals WHERE ${opportunities} AND stage NOT IN ('Closed Won','Closed Lost')) AS "openOpportunities",
    (SELECT max(updated_at) FROM deals WHERE ${opportunities}) AS "lastDealUpdate",
@@ -29,9 +37,27 @@ export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'a
    (SELECT title FROM tasks WHERE ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York',states:['open','in_progress']})}
     AND (tasks.contact_id IN (${people}) OR tasks.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities})) ORDER BY due_date NULLS LAST,tasks.id LIMIT 1) AS "nextAction"
    FROM companies WHERE ${filter} AND companies.id>${after} ORDER BY companies.id LIMIT 26`));
-  return {items:items.slice(0,25),total:totals.total,nextCursor:items.length>25?items[24].id:null,
-   countScope:'Authorized production children. Workspace steward is the explicitly recorded current owner, separate from creator attribution.'};
+  return {items:items.slice(0,25),total:totals.total,testMatches:totals.testMatches,scope,nextCursor:items.length>25?items[24].id:null,
+   countScope:'Contact and deal counts cover the records you can open.'};
  });
+}
+
+/** One company, one owner. Uses the same version check, audit record and replay receipt as every other company change. The owner
+ * column also decides which rep may open the company, so only managers and administrators may move it. */
+export async function changeCompanyOwner(actor:WorkActor,id:number,input:{ownerId:string;expectedVersion:number;commandId:string}){
+ return recordsCommand(actor,input.commandId,'company_owner_changed',[id,input.ownerId,input.expectedVersion],async(tx,p)=>{
+  const company=await pinCompany(tx,p,id);
+  await assertActiveMaster(tx,'company',id);
+  const row=recordRows(await tx.execute(sql`SELECT edit_version FROM companies WHERE id=${id}`))[0];
+  if(Number(row.edit_version)!==input.expectedVersion)throw new WorkCommandError('This company changed while you were choosing an owner. Reload it and choose again.',409);
+  const owner=recordRows(await tx.execute(sql`SELECT id,email,coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) AS name FROM users
+   WHERE id=${input.ownerId} AND account_state='active' AND role IN ('admin','manager','agent') FOR SHARE`))[0];
+  if(!owner)throw new WorkCommandError('Choose an active staff member.',400);
+  if(company.stewardUserId===owner.id)return {id,ownerId:owner.id,ownerName:owner.name,editVersion:input.expectedVersion,changed:false};
+  const saved=recordRows(await tx.execute(sql`UPDATE companies SET steward_user_id=${owner.id} WHERE id=${id} RETURNING edit_version`))[0];
+  await auditChange({userId:actor.id,actorType:'user',action:'company_owner_changed',entityType:'company',entityId:id,before:{stewardUserId:company.stewardUserId},after:{stewardUserId:owner.id},details:{commandId:input.commandId}},tx);
+  return {id,ownerId:owner.id,ownerName:owner.name,editVersion:Number(saved.edit_version),changed:true};
+ },true);
 }
 
 export async function readCompanyIdentity(actor:WorkActor,id:number){

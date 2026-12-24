@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
 import { PageTitle } from "@/components/ui/page-header";
@@ -258,9 +259,9 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         <div className="space-y-8">
           <section>
             <SectionHeading
-              kicker="Automatic progress · current signals"
+              kicker="Progress"
               title="Preparation cursor and validation queue"
-              description="Current automatic-progress observations from the status service. Preparation values are cumulative pass transitions, not distinct recipients."
+              description="How far automatic preparation and email checking have got. A contact checked twice counts twice."
               detail="Validation figures describe pending intents linked to persisted preparation, not a fresh eligibility decision."
             />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -308,9 +309,9 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
 
           <section>
             <SectionHeading
-              kicker="Production record inventory"
-              title="A clear view of work in motion"
-              description="Current production contact and business counts with historical totals. Historical activity is context, not recipient qualification."
+              kicker="Records"
+              title="Contacts and businesses"
+              description="What is in the CRM now, with past totals. Past activity does not mean a contact is ready for outreach."
               detail="Historical totals cover preparation, import and provider state; none of them is a qualification decision."
             />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -323,9 +324,9 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
 
           <section>
             <SectionHeading
-              kicker="Stage ledger"
-              title="Existing work, by recorded state"
-              description="These state totals summarize recorded history. They do not establish a live queue age, automatic retry, downstream advancement, or outreach authorization."
+              kicker="History"
+              title="Past work by result"
+              description="Totals of what has already run. Nothing here starts work or allows a send."
             />
             <div className="grid gap-3 lg:grid-cols-3">
               <StateList title={data.preparations.currentAvailable ? "Preparation history" : "Legacy preparation history · current unavailable"} total={data.preparations.total} states={data.preparations.byState} />
@@ -379,8 +380,8 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         <div>
           <SectionHeading
             kicker="Record investigation"
-            title="Follow identity back to the source"
-            description="Open the current contact, business, and census tools for underlying records and evidence. The snapshot is not a substitute for inspecting a record."
+            title="Look into a record"
+            description="Open the lists behind these totals."
           />
           <div className="grid gap-3 md:grid-cols-2">
             <NavCard href="/dashboard/contacts-leads" title="Contacts & Leads" description="Search the unified CRM record list and open contact details." label="Production contacts" icon={Users} />
@@ -411,23 +412,23 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "imports" && (
         <div>
           <SectionHeading
-            kicker="Provenance"
+            kicker="Sources"
             title="Imports and source history"
-            description="Use the existing import, lead operations, and integration surfaces for batch details and provider history. No source records are created or edited here."
+            description="See which files and services records came from. Nothing is changed here."
           />
           <UploadLedger />
           <Card>
             <CardHeader>
-              <CardTitle>Source-registry canonical projection</CardTitle>
-              <CardDescription>Original registry work items progressing to canonical businesses. Geography qualification and paid validation remain separate.</CardDescription>
+              <CardTitle>Source records becoming businesses</CardTitle>
+              <CardDescription>How far each imported record has got. Location checks and paid validation are separate steps.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-3 md:grid-cols-3">
-                <StatTile label="Fulfilled source items" value={formatCount(data.registryProjection.fulfilled)} note="Committed canonical business/source bindings, not distinct qualified recipients." icon={Building2} />
-                <StatTile label="Pending source items" value={formatCount(data.registryProjection.pending)} note={`Oldest pending: ${formatOptionalDate(data.registryProjection.oldestPendingAt)}`} icon={Clock3} />
-                <StatTile label="Held source items" value={formatCount(data.registryProjection.held)} note={`${formatCount(data.registryProjection.processing)} processing. Held items retain their evidence and retry time.`} icon={AlertTriangle} />
+                <StatTile label="Done" value={formatCount(data.registryProjection.fulfilled)} note="Records linked to a business. Not a count of people we can contact." icon={Building2} />
+                <StatTile label="Waiting" value={formatCount(data.registryProjection.pending)} note={`Oldest pending: ${formatOptionalDate(data.registryProjection.oldestPendingAt)}`} icon={Clock3} />
+                <StatTile label="On hold" value={formatCount(data.registryProjection.held)} note={`${formatCount(data.registryProjection.processing)} processing. Records on hold keep their next try time.`} icon={AlertTriangle} />
               </div>
-              <p className="text-xs text-muted-foreground">{formatCount(data.registryProjection.sourceUnavailable)} retained source items have incomplete/failed imports or retired source identities. They are not actionable pending work.</p>
+              <p className="text-xs text-muted-foreground">{formatCount(data.registryProjection.sourceUnavailable)} source records came from imports that failed or sources we no longer use. There is nothing to do for them.</p>
               {data.registryProjection.recent.map(row=>(
                 <div key={row.itemId} className="rounded-lg border p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -436,12 +437,12 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
                   </div>
                   <p className="mt-1 break-all text-xs text-muted-foreground">Source item {row.itemId} · Import {row.importRunId}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-3">
-                    {row.businessId ? <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="text-primary underline">Business #{row.businessId}</Link> : <span>No canonical business binding</span>}
+                    {row.businessId ? <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="text-primary underline">Business #{row.businessId}</Link> : <span>Not linked to a business yet</span>}
                     {row.state!=="completed" && <span className="text-xs text-muted-foreground">Next attempt: {formatOptionalDate(row.nextAttemptAt)}</span>}
                   </div>
                 </div>
               ))}
-              {!data.registryProjection.recent.length && <p className="text-sm text-muted-foreground">No retained source-registry work observed.</p>}
+              {!data.registryProjection.recent.length && <p className="text-sm text-muted-foreground">No source records yet.</p>}
             </CardContent>
           </Card>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -474,9 +475,9 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "exceptions" && (
         <div>
           <SectionHeading
-            kicker="Resolve with evidence"
-            title="Exceptions stay visible"
-            description="Current held reasons and observed inventory exceptions point toward focused existing review tools. This page does not resolve, suppress, approve, or advance records."
+            kicker="Exceptions"
+            title="What is held and why"
+            description="Each reason links to the place where it can be fixed. Nothing is changed here."
           />
           <UploadLedger initialFilter="unfulfilled" />
           <section className="mb-5 rounded-xl border border-border/70 bg-card p-5">
@@ -534,9 +535,9 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "health" && (
         <div>
           <SectionHeading
-            kicker="Operational context"
-            title="Settings & Health"
-            description="Jump to the existing system and integration surfaces. The canonical snapshot only reports the contract state and historical totals available to this page."
+            kicker="System"
+            title="Settings and health"
+            description="Links to system health and connection settings."
           />
           {isAdmin && <SfpStaffEmailTest />}
           <div className="mb-5 rounded-xl border border-border/70 bg-card p-5">
@@ -553,21 +554,21 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
               {data.nativeContracts.reason && <span className="text-sm text-muted-foreground">{data.nativeContracts.reason}</span>}
             </div>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              Verified is limited to the expected database safeguards being observed. It does not establish runtime operation, record qualification, enrollment, or sending.
+              Verified means the database safeguards are in place. It says nothing about whether records qualify or anything was sent.
             </p>
           </div>
           <div className="mb-5 rounded-xl border border-border/70 bg-card p-5">
-            <h3 className="font-semibold">Local vertical-projection coverage</h3>
+            <h3 className="font-semibold">Industry scan progress</h3>
             {data.automaticProgress.projection.observed ? (
               <div className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
-                <p>Current frozen ID-range pass: {formatCount(data.automaticProgress.projection.businessesScanned)} businesses and {formatCount(data.automaticProgress.projection.contactsScanned)} contacts scanned. Captured populations: {formatCount(data.automaticProgress.projection.populationBusinesses)} businesses and {formatCount(data.automaticProgress.projection.populationContacts)} contacts.</p>
-                <p>Verified local coverage cycles: {formatCount(data.automaticProgress.projection.verifiedCycles)}.</p>
+                <p>This scan: {formatCount(data.automaticProgress.projection.businessesScanned)} businesses and {formatCount(data.automaticProgress.projection.contactsScanned)} contacts checked, out of {formatCount(data.automaticProgress.projection.populationBusinesses)} businesses and {formatCount(data.automaticProgress.projection.populationContacts)} contacts.</p>
+                <p>Full scans completed: {formatCount(data.automaticProgress.projection.verifiedCycles)}.</p>
                 {data.automaticProgress.projection.lastCompletedCoverage && (
-                  <p>Last completed pass: {formatCount(data.automaticProgress.projection.lastCompletedCoverage.businessesScanned)} businesses and {formatCount(data.automaticProgress.projection.lastCompletedCoverage.contactsScanned)} contacts, completed {formatDate(data.automaticProgress.projection.lastCompletedCoverage.completedAt)}.</p>
+                  <p>Last full scan: {formatCount(data.automaticProgress.projection.lastCompletedCoverage.businessesScanned)} businesses and {formatCount(data.automaticProgress.projection.lastCompletedCoverage.contactsScanned)} contacts, completed {formatDate(data.automaticProgress.projection.lastCompletedCoverage.completedAt)}.</p>
                 )}
-                <p>This projection covers all record classes. It does not establish business affiliation, qualification, validation, preparation or deployed acceptance.</p>
+                <p>The scan includes test records. It only sorts records by industry.</p>
               </div>
-            ) : <p className="mt-3 text-sm text-muted-foreground">No frozen-range coverage pass has been observed. Older cursor or cycle counters are not treated as verified coverage.</p>}
+            ) : <p className="mt-3 text-sm text-muted-foreground">No full scan has run yet.</p>}
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <NavCard href="/dashboard/system-health" title="System Health" description="Review the current system and operational health surface." label="Health checks" icon={HeartPulse} />
@@ -696,7 +697,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
               </span>
               <h2 className="mt-4 text-lg font-semibold">Status could not be loaded</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                {error instanceof Error ? error.message : "The canonical status service returned an error."}
+                {humanErrorMessage(error)}
                 {" "}No stage or recipient readiness has been inferred.
               </p>
               <Button className="mt-5" onClick={() => refetch()} disabled={isFetching}>

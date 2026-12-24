@@ -1,3 +1,4 @@
+import { formatMoney } from "@shared/crm-format";
 import React from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -116,34 +117,34 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
   const statusBadge = () => {
     if (currentStatus === "pending" || currentStatus === "processing") {
       return (
-        <Badge variant="outline" className="h-4 px-1 text-[10px] bg-yellow-50 text-yellow-700 border-yellow-200" data-testid={`badge-analysis-status-${dealId}`}>
+        <Badge variant="outline" className="h-4 px-1 text-xs bg-yellow-50 text-yellow-700 border-yellow-200" data-testid={`badge-analysis-status-${dealId}`}>
           <Clock className="w-2.5 h-2.5 mr-0.5" /> {currentStatus === "pending" ? "Queued" : "Analyzing..."}
         </Badge>
       );
     }
     if (currentStatus === "failed") {
       return (
-        <Badge variant="outline" className="h-4 px-1 text-[10px] bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
+        <Badge variant="outline" className="h-4 px-1 text-xs bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
           <AlertCircle className="w-2.5 h-2.5 mr-0.5" /> Analysis Failed
         </Badge>
       );
     }
     if (proposal?.status === "analyzed") {
       return (
-        <Badge variant="outline" className="h-4 px-1 text-[10px] bg-green-50 text-green-700 border-green-200" data-testid={`badge-analysis-status-${dealId}`}>
+        <Badge variant="outline" className="h-4 px-1 text-xs bg-green-50 text-green-700 border-green-200" data-testid={`badge-analysis-status-${dealId}`}>
           <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" /> Analyzed
         </Badge>
       );
     }
     if (proposal?.status === "failed") {
       return (
-        <Badge variant="outline" className="h-4 px-1 text-[10px] bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
+        <Badge variant="outline" className="h-4 px-1 text-xs bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
           <AlertCircle className="w-2.5 h-2.5 mr-0.5" /> Analysis Failed
         </Badge>
       );
     }
     return (
-      <Badge variant="outline" className="h-4 px-1 text-[10px]" data-testid={`badge-analysis-status-${dealId}`}>
+      <Badge variant="outline" className="h-4 px-1 text-xs" data-testid={`badge-analysis-status-${dealId}`}>
         Draft
       </Badge>
     );
@@ -166,7 +167,7 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[10px] text-muted-foreground hover:text-foreground"
+            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
             disabled={reanalyzeMutation.isPending || reanalyzeCooledDown}
             onClick={() => reanalyzeMutation.mutate()}
             data-testid={`button-reanalyze-statement-${dealId}`}
@@ -219,13 +220,13 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
               {parsedExtraction.extraction.monthlyVolume > 0 && (
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Monthly Volume</span>
-                  <span className="font-medium">${parsedExtraction.extraction.monthlyVolume.toLocaleString()}</span>
+                  <span className="font-medium">{formatMoney(parsedExtraction.extraction.monthlyVolume)}</span>
                 </div>
               )}
               {parsedExtraction.extraction.totalFees > 0 && (
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total Fees</span>
-                  <span className="font-medium">${parsedExtraction.extraction.totalFees.toLocaleString()}</span>
+                  <span className="font-medium">{formatMoney(parsedExtraction.extraction.totalFees)}</span>
                 </div>
               )}
               {parsedExtraction.extraction.topCostDrivers?.length > 0 && (
@@ -244,7 +245,7 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
             </div>
           )}
 
-          <p className="text-[10px] text-muted-foreground italic">
+          <p className="text-xs text-muted-foreground italic">
             All figures are estimated and for internal rep review only. Rep verification required before sharing with merchant.
           </p>
         </div>
@@ -288,19 +289,19 @@ function CoBrandedProposalsSection({ dealId }: { dealId: number }) {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-medium truncate">{p.merchantName}</span>
                 {p.acceptedAt ? (
-                  <Badge variant="outline" className="h-4 px-1 text-[10px] bg-green-50 text-green-700 border-green-200">
+                  <Badge variant="outline" className="h-4 px-1 text-xs bg-green-50 text-green-700 border-green-200">
                     <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" /> Accepted
                   </Badge>
                 ) : p.viewCount > 0 ? (
-                  <Badge variant="outline" className="h-4 px-1 text-[10px] bg-blue-50 text-blue-700 border-blue-200">
+                  <Badge variant="outline" className="h-4 px-1 text-xs bg-blue-50 text-blue-700 border-blue-200">
                     Viewed {p.viewCount}×
                   </Badge>
                 ) : p.deliveredAt ? (
-                  <Badge variant="outline" className="h-4 px-1 text-[10px] bg-sky-50 text-sky-700 border-sky-200">
+                  <Badge variant="outline" className="h-4 px-1 text-xs bg-sky-50 text-sky-700 border-sky-200">
                     <Send className="w-2.5 h-2.5 mr-0.5" /> Sent
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="h-4 px-1 text-[10px]">Draft</Badge>
+                  <Badge variant="outline" className="h-4 px-1 text-xs">Draft</Badge>
                 )}
               </div>
             </div>

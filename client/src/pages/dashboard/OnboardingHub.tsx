@@ -16,11 +16,11 @@ export default function OnboardingHub() {
 
   return (
     <Tabs value={state.value} onValueChange={goTab} className="min-w-0 space-y-4">
-      <CrmPageHeader title="Onboarding" description="Track merchant preparation, document collection and next actions." />
+      <CrmPageHeader title="Onboarding" />
       {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">{state.issues[0].reason}</p>}
       <TabsList>
-        <TabsTrigger value="overview" data-testid="tab-onboarding-overview">Onboarding</TabsTrigger>
-        <TabsTrigger value="board" data-testid="tab-onboarding-board">Board</TabsTrigger>
+        <TabsTrigger value="overview" data-testid="tab-onboarding-overview">By stage</TabsTrigger>
+        <TabsTrigger value="board" data-testid="tab-onboarding-board">Checklists</TabsTrigger>
       </TabsList>
       <TabsContent value="overview"><Onboarding /></TabsContent>
       <TabsContent value="board"><OnboardingBoard /></TabsContent>

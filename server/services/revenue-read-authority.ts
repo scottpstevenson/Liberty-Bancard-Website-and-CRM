@@ -1,10 +1,10 @@
+import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
 import { projectResidualObservations } from "./residual-observation-projection";
 import {createHash} from "node:crypto";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
 import { computeRate, type RateMetric } from "@shared/metric-contract";
-import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import { contactTargetVerticalSql, resolveContactTargetVertical } from "@shared/contact-vertical-taxonomy";
 import { CLASSIFIER_VERSION } from "./cro03/sfp-vertical-classifier";
 import { effectiveContactVerticalSql,effectiveContactVerticalStatusSql } from "@shared/effective-vertical";
@@ -112,21 +112,25 @@ export function revenuePredicateSql(user:RevenueUser, domain:"contact"|"deal", f
   chunks.push(sql.raw(text.slice(position)));
   return sql.join(chunks,sql``);
 }
-const observeRevenueSubjects = async (
-  user: RevenueUser,
-  subjects: Array<{ subjectType: "contact" | "deal"; subjectId: number }>,
-) => {
-  await authorizeCommercialUseBatch({
+let observing = false;
+/**
+ * Records the shadow reporting decision for records a list showed. It never changes what the list returns, so
+ * nobody waits for it, and one run at a time is enough: the CRO02_OBSERVATION job covers every record every 2 hours.
+ */
+function observeRevenueSubjects(user: RevenueUser, subjects: Array<{ subjectType: "contact" | "deal"; subjectId: number }>): void {
+  if (observing || !subjects.length) return;
+  observing = true;
+  void authorizeCommercialUseBatch({
     subjects, effect: "commercial_reporting",
     observationScope: privileged(user) ? "all" : "owned",
-    maxSubjects: Math.max(1, subjects.length),
+    maxSubjects: subjects.length, concurrency: 2,
   }).catch((error) => {
     console.error("[CRO02_REVENUE_OBSERVATION_FAILED]", {
       count: subjects.length,
       errorType: error instanceof Error ? error.name : "UnknownError",
     });
-  });
-};
+  }).finally(() => { observing = false; });
+}
 
 /** SQL ownership is deliberately expressed at every canonical read boundary. */
 export function contactScope(user: RevenueUser, alias = "c", values: unknown[] = []): string {
@@ -386,7 +390,7 @@ function _setCachedFacet(key: string, value: FacetResult): void {
  *
  * The data query uses SELECT c.* with ORDER BY + LIMIT/OFFSET applied
  * directly (no MATERIALIZED CTE, no window function over the full result
- * set).  observeRevenueSubjects() fires after the connection is released.
+ * set).
  */
 /** Exact count of the same population readPeople lists (same filters and ownership predicate, including the owned-deal branch). */
 export async function readContactPopulationCount(user: RevenueUser, filters: Partial<RevenueFilters> = {}): Promise<number> {
@@ -480,7 +484,7 @@ export async function readPeople(user: RevenueUser, filters: RevenueFilters) {
   const data = dataResult.rows.map(camelize);
 
   // CRO02 observation is handled by the scheduled BullMQ CRO02_OBSERVATION job (every 2h).
-  // Do NOT call observeRevenueSubjects here — it issues one getCurrentClass query per contact,
+  // Never observe inline in a list read: it runs one set of queries per record,
   // saturating the pool on every contacts page load.
 
   return {
@@ -577,7 +581,9 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
 
   // 1. Paginated data — connection auto-released after query.
   const dataResult = await pool.query(
-    `SELECT to_jsonb(c) || jsonb_build_object('primaryDeal', to_jsonb(primary_deal)) AS item
+    `SELECT to_jsonb(c) || jsonb_build_object('primaryDeal', to_jsonb(primary_deal),
+       'ownerName', (SELECT coalesce(nullif(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) FROM users u
+         WHERE lower(trim(u.email)) = lower(trim(coalesce(nullif(trim(primary_deal.owner), ''), c.assigned_to))) LIMIT 1)) AS item
      FROM contacts c
      JOIN LATERAL (
        SELECT d.* FROM deals d
@@ -619,7 +625,7 @@ export async function readRevenueLeads(user: RevenueUser, filters: RevenueFilter
   }
 
   const data = dataRows.map((row) => camelize(row.item));
-  await observeRevenueSubjects(user, data.flatMap((item: any) => [
+  observeRevenueSubjects(user, data.flatMap((item: any) => [
     { subjectType: "contact" as const, subjectId: Number(item.id) },
     ...(item.primaryDeal?.id ? [{ subjectType: "deal" as const, subjectId: Number(item.primaryDeal.id) }] : []),
   ]));
@@ -665,7 +671,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
  CURRENT_TIMESTAMP page_as_of FROM scoped d LEFT JOIN processing_facts p ON p.deal_id=d.id
  LEFT JOIN contacts c ON c.id=d.contact_id AND c.archived_at IS NULL AND c.record_class='production' ${assignee} ORDER BY ${order}`,pageValues);
  const data=result.rows.map(({page_as_of,...row})=>camelize(row));
- await observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
+ observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
  const asOf=new Date(cohort.observed_at).toISOString();
  return {data,total:cohort.total,stageDistribution:cohort.stages,limit:filters.limit??100,offset:filters.offset??0,filters:{...filters,recordClass:'production'},scope:privileged(user)?'all':'owned',asOf,
   countSnapshot:{asOf,maxAgeMs:key?10000:0,revisionBound:Boolean(key)},pageAsOf:result.rows[0]?.page_as_of??new Date().toISOString(),dataReadWindow:{startedAt,completedAt:new Date().toISOString()},snapshotConsistency:'count_snapshot_and_current_page',
@@ -761,7 +767,7 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
     sales_total: string; sales_active: string; sales_nurture: string; sales_unclassified: string; sales_closed_won: string; sales_closed_lost: string;
     sales_stages: Record<string, number> | null; sales_new_last_30: string; sales_won_last_30: string;
     sales_stalling: string; onboarding_total: string; onboarding_active: string; onboarding_completed: string;
-    observed_deal_ids: number[]; as_of: Date;
+    as_of: Date;
   }>(`
     WITH scoped_deals AS (
       SELECT d.* FROM deals d
@@ -783,7 +789,6 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
         COUNT(*) FILTER (WHERE pipeline = 'onboarding')::int::text AS onboarding_total,
         COUNT(*) FILTER (WHERE pipeline = 'onboarding' AND stage NOT IN ('Live (First Batch)', 'Active (7 Days)', 'Active (30 Days)', 'Cancelled'))::int::text AS onboarding_active,
         COUNT(*) FILTER (WHERE pipeline = 'onboarding' AND stage IN ('Live (First Batch)', 'Active (7 Days)', 'Active (30 Days)'))::int::text AS onboarding_completed,
-        COALESCE((array_agg(id ORDER BY id) FILTER (WHERE id IS NOT NULL))[1:2000], ARRAY[]::integer[]) AS observed_deal_ids,
         CURRENT_TIMESTAMP AS as_of
       FROM scoped_deals
     ), stages AS (
@@ -797,8 +802,6 @@ export async function readPipelineAnalytics(user: RevenueUser): Promise<{
   const num = (value: string | undefined) => Number.parseInt(value ?? "0", 10);
   const closedWon = num(authoritative.sales_closed_won);
   const closedLost = num(authoritative.sales_closed_lost);
-  await observeRevenueSubjects(user, (authoritative.observed_deal_ids ?? [])
-    .map((id) => ({ subjectType: "deal", subjectId: Number(id) })));
   return {
     data: {
       sales: {

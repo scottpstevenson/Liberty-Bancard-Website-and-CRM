@@ -373,8 +373,9 @@ try {
   const FIELD_SELECTOR = 'input:not([type]), input[type="text"], input[type="email"], input[type="tel"], select, [role="combobox"], [data-testid="button-choose-file"]';
   const controlHeights = (formId: string) => b!.evaluate(`(()=>{const f=document.querySelector(${JSON.stringify(tid(formId))});const visible=(e)=>{const r=e.getBoundingClientRect();return e.getClientRects().length>0&&r.width>40&&r.height>10&&!e.closest('[aria-hidden="true"]')};const name=(e)=>e.getAttribute('data-testid')||e.id||e.getAttribute('name')||e.tagName;const pick=(sel)=>[...f.querySelectorAll(sel)].filter(visible).map(e=>({n:name(e),h:Math.round(e.getBoundingClientRect().height*10)/10}));return {fields:pick(${JSON.stringify(FIELD_SELECTOR)}),actions:pick('button[type="submit"]')}})()`) as Promise<{ fields: Array<{ n: string; h: number }>; actions: Array<{ n: string; h: number }> }>;
   const reachable = (formId: string, selector: string) => b!.evaluate(`(()=>{const f=document.querySelector(${JSON.stringify(tid(formId))});const e=f&&[...f.querySelectorAll(${JSON.stringify(selector)})].find(x=>x.getClientRects().length>0);if(!e)return 'missing';e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect();const bad=[0.1,0.5,0.9].filter(p=>{const hit=document.elementFromPoint(r.left+r.width*p,r.top+r.height/2);return !hit||!(hit===e||e.contains(hit)||(!!hit.closest('label')&&hit.closest('label')===e.closest('label')))});return bad.length?'covered':'ok'})()`) as Promise<string>;
+  // The landing page deliberately asks for no text permission (showTextConsent={!landing}).
   const sizingPages: Array<[string, string, string, boolean]> = [
-    ["Terminal landing page", "/free-smart-terminal", "form-terminal-inquiry", true],
+    ["Terminal landing page", "/free-smart-terminal", "form-terminal-inquiry", false],
     ["Terminal inquiry", "/get-started?offer=free-terminal", "form-terminal-inquiry", true],
     ["General inquiry", "/about-contact", "form-general-inquiry", true],
     ["Support", "/support", "form-support", false],
@@ -406,7 +407,8 @@ try {
         await until(async () => await present(tid(formId)), `${label} form at ${width}x${height}`);
         await settle(250);
         const submit = await reachable(formId, 'button[type="submit"]');
-        const consent = hasConsent ? await reachable(formId, '[role="checkbox"], input[type="checkbox"]') : "ok";
+        const consentControl = await reachable(formId, '[role="checkbox"], input[type="checkbox"]');
+        const consent = hasConsent ? consentControl : consentControl === "missing" ? "ok" : "unexpected";
         const field = await reachable(formId, 'input:not([type]), input[type="email"]');
         check(submit === "ok" && consent === "ok" && field === "ok", `${label} at ${width}x${height} (on-screen keyboard height): the submit action, the text-permission checkbox and a field are reachable and not covered (submit ${submit}, checkbox ${consent}, field ${field})`);
       }

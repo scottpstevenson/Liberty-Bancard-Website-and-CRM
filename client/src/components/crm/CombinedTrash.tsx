@@ -1,6 +1,6 @@
 import {Link} from "wouter";
 import {useState} from "react";
-import {formatBusinessDateTime} from "@shared/business-time";
+import {formatBusinessDateTime} from "@shared/crm-format";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {useOperationsScopeReset} from "@/hooks/use-operations-request";
 import {Button} from "@/components/ui/button";
@@ -13,7 +13,7 @@ import {PermanentDelete,useDeleteAccess} from "./PermanentDelete";
 import {DraftTrashPanel} from "./DraftTrashPanel";
 import {CrmDetailDrawer} from "./CrmPresentation";
 
-const labels={contact:"Contact",deal:"Opportunity",company:"Company",location:"Location",task:"Task",ticket:"Ticket",rfi:"Information request",request:"Intake request",campaign:"Campaign",sequence:"Sequence",user:"User"};
+const labels={contact:"Contact",deal:"Deal",company:"Company",location:"Location",task:"Task",ticket:"Ticket",rfi:"RFI",request:"Website request",campaign:"Campaign",sequence:"Sequence",user:"User"};
 type Row={kind:keyof typeof labels;id:string;label:string;deletedAt:string;deletedBy:string;fence:number};
 export function CombinedTrash(){
  const [filter,setFilter]=useState("all"),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[detail,setDetail]=useState<Row>();
@@ -33,24 +33,26 @@ export function CombinedTrash(){
    case "contact":case "deal":return <RecoveryActions kind={kind} ids={[id]} operations={["restore"]} onChanged={refresh}/>;
    case "company":case "location":return <RecordChangeActions kind={kind} ids={[id]} masterAction="restore" onChanged={refresh}/>;
    case "request":return <RequestTrashAction id={row.id} version={row.fence} label={row.label} restore onDone={refresh}/>;
-   case "user":return <Link className="underline" href="/dashboard/admin-hub?area=users-access&tab=users">Review the replacement owner in User Management</Link>;
+   case "user":return <Link className="underline" href="/dashboard/admin-hub?area=users-access&tab=users">Choose who takes over their work in Users</Link>;
    default:return <Button variant="outline" onClick={()=>setDetail(row)}>Review restore</Button>;
   }
  }
+ const filtered=Boolean(search.trim()||from||until||filter!=="all");
  return <section className="space-y-4" aria-label="All deleted records">
- <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
- <label>Search Trash<Input type="search" placeholder="Record or person who deleted it" maxLength={200} value={search} onChange={e=>{setSearch(e.target.value);setOffset(0)}}/></label>
- <label>Record type<select className="block min-h-11 w-full rounded-md border bg-background px-3" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0)}}><option value="all">All types</option>{Object.entries(labels).filter(([k])=>k!=="user"||enabled).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
- <label>Deleted from (Eastern)<Input type="date" value={from} max={until||undefined} onChange={e=>{setFrom(e.target.value);setOffset(0)}}/></label>
- <label>Through (Eastern)<Input type="date" value={until} min={from||undefined} aria-invalid={invalid} onChange={e=>{setUntil(e.target.value);setOffset(0)}}/></label>
+ <p className="text-sm text-muted-foreground">Items stay here until an administrator removes them. Restoring puts a record back where it was. It does not restart messages or reminders.</p>
+ <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_1fr]">
+ <label className="text-sm font-medium">Search<Input type="search" className="mt-1 min-h-11" placeholder="Record, or who deleted it" maxLength={200} value={search} onChange={e=>{setSearch(e.target.value);setOffset(0)}}/></label>
+ <label className="text-sm font-medium">Type<select className="mt-1 block min-h-11 w-full rounded-md border bg-background px-3 text-base font-normal md:text-sm" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0)}}><option value="all">All types</option>{Object.entries(labels).filter(([k])=>k!=="user"||enabled).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+ <label className="text-sm font-medium">Deleted from<Input type="date" className="mt-1 min-h-11" value={from} max={until||undefined} onChange={e=>{setFrom(e.target.value);setOffset(0)}}/></label>
+ <label className="text-sm font-medium">Deleted to<Input type="date" className="mt-1 min-h-11" value={until} min={from||undefined} aria-invalid={invalid} onChange={e=>{setUntil(e.target.value);setOffset(0)}}/></label>
  </div>
- {invalid?<p role="alert">Choose an end date on or after the start date.</p>:list.isError?<p role="alert">Trash couldn’t be loaded. <Button onClick={()=>list.refetch()}>Retry</Button></p>:list.isLoading?<p role="status">Loading Trash…</p>:!list.data?.rows.length?<p>No deleted records match this view.</p>:
- <ul className="divide-y">{list.data.rows.map(row=><li key={row.kind+row.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
+ {invalid?<p role="alert">Choose an end date on or after the start date.</p>:list.isError?<p role="alert">We could not load Trash. <Button variant="outline" onClick={()=>list.refetch()}>Try again</Button></p>:list.isLoading?<p role="status">Loading Trash…</p>:!list.data?.rows.length?<div className="space-y-3 py-6"><p>{filtered?"Nothing in Trash matches these filters.":offset?"There is nothing on this page.":"Trash is empty."}</p>{filtered&&<Button variant="outline" className="min-h-11" onClick={()=>{setFilter("all");setFrom("");setUntil("");setSearch("");setOffset(0)}}>Clear filters</Button>}</div>:
+ <ul className="divide-y">{list.data.rows.map(row=><li key={row.kind+row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
  <div className="min-w-0 break-words"><span className="text-sm text-muted-foreground">{labels[row.kind]}</span><h3 className="font-semibold">{row.label||labels[row.kind]}</h3>
  <p className="text-sm">Deleted by {row.deletedBy} · <time dateTime={row.deletedAt}>{formatBusinessDateTime(row.deletedAt)}</time></p></div>
  <div className="flex flex-wrap gap-2">{actions(row)}{row.kind!=="request"&&<PermanentDelete kind={row.kind} id={row.kind==="user"?row.id:Number(row.id)} onChanged={refresh}/>}</div>
  </li>)}</ul>}
- <nav className="flex items-center gap-3" aria-label="Trash pages"><Button variant="outline" disabled={!offset} onClick={()=>setOffset(offset-25)}>Previous</Button>Page {offset/25+1}<Button variant="outline" disabled={!list.data?.hasNext} onClick={()=>setOffset(offset+25)}>Next</Button></nav>
- {detail&&<CrmDetailDrawer open onOpenChange={v=>{if(!v)refresh()}} title={detail.label} description="Review the draft before restoring it."><DraftTrashPanel focusDraft={{id:Number(detail.id),name:detail.label,status:"trashed",kind:detail.kind}}/></CrmDetailDrawer>}
+ {(offset>0||list.data?.hasNext)&&<nav className="flex items-center gap-3 text-sm" aria-label="Trash pages"><Button variant="outline" disabled={!offset} onClick={()=>setOffset(offset-25)}>Previous</Button>Page {offset/25+1}<Button variant="outline" disabled={!list.data?.hasNext} onClick={()=>setOffset(offset+25)}>Next</Button></nav>}
+ {detail&&<CrmDetailDrawer open onOpenChange={v=>{if(!v)refresh()}} title={detail.label} description="Check the draft before you restore it."><DraftTrashPanel focusDraft={{id:Number(detail.id),name:detail.label,status:"trashed",kind:detail.kind}}/></CrmDetailDrawer>}
  </section>
 }

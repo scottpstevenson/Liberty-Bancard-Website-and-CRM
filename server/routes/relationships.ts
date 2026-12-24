@@ -10,6 +10,7 @@ import {
 } from "../services/relationship-extractor";
 import { serverError } from "../utils/server-error";
 import { authorizeContactAccess, authorizeDealAccess, authorizeBusinessAccess } from "../services/crm-object-access";
+import { sameOwnerEmail } from "../services/owner-email";
 
 type RelationshipEndpoint = { entityType: string; entityId: number };
 
@@ -51,11 +52,11 @@ async function canScopeRelationshipCounterparty(req: any, endpoint: Relationship
   if (user?.role !== "agent" || !user.email) return false;
   if (endpoint.entityType === "contact") {
     const contact = await storage.getContact(endpoint.entityId).catch(() => undefined);
-    return Boolean(contact && (contact.assignedTo === null || contact.assignedTo === user.email));
+    return Boolean(contact && (contact.assignedTo === null || sameOwnerEmail(contact.assignedTo, user.email)));
   }
   if (endpoint.entityType === "deal" || endpoint.entityType === "mid") {
     const deal = await storage.getDeal(endpoint.entityId).catch(() => undefined);
-    return Boolean(deal && !deal.archivedAt && (deal.owner === null || deal.owner === user.email));
+    return Boolean(deal && !deal.archivedAt && (deal.owner === null || sameOwnerEmail(deal.owner, user.email)));
   }
   return false;
 }

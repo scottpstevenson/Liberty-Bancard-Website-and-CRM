@@ -1,3 +1,4 @@
+import { formatBusinessDateTime, formatBusinessDate } from "@shared/crm-format";
 // #460 + #1475 — Call Log & Voicemails tab on contact detail
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -85,7 +86,7 @@ function VoicemailCard({ vm }: { vm: VoicemailEvent }) {
             <span className="text-xs text-muted-foreground">from {meta.callerName}</span>
           )}
           {dur != null && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+            <Badge variant="outline" className="text-xs px-1.5 py-0">
               {formatDuration(dur)}
             </Badge>
           )}
@@ -108,9 +109,7 @@ function VoicemailCard({ vm }: { vm: VoicemailEvent }) {
         )}
       </div>
       <div className="text-xs text-muted-foreground shrink-0">
-        {new Date(receivedAt).toLocaleDateString(undefined, {
-          month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-        })}
+        {formatBusinessDateTime(receivedAt)}
       </div>
     </div>
   );
@@ -243,9 +242,7 @@ export function CallLogsTab({ contactId }: { contactId: number }) {
                 )}
               </div>
               <div className="text-xs text-muted-foreground shrink-0">
-                {new Date(log.calledAt || log.createdAt).toLocaleDateString(undefined, {
-                  month: "short", day: "numeric",
-                })}
+                {formatBusinessDate(log.calledAt || log.createdAt)}
               </div>
             </div>
           );

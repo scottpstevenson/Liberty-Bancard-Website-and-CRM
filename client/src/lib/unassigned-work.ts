@@ -21,7 +21,7 @@ export function canClaimUnassignedWork(role: string | null | undefined) {
 }
 
 export const UNASSIGNED_POLICY_NOTE =
-  "Nothing is assigned automatically and no assignment policy is applied here. Claim one record at a time, or assign it from Edit; the record's linked contact owner and current version still decide whether the change is accepted.";
+  "Nothing is assigned automatically and no assignment policy is applied here. Assign one at a time from its Actions menu or from Edit. If it is linked to a contact, only that contact's owner can take it.";
 
 /** A conflict from the fenced command is an answer, not a failure to retry blindly. */
 export function claimConflictMessage(error: unknown): string {

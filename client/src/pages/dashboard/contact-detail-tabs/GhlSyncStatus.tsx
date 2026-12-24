@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, AlertCircle, RefreshCw } from "lucide-react";
@@ -24,15 +25,15 @@ export interface ContactProjectionStatus {
 }
 
 export const PROJECTION_LEVEL_LABELS: Record<ReceiptLevel, { label: string; detail: string }> = {
-  recorded_locally: { label: "Recorded locally", detail: "Saved in Liberty and queued; no GHL request has been made yet." },
-  waiting: { label: "Waiting", detail: "Queued for a later attempt (deferred or scheduled retry); nothing has been confirmed by GHL." },
-  processing: { label: "Processing", detail: "A worker currently holds this contact." },
-  provider_accepted: { label: "Provider accepted", detail: "GHL accepted the request. This is not a read-back verification." },
-  provider_accepted_partial: { label: "Provider accepted (partial)", detail: "GHL accepted the contact identity and owned tags. Some permission or profile fields were held and not sent. This is not a read-back verification." },
-  held: { label: "Held", detail: "Not exported: outside the current export scope, local-only, or test data." },
-  ambiguous: { label: "Needs reconciliation", detail: "A create request may have reached GHL without a recorded response; it will not be repeated blindly." },
-  failed: { label: "Failed (terminal)", detail: "Retries are exhausted or the contact cannot be exported." },
-  not_applicable: { label: "No projection recorded", detail: "No GHL export is queued for this contact." },
+  recorded_locally: { label: "Saved here", detail: "Saved in Liberty and waiting to be sent to GHL." },
+  waiting: { label: "Waiting", detail: "Waiting to try again. GHL has not confirmed anything yet." },
+  processing: { label: "Processing", detail: "Being sent to GHL now." },
+  provider_accepted: { label: "Accepted by GHL", detail: "GHL accepted the update. We have not checked the saved copy in GHL." },
+  provider_accepted_partial: { label: "Partly accepted by GHL", detail: "GHL accepted the contact and its tags. Some permission or profile fields were held back and not sent. We have not checked the saved copy in GHL." },
+  held: { label: "Held", detail: "Not sent to GHL because it is outside the current sync, kept only here, or test data." },
+  ambiguous: { label: "Needs a check", detail: "GHL may already have this contact, but no answer was recorded. We will not send it again until someone checks." },
+  failed: { label: "Failed", detail: "Every try failed, or this contact cannot be sent to GHL." },
+  not_applicable: { label: "Not queued", detail: "Nothing is waiting to be sent to GHL for this contact." },
 };
 
 interface Props {
@@ -63,17 +64,17 @@ export function GhlSyncStatus({ contact, ghlSyncStatus, resyncToGhlMutation }: P
           className={isSynced ? "whitespace-normal bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : "whitespace-normal bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200"}
           data-testid="badge-ghl-sync-status"
         >
-          {isSynced ? "Recent GHL sync receipt" : ghlSyncStatus ? "No recent GHL sync receipt" : "GHL sync status unavailable"}
+          {isSynced ? "Synced with GHL recently" : ghlSyncStatus ? "Not synced with GHL recently" : "GHL sync status could not be loaded"}
         </Badge>
         {ghlId && (
           <span className="ml-2 text-xs text-muted-foreground font-mono" data-testid="text-ghl-contact-id">
-            GHL contact ID (provider identity, not a business assignment): {ghlId}
-            <span data-testid="text-ghl-link-evidence"> — linked ID recorded locally; current native existence unverified</span>
+            GHL contact ID: {ghlId}
+            <span data-testid="text-ghl-link-evidence"> (saved here, not checked in GHL)</span>
           </span>
         )}
         {lastSyncedAt && (
           <span className="ml-2 text-xs text-muted-foreground" data-testid="text-ghl-last-synced">
-            Last synced: {new Date(lastSyncedAt).toLocaleString()}
+            Last synced: {formatBusinessDateTime(lastSyncedAt)}
           </span>
         )}
       </div>
@@ -130,7 +131,7 @@ function ProjectionReceipts({ projection, loaded }: { projection?: ContactProjec
         <p className="text-muted-foreground" data-testid="text-projection-counters">
           Generation {projection.settledGeneration ?? "?"} of {projection.desiredGeneration ?? "?"} applied; provider attempts {projection.attemptCount ?? "?"};
           local deferrals {projection.deferralCount ?? "?"}
-          {projection.nextAttemptAt && ["waiting", "recorded_locally"].includes(projection.receiptLevel) ? `; next attempt ${new Date(projection.nextAttemptAt).toLocaleString()}` : ""}
+          {projection.nextAttemptAt && ["waiting", "recorded_locally"].includes(projection.receiptLevel) ? `; next attempt ${formatBusinessDateTime(projection.nextAttemptAt)}` : ""}
           {projection.lastErrorCode ? `; last reason ${projection.lastErrorCode}` : ""}
           {projection.terminalReason ? `; terminal reason ${projection.terminalReason}` : ""}.
         </p>

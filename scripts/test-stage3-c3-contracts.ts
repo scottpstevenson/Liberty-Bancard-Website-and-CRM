@@ -102,7 +102,7 @@ const outbound = read("client/src/pages/dashboard/OutboundCenter.tsx");
 ok(/outboundSelectorState/.test(outbound) && !/replace:\s*true/.test(outbound), "Outbound selection uses the codec and pushes history");
 const status = read("server/routes/imports.ts");
 ok(/\/api\/outreach\/status", isAuthenticated, requireRole\("admin", "manager", "agent"\)/.test(status), "aggregate status route denies merchants/partners before queries");
-ok(/commEventsUnavailable/.test(status), "failed event query is flagged, not zero");
+ok(/commEventsUnavailable: messages\.value === null/.test(read("server/services/outreach-status.ts")), "failed event query is flagged, not zero");
 const campaigns = read("client/src/pages/dashboard/Campaigns.tsx");
 ok(/SFP_CONTACT_VERTICAL_IDS/.test(campaigns) && !/"Restaurant", "Retail"/.test(campaigns), "Campaign audience reads the current taxonomy");
 const contact = read("client/src/pages/dashboard/ContactDetail.tsx");

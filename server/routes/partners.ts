@@ -10,6 +10,7 @@ import { partners, users, userSessions } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
+import { businessMonth, monthStart, shiftMonth } from "@shared/business-periods";
 import { insertPartnerSchema, insertReferralSchema } from "@shared/schema";
 import type { InsertPartner } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -702,7 +703,7 @@ ${getEmailSignatureHtml("partners")}
 
       const referralsList = await storage.getReferralsByPartner(partner.id);
       const now = new Date();
-      const mtdStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const mtdStart = monthStart(businessMonth(now));
 
       const convertedReferrals = referralsList.filter(r => r.status === "converted" || r.status === "paid");
       const paidReferrals = referralsList.filter(r => r.status === "paid");
@@ -712,11 +713,10 @@ ${getEmailSignatureHtml("partners")}
       const totalCommissionLifetime = paidReferrals.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
       const commissionMTD = mtdConverted.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
 
-      const nextPaymentDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
       const merchantList = referralsList.slice(0, 50).map(r => ({
         id: r.id,
-        name: r.referredCompany || r.referredName || "Unknown Merchant",
+        name: r.referredCompany || r.referredName || "Name not recorded",
         status: r.status,
         commissionEarned: parseFloat(r.incentiveAmount || "0"),
         monthlyVolume: null as number | null,
@@ -753,13 +753,12 @@ ${getEmailSignatureHtml("partners")}
           totalReferrals: totalReferralCount,
           commissionMTD,
           totalCommissionLifetime,
-          nextPaymentDate: nextPaymentDate.toISOString(),
           pendingReferrals: referralsList.filter(r => r.status === "pending" || r.status === "contacted").length,
           totalClicks: partner.totalClicks ?? 0,
           conversionRate: totalReferralCount > 0 ? Math.round((conversionCount / totalReferralCount) * 100) : 0,
         },
-        tier: activeTier ? { name: (activeTier as any).name, commissionPercent: (activeTier as any).commissionPercent } : null,
-        nextTier: nextTier ? { name: (nextTier as any).name, minReferrals: nextTier.minReferrals, commissionPercent: (nextTier as any).commissionPercent } : null,
+        tier: activeTier ? { name: activeTier.label, amount: activeTier.commissionAmount } : null,
+        nextTier: nextTier ? { name: nextTier.label, minReferrals: nextTier.minReferrals, amount: nextTier.commissionAmount } : null,
         merchants: merchantList,
         referralLink,
       });
@@ -849,9 +848,8 @@ ${getEmailSignatureHtml("partners")}
       const period = (req.query.period as string) === "monthly" ? "monthly" : "alltime";
 
       const now = new Date();
-      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const month = businessMonth(now);
+      const thisMonthStart = monthStart(month), nextMonthStart = monthStart(shiftMonth(month, 1)), lastMonthStart = monthStart(shiftMonth(month, -1));
       const lastMonthEnd = thisMonthStart;
 
       const allPartners = await storage.getPartners();
@@ -979,7 +977,7 @@ ${getEmailSignatureHtml("partners")}
 
         return {
           id: r.id,
-          merchantName: r.referredCompany || r.referredName || "—",
+          merchantName: r.referredCompany || r.referredName || "Name not recorded",
           merchantEmail: r.referredEmail || null,
           status: r.status,
           pipelineStage,
@@ -1029,7 +1027,7 @@ ${getEmailSignatureHtml("partners")}
       // Group by month
       const byMonth: Record<string, {
         month: string;
-        merchants: Array<{ name: string; volume: string; commission: string }>;
+        merchants: Array<{ name: string; volume: string | null; commission: string | null }>;
         totalCommission: number;
       }> = {};
 
@@ -1039,9 +1037,10 @@ ${getEmailSignatureHtml("partners")}
         }
         const commission = parseFloat(r.partnerCommission || "0");
         byMonth[r.month].merchants.push({
-          name: r.merchantName || r.merchantMid || "—",
-          volume: r.volume || "0",
-          commission: r.partnerCommission || "0",
+          // Never the merchant account number: that is not the partner's to see.
+          name: r.merchantName || "Merchant name not recorded",
+          volume: r.volume || null,
+          commission: r.partnerCommission || null,
         });
         byMonth[r.month].totalCommission += commission;
       }

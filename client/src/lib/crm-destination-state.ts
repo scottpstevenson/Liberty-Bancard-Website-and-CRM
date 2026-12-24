@@ -794,6 +794,8 @@ export function peopleState(search: string, privileged: boolean, assignmentFilte
  * registered selectors (duplicate or invalid values fall back and say so); every other query parameter and the hash are kept. */
 export const contentWorkspaceGroups = ["current_sfp", "sales_library", "merchant_lifecycle", "history", "diagnostics"] as const;
 export const contentPackageKeys = [
+  // First generation (readable, editable as a future revision), then the current taxonomy.
+  "sfp.restaurant.v1", "sfp.med_spa.v1", "sfp.dental.v1", "sfp.retail.v1", "sfp.auto_repair.v1",
   "sfp.automotive.v2", "sfp.healthcare.v2", "sfp.beauty_spa.v2", "sfp.construction_trades_home_services.v2", "sfp.fitness_recreation.v2",
 ] as const;
 export function contentWorkspaceState(search: string) {

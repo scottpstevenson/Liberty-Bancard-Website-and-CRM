@@ -1,56 +1,93 @@
-import {BulkRecordImpactReview} from './BulkRecordImpactReview';
-import {toast} from '@/hooks/use-toast';
-import {Textarea} from '@/components/ui/textarea';
 import {useEffect,useRef,useState} from 'react';
 import {useAuth} from '@/hooks/use-auth';
-import {useOperationsScopeReset} from '@/hooks/use-operations-request';
+import {toast} from '@/hooks/use-toast';
+import {useCrmActorIdentity} from '@/hooks/use-crm-query';
 import {apiRequest,queryClient} from '@/lib/queryClient';
+import {readSaveProblem} from '@/lib/record-save-error';
 import {recordChangeFields,type RecordChangeKind} from '@shared/record-change-fields';
 import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
-import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-type Preview={fingerprint:string;matched:number;eligible:number;blocked:number;policy:string;results:Array<{id:number;label:string;eligible:boolean;reason:string|null;before:Record<string,string|null>;after:Record<string,string>;owner:string|null;dependencies:Record<string,number>;dependencyDetails?:Array<{kind:string;id:number|string;label:string;status:string;blocking:boolean}>}>};
-const protectedHints:Record<RecordChangeKind,string>={
- company:'Use Edit details for company fields. Contact roles and unlink controls remain on the contact; business identity and parent changes use their reviewed relationship panels. Restore an archived or trashed master before editing or adding links.',
- location:'This controls local location visibility and address metadata. Commercial identity, classification and matching decisions retain their separate review controls. Archive and Trash retain contacts and company relationships; restore the master before editing.',
- contact:'Contact identity and email changes use the protected contact editor. Reassignment uses the existing ownership handoff or bulk Assign controls; linked access is checked there.',
- deal:'Opportunity stages and owners use their existing transition and ownership review controls. A metadata edit cannot move a stage or transfer ownership.',
- task:'Assign and ownership review use the existing linked-record handoff controls. Native-linked work keeps its governed editing and propagation path.',
- ticket:'Assignment uses the existing service handoff controls and linked-contact ownership checks. No assignment changes are included in this metadata edit.',
- document:'Original evidence and analyst links are retained. Archive is reversible; restore returns the file to pending review.',
- campaign:'Only eligible unsent drafts can change here. Approval is cleared; activation and scheduled work use existing campaign controls.',
- sequence:'Sequence edits and retirement use the existing versioned controls. Restore returns to paused and resumes no enrollment or delivery.',
+import {Textarea} from '@/components/ui/textarea';
+import {BulkRecordImpactReview} from './BulkRecordImpactReview';
+import {RecordEditDrawer} from './RecordEditDrawer';
+import {RecordFieldPatch,patchIncomplete,type PatchFields} from './RecordFieldPatch';
+type Preview={fingerprint:string;matched:number;eligible:number;blocked:number;results:Array<{id:number;label:string;eligible:boolean;reason:string|null;before:Record<string,string|null>;after:Record<string,string>;dependencyDetails?:Array<{kind:string;id:number|string;label:string;status:string;blocking:boolean}>}>};
+export type MasterAction='trash'|'restore'|'archive'|'activate';
+const nouns:Record<RecordChangeKind,[string,string]>={company:['company','companies'],location:['location','locations'],contact:['contact','contacts'],deal:['opportunity','opportunities'],task:['task','tasks'],ticket:['ticket','tickets'],document:['document','documents'],campaign:['campaign','campaigns'],sequence:['sequence','sequences']};
+const hints:Partial<Record<RecordChangeKind,string>>={
+ location:'This changes the address only. Business matching keeps its own review.',
+ deal:'Stage and owner are changed from the opportunity itself.',
+ document:'The original file is kept. Restoring a file returns it to pending review.',
+ campaign:'Only an unsent draft can change here, and its approval is cleared.',
+ sequence:'Pause a sequence before you change it. Restoring one leaves it paused.',
 };
-export function RecordChangeActions({kind,ids,onChanged,allowFilterSelection=false,masterAction}:{kind:RecordChangeKind;ids:number[];allowFilterSelection?:boolean;masterAction?:'trash'|'restore'|'archive'|'activate';onChanged?:()=>void}){
- const {user}=useAuth(),[open,setOpen]=useState(false),[advanced,setAdvanced]=useState(allowFilterSelection&&!ids.length),[field,setField]=useState(''),[value,setValue]=useState(''),[preview,setPreview]=useState<Preview|null>(null),[error,setError]=useState(''),[receipt,setReceipt]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false);
+const master:Record<MasterAction,{state:string;button:string;title:(noun:string)=>string;explain:string}>={
+ archive:{state:'archived',button:'Archive',title:noun=>`Archive ${noun}`,explain:'It leaves the working lists. Contacts, deals, files and history stay, and you can restore it at any time.'},
+ trash:{state:'trashed',button:'Delete to Trash',title:noun=>`Delete ${noun} to Trash`,explain:'It moves to Trash and stays there until an administrator removes it. Contacts, deals, files and history stay, and you can restore it.'},
+ restore:{state:'restore',button:'Restore from Trash',title:noun=>`Restore ${noun} from Trash`,explain:'It returns to where it was before Trash. No paused work restarts.'},
+ activate:{state:'active',button:'Restore',title:noun=>`Restore ${noun}`,explain:'It returns to the working lists. No paused work restarts.'},
+};
+const nounFor=(kind:RecordChangeKind,count:number)=>nouns[kind][count===1?0:1];
+const management=(role?:string|null)=>role==='admin'||role==='manager';
+export const canChangeRecords=(kind:RecordChangeKind,role?:string|null)=>management(role)||['contact','deal','task','ticket'].includes(kind);
+
+/** Change one or more records: choose fields, read exactly what will change, then save. Nothing is written before the last step. */
+export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onChanged}:{kind:RecordChangeKind;ids:number[];open:boolean;onOpenChange:(open:boolean)=>void;masterAction?:MasterAction;onChanged?:()=>void}){
+ const {user}=useAuth(),[patch,setPatch]=useState<Record<string,string>>({}),[preview,setPreview]=useState<Preview|null>(null),[error,setError]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[owners,setOwners]=useState(false);
  const command=useRef(crypto.randomUUID()),generation=useRef(0),selection=JSON.stringify([kind,[...ids].sort((a,b)=>a-b),masterAction]);
- useEffect(()=>{generation.current++;setOpen(false);setPreview(null);setAdvanced(allowFilterSelection&&!ids.length);setField('');setValue('');setReason('');setError('');setReceipt('');setBusy(false);command.current=crypto.randomUUID()},[selection]);
- useOperationsScopeReset(()=>{generation.current++;setOpen(false);setPreview(null);setValue('');setReason('');setError('');setReceipt('');setBusy(false)});
- const masterKind=kind==='company'||kind==='location';
- const masterRetention=masterKind&&field==='retention';
- const masterLabels:Record<string,string>={active:'Restore Archive to Active',archived:'Archive',trashed:'Delete to Trash',restore:'Restore from Trash to prior state'};
- const masterButtons={trash:'Delete to Trash',restore:'Restore from Trash',archive:'Archive',activate:'Restore Archive'};
- function openMaster(action:keyof typeof masterButtons){setField('retention');setValue({trash:'trashed',restore:'restore',archive:'archived',activate:'active'}[action]);setReason('');reset();setOpen(true)}
- const fields=recordChangeFields[kind] as Record<string,{label:string;max?:number;options?:readonly string[]}>;const config=fields[field];
- function reset(){setPreview(null);setError('');command.current=crypto.randomUUID()}
- async function run(confirm=false){
-  if(!user||!config)return;const version=generation.current;setBusy(true);setError('');
-  try{const response=await apiRequest('POST',`/api/records/local-changes/${confirm?'confirm':'preview'}`,{kind,ids,patch:{[field]:value},...(masterRetention?{reason}:{}),expectedActorId:user.id,expectedAccountVersion:user.accountVersion,...(confirm?{fingerprint:preview!.fingerprint,commandId:command.current,confirmed:true}:{})});const result=await response.json();if(version!==generation.current)return;
-   if(confirm){setReceipt(`${result.changed} records changed locally. All selected records committed together.`);setPreview(null);setOpen(false);toast({title:`Updated ${result.changed} ${kind} records locally`,description:'All selected changes committed together. Linked records and recorded messages are retained.'});onChanged?.();await queryClient.invalidateQueries({predicate:q=>/^\/api\/(contacts|deals|tasks|tickets|records|companies|merchant-documents|documents|home|search)/.test(String(q.queryKey[0]))})}else{setPreview(result);command.current=crypto.randomUUID()}
-  }catch(e){if(version===generation.current)setError(e instanceof Error?e.message:'Change unavailable. Retry keeps this command identity.')}finally{if(version===generation.current)setBusy(false)}
+ const clear=()=>{generation.current++;setPreview(null);setPatch({});setReason('');setError('');setBusy(false);setOwners(false);command.current=crypto.randomUUID()};
+ useEffect(clear,[selection,open]);
+ // Close only when the signed-in account changes. The shared reset also runs on mount, which would shut a drawer that mounts open.
+ const identity=useCrmActorIdentity(),opened=useRef(identity);
+ useEffect(()=>{if(opened.current===identity)return;opened.current=identity;clear();onOpenChange(false)},[identity]);
+ const {retention:_retention,...fields}=recordChangeFields[kind] as PatchFields;
+ const step=masterAction?master[masterAction]:null,noun=nounFor(kind,ids.length),many=ids.length===1?noun:`${ids.length} ${noun}`;
+ const governed=['contact','deal','task','ticket'].includes(kind)&&management(user?.role);
+ if(governed&&!masterAction&&(owners||ids.length>1))return <BulkRecordImpactReview kind={kind as 'contact'|'deal'|'task'|'ticket'} ids={ids} open={open} onOpenChange={onOpenChange} onChanged={onChanged}/>;
+ const edit=(next:()=>void)=>{next();setPreview(null);setError('');command.current=crypto.randomUUID()};
+ async function run(confirm:boolean){
+  if(!user||busy)return;const version=generation.current;setBusy(true);setError('');
+  try{
+   const result=await(await apiRequest('POST',`/api/records/local-changes/${confirm?'confirm':'preview'}`,{kind,ids,patch:step?{retention:step.state}:patch,...(step?{reason}:{}),expectedActorId:user.id,expectedAccountVersion:user.accountVersion,...(confirm?{fingerprint:preview!.fingerprint,commandId:command.current,confirmed:true}:{})})).json();
+   if(version!==generation.current)return;
+   if(!confirm){setPreview(result);command.current=crypto.randomUUID();return}
+   toast({title:`${result.changed} ${nounFor(kind,result.changed)} ${masterAction==='trash'?'moved to Trash':masterAction==='archive'?'archived':masterAction?'restored':'saved'}`});
+   onOpenChange(false);onChanged?.();
+   await queryClient.invalidateQueries({predicate:q=>/^\/api\/(contacts|deals|tasks|tickets|records|companies|merchant-documents|documents|home|search)/.test(String(q.queryKey[0]))});
+  }catch(e){if(version===generation.current)setError(readSaveProblem(e,nouns[kind][0]).message)}finally{if(version===generation.current)setBusy(false)}
  }
- const supportsBulk=['contact','deal','task','ticket'].includes(kind)&&['admin','manager'].includes(user?.role??'');
- const allowed=['contact','deal','task','ticket'].includes(kind)||['admin','manager'].includes(user?.role??'');
- if(!allowed)return <span className="text-xs text-muted-foreground">{masterKind?'An authorized manager can edit, archive or move this retained master to Trash.':'An authorized manager can edit or archive this retained record.'}</span>;
- return <><Button variant="outline" size="sm" disabled={(!ids.length&&!(allowFilterSelection&&supportsBulk))||ids.length>(supportsBulk?1000:200)||busy} onClick={()=>{if(ids.length>200)setAdvanced(true);if(masterKind&&masterAction)openMaster(masterAction);else setOpen(true)}}>{masterKind&&masterAction?masterButtons[masterAction]:allowFilterSelection?'Review bulk changes':ids.length===1?'Edit record':'Edit selected fields'}</Button>{masterKind&&!masterAction&&<Button variant="destructive" size="sm" disabled={!ids.length||ids.length>200||busy} onClick={()=>openMaster('trash')}>Delete to Trash</Button>}{receipt&&<p role="status" className="text-sm">{receipt}</p>}<Dialog open={open} onOpenChange={v=>{if(!busy)setOpen(v)}}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Review {kind} changes</DialogTitle><DialogDescription>{ids.length} exact selected records. Selections over 200 run in the background, up to 1,000 at a time. Clear selection to choose another set.</DialogDescription></DialogHeader><p className="text-sm text-muted-foreground">{protectedHints[kind]}</p>
- {supportsBulk&&ids.length<=200&&<Button variant="outline" disabled={busy} onClick={()=>{setAdvanced(v=>!v);setError('')}}>{advanced?'Edit selected fields':'Review ownership and links'}</Button>}
- {advanced&&supportsBulk?<BulkRecordImpactReview kind={kind as 'contact'|'deal'|'task'|'ticket'} ids={ids} onDone={()=>{setOpen(false);onChanged?.()}}/>:<>
- {!masterAction&&<><Label htmlFor="local-change-field">Field to change</Label><select id="local-change-field" disabled={busy} className="rounded border p-2 bg-background" value={field} onChange={e=>{setField(e.target.value);setValue('');reset()}}><option value="">Choose a field…</option>{Object.entries(fields).map(([key,f])=><option key={key} value={key}>{f.label}</option>)}</select></>}
- {config&&!masterAction&&<><Label htmlFor="local-change-value">New {config.label.toLowerCase()}</Label>{config.options?<select id="local-change-value" className="rounded border p-2 bg-background" value={value} disabled={busy} onChange={e=>{setValue(e.target.value);reset()}}><option value="">Choose a value…</option>{config.options.map(v=><option key={v} value={v}>{masterRetention?masterLabels[v]??v:v}</option>)}</select>:config.max&&config.max>1000?<Textarea id="local-change-value" maxLength={config.max} value={value} disabled={busy} onChange={e=>{setValue(e.target.value);reset()}}/>:<Input id="local-change-value" maxLength={config.max} value={value} disabled={busy} onChange={e=>{setValue(e.target.value);reset()}}/>}</>}
- {masterRetention&&<><Label htmlFor="master-retention-reason">Reason for Archive, Delete to Trash or restore</Label><Textarea id="master-retention-reason" value={reason} minLength={10} maxLength={2000} disabled={busy} onChange={e=>{setReason(e.target.value);reset()}}/><p className="text-sm text-muted-foreground">Archive and Delete to Trash are separate local states. Both retain relationships and history. Trash restores the prior Active or Archived state. Resolve named scheduled or open targets through their current controls; no work is cancelled or resumed, and no access is granted.</p></>}
- <Button variant="outline" disabled={busy||!config||(!!config.options&&!value)||(masterRetention&&reason.trim().length<10)} onClick={()=>void run()}>Calculate impact preview</Button>
- {preview&&<div className="space-y-3 text-sm"><p>{preview.matched} matched · {preview.eligible} eligible · {preview.blocked} blocked</p><p>{preview.policy}</p><ul className="divide-y">{preview.results.map(r=><li key={r.id} className="py-2"><p className="font-medium">{r.label} · #{r.id}</p>{r.reason?<p>{r.reason}</p>:<><p>{fields[field]?.label}: {String(r.before[field]??'Not supplied')} → {r.after[field]}</p><p>Owner retained: {r.owner??'Unassigned'}</p><p>{Object.entries(r.dependencies).map(([key,n])=>`${key.replaceAll('_',' ')}: ${n}`).join(' · ')||'No dependent work is changed by this metadata edit.'}</p></>}{r.dependencyDetails&&<details className="py-2"><summary className="cursor-pointer">Named retained relationships and scheduled targets ({r.dependencyDetails.length})</summary><ul>{r.dependencyDetails.map(d=><li key={d.kind+':'+d.id} className="py-1">{d.label} · {d.kind.replaceAll('_',' ')} #{d.id} · {d.status} · {d.blocking?'Resolve through existing authority before Archive or Delete to Trash':'Retained unchanged'}</li>)}</ul></details>}</li>)}</ul>{masterRetention&&<p className="font-medium">{masterLabels[value]}: review the exact prior and resulting state above. No permanent deletion is available.</p>}<p>Linked records and recorded messages are retained. Ownership and delivery actions use their dedicated review controls.</p><Button disabled={busy||!!preview.blocked||(masterRetention&&reason.trim().length<10)} onClick={()=>void run(true)}>{masterRetention&&value==='trashed'?'Confirm Delete to Trash':masterRetention&&value==='restore'?'Confirm Restore from Trash':'Confirm all selected changes'}</Button></div>}
- </>}
- {error&&<p role="alert">{error}</p>}<Button data-testid="cancel-record-change" variant="ghost" disabled={busy} onClick={()=>setOpen(false)}>Cancel</Button></DialogContent></Dialog></>;
+ const ready=step?reason.trim().length>=10:!patchIncomplete(fields,patch);
+ return <RecordEditDrawer open={open} onOpenChange={onOpenChange} title={step?step.title(many):`Edit ${many}`} description={step?.explain??hints[kind]} testId="record-change-drawer"
+  dirty={!!reason||Object.keys(patch).length>0} saving={busy} cancelTestId="cancel-record-change" submitTestId="confirm-record-change"
+  onSubmit={()=>void run(!!preview)} submitLabel={!preview?'Review':step?step.button:`Save ${many}`} submitDisabled={!ready||!!preview?.blocked}
+  extraActions={preview&&<Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={()=>edit(()=>{})}>Back</Button>}>
+  {error&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{error}</p>}
+  {!preview&&(step?<div className="space-y-1.5"><Label htmlFor="master-retention-reason">Reason</Label><Textarea id="master-retention-reason" rows={3} maxLength={2000} disabled={busy} value={reason} onChange={event=>edit(()=>setReason(event.target.value))}/><p className="text-sm text-muted-foreground">At least 10 characters. It is saved in the record history.</p></div>
+   :<RecordFieldPatch id="local-change-field" fields={fields} patch={patch} disabled={busy} onChange={next=>edit(()=>setPatch(next))}/>)}
+  {!preview&&!step&&governed&&<Button type="button" variant="outline" className="min-h-11" onClick={()=>setOwners(true)}>{kind==='contact'?'Change owner or remove a company link':'Change owner'}</Button>}
+  {preview&&<><p className="text-sm font-medium">{preview.blocked?`${preview.blocked} of ${preview.matched} cannot change, so nothing will be saved.`:step?`Ready: ${many}.`:`${preview.eligible} ${nounFor(kind,preview.eligible)} will change.`}</p>
+   <ul className="divide-y text-sm">{preview.results.map(row=><li key={row.id} className="space-y-1 py-3"><p className="break-words font-medium">{row.label}</p>
+    {row.reason?<p role="alert">{row.reason}</p>:!step&&Object.keys(row.after).map(key=><p key={key} className="break-words"><span className="text-muted-foreground">{fields[key]?.label??key}: </span>{row.before[key]||'Empty'} → {row.after[key]||'Empty'}</p>)}
+    <LinkedRecords rows={row.dependencyDetails}/></li>)}</ul></>}
+ </RecordEditDrawer>;
+}
+/** Work that stops an archive first, then everything that simply stays. */
+function LinkedRecords({rows}:{rows?:Array<{kind:string;id:number|string;label:string;status:string;blocking:boolean}>}){
+ if(!rows?.length)return null;
+ const line=(row:typeof rows[number])=><li key={row.kind+row.id} className="break-words py-1">{row.label} <span className="text-muted-foreground">({row.kind.replaceAll('_',' ')}, {row.status.replaceAll('_',' ')})</span></li>;
+ const blocking=rows.filter(row=>row.blocking),kept=rows.filter(row=>!row.blocking);
+ return <>{blocking.length>0&&<div><p className="font-medium">Finish or cancel these first</p><ul>{blocking.map(line)}</ul></div>}
+  {kept.length>0&&<details><summary className="flex min-h-11 cursor-pointer items-center">Linked records that stay ({kept.length})</summary><ul>{kept.map(line)}</ul></details>}</>;
+}
+/** Buttons that open the drawer. A row menu can use RecordChangeDrawer directly. */
+export function RecordChangeActions({kind,ids,onChanged,allowFilterSelection=false,masterAction,label}:{kind:RecordChangeKind;ids:number[];allowFilterSelection?:boolean;masterAction?:MasterAction;onChanged?:()=>void;label?:string}){
+ const {user}=useAuth(),[action,setAction]=useState<MasterAction|'edit'|null>(null);
+ useEffect(()=>setAction(null),[JSON.stringify([kind,ids,masterAction])]);
+ const manage=management(user?.role),bulk=['contact','deal','task','ticket'].includes(kind)&&manage,masterKind=kind==='company'||kind==='location';
+ if(!canChangeRecords(kind,user?.role))return <span className="text-xs text-muted-foreground">A manager can edit or archive this record.</span>;
+ const choices:Array<[MasterAction|'edit',string]>=masterAction?[[masterAction,master[masterAction].button]]:kind==='company'?[['archive','Archive'],['trash','Delete to Trash']]:masterKind?[['edit','Edit address'],['archive','Archive'],['trash','Delete to Trash']]:[['edit',label??(allowFilterSelection?'Bulk edit':ids.length===1?'Edit record':'Edit fields')]];
+ const filter=allowFilterSelection&&!ids.length;
+ return <>{choices.map(([key,text])=><Button key={key} type="button" variant="outline" size="sm" disabled={filter?!bulk:!ids.length||ids.length>(bulk?1000:200)} onClick={()=>setAction(key)}>{text}</Button>)}
+  {filter?bulk&&<BulkRecordImpactReview kind={kind as 'contact'|'deal'|'task'|'ticket'} ids={ids} open={action!==null} onOpenChange={open=>{if(!open)setAction(null)}} onChanged={onChanged}/>
+   :<RecordChangeDrawer kind={kind} ids={ids} open={action!==null} masterAction={action&&action!=='edit'?action:undefined} onOpenChange={open=>{if(!open)setAction(null)}} onChanged={onChanged}/>}</>;
 }

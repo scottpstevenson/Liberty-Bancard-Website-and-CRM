@@ -4,6 +4,7 @@ import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { db, pool } from "../db";
 import { contacts, pipelineStages } from "@shared/schema";
 import { storage } from "../storage";
+import { contactTotalsSection } from "./contact-totals";
 
 const LAST_BACKFILL_KEY = "ghl_contact_backfill_last_run";
 const BACKFILL_PAGE_SIZE = 50;
@@ -714,10 +715,9 @@ export async function getGhlSpecializedRun(runId: string) {
 }
 
 export async function getLatestGhlBackfillStatus() {
-  const [runId, missing, total, activeId] = await Promise.all([
+  const [runId, totals, activeId] = await Promise.all([
     readSetting<string>(LAST_BACKFILL_KEY),
-    db.select({ total: sql<number>`count(*)::int` }).from(contacts).where(isNull(contacts.ghlContactId)),
-    db.select({ total: sql<number>`count(*)::int` }).from(contacts),
+    contactTotalsSection.read(4_000),
     readSetting<string>(activeSettingKey("contact_id_backfill")),
   ]);
   const [run, activeRun] = await Promise.all([
@@ -727,8 +727,9 @@ export async function getLatestGhlBackfillStatus() {
   const relevantActiveRun = activeRun?.kind === "contact_id_backfill" ? activeRun : null;
   const liveLease = !!relevantActiveRun?.leaseExpiresAt && Date.parse(relevantActiveRun.leaseExpiresAt) > Date.now();
   return {
-    totalContacts: Number(total[0]?.total ?? 0),
-    missingGhlId: Number(missing[0]?.total ?? 0),
+    totalContacts: totals.value?.allContacts ?? null,
+    missingGhlId: totals.value?.withoutGhlId ?? null,
+    contactTotalsAsOf: totals.asOf,
     activeRun: relevantActiveRun ? { ...relevantActiveRun, activeLease: liveLease } : null,
     run,
   };

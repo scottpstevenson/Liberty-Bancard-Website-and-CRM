@@ -400,7 +400,8 @@ export async function authorizeUse(params: {
  */
 async function applyClassificationWithPolicy(
   command: ClassificationCommand,
-  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" = "independent_reviewer",
+  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "reviewed_inbound_request" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" = "independent_reviewer",
+  reviewedRequestId?: string,
 ): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {
   assertSubjectType(command.subjectType);
   assertCommercialClass(command.targetClass);
@@ -411,6 +412,13 @@ async function applyClassificationWithPolicy(
   if (authorizationPolicy === "admin_direct_deal" &&
       (command.subjectType !== "deal" || command.targetClass !== "production" || !command.actorId)) {
     throw new Error("Direct administrator classification is limited to promoting a deal to production with a recorded actor.");
+  }
+  // Reviewed website request: one admin or manager approves the request a visitor sent us. The policy reaches only the
+  // unclassified contact, deal and company of that exact request (proved below, inside the caller's transaction).
+  if (authorizationPolicy === "reviewed_inbound_request" &&
+      (command.targetClass !== "production" || !command.actorId || !command.transaction || !reviewedRequestId ||
+        !["contact", "deal", "company"].includes(command.subjectType))) {
+    throw new Error("Request review is limited to approving the records of one submitted request with a recorded reviewer.");
   }
   if (
     authorizationPolicy === "independent_reviewer" &&
@@ -485,6 +493,19 @@ async function applyClassificationWithPolicy(
 
     // Lock and verify the real root only after the global event-key reservation.
     const priorClass = await getCurrentClassInTransaction(tx, command.subjectType, command.subjectId);
+    if (authorizationPolicy === "reviewed_inbound_request") {
+      // An explicit test, demo or synthetic decision is never overturned here, and neither is a record of another request.
+      if (priorClass !== "unknown") throw new Error("REVIEWED_REQUEST_CLASS_ALREADY_DECIDED");
+      const [member] = rows(await tx.execute(sql`SELECT 1 AS ok FROM inbound_requests r
+        JOIN contacts c ON c.id=r.contact_id AND c.archived_at IS NULL
+        LEFT JOIN deals d ON d.inbound_request_id=r.id AND d.contact_id=c.id AND d.archived_at IS NULL
+        WHERE r.id=${reviewedRequestId}::uuid AND r.source_class='sales_request' AND CASE ${command.subjectType}::text
+          WHEN 'contact' THEN c.id=${command.subjectId}
+          WHEN 'deal' THEN d.id=${command.subjectId}
+          ELSE d.company_id=${command.subjectId} OR EXISTS (SELECT 1 FROM contact_companies cc
+            WHERE cc.contact_id=c.id AND cc.company_id=${command.subjectId}) END LIMIT 1`));
+      if (!member) throw new Error("REVIEWED_REQUEST_RECORD_NOT_LINKED");
+    }
     if (command.targetClass === "production") {
       const linkedClasses = await getLinkedClassesInTransaction(tx, command.subjectType, command.subjectId);
       if (command.subjectType === "deal" && linkedClasses.length === 0) {
@@ -571,6 +592,58 @@ export async function classifyDealProductionByAdmin(params: {
     },
     actorId: params.actorId,
   }, "admin_direct_deal");
+}
+
+/**
+ * Approve one record of a reviewed website request. Runs only inside the approval transaction of
+ * new-request-review.ts, which has already checked the reviewer's role. The contact and company come first; the deal
+ * still needs every linked root to be production.
+ */
+export async function classifyReviewedRequestRecord(params: {
+  requestId: string;
+  subjectType: "contact" | "deal" | "company";
+  subjectId: number;
+  actorId: string;
+  commandId: string;
+  transaction: any;
+}): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {
+  return applyClassificationWithPolicy({
+    subjectType: params.subjectType,
+    subjectId: params.subjectId,
+    targetClass: "production",
+    eventNamespace: "inbound-request-review",
+    eventKey: `${params.commandId}:${params.subjectType}:${params.subjectId}`,
+    evidenceFields: {
+      review_source: "inbound_request_review",
+      approval_basis: "submitted_request_reviewed",
+      evidence_reference: params.requestId,
+      command_id: params.commandId,
+    },
+    actorId: params.actorId,
+    transaction: params.transaction,
+  }, "reviewed_inbound_request", params.requestId);
+}
+
+/**
+ * A contact approved through the general review also carries its own request's deal, in the same transaction, so an
+ * approved lead can never stay hidden from the Pipeline. Only an open, still-unclassified deal created by a sales request
+ * of this contact qualifies. A deal whose company is not approved yet is left for the new-requests lane.
+ */
+async function approveOwnRequestDeals(tx: any, params: { contactId: number; actorId: string; approverId: string; commandId: string }) {
+  const own = rows(await tx.execute(sql`SELECT d.id FROM deals d
+    JOIN inbound_requests r ON r.id=d.inbound_request_id AND r.contact_id=d.contact_id AND r.source_class='sales_request'
+    LEFT JOIN companies co ON co.id=d.company_id
+    WHERE d.contact_id=${params.contactId} AND d.archived_at IS NULL AND d.record_class='unknown'
+      AND r.lifecycle_state<>'cancelled' AND (d.company_id IS NULL OR co.record_class='production')
+    ORDER BY d.id`));
+  for (const deal of own) {
+    await applyClassification({
+      subjectType: "deal", subjectId: Number(deal.id), targetClass: "production",
+      eventNamespace: "bt06:command:request-deal", eventKey: `cmd:${params.commandId}:deal:${deal.id}`,
+      evidenceFields: { review_source: "contact_review", approval_basis: "own_request_contact_approved", command_id: params.commandId },
+      actorId: params.actorId, approverId: params.approverId, transaction: tx,
+    });
+  }
 }
 
 /** Internal automatic initial classification, not a general promotion API.
@@ -1199,6 +1272,10 @@ export async function executeApprovedCommand(
       eventKey: `cmd:${commandId}`, evidenceFields: { ...evidenceFields, commandId },
       actorId: cmdResult.requested_by, approverId: cmdResult.approved_by, transaction: tx,
     });
+    if (cmdResult.subject_type === "contact" && cmdResult.target_class === "production") {
+      await approveOwnRequestDeals(tx, { contactId: Number(cmdResult.subject_id), actorId: cmdResult.requested_by,
+        approverId: cmdResult.approved_by, commandId });
+    }
     const postGraph = await resolveCommercialGraph({
       subjectType: cmdResult.subject_type as ClassificationSubjectType,
       subjectId: Number(cmdResult.subject_id), effect: "commercial_reporting",

@@ -1,3 +1,4 @@
+import { ApiRequestError, humanErrorMessage, toReadableText } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {useReviewTarget} from "@/hooks/use-review-target";
@@ -55,11 +56,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Send, Plus, Play, Pause, Trash2, Mail, Clock, Pencil, Eye, Users, List, AlertTriangle, X } from "lucide-react";
-import DashboardErrorState from "@/components/DashboardErrorState";
+import { CampaignDraftSettings } from "@/components/communications/CampaignDraftSettings";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { formatAge, plural } from "@shared/crm-format";
 import EmailPreviewModal, { EmailPreviewContent } from "@/components/EmailPreviewModal";
 import ReadinessIntelligencePanel from "@/components/ReadinessIntelligencePanel";
 import type { Campaign, CampaignStep, ProspectList } from "@shared/schema";
-import { SFP_CONTACT_VERTICAL_IDS, CONTACT_VERTICAL_MAPPING_VERSION } from "@shared/contact-vertical-taxonomy";
+import { SFP_CONTACT_VERTICAL_IDS } from "@shared/contact-vertical-taxonomy";
 
 // Current approved taxonomy from its existing owner (stable IDs). Legacy labels already saved on a
 // campaign stay visible read-only and are never rewritten in bulk.
@@ -158,11 +162,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
     setEditBodyTab(isMeaningfulBody(editingStep.bodyTemplate ?? "") ? "preview" : "write");
   }, [editingStep?.id]);
 
-  const { data: steps, isLoading: stepsLoading } = useCrmQuery<CampaignStep[]>({
+  const { data: steps, isLoading: stepsLoading, isError: stepsFailed, error: stepsError, refetch: retrySteps, isFetching: stepsFetching } = useCrmQuery<CampaignStep[]>({
     queryKey: ["/api/campaigns", campaign.id, "steps"],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/campaigns/${campaign.id}/steps`, { credentials: "include", signal });
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
   });
@@ -171,7 +175,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
     queryKey: ["/api/campaigns", campaign.id, "approval"],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/campaigns/${campaign.id}/approval`, { credentials: "include", signal });
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
     enabled: campaign.status === "draft" || campaign.status === "paused",
@@ -190,7 +194,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       toast({ title: "Campaign approved for launch" });
     },
     onError: (err: Error) => {
-      toast({ title: "Approval failed", description: err.message, variant: "destructive" });
+      toast({ title: "Approval failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -218,7 +222,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       stepForm.reset({ stepOrder: (steps?.length || 0) + 2, stepType: "initial_outreach", delayDays: 0, subject: "", bodyTemplate: "", channel: "email" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to add step", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to add step", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -232,7 +236,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       toast({ title: "Step deleted" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to delete step", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to delete step", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -247,7 +251,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       setEditingStep(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update step", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to update step", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -279,7 +283,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "audience-preview"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Preview failed to start", description: err.message, variant: "destructive" });
+      toast({ title: "Preview failed to start", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -311,7 +315,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       toast({ title: "Messages queued", description: `${queued} messages queued${mode}.${diffNote}` });
     },
     onError: (err: Error) => {
-      toast({ title: "Queue failed", description: err.message, variant: "destructive" });
+      toast({ title: "Queue failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -325,20 +329,21 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       toast({ title: "Campaign updated" });
     },
     onError: (err: Error) => {
-      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+      toast({ title: "Update failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
   return (
     <div className="space-y-4 pt-4 border-t">
       <RecordChangeActions kind="campaign" ids={[campaign.id]}/>
+      {campaign.status === "draft" && !currentPackage && <CampaignDraftSettings campaign={campaign} />}
       {isCrmMode && (
         <div className="rounded-md border bg-blue-50/50 dark:bg-blue-950/20 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-blue-700 dark:text-blue-300">CRM Contact Mode</p>
+              <p className="text-xs font-medium text-blue-700 dark:text-blue-300">Audience from CRM contacts</p>
               <p className="text-xs text-muted-foreground">
-                Targeting: {campaign.targetVerticals?.join(", ") || "All verticals"}
+                Industries: {campaign.targetVerticals?.map((v) => plainLabel(v)).join(", ") || "all"}
               </p>
             </div>
             <Button
@@ -361,7 +366,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
           )}
           {previewStatus === "error" && (
             <p className="text-xs text-destructive" data-testid="text-preview-error">
-              Preview failed: {previewPoll?.error ?? "unknown error"}. Please try again.
+              The audience could not be counted. {toReadableText(previewPoll?.error ?? "", { fallback: "Please try again." })}
             </p>
           )}
           {audiencePreview && (
@@ -435,7 +440,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                     <span data-testid="text-queueable">{audiencePreview.queueable ?? audiencePreview.eligibleCount}</span>
                   </div>
                   {audiencePreview.readinessModelVersionUsed !== undefined && (
-                    <div className="p-2 flex justify-between text-muted-foreground text-[10px]">
+                    <div className="p-2 flex justify-between text-muted-foreground text-xs">
                       <span>Readiness model v{audiencePreview.readinessModelVersionUsed}</span>
                       {audiencePreview.readinessThreshold != null && (
                         <span>Threshold: {audiencePreview.readinessThreshold}</span>
@@ -453,7 +458,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                     <div key={c.id} className="flex items-center justify-between text-xs gap-2 p-1 rounded bg-background/80">
                       <span className="font-medium truncate">{c.name}</span>
                       <span className="text-muted-foreground truncate">{c.vertical ?? "—"}</span>
-                      <span className="text-muted-foreground shrink-0 text-[10px]">{c.email}</span>
+                      <span className="text-muted-foreground shrink-0 text-xs">{c.email}</span>
                     </div>
                   ))}
                 </div>
@@ -463,7 +468,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
         </div>
       )}
 
-      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign is a content projection of the current SFP package. Review its paired sequence and use <DashboardLink className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</DashboardLink> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
+      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign belongs to the current South Florida package. Edit it in the content workspace, and release it from <DashboardLink className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</DashboardLink> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!currentPackage && (campaign.status === "draft" || campaign.status === "paused") && isAdmin && !approvalStatus?.approved && (
           <Button
@@ -486,7 +491,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
           }
           title={
             campaign.status === "active" ? "Pause this campaign" :
-            currentPackage ? "Use Canonical Enrichment release for the paired SFP sequence" :
+            currentPackage ? "Release this from Enrichment" :
             (campaign.status === "draft" || campaign.status === "paused") && !approvalStatus?.approved ? "An admin must approve this campaign for launch before it can be activated" :
             "Activate this campaign"
           }
@@ -510,10 +515,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
           }}
           disabled={currentPackage || queueMutation.isPending || (isCrmMode && previewStatus !== "done")}
           title={
-            currentPackage ? "Current SFP recipients are released through Canonical Enrichment" :
-            isCrmMode && previewStatus === "idle" ? "Run Preview Audience first to confirm exact eligible count" :
-            isCrmMode && previewStatus === "running" ? "Preview is computing — please wait" :
-            isCrmMode && previewStatus === "error" ? "Preview failed — please re-run before queuing" :
+            currentPackage ? "These recipients are released from Enrichment" :
+            isCrmMode && previewStatus === "idle" ? "Preview the audience first" :
+            isCrmMode && previewStatus === "running" ? "The audience is still being counted" :
+            isCrmMode && previewStatus === "error" ? "The preview failed. Run it again first" :
             undefined
           }
           data-testid={`button-queue-messages-${campaign.id}`}
@@ -541,7 +546,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               <div className="space-y-2">
                 <p>
                   This will queue email messages for CRM contacts in{" "}
-                  <strong>{campaign.targetVerticals?.join(", ") || "all verticals"}</strong>.
+                  <strong>{campaign.targetVerticals?.join(", ") || "all industries"}</strong>.
                 </p>
                 {audiencePreview ? (
                   <div className="rounded-md border bg-muted/40 p-3 space-y-1 text-sm">
@@ -550,11 +555,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       <span className="font-medium">{audiencePreview.eligibleCount.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Total in verticals</span>
+                      <span>Contacts in these industries</span>
                       <span>{audiencePreview.totalInVerticals.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Configured daily limit (not sender capacity)</span>
+                      <span>Daily limit for this campaign</span>
                       <span>{campaign.dailySendLimit ?? 200}</span>
                     </div>
                   </div>
@@ -564,8 +569,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Every contact is checked through the contactability gate before a message row is created.
-                  Blocked contacts are skipped and audit-logged.
+                  Each contact is checked against the contact rules first. Anyone blocked is skipped and recorded.
                 </p>
               </div>
             </AlertDialogDescription>
@@ -644,6 +648,8 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-10 w-full" />
           </div>
+        ) : stepsFailed && !steps ? (
+          <ReadProblem error={stepsError} subject="The campaign steps" onRetry={() => void retrySteps()} retrying={stepsFetching} testId={`campaign-steps-problem-${campaign.id}`} />
         ) : steps && steps.length > 0 ? (
           <div className="space-y-2">
             {steps.map((step) => (
@@ -659,7 +665,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   <Mail className="w-3 h-3" />
                   <span>{step.channel || "email"}</span>
                 </div>
-                <span className="text-sm font-medium">{step.stepType?.replace(/_/g, " ")}</span>
+                <span className="text-sm font-medium">{plainLabel(step.stepType)}</span>
                 {step.delayDays ? (
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Clock className="w-3 h-3" />
@@ -985,11 +991,10 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
-            {count} message{count !== 1 ? "s" : ""} stuck in&nbsp;
-            <span className="font-bold">sending</span> for &gt;60&nbsp;s
+            {plural(count, "message")} still sending after a minute
           </span>
           <span className="text-xs text-amber-600 dark:text-amber-400 hidden sm:inline">
-            — may indicate a worker crash before the 5-min cleanup fires
+            They are marked failed after 5 minutes if nothing changes.
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -1018,13 +1023,12 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-500" />
-              Messages stuck in sending ({count})
+              Messages still sending ({count})
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            These rows have been in <code className="text-xs bg-muted px-1 rounded">sending</code> status for more than 60 seconds.
-            They will be marked <code className="text-xs bg-muted px-1 rounded">failed</code> automatically when the 5-minute cleanup runs.
-            Investigate worker health if this count is large or growing.
+            These have been sending for more than a minute. They are marked failed after 5 minutes if nothing changes. If this
+            number keeps growing, tell an administrator.
           </p>
           <div className="overflow-x-auto rounded border">
             <table className="w-full text-xs" data-testid="table-stuck-sending">
@@ -1040,9 +1044,6 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
               </thead>
               <tbody>
                 {data?.messages.map((msg) => {
-                  const sendingAgo = msg.sendingAt
-                    ? Math.round((Date.now() - new Date(msg.sendingAt).getTime()) / 1000)
-                    : null;
                   return (
                     <tr key={msg.id} className="border-b last:border-b-0 hover:bg-muted/30" data-testid={`row-stuck-${msg.id}`}>
                       <td className="px-3 py-2 font-mono">{msg.id}</td>
@@ -1050,9 +1051,9 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
                       <td className="px-3 py-2 truncate max-w-[140px]">{msg.toEmail ?? msg.toPhone ?? "—"}</td>
                       <td className="px-3 py-2 truncate max-w-[160px]">{msg.subject ?? "—"}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-amber-700 dark:text-amber-400">
-                        {sendingAgo != null ? `${sendingAgo}s ago` : "—"}
+                        {msg.sendingAt ? `${formatAge(new Date(msg.sendingAt))} ago` : "—"}
                       </td>
-                      <td className="px-3 py-2 truncate max-w-[140px] text-destructive">{msg.error ?? "—"}</td>
+                      <td className="px-3 py-2 truncate max-w-[140px] text-destructive">{msg.error ? toReadableText(msg.error, { fallback: "The send failed." }) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -1073,10 +1074,11 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const [campaignView, setCampaignView] = useState("campaigns");
   const [stuckBannerDismissed, setStuckBannerDismissed] = useState(false);
 
-  const { data: campaigns, isLoading, isError, refetch } = useCrmQuery<Campaign[]>({
+  const { data: campaigns, isLoading, isError, error, isFetching, dataUpdatedAt, refetch } = useCrmQuery<Campaign[]>({
     queryKey: ["/api/campaigns"],
   });
 
+  const [search, setSearch] = useState("");
   const { data: prospectLists } = useCrmQuery<ProspectList[]>({
     queryKey: ["/api/prospect-lists"],
   });
@@ -1111,7 +1113,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
       form.reset({ name: "", description: "", targetVerticals: [], targetScores: [], aiPersonalization: true, dailySendLimit: 200 });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to create campaign", description: err.message, variant: "destructive" });
+      toast({ title: "Failed to create campaign", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -1134,33 +1136,38 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const shownCampaigns = !catalogClassByCampaign || ownershipFilter === "all"
     ? (campaigns ?? [])
     : (campaigns ?? []).filter((c) => ownershipOf(c.id) === ownershipFilter);
+  const wanted = search.trim().toLowerCase();
+  const listedCampaigns = wanted ? shownCampaigns.filter((c) => `${c.name} ${c.description ?? ""}`.toLowerCase().includes(wanted)) : shownCampaigns;
 
   return (
-    <div className="space-y-6">
-      <ContentWorkspaceEntrance />
+    <div className="space-y-4">
       {!stuckBannerDismissed && (
         <StuckSendingBanner onDismiss={() => setStuckBannerDismissed(true)} />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        {!embedded && <div>
+      <div className="flex flex-wrap items-center gap-2">
+        {!embedded && <div className="basis-full">
           <h2 className="text-2xl font-bold" data-testid="text-campaigns-title">Campaigns</h2>
-          <p className="text-sm text-muted-foreground">Manage outbound email campaigns for lead generation</p>
+          <p className="text-sm text-muted-foreground">Email campaigns, their steps and results</p>
         </div>}
 
-        <select aria-label="Email campaign view" className="min-h-11 max-w-full rounded-md border bg-card px-3 text-sm"
+        {campaignView === "campaigns" && campaigns && campaigns.length > 0 && (
+          <Input type="search" aria-label="Search campaigns" placeholder="Search campaigns" className="h-11 basis-full text-base sm:max-w-xs sm:flex-1 sm:basis-0 md:h-9 md:text-sm" value={search} onChange={(event) => setSearch(event.target.value)} data-testid="input-search-campaigns" />
+        )}
+        <select aria-label="Email campaign view" className="h-11 max-w-full rounded-md border bg-card px-3 text-base md:h-9 md:text-sm"
           value={campaignView} onChange={event => setCampaignView(event.currentTarget.value)}>
           <option value="campaigns">Campaign list</option>
           <option value="readiness">Delivery readiness</option>
         </select>
+        <div className="[&:has([aria-expanded=true])]:order-last [&:has([aria-expanded=true])]:basis-full sm:ml-auto"><ContentWorkspaceEntrance /></div>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2" data-testid="button-create-campaign">
-              <Plus className="w-4 h-4" /> Create Campaign
+              <Plus className="w-4 h-4" /> New campaign
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle>Create Campaign</DialogTitle>
+              <DialogTitle>New campaign</DialogTitle>
             </DialogHeader>
             <Form {...form}>
               <form onSubmit={form.handleSubmit((d) => createMutation.mutate(d))} className="space-y-4">
@@ -1169,7 +1176,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Campaign Name</FormLabel>
+                      <FormLabel>Campaign name</FormLabel>
                       <FormControl>
                         <Input {...field} placeholder="e.g. Q1 Restaurant Outreach" data-testid="input-campaign-name" />
                       </FormControl>
@@ -1192,7 +1199,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                 />
                 {/* Audience Source toggle */}
                 <FormItem>
-                  <FormLabel>Audience Source</FormLabel>
+                  <FormLabel>Audience</FormLabel>
                   <div className="flex gap-2 pt-1">
                     <Button
                       type="button"
@@ -1205,7 +1212,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                       }}
                       data-testid="button-source-prospect"
                     >
-                      <List className="w-3.5 h-3.5" /> Prospect List
+                      <List className="w-3.5 h-3.5" /> Prospect list
                     </Button>
                     <Button
                       type="button"
@@ -1218,7 +1225,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                       }}
                       data-testid="button-source-crm"
                     >
-                      <Users className="w-3.5 h-3.5" /> CRM Contacts by Vertical
+                      <Users className="w-3.5 h-3.5" /> CRM contacts by industry
                     </Button>
                   </div>
                 </FormItem>
@@ -1229,14 +1236,14 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     name="targetListId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Target List</FormLabel>
+                        <FormLabel>Prospect list</FormLabel>
                         <Select
                           onValueChange={(val) => field.onChange(val ? Number(val) : undefined)}
                           value={field.value ? String(field.value) : ""}
                         >
                           <FormControl>
                             <SelectTrigger data-testid="select-target-list">
-                              <SelectValue placeholder="Select a prospect list" />
+                              <SelectValue placeholder="Choose a prospect list" />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
@@ -1259,9 +1266,9 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     name="targetVerticals"
                     render={() => (
                       <FormItem>
-                        <FormLabel>Target Verticals</FormLabel>
+                        <FormLabel>Industries</FormLabel>
                         <p className="text-xs text-muted-foreground">
-                          Select industries from the current taxonomy ({CONTACT_VERTICAL_MAPPING_VERSION}). Choosing a vertical sets a draft audience only; it does not change eligibility, enroll anyone or send.
+                          Choosing an industry only sets the draft audience. It does not add anyone or send anything.
                         </p>
                         <div className="flex flex-wrap gap-2 pt-1">
                           {CANONICAL_VERTICALS.map((v) => (
@@ -1289,7 +1296,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                         </div>
                         {(form.watch("targetVerticals") ?? []).filter((v) => !CANONICAL_VERTICALS.includes(v)).length > 0 && (
                           <p className="text-xs text-muted-foreground pt-1" data-testid="legacy-vertical-labels">
-                            Legacy labels kept as saved (read-only): {(form.watch("targetVerticals") ?? []).filter((v) => !CANONICAL_VERTICALS.includes(v)).join(", ")}
+                            Older industries kept as saved: {(form.watch("targetVerticals") ?? []).filter((v) => !CANONICAL_VERTICALS.includes(v)).join(", ")}
                           </p>
                         )}
                         <FormMessage />
@@ -1302,7 +1309,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="targetScores"
                   render={() => (
                     <FormItem>
-                      <FormLabel>Target Scores</FormLabel>
+                      <FormLabel>Lead scores</FormLabel>
                       <div className="flex flex-wrap gap-4">
                         {["hot", "warm", "cold"].map((score) => (
                           <FormField
@@ -1340,7 +1347,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="aiPersonalization"
                   render={({ field }) => (
                     <FormItem className="flex items-center justify-between gap-2">
-                      <FormLabel>AI Personalization</FormLabel>
+                      <FormLabel>AI personalization</FormLabel>
                       <FormControl>
                         <Switch
                           checked={field.value}
@@ -1357,9 +1364,9 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="dailySendLimit"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Configured daily send limit</FormLabel>
+                      <FormLabel>Daily limit for this campaign</FormLabel>
                       <p className="text-xs text-muted-foreground">
-                        This is a ceiling for this campaign only. Effective sender capacity and the outbound pause are separate and are applied at send time; saving a campaign never enrolls or sends.
+                        The most this campaign may send in a day. Sender limits and the outreach pause still apply. Saving never sends anything.
                       </p>
                       <FormControl>
                         <Input
@@ -1379,10 +1386,9 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     name="readinessThreshold"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Min. Readiness Score (0–100)</FormLabel>
+                        <FormLabel>Lowest readiness score, 0 to 100</FormLabel>
                         <p className="text-xs text-muted-foreground">
-                          Only contacts scoring at or above this threshold will be queued. Leave blank for no minimum.
-                          A score of 0 disables the filter; 60+ recommended for best deliverability.
+                          Contacts below this score are left out. Leave blank for no minimum. 60 or more is a good start.
                         </p>
                         <FormControl>
                           <Input
@@ -1403,7 +1409,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                 )}
                 <div className="flex justify-end pt-2">
                   <Button type="submit" disabled={createMutation.isPending} data-testid="button-submit-campaign">
-                    {createMutation.isPending ? "Creating..." : "Create Campaign"}
+                    {createMutation.isPending ? "Creating" : "Create campaign"}
                   </Button>
                 </div>
               </form>
@@ -1414,33 +1420,18 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
 
       {campaignView === "readiness" ? <ReadinessIntelligencePanel /> : (
         <>
-      {isError ? (
-        <DashboardErrorState title="Failed to load campaigns" onRetry={() => refetch()} />
+      {campaigns && <ReadAge asOf={dataUpdatedAt} refreshing={isFetching} failed={isError} onRefresh={() => void refetch()} testId="campaigns-age" />}
+      {isError && !campaigns ? (
+        <ReadProblem error={error} subject="The campaign list" onRetry={() => void refetch()} retrying={isFetching} testId="campaigns-problem" />
       ) : isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i}>
-              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-                <Skeleton className="h-5 w-40" />
-                <Skeleton className="h-5 w-16" />
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Skeleton className="h-4 w-full" />
-                <div className="grid grid-cols-2 gap-2">
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+        <div className="space-y-2" role="status" aria-label="Loading campaigns">
+          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
         </div>
       ) : campaigns && campaigns.length > 0 ? (
         <>
         {catalogClassByCampaign && (
           <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Campaign ownership" data-testid="campaign-ownership-filter">
-            {([["all", `All (${campaigns.length})`], ["current", `Current SFP (${ownershipCounts.current})`], ["historical", `Historical (${ownershipCounts.historical})`], ["other", `Other (${ownershipCounts.other})`]] as const).map(([value, label]) => (
+            {([["all", `All (${campaigns.length})`], ["current", `Current (${ownershipCounts.current})`], ["historical", `Past (${ownershipCounts.historical})`], ["other", `Other (${ownershipCounts.other})`]] as const).map(([value, label]) => (
               <Button key={value} type="button" size="sm" className="min-h-11" variant={ownershipFilter === value ? "default" : "outline"}
                 aria-pressed={ownershipFilter === value} onClick={() => setOwnershipFilter(value)} data-testid={`button-ownership-${value}`}>
                 {label}
@@ -1448,153 +1439,63 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
             ))}
           </div>
         )}
-        {shownCampaigns.length === 0 && (
-          <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">No campaigns in this group.</p>
+        {listedCampaigns.length === 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">{wanted ? "No campaigns match your search." : "No campaigns in this group."}</p>
         )}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {missingReview&&<p role="status">That campaign is unavailable in this account.</p>}
-          {shownCampaigns.map((campaign) => {
+        {missingReview&&<p role="status">That campaign is unavailable in this account.</p>}
+        <ul className="divide-y rounded-lg border bg-card" aria-label="Campaigns">
+          {listedCampaigns.map((campaign) => {
             const targetList = campaign.targetListId ? listMap.get(campaign.targetListId) : null;
             const isExpanded = expandedId === campaign.id;
-
+            const assetClass = catalogClassByCampaign?.get(campaign.id);
+            const lanes = campaignLaneStates({
+              campaign: { id: campaign.id, status: campaign.status, totalSteps: campaign.totalSteps ?? null, totalSent: campaign.totalSent ?? null },
+              catalog: catalogRead,
+            });
+            const audience = targetList ? `${targetList.name}, ${plural(targetList.totalRecords ?? 0, "record")}`
+              : campaign.targetVerticals?.length ? campaign.targetVerticals.map((v) => plainLabel(v)).join(", ") : "Audience not chosen";
             return (
-              <Card key={campaign.id} data-testid={`card-campaign-${campaign.id}`}>
-                <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0 pb-2">
-                  <div className="space-y-1 min-w-0">
-                    <CardTitle className="text-base truncate" data-testid={`text-campaign-name-${campaign.id}`}>
-                      {campaign.name}
-                    </CardTitle>
-                    {campaign.description && (
-                      <p className="text-sm text-muted-foreground line-clamp-2" data-testid={`text-campaign-desc-${campaign.id}`}>
-                        {campaign.description}
-                      </p>
-                    )}
+              <li key={campaign.id} className="p-3 md:px-4" data-testid={`card-campaign-${campaign.id}`}>
+                <div className="grid items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <h3 className="min-w-0 break-words font-medium md:truncate" title={campaign.name} data-testid={`text-campaign-name-${campaign.id}`}>{campaign.name}</h3>
+                      <Badge variant="outline" className={getStatusBadgeClass(campaign.status)} data-testid={`badge-campaign-status-${campaign.id}`}>{plainLabel(campaign.status, "Draft")}</Badge>
+                      {campaign.name.startsWith("SDR-") && <Badge variant="secondary" data-testid={`badge-template-${campaign.id}`}>Template</Badge>}
+                      {(assetClass?.catalogClass === "current" || assetClass?.catalogClass === "historical") && (
+                        <span className="text-xs text-muted-foreground" title={assetClass.reason} data-testid={`badge-catalog-class-${campaign.id}`}>{assetClass.catalogClass === "current" ? "Current" : "Past"}</span>
+                      )}
+                    </div>
+                    <p className="text-sm text-muted-foreground md:truncate" data-testid={targetList ? `text-target-list-${campaign.id}` : `badge-crm-mode-${campaign.id}`}>{audience}{campaign.totalSteps ? `. ${plural(campaign.totalSteps, "step")}` : ""}</p>
+                    <LaneVerdictLine states={lanes} testId={`campaign-lane-verdict-${campaign.id}`} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 shrink-0">
-                    {campaign.name.startsWith("SDR-") && (
-                      <Badge
-                        variant="secondary"
-                        className="no-default-hover-elevate no-default-active-elevate"
-                        data-testid={`badge-template-${campaign.id}`}
-                      >
-                        Template
-                      </Badge>
-                    )}
-                    {(() => {
-                      const assetClass = catalogClassByCampaign?.get(campaign.id);
-                      if (!assetClass || (assetClass.catalogClass !== "current" && assetClass.catalogClass !== "historical")) return null;
-                      return (
-                        <Badge
-                          variant={assetClass.catalogClass === "current" ? "default" : "outline"}
-                          className="no-default-hover-elevate no-default-active-elevate"
-                          title={assetClass.reason}
-                          data-testid={`badge-catalog-class-${campaign.id}`}
-                        >
-                          {assetClass.catalogClass === "current" ? "Current SFP" : "Historical"}
-                        </Badge>
-                      );
-                    })()}
-                    <Badge
-                      variant="outline"
-                      className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass(campaign.status)}`}
-                      data-testid={`badge-campaign-status-${campaign.id}`}
-                    >
-                      {campaign.status || "draft"}
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {targetList && (
-                    <div className="text-sm text-muted-foreground" data-testid={`text-target-list-${campaign.id}`}>
-                      Target: {targetList.name} ({targetList.totalRecords} records)
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    {campaign.aiPersonalization && (
-                      <Badge variant="outline" className="no-default-hover-elevate no-default-active-elevate text-xs">
-                        AI Personalization
-                      </Badge>
-                    )}
-                    {campaign.totalSteps && (
-                      <Badge variant="outline" className="no-default-hover-elevate no-default-active-elevate text-xs">
-                        {campaign.totalSteps} Steps
-                      </Badge>
-                    )}
-                    {campaign.targetVerticals && campaign.targetVerticals.length > 0 && !campaign.targetListId && (
-                      <Badge
-                        variant="outline"
-                        className="no-default-hover-elevate no-default-active-elevate text-xs bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-300 dark:border-blue-800"
-                        data-testid={`badge-crm-mode-${campaign.id}`}
-                      >
-                        CRM · {campaign.targetVerticals.length} {campaign.targetVerticals.length === 1 ? "Vertical" : "Verticals"}
-                      </Badge>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2 rounded-md bg-muted/50">
-                      <div className="text-xs text-muted-foreground">Sent</div>
-                      <div className="text-lg font-semibold" data-testid={`text-total-sent-${campaign.id}`}>
-                        {campaign.totalSent || 0}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-md bg-muted/50">
-                      <div className="text-xs text-muted-foreground">Opened</div>
-                      <div className="text-lg font-semibold" data-testid={`text-total-opened-${campaign.id}`}>
-                        {campaign.totalOpened || 0}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-md bg-muted/50">
-                      <div className="text-xs text-muted-foreground">Replied</div>
-                      <div className="text-lg font-semibold" data-testid={`text-total-replied-${campaign.id}`}>
-                        {campaign.totalReplied || 0}
-                      </div>
-                    </div>
-                    <div className="p-2 rounded-md bg-muted/50">
-                      <div className="text-xs text-muted-foreground">Bounced</div>
-                      <div className="text-lg font-semibold" data-testid={`text-total-bounced-${campaign.id}`}>
-                        {campaign.totalBounced || 0}
-                      </div>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const lanes = campaignLaneStates({
-                      campaign: { id: campaign.id, status: campaign.status, totalSteps: campaign.totalSteps ?? null, totalSent: campaign.totalSent ?? null },
-                      catalog: catalogRead,
-                    });
-                    return (
-                      <div className="space-y-1.5" data-testid={`campaign-lanes-${campaign.id}`}>
-                        <LaneVerdictLine states={lanes} testId={`campaign-lane-verdict-${campaign.id}`} />
-                        <EmailLaneStates states={lanes} testId={`campaign-lane-states-${campaign.id}`} />
-                      </div>
-                    );
-                  })()}
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => setExpandedId(isExpanded ? null : campaign.id)}
-                    data-testid={`button-expand-campaign-${campaign.id}`}
-                  >
-                    {isExpanded ? "Collapse" : "Manage Steps"}
+                  <dl className="grid grid-cols-4 gap-x-4 text-sm">
+                    {([["Sent", campaign.totalSent, "sent"], ["Opened", campaign.totalOpened, "opened"], ["Replied", campaign.totalReplied, "replied"], ["Bounced", campaign.totalBounced, "bounced"]] as const).map(([label, value, key]) => (
+                      <div key={key}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={`text-total-${key}-${campaign.id}`}>{countText(value ?? 0)}</dd></div>
+                    ))}
+                  </dl>
+                  <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : campaign.id)} data-testid={`button-expand-campaign-${campaign.id}`}>
+                    {isExpanded ? "Close" : "Open"}
                   </Button>
-
-                  {isExpanded && <CampaignDetail campaign={campaign} currentPackage={ownershipOf(campaign.id) === "current"} />}
-                </CardContent>
-              </Card>
+                </div>
+                {isExpanded && (
+                  <div className="mt-3 space-y-3" data-testid={`campaign-lanes-${campaign.id}`}>
+                    {campaign.description && <p className="text-sm text-muted-foreground" data-testid={`text-campaign-desc-${campaign.id}`}>{campaign.description}</p>}
+                    <EmailLaneStates states={lanes} testId={`campaign-lane-states-${campaign.id}`} />
+                    <CampaignDetail campaign={campaign} currentPackage={ownershipOf(campaign.id) === "current"} />
+                  </div>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ul>
         </>
       ) : (
         <Card>
           <CardContent className="p-8 text-center">
             <Mail className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
             <p className="text-muted-foreground" data-testid="text-no-campaigns">
-              No campaigns yet. Create your first campaign to start outbound outreach.
+              No campaigns yet. A new campaign is saved as a draft, and nothing is sent until an admin approves it.
             </p>
           </CardContent>
         </Card>

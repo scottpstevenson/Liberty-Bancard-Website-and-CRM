@@ -1,3 +1,4 @@
+import { formatBusinessDateTime, formatBusinessDate, plural } from "@shared/crm-format";
 /**
  * SalesIntelPanel — compact two-row strip above the tab section.
  * Shows: vertical badge, lead temperature, preferred channel, last contacted,
@@ -80,7 +81,7 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
       label: "Vertical",
       icon: <Package className="h-3.5 w-3.5 text-indigo-400" />,
       value: (
-        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 font-medium">
+        <Badge variant="secondary" className="text-xs py-0 px-1.5 font-medium">
           {contact.vertical}
         </Badge>
       ),
@@ -99,13 +100,13 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
       icon: <Clock className="h-3.5 w-3.5 text-muted-foreground" />,
       value: days != null ? (
         <span className={`text-xs font-medium ${daysSinceColor(days)}`}>
-          {days === 0 ? "Today" : `${days}d ago`}
+          {days === 0 ? "Today" : `${plural(days, "day")} ago`}
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">Never</span>
       ),
       tooltip: contact.lastContactedAt
-        ? new Date(contact.lastContactedAt).toLocaleString()
+        ? formatBusinessDateTime(contact.lastContactedAt)
         : "No outreach recorded",
     },
     {
@@ -115,12 +116,12 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
         <span className="text-xs text-muted-foreground">Unknown</span>
       ) : nextFollowUpStr ? (
         <span className="text-xs text-foreground">
-          {new Date(nextFollowUpStr).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          {formatBusinessDate(nextFollowUpStr)}
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">None scheduled</span>
       ),
-      tooltip: nextFollowUpStr ? new Date(nextFollowUpStr).toLocaleString() : nextFollowUp === undefined ? "Not loaded for this section" : "No next follow-up scheduled",
+      tooltip: nextFollowUpStr ? formatBusinessDateTime(nextFollowUpStr) : nextFollowUp === undefined ? "Not loaded for this section" : "No next follow-up scheduled",
     },
     {
       label: "Engagement",
@@ -133,7 +134,7 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
               style={{ width: `${engagePct}%` }}
             />
           </div>
-          <span className="text-[10px] text-muted-foreground">{engagePct}</span>
+          <span className="text-xs text-muted-foreground">{engagePct}</span>
         </div>
       ),
       tooltip: `Engagement score: ${engagePct}/100`,
@@ -159,7 +160,7 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
         {items.map((item) => (
           <div key={item.label} className="flex items-center gap-1.5 shrink-0">
             <span className="text-muted-foreground shrink-0">{item.icon}</span>
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wide shrink-0 hidden sm:block">
+            <span className="text-xs text-muted-foreground uppercase tracking-wide shrink-0 hidden sm:block">
               {item.label}:
             </span>
             {item.tooltip ? (

@@ -1,13 +1,27 @@
 import React from 'react';
-export interface MailboxStatus {id:string;label:string;state:string;failed:boolean;partial:boolean;lastSyncAt:string|null;}
-export function MailboxReadStatus({sources,onRetry}:{sources:MailboxStatus[];onRetry:()=>void}){
- const failed=sources.filter(source=>source.failed),partial=sources.filter(source=>source.partial);
- return <div aria-label="Mailbox status" className="text-xs text-muted-foreground" data-testid="mailbox-read-status">
-  <div className="flex items-start gap-2"><details className="min-w-0 flex-1"><summary className="flex min-h-11 cursor-pointer items-center font-medium text-foreground">Mailbox status · {failed.length} failed · {partial.length} partial</summary>
-   <ul className="space-y-2 pb-2">{sources.map(source=><li key={source.id}><strong>{source.label}</strong> · {source.state}<p>Source last sync: {source.lastSyncAt?new Date(source.lastSyncAt).toLocaleString():'Not observed'}</p></li>)}</ul>
-   <p className="pb-2">Search covers retained CRM messages before pagination, Gmail mailbox search and Sales sender/subject search. More source pages may be available.</p>
-  </details><button type="button" className="min-h-11 shrink-0 rounded-md border bg-background px-3 text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" onClick={onRetry}>Retry mailboxes</button></div>
-  {failed.length>0&&<p role="status" className="pb-1 text-destructive">{failed.map(source=>source.label).join(', ')} unavailable. Showing permitted results from other mailboxes.</p>}
-  {partial.length>0&&<p className="pb-1">More retained messages are available. Load further pages below.</p>}
+import {formatAge,formatBusinessDateTime,NOT_RECORDED} from '@shared/crm-format';
+export interface MailboxStatus {id:string;label:string;state:string;failed:boolean;partial:boolean;lastSyncAt:string|null;
+ /** Older messages still being copied into the CRM. null when this source has none to copy. */
+ loading?:{percent:number|null}|null;newestMessageAt?:string|null;
+ /** Kept by the CRM itself, so there is no outside sync to time. */
+ local?:boolean;}
+const when=(value:string|null|undefined)=>value?`${formatAge(value)} ago (${formatBusinessDateTime(value)})`:NOT_RECORDED;
+export const historyWords=(loading:{percent:number|null})=>loading.percent?`History loading, ${loading.percent}%`:'History loading has not started';
+/** `lead` and `actions` let a page keep its own count and buttons on this one line. */
+export function MailboxReadStatus({sources,onRetry,lead,actions}:{sources:MailboxStatus[];onRetry:()=>void;lead?:React.ReactNode;actions?:React.ReactNode}){
+ const failed=sources.filter(source=>source.failed),loading=sources.filter(source=>source.loading&&!source.failed);
+ // The slowest source is the honest figure for the whole list.
+ const slowest=loading.length?Math.min(...loading.map(source=>source.loading!.percent??0)):null;
+ const summary=[failed.length?`${failed.length} not available`:'',slowest!==null?`${historyWords({percent:slowest})}`:''].filter(Boolean).join(' · ')||(!sources.length?'Checking…':sources.some(source=>source.state==='Loading')?'Loading…':'All sources read');
+ return <div aria-label="Source status" className="text-xs text-muted-foreground" data-testid="mailbox-read-status">
+  <div className="flex flex-wrap items-start gap-x-2">{lead}<details className="min-w-0 flex-1 basis-32"><summary className="min-h-11 cursor-pointer py-3 md:min-h-9 md:py-2"><span className="font-medium text-foreground">Source status</span><span className="ml-1.5" data-testid="source-status-summary">· {summary}</span></summary>
+   <ul className="grid gap-x-6 gap-y-3 pb-3 sm:grid-cols-2 lg:grid-cols-3">{sources.map(source=><li key={source.id} className="min-w-0" data-testid={`source-${source.id}`}><p className="text-sm font-medium text-foreground">{source.label}</p>
+    <p>{source.failed?source.state:source.loading?`Incomplete. ${historyWords(source.loading)}`:source.state}</p>
+    {source.loading&&!source.failed&&<div role="progressbar" aria-label={`${source.label} history loaded`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={source.loading.percent??0} className="my-1 h-1.5 max-w-48 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:`${source.loading.percent??0}%`}}/></div>}
+    <p>Last sync: {source.local?'saved by the CRM as it happens':when(source.lastSyncAt)}</p>
+    {source.newestMessageAt!==undefined&&<p>Newest message: {when(source.newestMessageAt)}</p>}</li>)}</ul>
+  </details>{actions}{(!actions||failed.length>0)&&<button type="button" className="min-h-11 shrink-0 rounded-md border bg-background px-3 text-sm text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring md:min-h-9" onClick={onRetry}>{failed.length?'Retry mailboxes':'Refresh'}</button>}</div>
+  {failed.length>0&&<p role="status" className="pb-1 text-sm text-destructive">{failed.map(source=>source.label).join(', ')} unavailable. Messages from {failed.length===1?'it':'them'} may be missing.</p>}
+  {loading.length>0&&<p role="status" className="pb-1 text-sm" data-testid="history-loading-note">Older messages are still loading, newest first. This list is not complete yet.</p>}
  </div>;
 }

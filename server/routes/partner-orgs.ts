@@ -583,19 +583,7 @@ export function registerPartnerOrgsRoutes(app: Express) {
       const closedDeals = orgDeals.filter(d => d.stage === "Closed Won");
       const pipelineDeals = orgDeals.filter(d => d.stage !== "Closed Won" && d.stage !== "Closed Lost");
 
-      const totalCommission = closedDeals.reduce((sum, d) => {
-        const rev = parseFloat(d.estMonthlyRevenue || "0");
-        return sum + rev * (org.commissionRate || 10) / 100;
-      }, 0);
-
-      const now = new Date();
-      const mtdStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const mtdDeals = closedDeals.filter(d => d.closedAt && new Date(d.closedAt) >= mtdStart);
-      const mtdCommission = mtdDeals.reduce((sum, d) => {
-        const rev = parseFloat(d.estMonthlyRevenue || "0");
-        return sum + rev * (org.commissionRate || 10) / 100;
-      }, 0);
-
+      // No commission figures: nothing here records what was paid, so none are estimated for the partner.
       res.json({
         org: {
           id: org.id,
@@ -609,8 +597,6 @@ export function registerPartnerOrgsRoutes(app: Express) {
           totalLeads: orgContacts.length,
           pipelineDeals: pipelineDeals.length,
           closedDeals: closedDeals.length,
-          commissionMTD: Math.round(mtdCommission * 100) / 100,
-          totalCommissionEarned: Math.round(totalCommission * 100) / 100,
         },
         deals: orgDeals.slice(0, 100).map(d => ({
           id: d.id,
@@ -620,10 +606,6 @@ export function registerPartnerOrgsRoutes(app: Express) {
           estMonthlyRevenue: d.estMonthlyRevenue,
           closedAt: d.closedAt,
           createdAt: d.createdAt,
-          estimatedCommission: (() => {
-            const rev = parseFloat(d.estMonthlyRevenue || "0");
-            return Math.round(rev * (org.commissionRate || 10) / 100 * 100) / 100;
-          })(),
         })),
         contacts: orgContacts.slice(0, 100).map(c => ({
           id: c.id,
@@ -1023,15 +1005,11 @@ ${getEmailSignatureHtml("partners")}
             storage.getContactsByPartnerOrg(org.id),
           ]);
           const closedDeals = deals.filter(d => d.stage === "Closed Won");
-          const totalCommission = closedDeals.reduce((sum, d) => {
-            return sum + parseFloat(d.estMonthlyRevenue || "0") * (org.commissionRate || 10) / 100;
-          }, 0);
           return {
             ...org,
             dealCount: deals.length,
             closedDealCount: closedDeals.length,
             leadCount: contacts.length,
-            totalCommissionEarned: Math.round(totalCommission * 100) / 100,
           };
         })
       );

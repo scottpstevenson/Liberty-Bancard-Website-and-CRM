@@ -11,6 +11,7 @@
  *  - nothing here uses promotional sequences.
  * Provider completion stays with the GHL companion work: this service only hands off and records what is known.
  */
+import { crmChangesBlocked } from "./crm-protection";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { partnerApprovalDeliveries, partners, type Partner, type PartnerApprovalDelivery, type InsertPartner } from "@shared/schema";
@@ -297,6 +298,7 @@ export function startPartnerApprovalDeliveryWorker(): void {
   started = true;
   let running = false;
   const tick = async () => {
+    if (crmChangesBlocked()) return; // Held while the database protection check is failing.
     if (running) return;
     running = true;
     try {

@@ -17,7 +17,7 @@ const assertions: Array<[string, boolean]> = [
   ["nested reporting URL keeps parent tab", read("client/src/pages/dashboard/ReportingHub.tsx").includes('params.set("tab", v)')],
   ["financial URL state is namespaced", financialHub.includes("financialState(search)")
     && financialState("tab=financial&financialTab=forecasting").value === "forecasting"],
-  ["legacy financial codec preserves its compatible reporting parent", financialHub.includes('buildUrl=financialUrl') && financialHub.includes("buildUrl(search, window.location.hash, v as Tab)")
+  ["legacy financial codec preserves its compatible reporting parent", financialHub.includes('buildUrl=financialUrl') && financialHub.includes("buildUrl(search, window.location.hash, next)")
     && financialNavigation.pathname === "/dashboard/reporting"
     && financialNavigation.searchParams.getAll("tab").join() === "financial"
     && financialNavigation.searchParams.getAll("financialTab").join() === "forecasting"

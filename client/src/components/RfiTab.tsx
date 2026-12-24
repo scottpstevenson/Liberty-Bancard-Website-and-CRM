@@ -11,14 +11,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Loader2, Plus, Pencil, FileText } from "lucide-react";
+import { Loader2, Plus, Pencil } from "lucide-react";
+import { formatBusinessDate } from "@shared/crm-format";
+import { useStaffNames } from "@/hooks/use-staff-names";
+import { requestProblem } from "@/lib/request-problem";
+import { StaffPicker } from "@/components/crm/StaffPicker";
 
 const BLANK_FORM = {
   subject: "",
@@ -27,10 +31,12 @@ const BLANK_FORM = {
   priority: "Normal",
   status: "Open",
   dueDate: "",
+  assignedTo: "",
 };
 
 export default function RfiTab({ contactId }: { contactId: number }) {
   const { toast } = useToast();
+  const staffName = useStaffNames();
   const commands=useRfiCommand(`contact:${contactId}`),actor=useCrmActorIdentity(),savingRef=useRef(false);
 
   const { data, isLoading,isError,error,refetch } = useQuery<any[]>({
@@ -69,6 +75,7 @@ export default function RfiTab({ contactId }: { contactId: number }) {
       priority: rfi.priority || "Normal",
       status: rfi.status ?? "",
       dueDate: workDueDay(rfi.dueDate),
+      assignedTo: rfi.assignedTo || "",
     });
     setErrors({});
     setDialogOpen(true);
@@ -76,7 +83,7 @@ export default function RfiTab({ contactId }: { contactId: number }) {
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
-    if (!form.subject.trim()) errs.subject = "Subject is required.";
+    if (!form.subject.trim()) errs.subject = "Enter what information is needed.";
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -95,12 +102,14 @@ export default function RfiTab({ contactId }: { contactId: number }) {
         priority: form.priority || null,
         status: form.status || null,
         ...workDueDateChange(form.dueDate,editingRfi?.dueDate),
+        // Send the assignee only when it changed, so saving another field never re-checks an old assignment.
+        ...(form.assignedTo.trim().toLowerCase() === (editingRfi?.assignedTo ?? "").trim().toLowerCase() ? {} : { assignedTo: form.assignedTo || null }),
       };
       await commands.execute(payload,editingRfi??undefined);
-      toast({ title: editingRfi ? "Local RFI updated" : "Local RFI created",description:"No native delivery was attempted." });
+      toast({ title: editingRfi ? "RFI updated" : "RFI created" });
       setDialogOpen(false);
     } catch (err: any) {
-      toast({ title: "Failed to save RFI", description: err?.message, variant: "destructive" });
+      setErrors({ save: requestProblem(err, "This was not confirmed. Close this window and choose Check again.") });
     } finally {
       setSaving(false);
       savingRef.current=false;
@@ -118,27 +127,25 @@ export default function RfiTab({ contactId }: { contactId: number }) {
   return (
     <div className="space-y-4" data-testid="rfi-tab">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-          <FileText className="h-4 w-4" /> Requests for Information
-        </h3>
-        <Button size="sm" disabled={!available} onClick={openCreate} data-testid="button-create-rfi">
+        <h3 className="text-sm font-semibold text-foreground">Requests for information</h3>
+        <Button size="sm" className="min-h-11" disabled={!available} onClick={openCreate} data-testid="button-create-rfi">
           <Plus className="w-4 h-4 mr-1" /> New RFI
         </Button>
       </div>
 
-      {commands.uncertain.map(key=><div key={key} role="alert">Local RFI intent unconfirmed; its payload/version is retained.
-        <Button onClick={()=>void commands.retry(key).then(()=>toast({title:"Captured local RFI intent confirmed"}))
-          .catch((err:Error)=>toast({title:"RFI intent remains unconfirmed",description:err.message,variant:"destructive"}))}>
-          Retry frozen intent
+      {commands.uncertain.map(key=><div key={key} role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"><p className="min-w-0 flex-1">We could not confirm your last RFI change. Checking again will not save it twice.</p>
+        <Button onClick={()=>void commands.retry(key).then(()=>toast({title:"RFI change confirmed"}))
+          .catch((err:Error)=>toast({title:"Still not confirmed",description:requestProblem(err,"Check your connection, then try again."),variant:"destructive"}))}>
+          Check again
         </Button></div>)}
-      {isError||!isLoading&&!available?<CrmDataState state={error?.message?.startsWith("403:")?"denied":"unavailable"} message={error?.message??"Authorized RFI records unavailable"} onRetry={()=>void refetch()}/>:isLoading ? (
+      {isError||!isLoading&&!available?<CrmDataState state={error?.message?.startsWith("403:")?"denied":"unavailable"} message="RFIs could not be loaded. This does not mean there are none." onRetry={()=>void refetch()}/>:isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading RFIs…
         </div>
       ) : rfis.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground text-sm">
-            No RFIs on file. Click <strong>New RFI</strong> to create one.
+            No RFIs yet. Use New RFI to ask for missing information.
           </CardContent>
         </Card>
       ) : (
@@ -151,8 +158,9 @@ export default function RfiTab({ contactId }: { contactId: number }) {
                   <TableHead>Category</TableHead>
                   <TableHead>Priority</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Assigned to</TableHead>
                   <TableHead>Due</TableHead>
-                  <TableHead className="w-10" />
+                  <TableHead className="w-10"><span className="sr-only">Edit</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -161,21 +169,20 @@ export default function RfiTab({ contactId }: { contactId: number }) {
                     <TableCell className="font-medium max-w-[200px] truncate" title={rfi.subject}>
                       {rfi.subject}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{rfi.category || "—"}</TableCell>
-                    <TableCell className="text-xs">{rfi.priority || "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{rfi.category || "Not recorded"}</TableCell>
+                    <TableCell className="text-xs">{rfi.priority || "Not recorded"}</TableCell>
                     <TableCell>
                       <Badge variant={statusBadgeVariant(rfi.status)} className="text-xs">
                         {rfi.status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {rfi.dueDate ? new Date(rfi.dueDate).toLocaleDateString() : "—"}
-                    </TableCell>
+                    <TableCell className="text-xs">{staffName(rfi.assignedTo)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{formatBusinessDate(rfi.dueDate, "No due date")}</TableCell>
                     <TableCell>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-11 w-11 md:h-8 md:w-8"
                         onClick={() => openEdit(rfi)}
                         data-testid={`button-edit-rfi-${rfi.id}`}
                         aria-label={`Edit RFI: ${rfi.subject}`}
@@ -193,10 +200,11 @@ export default function RfiTab({ contactId }: { contactId: number }) {
       )}
 
       {/* Create / Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) setDialogOpen(false); }}>
+      <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o && !saving) setDialogOpen(false); }}>
         <DialogContent data-testid="dialog-rfi-form">
           <DialogHeader>
-            <DialogTitle>{editingRfi ? "Edit RFI" : "Create RFI"}</DialogTitle>
+            <DialogTitle>{editingRfi ? "Edit RFI" : "New RFI"}</DialogTitle>
+            <DialogDescription>Tracked on this contact. Nothing is emailed.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-1.5">
@@ -225,7 +233,7 @@ export default function RfiTab({ contactId }: { contactId: number }) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Category</Label>
                 <Select value={form.category} onValueChange={(v) => setForm((p) => ({ ...p, category: v }))}>
@@ -269,7 +277,7 @@ export default function RfiTab({ contactId }: { contactId: number }) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor={`rfi-due-day-${contactId}`}>Due day · browser local</Label>
+                <Label htmlFor={`rfi-due-day-${contactId}`}>Due date</Label>
                 <Input
                   id={`rfi-due-day-${contactId}`}
                   type="date"
@@ -277,21 +285,20 @@ export default function RfiTab({ contactId }: { contactId: number }) {
                   onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
                   data-testid="input-rfi-due-date"
                 />
-                <p className="text-xs text-muted-foreground">
-                  {Intl.DateTimeFormat().resolvedOptions().timeZone}. Unchanged days retain the recorded deadline; changed days use local midnight.
-                </p>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setDialogOpen(false)} data-testid="button-cancel-rfi">
-                Cancel
-              </Button>
-              <Button onClick={handleSave} disabled={saving} data-testid="button-save-rfi">
-                {saving ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : (editingRfi ? "Save Changes" : "Create RFI")}
-              </Button>
-            </div>
+            <StaffPicker value={form.assignedTo} onChange={(assignedTo) => setForm((p) => ({ ...p, assignedTo }))} contactId={contactId} dealId={editingRfi?.dealId} disabled={saving} enabled={dialogOpen} testId="select-rfi-assignee" />
+            {errors.save && <p role="alert" className="text-sm text-destructive" data-testid="error-rfi-save">{errors.save}</p>}
           </div>
+          <DialogFooter className="crm-dialog-footer gap-2">
+            <Button variant="outline" className="min-h-11" disabled={saving} onClick={() => setDialogOpen(false)} data-testid="button-cancel-rfi">
+              Cancel
+            </Button>
+            <Button className="min-h-11" onClick={handleSave} disabled={saving} data-testid="button-save-rfi">
+              {saving ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : (editingRfi ? "Save changes" : "Create RFI")}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

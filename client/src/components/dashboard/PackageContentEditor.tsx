@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2 } from "lucide-react";
 import { apiRequest, queryClient, protectedContextToken } from "@/lib/queryClient";
 import { getApiErrorMessage } from "@/lib/ghlTruth";
+import { describeReadError } from "@/lib/api-error";
 import { useToast } from "@/hooks/use-toast";
 import { FinalEmailPreview, type FinalMessagePreview } from "./MessageFinalPreview";
 
@@ -38,7 +39,7 @@ export function relativeFromDays(days: number[]): number[] {
   return days.map((d, i) => (i === 0 ? 0 : d - days[i - 1]));
 }
 function parseApiBody(e: unknown): { code?: string; message?: string; detail?: unknown } {
-  const raw = e instanceof Error ? e.message : "";
+  const raw = e instanceof Error ? e.message : ""; // The raw "status: body" text, for its codes only.
   const start = raw.indexOf("{");
   if (start < 0) return {};
   try { return JSON.parse(raw.slice(start)); } catch { return {}; }
@@ -47,8 +48,10 @@ const draftKey = (s: PackageEditState) => `package-draft:${protectedContextToken
 const asTouches = (s: PackageEditState): Touch[] => s.steps.map((t) => ({ subject: t.subject, body: t.body, delayDays: t.delayDays }));
 
 /** Editor for one current package: the campaign and sequence steps are one list, published together. */
-export function PackageContentEditor({ packageKey, families, canPublish, onClose }: {
+export function PackageContentEditor({ packageKey, families, canPublish, onClose, setup: sharedSetup, onSetupChange }: {
   packageKey: string; families: DraftFamily[]; canPublish: boolean; onClose: () => void;
+  /** Set by the guided workspace so the same draft settings appear in Overview and Content. */
+  setup?: FutureSetup; onSetupChange?: (value: FutureSetup) => void;
 }) {
   const { toast } = useToast();
   const stateKey = [`/api/content-workspace/packages/${packageKey}`];
@@ -63,7 +66,8 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
 
   const futureCommand = useRef<{payload:string;id:string}|null>(null);
   const [futureName,setFutureName]=useState("");
-  const [setup,setSetup]=useState<FutureSetup>(emptyFutureSetup);
+  const [ownSetup,setOwnSetup]=useState<FutureSetup>(emptyFutureSetup);
+  const setup=sharedSetup??ownSetup,setSetup=onSetupChange??setOwnSetup;
   const [futureReceipt,setFutureReceipt]=useState<{campaignId:number;sequenceId:number;packageVersionId:string}|null>(null);
   const futureRevision=useMutation({
     mutationFn:async()=>{
@@ -73,7 +77,7 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
       if(futureCommand.current?.payload!==serialized)futureCommand.current={payload:serialized,id:crypto.randomUUID()};
       return (await apiRequest("POST","/api/communications/future-revisions",{...payload,commandId:futureCommand.current.id})).json();
     },
-    onSuccess:receipt=>{setFutureReceipt(receipt);void queryClient.invalidateQueries({queryKey:["/api/communications/future-revisions",packageKey]});toast({title:"Future revision created",description:"Separate draft campaign and paused sequence created. Existing journeys remain on their original steps. Nothing was sent."});},
+    onSuccess:receipt=>{setFutureReceipt(receipt);void queryClient.invalidateQueries({queryKey:["/api/communications/future-revisions",packageKey]});toast({title:"Future revision created",description:"Saved as a draft with its sequence paused. Nothing was sent."});},
   });
   const stepInput=useRef<HTMLInputElement>(null);
   const firstFocus=useRef(true);
@@ -154,11 +158,11 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
 
   if (!canPublish) return <p className="text-sm text-muted-foreground" data-testid="text-package-editor-admin-only">Only administrators can edit and publish package content.</p>;
   if (state.isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />;
-  if (state.isError || !s) {
+  if (!s) {
     return (
       <Alert variant="destructive" data-testid="package-editor-unavailable"><AlertDescription className="flex flex-wrap items-center gap-2">
-        {getApiErrorMessage(state.error, "Could not load this package")}
-        <Button size="sm" variant="outline" className="min-h-11" onClick={() => state.refetch()} data-testid="button-package-retry">Retry</Button>
+        {describeReadError(state.error, "This package").message}
+        {describeReadError(state.error).canRetry && <Button size="sm" variant="outline" className="min-h-11" onClick={() => state.refetch()} data-testid="button-package-retry">Try again</Button>}
         <Button size="sm" variant="outline" className="min-h-11" onClick={onClose}>Close</Button>
       </AlertDescription></Alert>
     );
@@ -168,9 +172,8 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
   return (
     <div className="space-y-3 rounded-md border p-3" data-testid={`package-editor-${packageKey}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-medium">{s.vertical}: campaign #{s.campaignId} and sequence #{s.sequenceId} <span className="text-xs text-muted-foreground">(published together)</span></p>
-        <Badge variant="outline" className="text-xs">version {s.versionId.slice(0, 8)}</Badge>
-        {dirty && <Badge variant="outline" className="text-xs" data-testid="badge-package-dirty">unpublished edits (saved in this browser)</Badge>}
+        <p className="text-sm font-medium">{s.vertical} emails <span className="text-xs text-muted-foreground">(campaign and sequence change together)</span></p>
+        {dirty && <Badge variant="outline" className="text-xs" data-testid="badge-package-dirty">Not published. Saved in this browser</Badge>}
         <Button variant="outline" size="sm" className="ml-auto min-h-11" onClick={onClose} data-testid="button-package-close">Close editor</Button>
       </div>
       {blocked && (
@@ -258,20 +261,20 @@ export function PackageContentEditor({ packageKey, families, canPublish, onClose
 
       <section className="space-y-2 border-t pt-3" aria-label="Future campaign revision">
         <h3 className="text-sm font-semibold">Create a future revision</h3>
-        <p className="text-xs text-muted-foreground">Preserve this version and all existing journeys. Create separate draft and paused runtime rows with these edited steps. Review audience, sender and approval independently before any future release.</p>
+        <p className="text-xs text-muted-foreground">Saves these emails and settings as a separate draft with its sequence paused. This version and everyone already in it stay as they are.</p>
         <FutureRevisionSetupFields value={setup} onChange={setSetup}/>
         <Label htmlFor="future-revision-name">New revision name</Label>
         <Input id="future-revision-name" maxLength={120} value={futureName} onChange={e=>setFutureName(e.target.value)}/>
         <Button variant="outline" className="min-h-11" disabled={futureRevision.isPending || !futureName.trim() || setup.goal.trim().length<3 || setup.offer.trim().length<3 || invalidLocal || stale || !!futureReceipt} onClick={()=>futureRevision.mutate()}>
           {futureRevision.isPending?"Creating revision…":"Save as future revision"}
         </Button>
-        {futureRevision.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(futureRevision.error,"Future revision unavailable. Retry retains the same command.")}</p>}
-        {futureReceipt&&<p role="status" className="text-sm">Created campaign #{futureReceipt.campaignId}, paused sequence #{futureReceipt.sequenceId}, package {futureReceipt.packageVersionId}. Independent approval and release are required.</p>}
+        {futureRevision.isError&&<p role="alert" className="text-sm text-destructive">{getApiErrorMessage(futureRevision.error,"The future revision was not saved. Try again.")}</p>}
+        {futureReceipt&&<p role="status" className="text-sm">Future revision saved as a draft. Review and approve it in Results before it can be released.</p>}
       </section>
       <div className="flex flex-wrap items-center gap-3 border-t pt-3">
         <label className="flex items-center gap-2 text-sm min-h-11">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} disabled={blocked || !dirty} data-testid="checkbox-confirm-publish" />
-          Replace the steps of campaign #{s.campaignId} and sequence #{s.sequenceId} together. Approval must be renewed; nothing is activated or sent.
+          Replace the published emails. Approval must be renewed. Nothing is started or sent.
         </label>
         <Button className="min-h-11" disabled={blocked || !dirty || !confirm || invalidLocal || publish.isPending} onClick={() => publish.mutate()} data-testid="button-publish-package">
           {publish.isPending ? "Publishing..." : `Publish ${touches.length}-touch content`}

@@ -15,7 +15,7 @@
   .liberty-top .liberty-mobile-logo + div:focus-within { clip-path:none; width:auto; height:auto; background:hsl(var(--card)); z-index:2; padding:8px }
   [data-workspace=true] .liberty-top .liberty-create summary { background:#1856cc; color:white; border-radius:12px; font-size:24px; font-weight:400; width:44px; padding:0 }
   .liberty-create summary span { display:none }
-  .liberty-top [data-testid=button-topbar-notifications] span { top:0; right:0; font-size:10px }
+  .liberty-top [data-testid=button-topbar-notifications] span { top:0; right:0; font-size:12px }
   .liberty-top [data-testid=button-data-agent-fab] { height:44px; width:44px }
   .liberty-top [data-testid=button-data-agent-fab] svg { width:19px; height:19px }
   [data-workspace=true] .liberty-search input { background:var(--mobile-paper); border-radius:12px; padding-left:36px; box-shadow:none }
@@ -83,7 +83,6 @@
 @media(max-width:1023px) {
   [data-workspace=true] > div, [data-workspace=true] > div > div:has(>main) { overflow:clip }
   [data-workspace=true] .liberty-top { position:relative }
-  [data-workspace=true] .liberty-alerts:not(:empty) { padding:8px 12px; margin-bottom:0!important }
   .liberty-mobile-panel [data-assistant-panel] button.text-left { font-size:14px; text-align:left; line-height:20px; padding:12px; background:hsl(var(--muted)/.48); border-radius:12px }
   .liberty-mobile-panel [data-assistant-panel] textarea:focus-visible { box-shadow:none; outline:2px solid #3476df; outline-offset:0 }
   .liberty-mobile-panel [data-assistant-panel] [data-radix-scroll-area-viewport] { overscroll-behavior:contain }
@@ -124,9 +123,8 @@
   [data-testid=page-knowledge-base] div:has(>input[data-testid=input-search-articles]) { flex:1; min-width:154px }
   [data-testid=input-search-articles] { width:100% }
 }
-/* The dock is absent on tablets and short landscape screens. */
+/* Tablets and short landscape screens carry the labelled side rail, so the header needs no logo or menu button. */
 @media(min-width:768px) and (max-width:1023px), (max-height:500px) and (orientation:landscape) and (max-width:1023px) {
-  [data-workspace=true] .liberty-top [data-testid=button-sidebar-toggle] { display:inline-flex; min-width:44px; height:44px }
   [data-workspace=true] .liberty-top>div:first-child { max-width:25%; gap:4px }
-  .liberty-top .liberty-mobile-logo { width:min(15vw,128px) }
+  .liberty-top .liberty-mobile-logo { width:min(18vw,140px) }
 }

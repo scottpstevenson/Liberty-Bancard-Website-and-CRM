@@ -380,11 +380,13 @@ export interface RequestFacts {
   contactId: number | null;
   receivedAt: Date;
   submittedEmailHash: string | null;
+  /** A reviewer rejected or closed it. It can never start or continue follow-up; restoring it makes it eligible again. */
+  cancelled: boolean;
 }
 
 export async function loadRequestFacts(exec: Exec, requestId: string): Promise<RequestFacts | null> {
   const row = rowsOf(await exec.execute(sql`
-    SELECT id, occurrence_key, source_category, source_type, manifest_version, manifest_hash, contact_id, source_received_at, submitted_email
+    SELECT id, occurrence_key, source_category, source_type, manifest_version, manifest_hash, contact_id, source_received_at, submitted_email, lifecycle_state
     FROM inbound_requests WHERE id = ${requestId}::uuid
   `))[0];
   if (!row) return null;
@@ -392,7 +394,7 @@ export async function loadRequestFacts(exec: Exec, requestId: string): Promise<R
     id: String(row.id), occurrenceKey: String(row.occurrence_key), sourceCategory: String(row.source_category), sourceType: String(row.source_type),
     manifestVersion: String(row.manifest_version), manifestHash: String(row.manifest_hash),
     contactId: row.contact_id === null ? null : Number(row.contact_id), receivedAt: new Date(row.source_received_at),
-    submittedEmailHash: emailTokenHash(row.submitted_email as string | null),
+    submittedEmailHash: emailTokenHash(row.submitted_email as string | null), cancelled: row.lifecycle_state === "cancelled",
   };
 }
 
@@ -477,7 +479,7 @@ export async function evaluateWarmDecision(
   const decision = decideWebsiteWarmAdmission({
     boundary: input.boundary,
     program: input.program,
-    request: request ? { sourceCategory: request.sourceCategory, sourceType: request.sourceType, manifestVersion: request.manifestVersion, receivedAt: request.receivedAt, submittedEmailHash: request.submittedEmailHash } : null,
+    request: request && !request.cancelled ? { sourceCategory: request.sourceCategory, sourceType: request.sourceType, manifestVersion: request.manifestVersion, receivedAt: request.receivedAt, submittedEmailHash: request.submittedEmailHash } : null,
     config,
     // At claim/before-I/O the admission's frozen revision is judged, not whatever the map points to now: a re-mapped
     // lane never silently swaps content under an existing journey.
@@ -517,7 +519,7 @@ async function setEffectState(exec: Exec, requestId: string, effectKey: string, 
 export async function admitWebsiteWarmEffect(effect: EffectRow, now: Date = new Date()): Promise<IntentOutcome> {
   const program = effect.effectKey.replace(/^warm_/, "");
   const head = await loadRequestFacts(db, effect.requestId);
-  if (!head || head.contactId === null) return { state: "held", intentId: null, reason: "REQUEST_NOT_LINKED" };
+  if (!head || head.contactId === null || head.cancelled) return { state: "held", intentId: null, reason: "REQUEST_NOT_LINKED" };
   const contactId = head.contactId;
   const preEmail = (await loadContactFacts(db, contactId))?.email ?? null;
 
@@ -622,6 +624,7 @@ export async function listPendingWarmEffects(limit: number, recheckAfterMs = 10 
     JOIN inbound_requests r ON r.id = e.request_id
     LEFT JOIN website_lifecycle_intents i ON i.occurrence_key = r.occurrence_key AND i.program = replace(e.effect_key, 'warm_', '')
     WHERE e.effect_type = 'website_warm_intent' AND e.state = 'held' AND r.contact_id IS NOT NULL
+      AND r.lifecycle_state <> 'cancelled'
       AND (i.id IS NULL OR (i.state = 'held' AND i.updated_at < now() - (${Math.floor(recheckAfterMs / 1000)} * interval '1 second')))
     ORDER BY e.created_at ASC
     LIMIT ${limit}

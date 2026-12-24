@@ -288,7 +288,9 @@ export function registerRateReviewRoutes(app: Express) {
       const reviewsWithDocs = await Promise.all(
         reviews.map(async (r) => {
           const doc = r.documentId ? await storage.getDocumentById(r.documentId) : null;
-          return { ...r, document: doc };
+          // Merchant view: staff analysis, storage keys and staff names stay internal.
+          return { id: r.id, status: r.status, requestNotes: r.requestNotes, createdAt: r.createdAt, resolvedAt: r.resolvedAt,
+            resolution: r.resolution, document: doc ? { id: doc.id, fileName: doc.fileName } : null };
         })
       );
 

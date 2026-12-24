@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -86,7 +87,7 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
         predicate: query => String(query.queryKey[0]).startsWith("/api/lead-ops/businesses"),
       });
     },
-    onError: (error: Error) => toast({ title: "Linking failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Linking failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   return (
@@ -106,7 +107,7 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
         ) : (
           <>
             {preview.isPending && <p role="status">Checking up to 25 contacts…</p>}
-            {preview.isError && <p role="alert" className="text-destructive">Preview unavailable: {(preview.error as Error).message}</p>}
+            {preview.isError && <p role="alert" className="text-destructive">Preview unavailable: {humanErrorMessage(preview.error)}</p>}
             {preview.data && (
               <>
                 <p className="text-muted-foreground">Page after contact #{cursor} · {preview.data.rows.length} checked · no preview writes or paid calls</p>

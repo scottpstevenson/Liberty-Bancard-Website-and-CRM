@@ -12,13 +12,13 @@ export function CountTile({ label, reading, testId, tone, suffix }: { label: str
       <div className="mb-0.5 flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {reading.contract.temporal === "historical" && (
-          <Badge variant="outline" className="h-4 px-1 py-0 text-[9px]">Historical</Badge>
+          <Badge variant="outline" className="h-4 px-1 py-0 text-xs">Historical</Badge>
         )}
       </div>
       <div className={`text-lg font-bold ${unavailable ? "text-sm font-medium text-red-600" : tone ?? ""}`} data-testid={`${testId}-value`}>
         {countHeadline(reading)}{reading.availability === "available" && suffix ? suffix : ""}
       </div>
-      <details className="mt-1 text-[11px] text-muted-foreground">
+      <details className="mt-1 text-xs text-muted-foreground">
         <summary className="cursor-pointer select-none">What this counts</summary>
         <dl className="mt-1 space-y-0.5">
           {contractLines(reading.contract, reading.availability).map(line => (
@@ -54,11 +54,11 @@ export function PopulationStagesGuide({ testId = "population-stages" }: { testId
         <li key={stage.key} className="rounded-md border bg-muted/10 p-3 text-sm" data-testid={`${testId}-${stage.key}`}>
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-medium">{index + 1}. {stage.term}</span>
-            <span className="text-[11px] text-muted-foreground">{stage.unit}</span>
+            <span className="text-xs text-muted-foreground">{stage.unit}</span>
           </div>
           <p className="mt-1 text-xs">{stage.meaning}</p>
           <p className="mt-1 text-xs text-muted-foreground">{stage.notThis}</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">Authority: {stage.authority}.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Authority: {stage.authority}.</p>
           <Link href={stage.owner.href} className="mt-1 inline-block text-xs underline" data-testid={`${testId}-${stage.key}-link`}>
             Open the population: {stage.owner.label}
           </Link>

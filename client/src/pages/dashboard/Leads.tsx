@@ -1,13 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Link, useLocation } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
+import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { Line, RecordTable, type RecordColumn } from "@/components/crm/RecordTable";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/use-auth";
+import { rememberReturnUrl } from "@/lib/crm-return-context";
+import { recordedEmail } from "@/lib/record-text";
+import { formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 
 type RevenueLead = {
-  id: string | number;
+  id: number;
   companyName?: string | null;
   name?: string | null;
   firstName?: string | null;
@@ -18,79 +24,55 @@ type RevenueLead = {
   stage?: string | null;
   ownerName?: string | null;
   assignedTo?: string | null;
-  createdAt?: string | null;
   primaryDeal?: { id: number; stage?: string | null; owner?: string | null };
 };
+type LeadList = { data: RevenueLead[]; total: number };
 
-type LeadList = { data: RevenueLead[]; total: number; limit: number; offset: number; scope: string; asOf: string };
-
-function asLeadList(payload: unknown): LeadList {
-  if (Array.isArray(payload)) return { data: payload as RevenueLead[], total: payload.length, limit: payload.length, offset: 0, scope: "unknown", asOf: "" };
-  if (payload && typeof payload === "object") {
-    const result = payload as Partial<LeadList>;
-    if (Array.isArray(result.data)) {
-      return {
-        data: result.data, total: Number(result.total ?? result.data.length),
-        limit: Number(result.limit ?? 50), offset: Number(result.offset ?? 0),
-        scope: String(result.scope ?? "unknown"), asOf: String(result.asOf ?? ""),
-      };
-    }
-  }
-  return { data: [], total: 0, limit: 50, offset: 0, scope: "unknown", asOf: "" };
-}
+const nameOf = (lead: RevenueLead) => lead.name || [lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.companyName || "Name not recorded";
+const stageOf = (lead: RevenueLead) => lead.primaryDeal?.stage || lead.status || lead.stage;
 
 export default function Leads() {
   const limit = 50;
   const [offset, setOffset] = useState(0);
-  const { data, isLoading, isError, refetch } = useQuery({
+  const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["/api/revenue/leads", { limit, offset }],
-    queryFn: async () => {
+    queryFn: async (): Promise<LeadList> => {
       const response = await fetch(`/api/revenue/leads?limit=${limit}&offset=${offset}`, { credentials: "include" });
       if (!response.ok) throw new Error("Failed to fetch leads");
-      return response.json() as Promise<unknown>;
+      const body = await response.json() as Partial<LeadList>;
+      // A reply without a count is a failed read, not an empty list.
+      if (!Array.isArray(body.data) || !Number.isFinite(body.total)) throw new Error("Leads reply was incomplete");
+      return { data: body.data, total: Number(body.total) };
     },
   });
-  const result = asLeadList(data);
-  const leads = result.data;
-
-  if (isError) return <DashboardErrorState title="Failed to load leads" onRetry={() => refetch()} />;
+  const remember = () => rememberReturnUrl("people", user?.id, "/dashboard/contacts-leads?tab=leads");
+  const open = (lead: RevenueLead) => { remember(); navigate(`/dashboard/contacts/${lead.id}`); };
+  const columns: RecordColumn<RevenueLead>[] = [
+    { key: "name", label: "Name", name: "Name", width: "26%", cell: (lead) => <><Link href={`/dashboard/contacts/${lead.id}`} title={nameOf(lead)} onClick={() => remember()} className="block truncate font-medium hover:underline max-md:whitespace-normal max-md:break-words">{nameOf(lead)}</Link>{lead.companyName && lead.companyName !== nameOf(lead) && <Line muted>{lead.companyName}</Line>}</> },
+    { key: "phone", label: "Phone", name: "Phone", width: "15%", cell: (lead) => lead.phone ? <a className="block truncate hover:underline max-md:py-3" href={`tel:${lead.phone}`}>{formatPhone(lead.phone)}</a> : <Line className="text-muted-foreground">{NOT_RECORDED}</Line> },
+    { key: "email", label: "Email", name: "Email", width: "25%", wideOnly: true, cell: (lead) => recordedEmail(lead.email) ? <a className="block truncate hover:underline max-md:py-3" title={lead.email!} href={`mailto:${lead.email}`}>{lead.email}</a> : <Line className="text-muted-foreground">{NOT_RECORDED}</Line> },
+    { key: "stage", label: "Status", name: "Status", width: "17%", cell: (lead) => stageOf(lead) ? <Badge variant="outline" className="max-w-full"><span className="truncate" title={stageOf(lead)!}>{stageOf(lead)}</span></Badge> : <Line className="text-muted-foreground">{NOT_RECORDED}</Line> },
+    { key: "owner", label: "Owner", name: "Owner", width: "17%", cell: (lead) => <Line>{lead.ownerName || (lead.primaryDeal?.owner || lead.assignedTo ? "Name not on file" : "No owner")}</Line> },
+  ];
 
   return (
-    <Card data-testid="revenue-leads-page">
-      <div className="flex items-center justify-between border-b px-4 py-3 text-sm text-muted-foreground">
-        <span>{result.total} lead{result.total === 1 ? "" : "s"} · {result.scope}</span>
-        <div className="flex gap-2">
-          <button className="rounded border px-3 py-1 disabled:opacity-50" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>Previous</button>
-          <button className="rounded border px-3 py-1 disabled:opacity-50" disabled={offset + limit >= result.total} onClick={() => setOffset(offset + limit)}>Next</button>
-        </div>
+    <CrmPage className="space-y-3">
+      <CrmPageHeader title={data ? `Leads (${data.total.toLocaleString("en-US")})` : "Leads"} />
+      <div data-testid="revenue-leads-page" className="space-y-3">
+        {isError ? <DashboardErrorState title="Leads could not be loaded" onRetry={() => refetch()} />
+          : isPending ? <div role="status" className="space-y-2" data-testid="leads-loading"><span className="sr-only">Loading leads</span>{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-14 w-full" />)}</div>
+          : data.data.length === 0 ? <div role="status" className="rounded-lg border bg-card p-6 text-center" data-testid="text-no-revenue-leads"><p className="font-medium">{offset ? "No leads on this page" : "No open leads"}</p><p className="mt-1 text-sm text-muted-foreground">{offset ? "Go back to the previous page." : "A contact appears here while it has an open sales deal or a lead status, and you can open it."}</p></div>
+          : <RecordTable caption="Leads" columns={columns} rows={data.data} onOpen={open} rowTestId={(lead) => `row-revenue-lead-${lead.id}`} testId="leads-list" />}
+        {data && (data.total > limit || offset > 0) && <nav aria-label="Lead pages" className="flex items-center justify-between gap-2 text-sm">
+          <span className="text-muted-foreground">{(offset + 1).toLocaleString("en-US")} to {(offset + data.data.length).toLocaleString("en-US")} of {plural(data.total, "lead")}</span>
+          <span className="flex gap-2">
+            <Button variant="outline" className="min-h-11" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - limit))}>Previous</Button>
+            <Button variant="outline" className="min-h-11" disabled={offset + limit >= data.total} onClick={() => setOffset(offset + limit)}>Next</Button>
+          </span>
+        </nav>}
       </div>
-      <CardContent className="p-0 overflow-x-auto">
-        <Table className="min-w-[720px]">
-          <TableHeader><TableRow>
-            <TableHead>Lead</TableHead><TableHead>Company</TableHead><TableHead>Email</TableHead>
-            <TableHead>Phone</TableHead><TableHead>Status</TableHead><TableHead>Owner</TableHead>
-          </TableRow></TableHeader>
-          <TableBody>
-            {isLoading ? Array.from({ length: 5 }).map((_, index) => (
-              <TableRow key={index}>{Array.from({ length: 6 }).map((__, cell) => (
-                <TableCell key={cell}><Skeleton className="h-4 w-full" /></TableCell>
-              ))}</TableRow>
-            )) : leads.length === 0 ? (
-              <TableRow><TableCell colSpan={6} className="h-24 text-center text-muted-foreground" data-testid="text-no-revenue-leads">No leads found</TableCell></TableRow>
-            ) : leads.map((lead) => {
-              const name = lead.name || [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "--";
-              return <TableRow key={lead.id} data-testid={`row-revenue-lead-${lead.id}`}>
-                <TableCell className="font-medium">{name}</TableCell>
-                <TableCell>{lead.companyName || "--"}</TableCell>
-                <TableCell>{lead.email ? <a className="text-blue-600 hover:underline" href={`mailto:${lead.email}`}>{lead.email}</a> : "--"}</TableCell>
-                <TableCell>{lead.phone ? <a className="text-blue-600 hover:underline" href={`tel:${lead.phone}`}>{lead.phone}</a> : "--"}</TableCell>
-                <TableCell>{lead.primaryDeal?.stage || lead.status || lead.stage ? <Badge variant="outline">{lead.primaryDeal?.stage || lead.status || lead.stage}</Badge> : "--"}</TableCell>
-                <TableCell>{lead.primaryDeal?.owner || lead.ownerName || lead.assignedTo || "--"}</TableCell>
-              </TableRow>;
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    </CrmPage>
   );
 }

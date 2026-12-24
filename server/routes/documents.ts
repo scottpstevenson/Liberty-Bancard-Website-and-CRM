@@ -28,6 +28,7 @@ import { Readable } from "stream";
 import { upload, parseId } from "./helpers";
 import { ZipArchive } from "archiver";
 import { serverError } from "../utils/server-error";
+import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 
 export function registerDocumentsRoutes(app: Express) {
@@ -128,6 +129,13 @@ export function registerDocumentsRoutes(app: Express) {
       : "application/octet-stream";
   }
 
+  // Only file types a browser shows without running anything. Everything else, HTML and SVG included, downloads.
+  const VIEWABLE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"]);
+  const viewableType = (mimeType: string | null | undefined) => {
+    const type = safeMimeType(mimeType).toLowerCase();
+    return VIEWABLE_TYPES.has(type) ? type : null;
+  };
+
   function setDownloadHeaders(res: any, doc: { fileName: string; mimeType?: string | null }, contentLength?: number) {
     const fileName = safeDownloadFileName(doc.fileName);
     const encodedFileName = encodeURIComponent(fileName)
@@ -135,7 +143,8 @@ export function registerDocumentsRoutes(app: Express) {
       .replace(/\(/g, "%28")
       .replace(/\)/g, "%29");
     res.setHeader("Content-Type", safeMimeType(doc.mimeType));
-    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"; filename*=UTF-8''${encodedFileName}`);
+    const disposition = res.locals.viewDocument && viewableType(doc.mimeType) ? "inline" : "attachment";
+    res.setHeader("Content-Disposition", `${disposition}; filename="${fileName}"; filename*=UTF-8''${encodedFileName}`);
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (typeof contentLength === "number") res.setHeader("Content-Length", String(contentLength));
@@ -576,7 +585,8 @@ export function registerDocumentsRoutes(app: Express) {
         ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket.remoteAddress || null,
       }).catch(err => console.error("[doc-access-log] failed to write:", err));
 
-      logDocumentAccess(actor.id, doc.id, 'download', user.role ?? undefined);
+      res.locals.viewDocument = req.query.view === "1";
+      logDocumentAccess(actor.id, doc.id, res.locals.viewDocument ? 'view' : 'download', user.role ?? undefined);
 
       if (isProtectedObjectRef(doc.storageKey)) {
         // Authorization context is derived only after token/user/document
@@ -618,7 +628,7 @@ export function registerDocumentsRoutes(app: Express) {
 
       const token = generateDocumentToken(doc.id, user.id);
       const serveUrl = `/api/merchant-documents/serve/${token}`;
-      res.json({ url: serveUrl, expiresInSeconds: 900 });
+      res.json({ url: serveUrl, expiresInSeconds: 900, viewable: viewableType(doc.mimeType) });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -978,7 +988,7 @@ export function registerDocumentsRoutes(app: Express) {
         if (!profile || profile.dealId !== requestedDealId) {
           return res.status(403).json({ message: "Access denied" });
         }
-      }
+      } else if (!await authorizeDealAccess(req, res, requestedDealId)) return;
 
       const KYC_UPLOAD_SUBSTRINGS = [
         "KYC",
@@ -993,11 +1003,13 @@ export function registerDocumentsRoutes(app: Express) {
       ];
 
       const dealTasks = await storage.getTasksByDeal(requestedDealId);
-      const safeTasks = dealTasks.map(t => ({
+      // Staff tasks on the same deal are internal: a merchant sees only the standard onboarding steps.
+      const { CLOSED_WON_SLA_TASKS } = await import("../services/deal-stage-service");
+      const onboardingTitles = new Set<string>(CLOSED_WON_SLA_TASKS.map(step => step.title));
+      const safeTasks = dealTasks.filter(t => isDashboard || onboardingTitles.has(t.title)).map(t => ({
         id: t.id,
         title: t.title,
         status: t.status,
-        priority: t.priority,
         dueDate: t.dueDate,
         completedAt: (t as any).completedAt ?? null,
         isKycUploadTask: KYC_UPLOAD_SUBSTRINGS.some(sub =>
@@ -1024,6 +1036,7 @@ export function registerDocumentsRoutes(app: Express) {
       if (isDashboard) {
         // Dashboard users may supply ?dealId= for debugging
         const qDealId = req.query.dealId ? Number(req.query.dealId) : null;
+        if (qDealId && !await authorizeDealAccess(req, res, qDealId)) return;
         if (qDealId) dealId = qDealId;
       } else {
         // Merchant: resolve contact from their profile (strict ownership)
@@ -1089,6 +1102,7 @@ export function registerDocumentsRoutes(app: Express) {
         // Dashboard users must supply ?contactId= for scoped view
         const qContactId = req.query.contactId ? Number(req.query.contactId) : null;
         if (!qContactId) return res.json([]);
+        if (!await authorizeContactAccess(req, res, qContactId)) return;
         contactId = qContactId;
       } else {
         const profile = await storage.getMerchantProfileByUser(user.id).catch(() => null);
@@ -1098,7 +1112,8 @@ export function registerDocumentsRoutes(app: Express) {
 
       if (!contactId) return res.json([]);
 
-      const rows = await storage.getChargebacksByContact(contactId).catch(() => []);
+      // A failed read must reach the page as an error, never as "no chargebacks".
+      const rows = await storage.getChargebacksByContact(contactId);
       // Sort descending by transaction date
       rows.sort((a: any, b: any) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime());
 

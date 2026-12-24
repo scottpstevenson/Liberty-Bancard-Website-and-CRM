@@ -118,7 +118,7 @@ try {
   // The denied appointment read replaces the loading region and moves this
   // footer control. Wait for that independent source to settle before pointer
   // measurement rather than clicking a coordinate during hydration.
-  await b.waitFor(/Native appointments are unavailable/);
+  await b.waitFor(/Appointments could not be loaded/);
   const ownedUsefulCount=await h.pool.query(
     "SELECT count(*)::int AS count FROM contacts WHERE email LIKE $1",
     [`${h.prefix}-browser-%`],
@@ -141,9 +141,9 @@ try {
   assert.equal(await b.evaluate('location.pathname.startsWith("/dashboard")'),true,"desktop-control navigation settled before viewport change");
   await settleStaffTour("admin");
   for(const [route,ready] of [
-    ["/dashboard/onboarding",/Onboarding Pipeline/],
-    ["/dashboard/onboarding?tab=board",/Onboarding Operations Board/],
-    ["/dashboard/onboarding-kickoff",/Closed Won Sales → linked Onboarding preparation/],
+    ["/dashboard/onboarding",/Merchants in onboarding/],
+    ["/dashboard/onboarding?tab=board",/Document checklists/],
+    ["/dashboard/onboarding-kickoff",/The won deal stays as it is/],
   ] as const){
     await b.navigate(route);await b.waitFor(ready);
     const headings=await b.evaluate('Array.from(document.querySelectorAll("main h1")).map(e=>e.textContent.trim())');
@@ -183,7 +183,7 @@ try {
     // in_progress is a valid selector but not a tab of its own: it resolves to the Draft tab (checked separately below).
     ...applicationStatuses.filter(value=>value!=="in_progress").map(value=>[
       `/dashboard/merchant-applications?status=${value==="all"?"approved":"all"}&page=2&cursor=retained-fixture`,
-      `tab-status-${value}`,"status",value,/Merchant Applications/] as [string,string,string,string,RegExp]),
+      `tab-status-${value}`,"status",value,/Merchant applications/] as [string,string,string,string,RegExp]),
     ...boardingStatuses.map(value=>[
       `/dashboard/boarding?status=${value==="all"?"approved":"all"}&page=2&cursor=retained-fixture`,
       `tab-boarding-${value}`,"status",value,/Boarding/] as [string,string,string,string,RegExp]),
@@ -228,7 +228,7 @@ try {
     rows.push({phase:"Retained URL state reload/Back/Forward",role:"admin",route,parameter,value});
   }
   {
-    await b.navigate("/dashboard/merchant-applications?status=in_progress");await b.waitFor(/Merchant Applications/);
+    await b.navigate("/dashboard/merchant-applications?status=in_progress");await b.waitFor(/Merchant applications/);
     assert.equal(await b.evaluate(`(async()=>{
       for(let attempt=0;attempt<120;attempt++){
         const tab=document.querySelector('[data-testid="tab-status-draft"]');
@@ -243,7 +243,7 @@ try {
     await b.waitFor(/Team Leaderboard/);
     const originalUrl=await b.evaluate("location.href");
     await b.click('[data-testid="select-time-period"]');
-    const labels:Record<string,string>={week:"Last 7 Days",month:"This Month",quarter:"This Quarter",all:"All Time"};
+    const labels:Record<string,string>={week:"Last 7 days",month:"This month",quarter:"This quarter",all:"All time"};
     const option=await b.evaluate(`Array.from(document.querySelectorAll('[role="option"]')).findIndex(e=>e.textContent.trim()===${JSON.stringify(labels[period])})`);
     assert.ok(option>=0,`Actual period option exists: ${period}`);
     await b.click(`[role="option"]:nth-child(${option+1})`);
@@ -293,7 +293,22 @@ try {
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
     assert.equal(geometry.current,"/dashboard/portfolio");
-    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/document-vault","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    if(theme==="light"&&(width===320||width===1280)){
+      // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
+      const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
+      assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
+      await b.evaluate(`${trigger}.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse"}))`);
+      let inMenu=false;
+      for(let attempt=0;attempt<60&&!inMenu;attempt++){
+        inMenu=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).some(a=>a.pathname==="/dashboard/document-vault")`);
+        if(!inMenu)await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      assert.equal(inMenu,true,"Document vault is in the Merchants menu");
+      await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+      await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+      for(let attempt=0;attempt<60&&await b.evaluate(`!!document.querySelector('[role="menu"]')`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+    }
     assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
@@ -306,7 +321,7 @@ try {
   await b.waitFor(/Sales & Growth/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
   assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Report areas\"] button').length"),4);
-  await b.waitFor(/Win\/Loss observations are unavailable/);
+  await b.waitFor(/Competitor entries could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/deal-competitors"&&f.status===503),"the Win/Loss read fault actually executed");
   assert.equal(await b.evaluate("document.body.innerText.includes('No competitor entries yet')"),false,"failed observations are not empty results");
   assert.equal(await b.evaluate("document.body.innerText.includes('Total Tracked Deals')"),false,"failed observations do not render zero KPI cards");
@@ -320,17 +335,17 @@ try {
     scope:"mounted shell, retained Win/Loss URL and intercepted read-fault recovery; not aggregate/action/native certification"});
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=financial&financialTab=revenue&revenuePeriod=2026-10`});
   await b.waitFor(/C4 Captured Financial Observation/);
-  await b.waitFor(/Stored Agent Attribution/);
-  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="row-agent-unattributed"]\').textContent.includes("$10.10")'),true,
+  await b.waitFor(/Revenue by agent/);
+  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="row-agent-unattributed"]\').textContent.includes("10.10")'),true,
     "Captured financial attribution does not depend on a legacy agent roster");
-  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"$10.10");
-  assert.equal(await b.evaluate('!!document.querySelector(\'table[aria-label="Recorded period chart data alternative"]\')'),true);
+  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"10.10");
+  assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="card-revenue-chart"]\')'),false,"One recorded month is a figure, not a one-bar chart");
   await b.screenshot("financial-observed-scope");
   await b.click('[data-testid="tab-by-partner"]');
   await b.waitFor(/C4 captured partner organization/);
   const partnerSelector=`[data-testid="row-partner-${capturedPartner.id}"]`;
-  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("$10.10")`),true);
-  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("Unavailable")`),true,
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("10.10")`),true);
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("Not recorded")`),true,
     "Missing captured net/commission is not a zero payout");
   await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).scrollIntoView({block:"center"})`);
   const partnerRect=await b.evaluate(`(()=>{
@@ -347,13 +362,13 @@ try {
     scope:"Shared A parent/search/recorded-period projection; local confirmation is not native settlement; no useful-list timing claim"});
   b.failRead("/api/revenue/residual-group-scope");
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=financial&financialTab=revenue&revenuePeriod=2026-09`});
-  await b.waitFor(/Scoped observation data is unavailable/);
+  await b.waitFor(/Statement revenue could not be loaded/);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"Unavailable");
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="button-export-revenue"]\')?.disabled'),true);
   b.failRead(null);
   rows.push({phase:"One compiled Financial recorded-period observation and executed503 scope fault",
     rowVolume:1,knownStoredRevenue:10.10,sourceCurrency:"not_recorded",USD:"display assumption",
-    chartTable:true,fault:{path:"/api/revenue/residual-group-scope",status:503,executed:true},
+    singleMonthChart:false,fault:{path:"/api/revenue/residual-group-scope",status:503,executed:true},
     outcome:"Unavailable, not zero; export disabled",qualification:"Not all financial children/payee/native or action proof"});
   // Kickoff requires a confirmed merchant relationship, not just a contact's free-text business name.
   const business=(await h.pool.query("INSERT INTO companies(legal_name,record_class) VALUES ($1,'production') RETURNING id",[h.prefix+" C4 kickoff"])).rows[0];
@@ -362,14 +377,14 @@ try {
     stage:"Closed Won",owner:h.email("agent"),recordClass:"production",updatedAt:new Date("2026-10-01T13:14:15Z")}).returning();
   const kickoff=`/dashboard/onboarding-kickoff?contactId=${preparationContactId}&dealId=${source.id}`;
   await b.navigate(kickoff);
-  await b.waitFor(/Prepare linked Onboarding locally/);
+  await b.waitFor(/Start onboarding/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=button-tour-skip]")'),false,
     "Completed current actor tour must not cover kickoff controls");
   await b.click('[data-testid="button-cancel-preparation"]');
   assert.equal((await h.db.select().from(auditLogs).where(and(eq(auditLogs.entityId,source.id),
     eq(auditLogs.action,"onboarding_local_prepare_accepted")))).length,0,"Cancel must not accept an intent");
   await b.navigate(kickoff);
-  await b.waitFor(/Prepare linked Onboarding locally/);
+  await b.waitFor(/Start onboarding/);
   await b.click('[data-testid="select-terminal-needed"]');
   await b.click('[data-testid="select-terminal-yes"]');
   // Mounted date-only value via native DOM setter/events, not a claim that the
@@ -381,12 +396,12 @@ try {
   await b.set('[data-testid="input-funding-notes"]',"Owned mounted planning notes");
   browserPreparationFault=true;
   await b.click('[data-testid="button-submit-onboarding"]');
-  await b.waitFor(/Acceptance outcome unknown/);
+  await b.waitFor(/We could not confirm that this was saved/);
   // Captured-intent notice appears before the HTTP response. Readback is
   // correctly disabled while the command is pending; await the real failure.
-  await b.waitFor(/Preparation not confirmed/);
+  await b.waitFor(/Not confirmed/);
   await b.click('[data-testid="button-read-preparation"]');
-  await b.waitFor(/Local preparation: partial/);
+  await b.waitFor(/Onboarding partly started/);
   assert.equal(browserPreparationFaultExecuted,true,"Actual post-task fault executed");
   const [accepted]=await h.db.select().from(auditLogs).where(and(eq(auditLogs.entityId,source.id),
     eq(auditLogs.action,"onboarding_local_prepare_accepted")));
@@ -402,7 +417,7 @@ try {
     return false;
   })()`),true,"Readback must settle before an unfinished-step retry is enabled");
   await b.click('[data-testid="button-retry-preparation"]');
-  await b.waitFor(/Local preparation: prepared/);
+  await b.waitFor(/Onboarding started/);
   assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="button-tour-skip"]\')'),false,"Delayed tour must not cover the accepted-state evidence");
   const after=await h.db.select().from(tasks).where(eq(tasks.dealId,plan.onboardingDealId));
   assert.equal(after.length,5);assert.ok(after.some(t=>t.id===before[0].id));
@@ -416,19 +431,18 @@ try {
     outcome:"One accepted intent; retained first task, five tasks after retry; Sales unchanged; no native effects",
     dateInput:"mounted native setter/events; physical date-picker interaction remains unverified"});
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=operations`});
-  await b.waitFor(/Estimated Cost Per Lead/);
+  await b.waitFor(/Leads and cost by source/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
   const timing=await b.evaluate("document.body.innerText");
-  assert.match(timing,/Window in business time: .+ E[DS]T inclusive to .+ E[DS]T exclusive\./);
-  assert.match(timing,/Times use America\/New York business time \(E[DS]T\)/);
+  assert.match(timing,/ to .+, Eastern time\. Read /);
   await b.set('[data-testid="input-operations-spend"]',"-10");
   const beforeInvalid=b.requests.filter(request=>request.url.includes("/api/reporting/operations")).length;
   await b.click('[data-testid="button-apply-operations"]');
-  await b.waitFor(/non-negative USD estimate/);
+  await b.waitFor(/Enter an amount in dollars/);
   assert.equal(b.requests.filter(request=>request.url.includes("/api/reporting/operations")).length,beforeInvalid,"invalid spend makes no report request");
   await b.set('[data-testid="input-operations-spend"]',"10.01");
   await b.click('[data-testid="button-apply-operations"]');
-  await b.waitFor(/10.01 user-entered spend/);
+  await b.waitFor(/Spend estimate assumption/);
   const exported=await b.evaluate(`(()=>{
     const a=document.createElement("a");const old=a.constructor.prototype.click;
     window.__operationExportPromise=null;
@@ -436,7 +450,7 @@ try {
     URL.createObjectURL=function(blob){window.__operationExportPromise=blob.text();return create.call(URL,blob);};
     window.__restoreOperationExport=function(){a.constructor.prototype.click=old;URL.createObjectURL=create;};
     a.constructor.prototype.click=function(){
-      if(this.download!=="cpl-by-source.csv")old.call(this);
+      if(this.download!=="leads-by-source.csv")old.call(this);
     };
     return true;
   })()`);
@@ -446,10 +460,10 @@ try {
     await b.click('[data-testid="button-export-operations-cpl"]');
     exportedCsv=await b.evaluate("window.__operationExportPromise");
   } finally {await b.evaluate("window.__restoreOperationExport()");}
-  assert.ok(exportedCsv.includes('"Currency (model assumption)"'));
-  assert.ok(exportedCsv.includes('"UTC"'));
-  assert.ok(exportedCsv.includes('"10.01"'));
-  assert.ok(exportedCsv.includes('"estimate"'));
+  assert.ok(exportedCsv.includes('"Ad spend entered by the user"'));
+  assert.ok(exportedCsv.includes('"Eastern (America/New_York)"'));
+  assert.ok(/10\.01/.test(exportedCsv));
+  assert.ok(/estimate/i.test(exportedCsv));
   await b.screenshot("operations-model-provenance");
   b.failRead("/api/reporting/operations");
   // Explicit unchanged-filter refresh proves the failure even when the reader is cached.
@@ -457,11 +471,11 @@ try {
   await b.waitFor(/Operations report unavailable/);
   assert.equal(await b.evaluate('Array.from(document.querySelectorAll("main button")).some(button=>button.textContent.trim()==="CSV")'),false);
   assert.ok(b.readFaults.some(f=>f.path==="/api/reporting/operations"&&f.status===503));
-  await b.waitFor(/Last successful refresh/);
+  await b.waitFor(/nothing is shown/);
   await b.screenshot("operations-unavailable");
   b.failRead(null);
   await b.click('[data-testid="button-retry-operations"]');
-  await b.waitFor(/Estimated Cost Per Lead/);
+  await b.waitFor(/Leads and cost by source/);
   // A previously unseen spend amount has no prior authorized snapshot.
   await b.set('[data-testid="input-operations-spend"]',"13.11");
   b.failRead("/api/reporting/operations");
@@ -472,7 +486,7 @@ try {
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=button-export-operations-cpl]") || document.querySelector("main").innerText.includes("Last successful refresh")'),false);
   b.failRead(null);
   await b.click('[data-testid="button-retry-operations"]');
-  await b.waitFor(/13.11 user-entered spend/);
+  await b.waitFor(/Spend estimate assumption/);
   rows.push({phase:"Operations compiled model input/CSV/read fault/retry",
     modelInput:"10.01 user-supplied USD, not observed spend",invalidInput:"physical -10 input denied before request",
     export:"actual mounted handler; UTC/period/model/source/precision metadata retained",
@@ -488,9 +502,9 @@ try {
   });
   b.failRead("/api/churn-scores/summary",{exact:true});
   await b.navigate(`/dashboard/merchant-health?healthView=nps&contactId=${npsContact.id}#nps`);
-  await b.waitFor(/2 valid scored submissions/);
+  await b.waitFor(/from 2 scored responses/);
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1,"Health NPS retains one employee page heading");
-  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-churn-risk-count"]\').textContent.trim()'),"Unavailable",
+  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-churn-risk-count"]\').textContent.trim()'),"—",
     "The independently unavailable churn source must not become zero");
   assert.ok(b.readFaults.some(f=>f.path==="/api/churn-scores/summary"&&f.status===503));
   b.failRead(null);
@@ -498,29 +512,29 @@ try {
   assert.equal(await b.evaluate('location.pathname'),"/dashboard/merchant-risk");
   assert.equal(await b.evaluate('new URLSearchParams(location.search).get("contactId")'),String(npsContact.id));
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="card-nps-net-promoter-score"]\').innerText.includes("Unassessed")'),false);
-  assert.ok((await b.text()).includes("1 submitted records have no valid score"));
+  assert.ok(/1 response has no valid score/.test(await b.text()));
   await b.screenshot("health-nps-scored-sample");
   await b.click('[data-testid="tab-alerts"]');
   assert.equal(await b.evaluate('new URLSearchParams(location.search).get("healthView")'),"alerts");
   await b.call("Page.reload");
-  await b.waitFor(/Health Alerts/);
+  await b.waitFor(/Open alerts/);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="tab-alerts"]\').getAttribute("data-state")'),"active");
   b.failRead("/api/nps/stats");
   await b.navigate(`/dashboard/merchant-risk?tab=health&healthView=nps`);
-  await b.waitFor(/NPS aggregate unavailable/);
-  await b.waitFor(/NPS by record-created month/);
+  await b.waitFor(/Survey scores could not be loaded/);
+  await b.waitFor(/Net promoter score by month/);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="card-nps-net-promoter-score"]\')===null'),true);
   assert.ok(b.readFaults.some(f=>f.path==="/api/nps/stats"&&f.status===503));
   await b.screenshot("health-nps-independent-read-fault");
   b.failRead(null);
   await b.click('[data-testid="tab-content-nps"] button');
-  await b.waitFor(/2 valid scored submissions/);
+  await b.waitFor(/from 2 scored responses/);
   await b.navigate(`/dashboard/merchant-success?tab=nps`);
-  await b.waitFor(/1 submitted records lack a valid score/);
+  await b.waitFor(/1 response has no valid score/);
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1,"Success NPS retains one employee page heading");
   b.failRead("/api/nps",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/Independent NPS records unavailable/);
+  await b.waitFor(/Recent responses could not be loaded/);
   assert.equal(await b.evaluate(`(async()=>{
     for(let i=0;i<120;i++){
       if(document.querySelector('[data-testid="text-nps-score"]')?.textContent.trim()==="0")return true;
@@ -552,7 +566,7 @@ try {
       endTime:new Date(Date.parse(calendarWindow.end)+3600000),ownerId:h.userId("admin")},
   ]).returning();
   await b.navigate("/dashboard/tasks-appointments?tab=calendar");
-  await b.waitFor(/Calendar source coverage/);
+  await b.waitFor(/Some calendar information is missing/);
   const calendarRequest=b.requests.find(r=>r.url.startsWith("/api/calendar-events?"));
   assert.ok(calendarRequest && calendarRequest.status===200,"Actual authorized Calendar reader was used");
   const requestedWindow=new URL(calendarRequest.url,h.base).searchParams;
@@ -581,35 +595,35 @@ try {
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
   await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
-  await b.waitFor(/Stored allocations and recorded statuses, not native transfer/);
-  assert.match(await b.evaluate('document.querySelector("[data-testid^=card-payout-period-]").innerText'),/Gross: Unavailable/);
+  await b.waitFor(/Payout ledger/);
+  assert.match(await b.evaluate('document.querySelector("[data-testid^=card-payout-period-]").innerText'),/Gross: Not recorded/);
   b.failRead("/api/payouts",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Payout ledger unavailable/);
+  await b.waitFor(/Payouts could not be loaded/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=text-no-payouts]")'),false,"Failed ledger is not an empty/zero-income result");
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid^=card-payout-period-]")'),false,"Failed read cannot display stale allocation totals");
   b.failRead(null);await b.click('[data-testid="tab-content-payouts"] [data-testid="button-retry"]');
-  await b.waitFor(/Stored allocations and recorded statuses, not native transfer/);
+  await b.waitFor(/Payout ledger/);
   await b.screenshot("payout-recorded-not-native-receipt");
   b.failRead("/api/campaigns",{exact:true});
   await b.navigate("/dashboard/reporting?tab=outreach-analytics");
-  await b.waitFor(/Campaign reporting is unavailable/);
+  await b.waitFor(/Campaigns could not be loaded/);
   for(const child of ["campaigns","ab-testing","messages"])
     assert.equal(await b.evaluate(`!!document.querySelector('[data-testid="tab-${child}"]')`),true);
-  await b.click('[data-testid="tab-ab-testing"]');await b.waitFor(/No governed experiments/);
+  await b.click('[data-testid="tab-ab-testing"]');await b.waitFor(/No experiments yet/);
   b.failRead("/api/admin/cro07/experiments",{exact:true});
-  await b.call("Page.reload");await b.waitFor(/Experiment evidence unavailable/);
+  await b.call("Page.reload");await b.waitFor(/Experiments could not be loaded/);
   await b.click('[data-testid="tab-messages"]');
   b.failRead("/api/outbound-messages",{exact:true});
-  await b.call("Page.reload");await b.waitFor(/Message source unavailable/);
+  await b.call("Page.reload");await b.waitFor(/Messages could not be loaded/);
   await b.screenshot("outreach-independent-unavailable-children");
   b.failRead(null);
   rows.push({phase:"Payout observed/unknown scope and Outreach independent child failure states",mutationRequests:0,
     qualification:"Real payout reader/read-only retry and local report selections. No generate/approve/paid/A-B evaluation command invoked."});
   const acquisitionRequestsBefore=b.requests.length;
   for(const [route,path,message] of [
-    ["/dashboard/document-vault","/api/merchant-documents","Document records unavailable; this is not an empty vault."],
-    ["/dashboard/boarding","/api/boarding/submissions","Boarding submissions unavailable"],
-    ["/dashboard/statement-review","/api/statement-reviews","Statement reviews unavailable; this is not a no-reviews result."],
+    ["/dashboard/document-vault","/api/merchant-documents","Documents could not be loaded. This does not mean there are none."],
+    ["/dashboard/boarding","/api/boarding/submissions","Boarding submissions could not be loaded"],
+    ["/dashboard/statement-review","/api/statement-reviews","Statement reviews could not be loaded."],
   ]){
     b.failRead(path,{exact:true});
     await b.navigate(route);await b.waitFor(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
@@ -622,7 +636,7 @@ try {
         "A failed document source never becomes zero category counts");
     }
     if(route==="/dashboard/boarding")assert.equal(await b.evaluate(
-      'Array.from(document.querySelectorAll("[data-testid^=kpi-]")).every(e=>e.innerText.includes("Unavailable"))'),true);
+      'Array.from(document.querySelectorAll("[data-testid^=kpi-]")).map(e=>/\\d/.test(e.innerText)||!e.innerText.includes("—")).filter(Boolean).length'),0,"A failed read never shows a count");
     await b.screenshot(route.split("/").pop()+"-read-unavailable");
     b.failRead(null);
   }
@@ -656,7 +670,7 @@ try {
   await b.screenshot("testimonials-retained-status-context");
   b.failRead("/api/testimonial-submissions",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/Story records unavailable; this is not a no-submissions result/);
+  await b.waitFor(/Stories could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/testimonial-submissions"&&f.status===503));
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll(
     '[data-testid="page-testimonial-submissions"] [data-testid^="text-count-"]')).filter(e=>e.innerText==="Unavailable").length`),4);
@@ -667,7 +681,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} pending story read`));
   const beforeInvalidStory=b.requests.length;
   await b.navigate("/dashboard/merchant-success?tab=testimonials&testimonialView=pending&testimonialView=approved");
-  await b.waitFor(/Invalid\/conflicting testimonial view; no default story read was requested/);
+  await b.waitFor(/This link has conflicting filters/);
   assert.equal(b.requests.slice(beforeInvalidStory).filter(r=>r.url.startsWith("/api/testimonial-submissions")).length,0);
   assert.equal(b.requests.slice(storyRequestsBefore).filter(r=>["POST","PATCH","DELETE","PUT"].includes(r.method)).length,0);
   rows.push({phase:"Testimonials typed status, context/history and named read failure",storyIds:stories.map(row=>row.id),
@@ -695,7 +709,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.call("Page.reload");await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.navigate(`/dashboard/support-hub?tab=rfis&rfiView=Closed&id=${rfiRecords[2].id}&contactId=${preparationContactId}#rfi`);
-  await b.waitFor(/Authorized record context. No reply or workflow was executed/);
+  await b.waitFor(/Saving an answer marks this RFI as responded. Nothing is emailed/);
   await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   for(let attempt=0;attempt<60;attempt++){
@@ -708,18 +722,19 @@ try {
   assert.equal(await b.evaluate('location.hash'),"#rfi");
   b.failRead("/api/rfis",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/RFI records unavailable; this is not an empty queue/);
+  await b.waitFor(/RFIs could not be loaded. This does not mean there are none/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/rfis"&&f.status===503));
-  assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="text-rfi-"][data-testid$="-count"]')).filter(e=>e.innerText==="Unavailable").length`),3);
+  assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).length`),6);
+  assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).filter(e=>/[0-9]/.test(e.innerText)).length`),0,"An unknown count is never shown as a number");
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-create-rfi]").disabled'),true);
-  assert.match(await b.evaluate('document.querySelector("[data-testid=button-filter-all]").innerText'),/Unavailable/);
+  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No RFIs yet|No RFIs match/);
   await b.screenshot("rfis-read-unavailable");
   b.failRead(null);
   await b.click('[data-testid="page-rfis"] [data-testid="button-retry"]');
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   const beforeInvalidRfi=b.requests.length;
   await b.navigate("/dashboard/support-hub?tab=rfis&rfiView=Open&rfiView=Closed");
-  await b.waitFor(/Invalid\/conflicting RFI view; no default collection read was requested/);
+  await b.waitFor(/This link has conflicting RFI filters/);
   assert.equal(b.requests.slice(beforeInvalidRfi).filter(r=>r.url.startsWith("/api/rfis")).length,0);
   assert.equal(b.requests.slice(rfiRequestsBefore).filter(r=>["POST","PATCH","DELETE","PUT"].includes(r.method)).length,0);
   rows.push({phase:"RFI typed status/context/history, exact selected close and named collection failure",rfiIds:rfiRecords.map(row=>row.id),
@@ -731,33 +746,25 @@ try {
   const rfiCommandRequests=b.requests.length;
   await b.click('[data-testid="button-create-rfi"]');
   await b.set('[data-testid="input-rfi-subject"]',`${h.prefix} cancelled RFI`);
-  async function closeCommandDialog(errorToastTitle?:string){
-    async function escape(){
+  async function closeCommandDialog(){
+    const escape=async()=>{
       await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
       await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-    }
-    if(errorToastTitle){
-      const errorToastOpen=()=>b.evaluate(`Array.from(document.querySelectorAll('li[data-state="open"]'))
-        .some(e=>e.innerText.includes(${JSON.stringify(errorToastTitle)}))`);
-      assert.equal(await errorToastOpen(),true,"The open error toast is the highest dismissal owner");
-      await escape();
-      for(let attempt=0;attempt<40&&await errorToastOpen();attempt++)await new Promise(resolve=>setTimeout(resolve,50));
-      assert.equal(await errorToastOpen(),false,"First native Escape dismisses the toast");
-      assert.equal(await b.evaluate('!!document.querySelector("[role=dialog]")'),true,
-        "First Escape must not dismiss two owners at once");
-      // Closed state precedes Presence unmount. The closing toast still owns
-      // its DismissableLayer until the actual exit animation has completed.
-      const closingToastPresent=()=>b.evaluate(`Array.from(document.querySelectorAll('li[role="status"]'))
-        .some(e=>e.innerText.includes(${JSON.stringify(errorToastTitle)}))`);
-      for(let attempt=0;attempt<80&&await closingToastPresent();attempt++)await new Promise(resolve=>setTimeout(resolve,50));
-      assert.equal(await closingToastPresent(),false,"Closing toast actually unmounts before the next owner's Escape");
-    }
+    };
     await escape();
     for(let attempt=0;attempt<40;attempt++){
       if(await b.evaluate('!document.querySelector("[role=dialog]")'))break;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
     assert.equal(await b.evaluate('!!document.querySelector("[role=dialog]")'),false);
+  }
+  async function chooseAction(trigger:string,label:string){
+    // Radix opens a menu on pointer down.
+    await b.evaluate(`document.querySelector(${JSON.stringify(trigger)}).dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse"}))`);
+    const item=`Array.from(document.querySelectorAll('[role="menuitem"]')).find(e=>e.innerText.trim()===${JSON.stringify(label)})`;
+    for(let attempt=0;attempt<60&&!await b.evaluate(`!!${item}`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+    assert.equal(await b.evaluate(`!!${item}`),true,label+" is offered in the row menu");
+    await b.evaluate(`${item}.click()`);
   }
   await closeCommandDialog();
   assert.equal(b.requests.slice(rfiCommandRequests).filter(r=>r.method==="POST"&&r.url==="/api/rfis").length,0,"RFI Cancel has no request");
@@ -767,11 +774,13 @@ try {
   const rfiFaultStart=h.responseFaultEvents.length;
   h.loseNextSuccessfulResponse("POST","/api/rfis","truncate");
   await b.click('[data-testid="button-submit-rfi"]');
-  await b.waitFor(/Local RFI creation failed or unconfirmed/);
+  await b.waitFor(/We could not confirm that the RFI was saved/);
   assert.ok(h.responseFaultEvents.slice(rfiFaultStart).some(event=>event.event==="executed"&&event.status===201),
     "Mounted RFI post-commit confirmation loss actually executed");
-  await closeCommandDialog("Local RFI creation failed or unconfirmed");
-  await b.waitFor(/Local RFI intent create is unconfirmed/);
+  // The problem is written in the dialog, so one Escape closes it and the page keeps the unconfirmed request.
+  await closeCommandDialog();
+  await b.waitFor(/We could not confirm your last RFI change/);
+  assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),true);
   await b.screenshot("rfi-command-unconfirmed");
   const uiRfis=(await h.pool.query("SELECT id,authority_fence,status FROM rfis WHERE subject=$1",[uiRfiSubject])).rows;
   assert.equal(uiRfis.length,1);
@@ -779,13 +788,13 @@ try {
   const uiReceipts=(await h.pool.query("SELECT command_id FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows;
   assert.equal(uiReceipts.length,1);
   await b.click('[data-testid="button-retry-rfi-create"]');
-  await b.waitFor(/Captured local RFI intent confirmed/);
+  await b.waitFor(/RFI change confirmed/);
   await b.waitFor(new RegExp(uiRfiSubject));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),false);
   assert.equal((await h.pool.query("SELECT count(*)::int AS n FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows[0].n,1);
   assert.equal(b.requests.slice(rfiCommandRequests).filter(r=>r.method==="POST"&&r.url==="/api/rfis").length,2,
     "One initial creation and unchanged frozen replay, not a second durable intent");
-  await b.click(`[data-testid="button-start-rfi-${uiRfiId}"]`);
+  await chooseAction(`[data-testid="row-rfi-${uiRfiId}"] button[aria-haspopup="menu"]`,"Start work");
   await b.waitFor(/RFI updated/);
   await b.call("Page.reload");await b.waitFor(new RegExp(uiRfiSubject));
   const uiRfiReadback=(await h.pool.query("SELECT authority_fence,status FROM rfis WHERE id=$1",[uiRfiId])).rows[0];
@@ -811,17 +820,18 @@ try {
   const ticketFaultStart=h.responseFaultEvents.length;
   h.loseNextSuccessfulResponse("POST","/api/tickets","truncate");
   await b.click('[data-testid="button-submit-ticket"]');
-  await b.waitFor(/Failed to create ticket/);
+  await b.waitFor(/We could not confirm that the ticket was saved/);
   assert.ok(h.responseFaultEvents.slice(ticketFaultStart).some(event=>event.event==="executed"&&event.status===201),
     "Mounted ticket post-commit reply loss actually executed");
-  await closeCommandDialog("Failed to create ticket");
-  await b.waitFor(/Local ticket intent is unconfirmed/);
+  await closeCommandDialog();
+  await b.waitFor(/We could not confirm that your last ticket was saved/);
+  assert.equal(await b.evaluate('!!document.querySelector("[data-testid=ticket-create-unconfirmed]")'),true);
   const uiTickets=(await h.pool.query("SELECT id,authority_fence FROM tickets WHERE subject=$1",[uiTicketSubject])).rows;
   assert.equal(uiTickets.length,1);
   const uiTicketId=uiTickets[0].id;
   await b.screenshot("ticket-command-unconfirmed");
   await b.click('[data-testid="button-retry-ticket-create"]');
-  await b.waitFor(/Local ticket creation confirmed/);
+  await b.waitFor(/Ticket created/);
   await b.waitFor(new RegExp(uiTicketSubject));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=ticket-create-unconfirmed]")'),false);
   await b.call("Page.reload");await b.waitFor(new RegExp(uiTicketSubject));
@@ -845,13 +855,13 @@ try {
   await b.navigate(`/dashboard/contacts/${dueContact.id}?area=lifecycle&section=rfis`);
   await b.waitFor(new RegExp(dueSubject));
   await b.click(`[data-testid="button-edit-rfi-${dueRow.id}"]`);
-  await b.waitFor(/Due day · browser local/);
+  await b.waitFor(/Edit RFI/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=input-rfi-due-date]").value'),"2026-10-08");
   const changedDueSubject=`${h.prefix} precise due subject changed`;
   const dueRequestsStart=b.requests.length;
   await b.set('[data-testid="input-rfi-subject"]',changedDueSubject);
   await b.click('[data-testid="button-save-rfi"]');
-  await b.waitFor(/Local RFI updated/);
+  await b.waitFor(/RFI updated/);
   await b.waitFor(new RegExp(changedDueSubject));
   assert.equal((await h.pool.query("SELECT due_date::text AS value FROM rfis WHERE id=$1",[dueRow.id])).rows[0].value,dueBefore,
     "Mounted Bogota subject edit preserves full recorded instant/native microseconds");
@@ -887,7 +897,7 @@ try {
   await b.call("Page.navigateToHistoryEntry",{entryId:pendingHistory.entries[pendingHistory.currentIndex].id});
   await b.waitFor(new RegExp(`${h.prefix} pending review read`));
   b.failRead("/api/review-queue",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Review records unavailable; this is not an empty or caught-up queue/);
+  await b.waitFor(/Review items could not be loaded/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=page-review-queue]").innerText.includes("All caught up")'),false);
   // The failed collection and successful aggregate settle independently.
   for(let attempt=0;attempt<40&&await b.evaluate(
@@ -898,7 +908,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} pending review read`));
   b.failRead(`/api/review-queue/${reviewFixtures[0].id}`,{exact:true});
   await b.click(`[data-testid="row-queue-item-${reviewFixtures[0].id}"]`);
-  await b.waitFor(/Selected review item has no current authorized read/);
+  await b.waitFor(/This review item could not be loaded/);
   for(let attempt=0;attempt<40&&!b.requests.some(r=>r.url===`/api/review-queue/${reviewFixtures[0].id}`&&r.status===503);attempt++)
     await new Promise(resolve=>setTimeout(resolve,50));
   assert.ok(b.requests.some(r=>r.url===`/api/review-queue/${reviewFixtures[0].id}`&&r.status===503),"Selected-record fault actually returned 503");
@@ -906,7 +916,7 @@ try {
   await b.click('[data-testid="button-cancel-review-read"]');b.failRead(null);
   const invalidReviewRequestsBefore=b.requests.length;
   await b.navigate("/dashboard/support-hub?tab=review-queue&reviewView=pending&reviewView=approved");
-  await b.waitFor(/Invalid\/conflicting Review Queue view/);
+  await b.waitFor(/This link has conflicting filters/);
   assert.equal(b.requests.slice(invalidReviewRequestsBefore).filter(r=>new URL(r.url,h.base).pathname==="/api/review-queue").length,0,
     "Conflicting nested views do not request a silently defaulted record population");
   // Owned fixture preparation only: this is NOT a checklist command receipt.
@@ -972,10 +982,10 @@ try {
   await b.navigate("/dashboard/my-earnings");
   await settleStaffTour("agent");
   await b.waitFor(/My Earnings/);
-  await b.waitFor(/\$0.30/);
+  await b.waitFor(/0\.30/);
   assert.equal(await b.evaluate('document.body.innerText.includes("$9,999")'),false,"Own earnings never include another agent's ledger");
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
-  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-pending-earnings"]\').textContent.trim()'),"Unavailable",
+  assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-pending-earnings"]\').textContent.trim()'),"—",
     "No pending amount observations is not a zero pending-payment claim");
   const agentLinks=await b.evaluate('Array.from(document.querySelectorAll(\'[data-testid="agent-reports-navigation"] a\')).map(a=>({href:a.getAttribute("href"),height:a.getBoundingClientRect().height}))');
   assert.deepEqual(agentLinks.map((a:any)=>a.href),["/dashboard/my-earnings","/dashboard/leaderboard"]);
@@ -983,22 +993,22 @@ try {
   await b.screenshot("agent-earnings-scoped-links");
   await b.click('[data-testid="agent-reports-navigation"] a[href="/dashboard/leaderboard"]');
   await b.waitFor(/Team Leaderboard/);
-  await b.waitFor(/complete_returned_deal_population/);
+  await b.waitFor(/deals loaded/);
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="agent-reports-navigation"] a[aria-current="page"]\').getAttribute("href")'),"/dashboard/leaderboard");
   await b.click('[data-testid="tab-metric-revenue"]');
-  await b.waitFor(/\$10.10/);
-  assert.equal(await b.evaluate('document.body.innerText.includes("not observed revenue or native receipts")'),true);
+  await b.waitFor(/\$10\.10/);
+  assert.equal(await b.evaluate('document.body.innerText.includes("not money received by Liberty")'),true);
   await b.screenshot("agent-leaderboard-recorded-volume");
   b.failRead("/api/leaderboard",{status:503,message:"Owned scoreboard read unavailable",exact:true});
   await b.click('[data-testid="select-time-period"]');
-  await b.waitFor(/Last 7 Days/);
+  await b.waitFor(/Last 7 days/);
   await b.click('[role="option"][data-state="unchecked"]');
-  await b.waitFor(/Complete leaderboard population unavailable/);
+  await b.waitFor(/could not be loaded in full/);
   assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="agent-reports-navigation"]\')'),true);
   b.failRead(null);
   await b.click('[data-testid="agent-reports-navigation"] a[href="/dashboard/my-earnings"]');
-  await b.waitFor(/\$0.30/);
+  await b.waitFor(/0\.30/);
   assert.equal(b.requests.filter(r=>r.url.startsWith("/api/revenue/residual-group-scope")||r.url.startsWith("/api/reporting/operations")).length,0,
     "Agent local navigation does not mount privileged hub readers");
   rows.push({phase:"Agent Reports scoped local wrappers",role:"agent",ownStoredPaidShare:0.30,

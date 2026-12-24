@@ -24,7 +24,7 @@ const open=async(role:'admin'|'manager',width:number)=>{
  await browser.navigate('/dashboard/lead-ops?tab=imports');
  await browser.waitFor(/Scheduled Outscraper discovery|Open this page in the desktop layout/);
  if((await browser.text()).includes('Open this page in the desktop layout'))await browser.click('[data-testid="button-open-desktop-layout"]');
- await browser.waitFor(/CRM-wide Outscraper budget/);
+ await browser.waitFor(/Outscraper budget for the whole CRM/);
  const actor=await h.request(role,'GET','/api/auth/user');
  assert.equal(actor.status,200,'Budget prerequisite reads the signed-in actor');
  if(!actor.body.tourCompletedAt){
@@ -42,8 +42,8 @@ try{
  const {pool}=await import('../server/db');
  await open('admin',390);
  const controlsBefore=JSON.stringify((await pool.query('SELECT * FROM provider_controls ORDER BY provider')).rows);
- check((await browser!.text()).includes('$50.00 per calendar month'),'Compiled CRM reads the one $50 allowance from the actual budget API');
- check((await browser!.text()).includes('Leads & Contacts purchases are blocked'),'Unverified enrichment pricing is visible rather than labelled ready');
+ check((await browser!.text()).includes('$50.00 a month'),'Compiled CRM reads the one $50 allowance from the actual budget API');
+ check((await browser!.text()).includes('Buying Leads & Contacts details is blocked until their price is confirmed'),'Unverified enrichment pricing is visible rather than labelled ready');
  await browser!.click('[data-testid="discovery-schedule-settings"]');
  await browser!.set('[data-testid="input-outs-monthly-budget"]','20');
  await browser!.click('[data-testid="save-discovery-schedule"]');

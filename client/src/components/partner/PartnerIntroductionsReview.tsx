@@ -66,7 +66,7 @@ const REASON_LABEL: Record<string, string> = {
   DUPLICATE_OF_EXISTING_RECORD: "Closed as a duplicate of an existing record",
   COMPETING_REFERRER_EXISTING_KEPT: "Closed; the existing referrer was kept",
 };
-const reasonText = (code: string | null) => (code ? REASON_LABEL[code] ?? `Other reason (${code})` : "—");
+const reasonText = (code: string | null) => (code ? REASON_LABEL[code] ?? "Another reason" : "—");
 
 const COMMAND_LABEL: Record<Command, string> = {
   accept: "Accept this introduction",
@@ -91,7 +91,7 @@ const DECISION_ERRORS: Record<string, string> = {
 
 function completionText(row: { completionState: string; completionErrorCode: string | null }) {
   if (row.completionState === "complete") return "Recorded";
-  if (row.completionState === "held") return `Held${row.completionErrorCode ? ` (${row.completionErrorCode})` : ""}`;
+  if (row.completionState === "held") return "On hold";
   return "Finishing";
 }
 
@@ -237,12 +237,12 @@ function IntroductionDetailBody({ id, canDecide, onChanged }: { id: string; canD
           <div>
             <p className="text-sm">{d.linked.contact.name}{d.linked.contact.company ? `, ${d.linked.contact.company}` : ""}
               {d.linked.contact.createdByThisIntroduction ? " (created by this introduction)" : " (existing contact)"}</p>
-            <OpenLink href={contactHref(d.linked.contact.id)} testId="link-open-contact">Open contact #{d.linked.contact.id}</OpenLink>
+            <OpenLink href={contactHref(d.linked.contact.id)} testId="link-open-contact">Open contact</OpenLink>
           </div>
         ) : <p className="text-sm text-muted-foreground">No contact is linked yet.</p>}
         {d.linked.referral ? (
           <div>
-            <p className="text-sm">Referral #{d.linked.referral.id}{d.linked.referral.status ? ` (${d.linked.referral.status})` : ""}</p>
+            <p className="text-sm">Referral recorded{d.linked.referral.status ? `, ${d.linked.referral.status}` : ""}</p>
             <OpenLink href={referralsHref()} testId="link-open-referral">Open referrals</OpenLink>
           </div>
         ) : <p className="text-sm text-muted-foreground">No referral was created for this introduction.</p>}
@@ -257,7 +257,7 @@ function IntroductionDetailBody({ id, canDecide, onChanged }: { id: string; canD
         {d.evidence.otherContacts.length > 0 ? (
           <ul className="space-y-1">
             {d.evidence.otherContacts.map((c) => (
-              <li key={c.id} className="text-sm">{c.name}{c.company ? `, ${c.company}` : ""} <OpenLink href={contactHref(c.id)}>Open contact #{c.id}</OpenLink></li>
+              <li key={c.id} className="text-sm">{c.name}{c.company ? `, ${c.company}` : ""} <OpenLink href={contactHref(c.id)}>Open contact</OpenLink></li>
             ))}
           </ul>
         ) : null}
@@ -265,7 +265,7 @@ function IntroductionDetailBody({ id, canDecide, onChanged }: { id: string; canD
           <ul className="space-y-1">
             {d.evidence.otherClaims.map((c) => (
               <li key={`${c.kind}-${c.id}`} className="text-sm">
-                {c.kind === "referral" ? "Existing referral" : "Another introduction"} from {c.partnerName ?? (c.partnerId ? `partner #${c.partnerId}` : "an unknown partner")}
+                {c.kind === "referral" ? "Existing referral" : "Another introduction"} from {c.partnerName ?? ("a partner whose name is not recorded")}
               </li>
             ))}
           </ul>
@@ -304,7 +304,7 @@ export function PartnerIntroductionsReview() {
     { id: "state", label: "Review state", render: (r) => <Badge variant={r.reviewState === "pending_review" ? "secondary" : "outline"}>{statusLabel(r.reviewState)}</Badge> },
     { id: "recording", label: "Recording", render: (r) => completionText(r) },
     { id: "reason", label: "Reason", render: (r) => reasonText(r.reviewReason) },
-    { id: "links", label: "Linked records", render: (r) => [r.contactId ? `Contact #${r.contactId}` : null, r.referralId ? `Referral #${r.referralId}` : null].filter(Boolean).join(" · ") || "None" },
+    { id: "links", label: "Linked records", render: (r) => [r.contactId ? "Contact" : null, r.referralId ? "Referral" : null].filter(Boolean).join(", ") || "None" },
     { id: "open", label: "Open", render: (r) => (
       <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="min-h-11" onClick={(e) => { e.stopPropagation(); setOpenId(r.id); }} data-testid={`button-open-introduction-${r.id}`}>Open</Button><IntakeRecordActions kind="introductions" id={r.id} /></div>
     ) },
@@ -346,8 +346,8 @@ export function PartnerIntroductionsReview() {
                   <span className="font-medium">{r.businessName}</span>
                   <Badge variant="outline">{statusLabel(r.reviewState)}</Badge>
                 </div>
-                <p className="text-sm text-muted-foreground">{r.contactName} · introduced by {r.partnerName}</p>
-                <p className="text-xs text-muted-foreground">Submitted {fmtBusiness(r.createdAt)} · {completionText(r)}</p>
+                <p className="text-sm text-muted-foreground">{r.contactName}, introduced by {r.partnerName}</p>
+                <p className="text-xs text-muted-foreground">Submitted {fmtBusiness(r.createdAt)}. {completionText(r)}</p>
                 {r.reviewReason ? <p className="text-xs text-muted-foreground">{reasonText(r.reviewReason)}</p> : null}
                 <Button variant="outline" className="mt-2 min-h-11 w-full" onClick={() => setOpenId(r.id)}>Open</Button>
                   <IntakeRecordActions kind="introductions" id={r.id} />

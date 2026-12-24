@@ -1,3 +1,5 @@
+import { formatBusinessDate } from "@shared/crm-format";
+import { describeReadError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useCallback, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -31,6 +33,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Search, Sparkles, Loader2, UserPlus, Users, MoreVertical, RefreshCw, ChevronDown, PlayCircle, LayoutList } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { PageReads } from "@/components/crm/ReadAge";
+import { useSearch as useLocationSearch } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import type { Prospect, ProspectList } from "@shared/schema";
 
@@ -55,14 +59,17 @@ function getStatusBadgeClass(status: string | null | undefined) {
 
 function formatDate(date: string | Date | null | undefined) {
   if (!date) return "--";
-  return new Date(date).toLocaleDateString();
+  return formatBusinessDate(date);
 }
 
 const PAGE_SIZE = 50;
 
 export default function Prospects() {
-  const [searchInput, setSearchInput]     = useState("");
-  const [searchTerm, setSearchTerm]       = useState("");
+  // A search result opens this list already narrowed to the lead it named.
+  const linkedSearch = new URLSearchParams(useLocationSearch()).get("leadSearch") ?? "";
+  const [searchInput, setSearchInput]     = useState(linkedSearch);
+  const [searchTerm, setSearchTerm]       = useState(linkedSearch.trim());
+  useEffect(() => { if (linkedSearch) setSearchInput(linkedSearch); }, [linkedSearch]);
   const [selectedListId, setSelectedListId] = useState<string>("all");
   const [scoreSort, setScoreSort]         = useState<"none" | "asc" | "desc">("none");
   const [filterVertical, setFilterVertical] = useState<string>("all");
@@ -97,7 +104,7 @@ export default function Prospects() {
   prospectParams.set("limit", String(PAGE_SIZE));
   prospectParams.set("offset", String(page * PAGE_SIZE));
 
-  const { data: prospectsResult, isLoading: prospectsLoading, isError: prospectsError, refetch: refetchProspects } =
+  const prospectsRead =
     useCrmQuery<{ data: Prospect[]; total: number; limit: number; offset: number }>({
       queryKey: ["/api/prospects", prospectParams.toString()],
       queryFn: async ({ signal }) => {
@@ -105,6 +112,7 @@ export default function Prospects() {
         return res.json();
       },
     });
+  const { data: prospectsResult, isLoading: prospectsLoading, isError: prospectsError, refetch: refetchProspects } = prospectsRead;
   const prospects = prospectsResult?.data;
   const serverTotal = prospectsResult?.total ?? 0;
   const lastPage = Math.max(0, Math.ceil(serverTotal / PAGE_SIZE) - 1);
@@ -137,7 +145,7 @@ export default function Prospects() {
       toast({ title: "Enrichment started", description: "The prospect is being enriched." });
     },
     onError: (error: Error) => {
-      toast({ title: "Enrichment failed", description: error.message, variant: "destructive" });
+      toast({ title: "Enrichment failed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -158,7 +166,7 @@ export default function Prospects() {
         description: data.failed > 0 ? `${data.failed} failed to queue.` : "Results will appear shortly.",
       });
     },
-    onError: (err: Error) => toast({ title: "Bulk enrich failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Bulk enrich failed", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const routeProspectsMutation = useMutation({
@@ -175,7 +183,7 @@ export default function Prospects() {
       toast({ title: `AI routed ${data.routed} prospects`, description: "Prospects matched to campaigns by vertical and score." });
     },
     onError: (err: Error) => {
-      toast({ title: "AI routing failed", description: err.message, variant: "destructive" });
+      toast({ title: "AI routing failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -191,7 +199,7 @@ export default function Prospects() {
       toast({ title: "Prospect converted to contact", description: "Contact, deal, scoring, and routing all triggered." });
     },
     onError: (err: Error) => {
-      toast({ title: "Conversion failed", description: err.message, variant: "destructive" });
+      toast({ title: "Conversion failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -211,7 +219,7 @@ export default function Prospects() {
       toast({ title: `${data.converted} prospects converted`, description: "All converted to contacts with deals, scoring, and sequence enrollment." });
     },
     onError: (err: Error) => {
-      toast({ title: "Batch conversion failed", description: err.message, variant: "destructive" });
+      toast({ title: "Batch conversion failed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -241,7 +249,7 @@ export default function Prospects() {
       toast({ title: "Enrolled", description: "Selected prospects enrolled in sequence." });
       setSelectedIds(new Set());
     },
-    onError: (err: Error) => toast({ title: "Enrollment failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Enrollment failed", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const addToWorkflowMutation = useMutation({
@@ -256,7 +264,7 @@ export default function Prospects() {
       toast({ title: "Workflow started", description: "Selected prospects added to workflow." });
       setSelectedIds(new Set());
     },
-    onError: (err: Error) => toast({ title: "Workflow error", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Workflow error", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   // ── Bulk selection helpers ─────────────────────────────────────────────────
@@ -287,8 +295,8 @@ export default function Prospects() {
     });
   }, []);
 
-  if (prospectsError) {
-    return <DashboardErrorState title="Failed to load prospects" onRetry={() => refetchProspects()} />;
+  if (prospectsError && !prospectsResult) {
+    return <DashboardErrorState title="Leads could not be loaded" message={describeReadError(prospectsRead.error, "The lead list").message} onRetry={() => refetchProspects()} />;
   }
 
   return (
@@ -321,6 +329,8 @@ export default function Prospects() {
         Source Prospects (staging records from imports and discovery), read from the server with its filtered total.
         Totals count every matching row; Enriched/Hot/Warm/Cold count only the {pageCount} rows on this page.
       </p>
+
+      {prospectsResult && <PageReads reads={[["The lead list", prospectsRead]]} testId="prospects" />}
 
       {/* ── Toolbar ───────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row gap-3 flex-wrap items-end">
@@ -536,7 +546,7 @@ export default function Prospects() {
                       <div className="flex items-center gap-1.5">
                         {prospect.companyName || "--"}
                         {(prospect as any).linkedinEnrichedAt && (
-                          <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300" data-testid={`badge-li-${prospect.id}`} title="LinkedIn enriched">Li</Badge>
+                          <Badge variant="outline" className="text-xs px-1 py-0 h-4 border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300" data-testid={`badge-li-${prospect.id}`} title="LinkedIn enriched">Li</Badge>
                         )}
                       </div>
                     </TableCell>
@@ -557,7 +567,7 @@ export default function Prospects() {
                     </TableCell>
                     <TableCell data-testid={`text-vertical-${prospect.id}`}>
                       {prospect.vertical
-                        ? <Badge variant="outline" className="text-[10px] px-1.5">{prospect.vertical}</Badge>
+                        ? <Badge variant="outline" className="text-xs px-1.5">{prospect.vertical}</Badge>
                         : <span className="text-muted-foreground text-xs">--</span>
                       }
                     </TableCell>
@@ -575,7 +585,7 @@ export default function Prospects() {
                           (!prospect.email || prospect.email.includes("placeholder.com")) && (
                           <Badge
                             variant="outline"
-                            className="no-default-hover-elevate no-default-active-elevate text-amber-600 border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-700 text-[10px]"
+                            className="no-default-hover-elevate no-default-active-elevate text-amber-600 border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-700 text-xs"
                             data-testid={`badge-not-contactable-${prospect.id}`}
                           >
                             Not contactable yet

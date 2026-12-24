@@ -7,6 +7,7 @@
  * No outreach is sent automatically.
  */
 
+import { humanErrorMessage } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import React, { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -1836,7 +1837,7 @@ export function SouthFloridaProspectingPanel() {
                     ) : (
                       <div className="text-destructive">
                         Runtime selection status unavailable; do not infer readiness.
-                        {runtimeReleaseSelectionQuery.error instanceof Error ? ` ${runtimeReleaseSelectionQuery.error.message}` : ""}
+                        {" "}{humanErrorMessage(runtimeReleaseSelectionQuery.error)}
                       </div>
                     )}
                   </div>

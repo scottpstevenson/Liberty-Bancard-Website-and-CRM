@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import type { Workflow, WorkflowRun } from "@shared/schema";
 import { WORKFLOW_TRIGGERS, INBOUND_CLASSIFICATIONS, INBOUND_CLASSIFICATION_LABELS } from "@shared/schema";
 import DashboardErrorState from "@/components/DashboardErrorState";
+import { formatBusinessDateTime } from "@shared/crm-format";
 
 const triggerLabels: Record<string, string> = {
   deal_stage_changed: "Deal Stage Changed",
@@ -94,7 +95,7 @@ export default function Workflows() {
   const [editClassification, setEditClassification] = useState("");
   const [editActions, setEditActions] = useState<ActionDef[]>([]);
 
-  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;credentials:string;credentialSource:string;configured:string;blockedSteps?:Array<{step:number|null;action:string;state:string;fix:string;href:string|null}>}}>>({ queryKey: ["/api/workflows"] });
+  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;watchedAt?:string|null;credentials:string;credentialSource:string;configured:string;blockedSteps?:Array<{step:number|null;action:string;state:string;fix:string;href:string|null}>}}>>({ queryKey: ["/api/workflows"] });
   // Run history is server-paged and searchable: one bounded page is read at a time, never the whole table.
   // Tab, search, status, page and the opened run are validated URL parameters (reload and Back/Forward keep them).
   const [activeTab, setActiveTab] = useUrlParam<string>("wf_tab", "workflows", raw => (["workflows", "runs"].includes(raw) ? raw : undefined));
@@ -454,11 +455,11 @@ export default function Workflows() {
                                 </Badge>
                               )}
                               <span className="text-xs text-muted-foreground">{wfActions.length} action{wfActions.length !== 1 ? "s" : ""}</span>
-                              <Badge variant="outline">{wf.observation?.configured ?? "Unknown"} · Runtime: {wf.observation?.runtime ?? "Unknown"}</Badge>
-                              <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? new Date(wf.observation.lastSuccessAt).toLocaleString() : "Not observed"}</span>
+                              <Badge variant="outline">{wf.observation?.configured ?? "Unknown"} · Runtime: {wf.observation?.runtime ?? "Never recorded"}</Badge>
+                              <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? formatBusinessDateTime(wf.observation.lastSuccessAt) : "Never recorded"}</span>
                             </div>
-                            <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Worker heartbeat: {wf.observation?.heartbeatAt?new Date(wf.observation.heartbeatAt).toLocaleString():"Not observed"}</p>
-                            <p className="text-xs text-muted-foreground">Credentials: {wf.observation?.credentials??"unobserved"} · {wf.observation?.credentialSource}</p>
+                            <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Steps last ran: {wf.observation?.heartbeatAt?formatBusinessDateTime(wf.observation.heartbeatAt):"Never recorded"}{wf.observation?.watchedAt&&<> · Last checked: {formatBusinessDateTime(wf.observation.watchedAt)}</>}</p>
+                            <p className="text-xs text-muted-foreground">{wf.observation?.credentials==="not_required"?"Runs inside the CRM only. No outside account is needed.":"The outside accounts this workflow uses have not been checked here."}</p>
                             {!!wf.observation?.blockedSteps?.length&&<ul className="mt-2 space-y-2 text-sm" aria-label="Blocked workflow step fixes">{wf.observation.blockedSteps.map((step,index)=><li key={index}><strong>{step.step?`Step ${step.step}`:step.action}</strong>: {step.fix}</li>)}</ul>}
                             <WorkflowOwner id={wf.id} version={wf.version}/>
                           </div>
@@ -546,7 +547,7 @@ export default function Workflows() {
           {runsError ? (
             <Card>
               <CardContent className="space-y-2 p-8 text-center" role="alert" data-testid="run-history-unavailable">
-                <p className="text-sm">Run history could not be read. This is not an empty history.</p>
+                <p className="text-sm">Run history could not be loaded.</p>
                 <Button variant="outline" size="sm" onClick={() => void refetchRuns()} data-testid="button-retry-runs">Retry</Button>
               </CardContent>
             </Card>

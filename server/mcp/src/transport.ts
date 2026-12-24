@@ -13,6 +13,7 @@ import {sql} from "drizzle-orm";
 import {revenuePredicateSql} from "../../services/revenue-read-authority";
 import {taskReadPredicate} from "../../services/task-read-authority";
 import {assertCompanyScope,scopeFor,recordKinds} from "./scope";
+import {readRecordSummary} from "./record-summary";
 
 const ttl=15*60_000;
 const companyId=z.number().int().positive().max(2147483647);
@@ -49,22 +50,24 @@ function createServer(actor:WorkActor){
  const grant=scopeFor(actor.id);
  for(const kind of recordKinds){
   if(!grant.records[kind].length)continue;
-  server.registerTool(kind+"_context",{description:"Read a permitted "+kind+" display name by ID.",annotations,
+  server.registerTool(kind+"_context",{description:grant.summary?"Read a permitted "+kind+" by ID: name, state, owner name, dates and next step. No contact details.":"Read a permitted "+kind+" display name by ID.",annotations,
    inputSchema:z.object({id:companyId}).strict()},safe(async ({id})=>db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);
     const unavailable=()=>new WorkCommandError("Record unavailable",404);
     if(!scopeFor(actor.id).records[kind].includes(id))throw unavailable();
     const contact=revenuePredicateSql(principal,"contact",{recordClass:"production"});
+    const visibleTask=taskReadPredicate({actor:principal,asOf:new Date(),timezone:"UTC"});
     const query={
      contact:sql`SELECT id,concat_ws(' ',first_name,last_name) AS label FROM contacts WHERE id=${id} AND ${contact}`,
      deal:sql`SELECT id,name AS label FROM deals WHERE id=${id} AND ${revenuePredicateSql(principal,"deal",{recordClass:"production"})}`,
-     task:sql`SELECT id,title AS label FROM tasks WHERE id=${id} AND ${taskReadPredicate({actor:principal,asOf:new Date(),timezone:"UTC"})}`,
+     task:sql`SELECT id,title AS label FROM tasks WHERE id=${id} AND ${visibleTask}`,
      ticket:sql`SELECT id,subject AS label FROM tickets WHERE id=${id} AND EXISTS(SELECT 1 FROM contacts WHERE contacts.id=tickets.contact_id AND ${contact})`
     }[kind];
     const hidden=kind==="task"||kind==="ticket"?sql` AND NOT EXISTS(SELECT 1 FROM crm_work_trash WHERE object_kind=${kind} AND object_id=${id} AND restored_at IS NULL)`:sql``;
     const [row]=(await tx.execute(sql`${query}${hidden}`)).rows;
     if(!row)throw unavailable();
-    return row;
+    // The grant is read again here, so removing it stops the extra facts on the next call.
+    return scopeFor(actor.id).summary?{...row,...await readRecordSummary(tx,kind,id,visibleTask)}:row;
    })));
  }
  if(process.env.LIBERTY_MCP_LOCAL_WRITE_ENABLED==="true"&&grant.write){

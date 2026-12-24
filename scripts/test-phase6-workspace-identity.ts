@@ -132,7 +132,7 @@ for (const [path, source] of Object.entries(headingSources)) {
   const escaped = source.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rendered = path==="/dashboard" ? text.includes("<DepartmentHome") && read("client/src/components/crm/DepartmentHome.tsx").includes('data-testid="text-overview-greeting"') :
     path==="/dashboard/tasks-appointments" ? text.includes('data-testid="tab-content-tasks"') && read("client/src/components/crm/LibertyNavigation.tsx").includes("WorkspaceTabs") :
-    new RegExp(`(?:title=["'{]+${escaped}["'}]|<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
+    new RegExp(`(?:title=["'{]+${escaped}["'}]|title=\\{\\w+ === undefined \\? "${escaped}" : |<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
   ok(rendered, `${path}: ${source.file} renders the heading "${source.text}"`);
 }
 

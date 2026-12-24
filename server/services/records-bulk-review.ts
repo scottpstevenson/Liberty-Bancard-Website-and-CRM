@@ -6,19 +6,25 @@ import {recordsActor,recordsCommand,recordRows,recordsHash,type RecordsTx} from 
 import {previewLocalRecordChange,commitLocalRecordChange} from './records-local-change';
 import {assignContactOwners} from './bulk-contact-ownership';
 import {changeDealOwners} from './bulk-deal-ownership';
+import {advanceLifecycleForStatus} from './contact-status-lifecycle';
 import {pinCompany,unlinkCompany} from './company-authority';
 import {revenuePredicateSql} from './revenue-read-authority';
 import {taskReadPredicate} from './task-read-authority';
 import {commandWorkItems,resolveWorkAssignee,validateLinks,WorkCommandError,type WorkActor} from './work-item-command';
+import { sameOwnerEmail } from "./owner-email";
 
-export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','ticket']),action:z.enum(['edit','reassign','unlink_company']),ids:z.array(z.number().int().positive().max(2147483647)).max(1000).default([]),allMatching:z.boolean().default(false),filterSnapshot:z.object({q:z.string().max(200).default(''),owner:z.string().max(254).default(''),pipeline:z.enum(['sales','onboarding','partner_recruitment']).optional()}).strict().default({q:'',owner:''}),patch:z.record(z.string(),z.string().max(10000)).default({}),newOwner:z.string().min(1).max(254).optional(),companyId:z.number().int().positive().optional(),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid()}).strict();
+/** The contacts list filters a person can have on screen, so "all matching" freezes the list they are looking at. */
+const text=z.string().trim().min(1).max(200).optional(),on=z.literal(true).optional();
+export const contactListFilter=z.object({status:text,emailHealth:text,vertical:text,tag:text,leadSource:text,lifecycle:text,churnRisk:z.literal('high').optional(),noOutreach:z.literal('24h').optional(),blocked:on,contactedToday:on,hasAssignee:on,stale:on,recentlyUpdated:on,neverContacted:on,notContactedIn30:on,noDeal:on,createdThisWeek:on}).strict();
+export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','ticket']),action:z.enum(['edit','reassign','unlink_company']),ids:z.array(z.number().int().positive().max(2147483647)).max(1000).default([]),allMatching:z.boolean().default(false),filterSnapshot:z.object({q:z.string().max(200).default(''),owner:z.string().max(254).default(''),pipeline:z.enum(['sales','onboarding','partner_recruitment']).optional(),contact:contactListFilter.optional()}).strict().default({q:'',owner:''}),patch:z.record(z.string(),z.string().max(10000)).default({}),newOwner:z.string().min(1).max(254).optional(),companyId:z.number().int().positive().optional(),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid()}).strict();
 type Input=z.infer<typeof bulkRecordPlan>;
 type Item={id:number;rowCommandId:string;authorityCommandId:string;preview:any;fingerprint:string};
 type Run={runId:string;kind:Input['kind'];action:Input['action'];input:Input;items:Item[];accountVersion:number;authEpoch:number;expiresAt:string;selectionKind:string;parentRunId?:string;excludedSucceeded:number[]};
 const policy='Frozen IDs for 30 minutes. Each eligible row uses its existing authority in an isolated savepoint; up to 200 rows commit together. Larger selections run in the background in batches of 25. Results identify successes and failures; retry review excludes completed rows and never reruns the filter. No external sync, sends, implicit child reassignment or target deletion.';
 function validate(input:Input){
  if(input.kind==='contact'&&input.filterSnapshot.pipeline)throw new WorkCommandError('Pipeline is not a contact filter',400);
- if(!input.allMatching&&(input.filterSnapshot.q||input.filterSnapshot.owner||input.filterSnapshot.pipeline))throw new WorkCommandError('Explicit rows and filter matching must be reviewed separately',400);
+ if(input.kind!=='contact'&&input.filterSnapshot.contact)throw new WorkCommandError('Contact filters apply to contacts only',400);
+ if(!input.allMatching&&(input.filterSnapshot.q||input.filterSnapshot.owner||input.filterSnapshot.pipeline||input.filterSnapshot.contact))throw new WorkCommandError('Explicit rows and filter matching must be reviewed separately',400);
  if(input.action==='edit'&&(input.newOwner||input.companyId))throw new WorkCommandError('Field edits cannot include a handoff or unlink target',400);
  if(input.action==='reassign'&&input.companyId||input.action==='unlink_company'&&input.newOwner)throw new WorkCommandError('Review one change type at a time',400);
  if(new Set(input.ids).size!==input.ids.length)throw new WorkCommandError('Select each row once',400);
@@ -30,7 +36,7 @@ function validate(input:Input){
 async function selection(tx:RecordsTx,actor:WorkActor,input:Input){
  const p=await recordsActor(tx,actor,true);if(!input.allMatching){if(!input.ids.length)throw new WorkCommandError('Select records or freeze a supported filter',400);return [...input.ids].sort((a,b)=>a-b)}
  const f=input.filterSnapshot;
- const rows=input.kind==='contact'?recordRows(await tx.execute(sql`SELECT contacts.id FROM contacts WHERE ${revenuePredicateSql(p,'contact',{recordClass:'production',search:f.q,assignedTo:f.owner||undefined})} ORDER BY id LIMIT 1001 FOR SHARE`)):
+ const rows=input.kind==='contact'?recordRows(await tx.execute(sql`SELECT contacts.id FROM contacts WHERE ${revenuePredicateSql(p,'contact',{...f.contact,recordClass:'production',search:f.q,assignedTo:f.owner||undefined})} ORDER BY id LIMIT 1001 FOR SHARE`)):
  recordRows(await tx.execute(sql`SELECT deals.id FROM deals WHERE ${revenuePredicateSql(p,'deal',{pipeline:f.pipeline??'sales',assignedTo:f.owner||undefined})} AND strpos(lower(concat_ws(' ',deals.id,deals.name,deals.stage)),lower(${f.q}))>0 ORDER BY id LIMIT 1001 FOR SHARE`));
  if(rows.length>1000)throw new WorkCommandError('More than 1,000 records match. Narrow the search/owner filter; no selection was truncated.',409);
  if(!rows.length)throw new WorkCommandError('No authorized production records match this filter',409);
@@ -57,7 +63,7 @@ async function inspect(tx:RecordsTx,actor:WorkActor,input:Input,id:number):Promi
   if(input.kind==='deal'&&row.pipeline!=='sales')reason='This ownership authority accepts sales opportunities only';
   if(input.kind==='task'||input.kind==='ticket'){
    const links=await validateLinks(tx,{...row,contactId:row.contact_id,dealId:row.deal_id,ticketId:row.ticket_id,assignedTo:row.assigned_to},{...p,role:p.role??null},'production');
-   if((links.contact&&links.contact.assignedTo!==recipient.email)||(links.dealOwner!==undefined&&links.dealOwner!==recipient.email))reason='Proposed staff does not own every linked record. Complete the contact/opportunity ownership handoff first; linked ownership is not rewritten here.';
+   if((links.contact&&!sameOwnerEmail(links.contact.assignedTo,recipient.email))||(links.dealOwner!==undefined&&!sameOwnerEmail(links.dealOwner,recipient.email)))reason='Proposed staff does not own every linked record. Complete the contact/opportunity ownership handoff first; linked ownership is not rewritten here.';
    graph.push(links);
   }
   if(input.kind==='contact'||input.kind==='deal'){
@@ -138,21 +144,31 @@ async function applyRows(tx:RecordsTx,actor:WorkActor,run:Run){
   return results;
 }
 
+type StatusChange={ids:number[];status:string};
+/** Contacts this attempt itself moved to a new status; replayed rows were followed up when they first committed. */
+function changedContacts(run:Run,results:Array<any>):StatusChange|null{
+ if(run.kind!=='contact'||run.action!=='edit'||!run.input.patch.status)return null;
+ return {ids:results.filter(r=>r.status==='succeeded'&&!r.replayed).map(r=>r.id),status:run.input.patch.status};
+}
+const followStatusChange=(actor:WorkActor,change:StatusChange)=>advanceLifecycleForStatus(change.ids,change.status,actor.id);
 type Attempt={runId:string;fingerprint:string;commandId:string;confirmed:boolean};
 // A claim lasts exactly one transaction. A lost process cannot strand a lease.
 // Retrying the same reviewed selection resumes its first uncommitted batch.
 async function drainReview(actor:WorkActor,id:string){
  for(;;){
+  const changed:{value:StatusChange|null}={value:null};
   const again=await db.transaction(async tx=>{
    const job=recordRows(await tx.execute(sql`SELECT * FROM crm_bulk_review_jobs WHERE actor_id=${actor.id} AND run_id=${id}::uuid AND state='queued' FOR UPDATE SKIP LOCKED`))[0];
    if(!job)return false;
    const run=await readRun(tx,actor,id);
    const items=run.items.slice(job.next_row,job.next_row+25);
    const results=await applyRows(tx,actor,{...run,items});
+   changed.value=changedContacts(run,results);
    const next=job.next_row+items.length,finished=next===run.items.length;
    await tx.execute(sql`UPDATE crm_bulk_review_jobs SET next_row=${next},results=results||${JSON.stringify(results)}::jsonb,state=${finished?'complete':'queued'},updated_at=clock_timestamp() WHERE actor_id=${actor.id} AND run_id=${id}::uuid`);
    return !finished;
   });
+  if(changed.value)await followStatusChange(actor,changed.value);
   if(!again)return;
  }
 }
@@ -174,11 +190,15 @@ export async function confirmBulkReview(actor:WorkActor,b:Attempt){
 }
 
 export async function executeBulkRecordPlan(actor:WorkActor,b:{runId:string;fingerprint:string;commandId:string;confirmed:boolean}){
- return recordsCommand(actor,b.commandId,'bulk_record_attempt',b,async tx=>{
+ const changed:{value:StatusChange|null}={value:null};
+ const receipt=await recordsCommand(actor,b.commandId,'bulk_record_attempt',b,async tx=>{
   const run=await readRun(tx,actor,b.runId);if(!b.confirmed||recordsHash(run)!==b.fingerprint)throw new WorkCommandError('Confirm the exact frozen impact preview',409);
   const results=await applyRows(tx,actor,run);
+  changed.value=changedContacts(run,results);
   return {runId:run.runId,results,succeeded:results.filter(r=>r.status==='succeeded').length,failed:results.filter(r=>r.status==='failed').length,providerEffects:false,mode:'per_record',policy:'Successful rows commit together when this attempt finishes; failed rows roll back to their savepoints. Failed-only review never reruns the filter or re-applies a completed row.'};
  },true);
+ if(changed.value)await followStatusChange(actor,changed.value);
+ return receipt;
 }
 
 export async function readBulkRecordPlan(actor:WorkActor,id:string){

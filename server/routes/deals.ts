@@ -31,6 +31,7 @@ import { serverError } from "../utils/server-error";
 import { GO_LIVE_GATE_STAGES, checkGoLiveReadiness, GoLiveGateError } from "../services/go-live-gate";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { agentOwnershipEmail, authorizeContactAccess, authorizeDealAccess, denyCrmObject, parseStrictPagination } from "../services/crm-object-access";
+import { assertDealVersion, normalizeMonthlyVolume, resolveDealCompany, withDealRecordFields } from "../services/deal-record-fields";
 import { savedPipelineOrder, readRevenueDeals, revenuePredicateSql, dealReadPredicate } from "../services/revenue-read-authority";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 
@@ -120,13 +121,8 @@ export function registerDealsRoutes(app: Express) {
         noFollowUp:noFollowUp==="true",unassigned:unassigned==="true",pastGoLive:pastGoLive==="true",wonLast30Days:wonLast30Days==="true",createdLast7Days:createdLast7Days==="true" });
       // REV-05A: Serialize each deal — masks mid and sanitizes boardingLog.
       const { serializeDeal: _serializeDeal2 } = await import("../utils/mask-mid");
-      const maskedResult = {
-        ...result,
-        data: Array.isArray((result as any).data)
-          ? (result as any).data.map((d: any) => _serializeDeal2(d))
-          : (result as any).data,
-      };
-      res.json(maskedResult);
+      const data=await withDealRecordFields(result.data as Array<{id:number}>);
+      res.json({...result,data:data.map((d: any) => _serializeDeal2(d))});
     } catch {
       console.error(JSON.stringify({
         route: "GET /api/deals",
@@ -145,7 +141,8 @@ export function registerDealsRoutes(app: Express) {
   app.post("/api/deals", isDashboardUser, async (req, res) => {
     try {
       const input = insertDealSchema.pick({contactId:true,companyId:true,pipeline:true,stage:true,name:true,
-        owner:true,offerPath:true,vertical:true,notes:true,totalVolume:true}).strict().parse(req.body);
+        owner:true,offerPath:true,vertical:true,notes:true,totalVolume:true,nextAction:true}).strict().parse(req.body);
+      if(input.totalVolume!==undefined)input.totalVolume=normalizeMonthlyVolume(input.totalVolume);
       input.pipeline??="sales";
       input.stage??="New Lead";
       if(!["sales","onboarding","retention"].includes(input.pipeline)||
@@ -156,6 +153,7 @@ export function registerDealsRoutes(app: Express) {
       }
       const actor=req.user as {role:string;id:string;email?:string;authEpoch:number;accountVersion:number};
       const audit={userId:actor.id};
+      if(actor.role!=="agent"&&input.companyId!=null)input.companyId=await resolveDealCompany(bindWorkActor(req.user),input.companyId);
       const deal=actor.role!=="agent"?await storage.createDeal(input,audit):await db.transaction(async tx=>{
         const [rep]=await tx.select().from(users).where(and(eq(users.id,actor.id),eq(users.role,"agent"),
           eq(users.accountState,"active"),eq(users.accountVersion,actor.accountVersion),eq(users.authEpoch,actor.authEpoch))).for("share");
@@ -164,7 +162,7 @@ export function registerDealsRoutes(app: Express) {
           revenuePredicateSql(actor,"contact",{recordClass:"production"}))).for("share");
         if(!contact)return null;
         return storage.createDeal({owner:rep.email,contactId:contact.id,pipeline:"sales",stage:input.stage,
-          name:input.name,totalVolume:input.totalVolume,notes:input.notes,offerPath:input.offerPath,vertical:input.vertical},audit,tx);
+          name:input.name,totalVolume:input.totalVolume,nextAction:input.nextAction,notes:input.notes,offerPath:input.offerPath,vertical:input.vertical},audit,tx);
       });
       if(!deal)return res.status(409).json({message:"Choose an assigned, verified contact for this sales deal."});
       await storage.createAuditLog({ action: "deal_created", entityType: "deal", entityId: deal.id, userId: (req.user as any)?.id ?? null, details: { pipeline: deal.pipeline, stage: deal.stage } });
@@ -188,6 +186,7 @@ export function registerDealsRoutes(app: Express) {
       const { serializeDeal: _serializeDealCreate } = await import("../utils/mask-mid");
       res.status(201).json(_serializeDealCreate(deal as any));
     } catch (err: any) {
+      if (err instanceof WorkCommandError) return res.status(err.status).json({ message: err.message });
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       serverError(res, err);
     }
@@ -199,7 +198,8 @@ export function registerDealsRoutes(app: Express) {
       if (!deal) return;
       // REV-05A: Serialize deal — masks mid and sanitizes boardingLog.
       const { serializeDeal: _serializeDeal3 } = await import("../utils/mask-mid");
-      res.json(_serializeDeal3(deal as any));
+      const [record]=await withDealRecordFields([deal]);
+      res.json(_serializeDeal3(record as any));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -227,10 +227,15 @@ export function registerDealsRoutes(app: Express) {
       // REV-05A: `mid` must never be written via the generic deal PUT — all MID changes must go
       // through assignMerchantMidToCanonical() via PUT /api/admin/merchants/:id/mid. Strip it here
       // so a dashboard user cannot bypass the canonical MID service.
-      const { stage: newStageRaw, overrideReason, expectedStage, payarcApprovalReference, mid: _strippedMid, ...otherFields } = req.body as Record<string, unknown>;
+      const { stage: newStageRaw, overrideReason, expectedStage, payarcApprovalReference, mid: _strippedMid, expectedUpdatedAt, ...otherFields } = req.body as Record<string, unknown>;
       if(expectedStage!==undefined && (typeof expectedStage!=="string" || !expectedStage.trim())) {
         return res.status(400).json({message:"expectedStage must be the displayed stage"});
       }
+      // Checked before any stage move, so a rejected edit never leaves a half-applied change behind.
+      assertDealVersion(old.updatedAt, expectedUpdatedAt);
+      if(otherFields.totalVolume!==undefined)otherFields.totalVolume=normalizeMonthlyVolume(otherFields.totalVolume);
+      if(otherFields.companyId!==undefined&&otherFields.companyId!==old.companyId)
+        otherFields.companyId=await resolveDealCompany(bindWorkActor(req.user),otherFields.companyId);
       const newStage = typeof newStageRaw === "string" ? newStageRaw : undefined;
       const stageChanging = newStage !== undefined && newStage !== old.stage;
       let payarcApproval: { actorId: string; reference: string } | undefined;
@@ -281,7 +286,9 @@ export function registerDealsRoutes(app: Express) {
       let updated: any;
       if (!stageChanging) {
         // No stage change — stage is stripped even for same-stage replays.
-        updated = await storage.updateDeal(dealId, otherFields, { userId });
+        updated = await storage.updateDeal(dealId, otherFields, { userId },
+          expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt as string));
+        if (!updated && expectedUpdatedAt !== undefined) return res.status(409).json({ message: "This deal changed after you opened it. Check the latest details, then save again." });
         if (!updated) return res.status(404).json({ message: "Not found" });
         // Auto-initialize onboarding checklist when pipeline is moved to "onboarding" (#440)
         const newPipeline = (req.body as any).pipeline;
@@ -521,6 +528,7 @@ export function registerDealsRoutes(app: Express) {
       const { serializeDeal: _serializeDealUpdate } = await import("../utils/mask-mid");
       res.json(_serializeDealUpdate(updated as any));
     } catch (err: any) {
+      if(err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
       // Surface go-live gate blocks as 422 rather than 500
       if(err instanceof DealStageConflictError) return res.status(409).json({
         code:err.code,message:"Displayed deal stage changed. Reload before moving.",dealId:err.dealId,currentStage:err.actual,expectedStage:err.expected});
@@ -651,7 +659,11 @@ export function registerDealsRoutes(app: Express) {
   app.get("/api/deal-competitors", isDashboardUser, async (req, res) => {
     try {
       const competitors = await storage.getDealCompetitors();
-      res.json(competitors);
+      const actor = req.user as { id: string; role: string; email?: string | null };
+      if (["admin", "manager"].includes(actor.role)) return res.json(competitors);
+      // A rep sees entries only for deals they can already open.
+      const visible = new Set((await db.select({ id: deals.id }).from(deals).where(revenuePredicateSql(actor, "deal"))).map(deal => deal.id));
+      res.json(competitors.filter(entry => entry.dealId !== null && visible.has(entry.dealId)));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -890,11 +902,12 @@ export function registerDealsRoutes(app: Express) {
       // Check whether a statement document exists for this deal
       const statementCategories = ["Processing Statement", "Rate Review Statement"];
       const dealDocs = await db
-        .select({ id: documents.id, category: documents.category })
+        .select({ id: documents.id, type: documents.type, category: documents.category })
         .from(documents)
         .where(eq(documents.dealId, dealId));
+      // A file from the statement form can still be filed as "Needs type".
       const hasStatementDoc = dealDocs.some(
-        (d) => d.category && statementCategories.includes(d.category)
+        (d) => d.type === "merchant_statement" || (d.category && statementCategories.includes(d.category))
       );
 
       res.json({
@@ -927,7 +940,7 @@ export function registerDealsRoutes(app: Express) {
         .orderBy(desc(documents.createdAt));
 
       const statementDoc = allDocs.find(
-        (d) => d.category && statementCategories.includes(d.category)
+        (d) => d.type === "merchant_statement" || (d.category && statementCategories.includes(d.category))
       );
 
       if (!statementDoc) {
@@ -1001,6 +1014,7 @@ export function registerDealsRoutes(app: Express) {
       if (!Number.isFinite(dealId) || dealId <= 0) {
         return res.status(404).json({ message: "Not found" });
       }
+      if (!await authorizeDealAccess(req, res, dealId)) return;
       const items = await storage.getOnboardingChecklistItems(dealId);
       const total = items.length;
       // Only "received" and "approved" count as done — "requested" is still pending, "rejected" is a dead-end

@@ -3,6 +3,7 @@ import {alias} from "drizzle-orm/pg-core";
 import {db} from "../db";
 import {users,notifications,notificationPreferences,notificationActorStates,tasks,tickets,rfis,contacts,deals} from "@shared/schema";
 import {taskReadPredicate} from "./task-read-authority";
+import { ownerEmailSql } from "./owner-email";
 const categories:Record<string,string[]>={
   leads:["contact_created","hot_lead","sequence_completed"],
   deals:["deal_created","deal_stage_changed","deal_closed_won"],
@@ -27,9 +28,9 @@ function resourceAllowed(actor:Actor,kind:string,id:SQL):SQL {
   if(!dashboard) return sql`FALSE`;
   const privileged=actor.role!=="agent";
   const contact=(key:SQL)=>sql`EXISTS(SELECT 1 FROM contacts c WHERE c.id=${key} AND c.archived_at IS NULL
-    AND c.record_class='production' AND (${privileged} OR c.assigned_to=${actor.email}))`;
+    AND c.record_class='production' AND (${privileged} OR ${ownerEmailSql(sql`c.assigned_to`,actor.email)}))`;
   const deal=(key:SQL)=>sql`EXISTS(SELECT 1 FROM deals d WHERE d.id=${key} AND d.archived_at IS NULL
-    AND d.record_class='production' AND (${privileged} OR d.owner=${actor.email})
+    AND d.record_class='production' AND (${privileged} OR ${ownerEmailSql(sql`d.owner`,actor.email)})
     AND (d.contact_id IS NULL OR ${contact(sql`d.contact_id`)}))`;
   if(kind==="contact") return contact(id);
   if(kind==="deal") return deal(id);
@@ -126,6 +127,29 @@ function scope(actor:Actor,category="all") {
   }
   return sql`${sql.join(parts.map(part=>sql`(${part})`),sql` AND `)}`;
 }
+/**
+ * Notices that only report something that already happened. They never ask anyone to act, so they are not in the badge.
+ * An event that is not listed here counts as needing action: a new producer is shown too much, never silently hidden.
+ */
+export const ROUTINE_NOTIFICATION_EVENTS=["daily_digest","weekly_digest","task_due_soon","contact_created","deal_created",
+  "deal_stage_changed","deal_closed_won","closed_won_agent_alert","sequence_completed","ticket_updated","channel_approved"];
+/** After this many days a routine or finished notice is history. It is worked out when read: no row is changed or removed. */
+export const NOTIFICATION_ROUTINE_DAYS=14;
+export type NotificationView="current"|"history";
+const recordId=(kind:string)=>sql`COALESCE(${positive(value(`${kind}Id`))},
+  CASE WHEN ${value("entityType")}=${kind} THEN ${positive(value("entityId"))} END)`;
+/** The task or ticket the notice is about has been finished, so there is nothing left to do from it. */
+const finishedWork=sql`(EXISTS(SELECT 1 FROM tasks t WHERE t.id=${recordId("task")} AND lower(t.status) IN ('completed','cancelled'))
+  OR EXISTS(SELECT 1 FROM tickets t WHERE t.id=${recordId("ticket")} AND lower(t.status) IN ('resolved','closed')))`;
+const routine=sql`(COALESCE(${value("eventType")} IN (${sql.join(ROUTINE_NOTIFICATION_EVENTS.map(event=>sql`${event}`),sql`,`)}),FALSE)
+  OR COALESCE(${value("digestType")} IN ('daily','weekly'),FALSE))`;
+/** Older team notices recorded no event. Those marked info or success are routine once they are old. A notice addressed to one
+ *  person stays until that person deals with it. */
+const unlabelled=sql`(${value("eventType")} IS NULL AND ${notifications.inboundRequestId} IS NULL AND ${notifications.recipientId} IS NULL
+  AND COALESCE(${notifications.type},'info') IN ('info','success'))`;
+const expired=sql`(${notifications.createdAt}<NOW()-make_interval(days=>${NOTIFICATION_ROUTINE_DAYS}::integer)
+  AND (${routine} OR ${unlabelled} OR ${finishedWork}))`;
+const needsAction=sql<boolean>`(NOT ${routine} AND NOT ${finishedWork} AND NOT ${expired})`;
 function typedTarget(metadata:any):{kind:string;id:number}|null {
   const parse=(v:any)=>typeof v==="number" && Number.isSafeInteger(v) && v>0 && v<=2147483647?v:
     typeof v==="string" && /^[1-9]\d*$/.test(v) && Number(v)<=2147483647?Number(v):null;
@@ -184,18 +208,21 @@ function destination(metadata:any,context:{inboundRequestId?:string|null;privile
   return {state:"available",url:paths[target.kind],actionLabel:ACTION_LABELS[target.kind],...target};
 }
 const reviewerRole=(role:string|null|undefined)=>role==="admin" || role==="manager";
-export async function listActorNotifications(params:{userId?:string;limit:number;offset:number;category?:string}) {
-  const actor=await currentActor(params.userId),where=scope(actor,params.category);
-  const data=await db.select({...getTableColumns(notifications),read:readExpression(actor)}).from(notifications)
+export async function listActorNotifications(params:{userId?:string;limit:number;offset:number;category?:string;view?:NotificationView}) {
+  const actor=await currentActor(params.userId);
+  const where=sql`${scope(actor,params.category)} AND ${params.view==="history"?expired:sql`NOT ${expired}`}`;
+  const data=await db.select({...getTableColumns(notifications),read:readExpression(actor),needsAction}).from(notifications)
     .where(where).orderBy(desc(notifications.createdAt),desc(notifications.id)).limit(params.limit).offset(params.offset);
   const [total]=await db.select({n:sql<number>`count(*)::integer`}).from(notifications).where(where);
   return {data:data.map(row=>({...row,target:destination(row.metadata,{inboundRequestId:row.inboundRequestId,privileged:reviewerRole(actor.role)})})),total:total.n};
 }
+/** `unread` is what the badge shows: unread notices that need someone to act. `unreadTotal` adds the routine ones. */
 export async function countActorNotifications(userId?:string) {
   const actor=await currentActor(userId);
-  const [row]=await db.select({n:sql<number>`count(*)::integer`}).from(notifications)
-    .where(sql`${scope(actor)} AND NOT (${readExpression(actor)})`);
-  return row.n;
+  const [row]=await db.select({unread:sql<number>`(count(*) FILTER (WHERE ${needsAction}))::integer`,
+    unreadTotal:sql<number>`count(*)::integer`}).from(notifications)
+    .where(sql`${scope(actor)} AND NOT ${expired} AND NOT (${readExpression(actor)})`);
+  return row;
 }
 export async function acknowledgeActorNotifications(userId:string|undefined,action:"read"|"dismiss",id?:number,oldOnly=false) {
   const actor=await currentActor(userId);

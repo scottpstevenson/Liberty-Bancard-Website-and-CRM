@@ -1,6 +1,7 @@
 import { Link as DashboardLink } from "wouter";
 import { IntakeRecordActions } from "@/components/intake/IntakeRecordActions";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest, parseApiRequestError, queryClient } from "@/lib/queryClient";
 import { InboundResumeAction } from "@/components/lead-ops/InboundResumeAction";
+import { RequestCardFacts, RequestCells, RequestHeadCells, REQUEST_TABLE_CLASS, type RequestFactsRow } from "@/components/intake/RequestFacts";
+import { refreshRequestLists } from "@/components/crm/NewRequestDecision";
+import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
+import { NEW_REQUEST_REJECT_LABELS, NEW_REQUEST_REJECT_REASONS } from "@shared/new-requests";
+import type { StaffAlertProblem } from "@shared/staff-alert";
 import type { AnalysisState } from "@shared/statement-chain-state";
 import { taskSelectionHref, todayDestinations } from "@/lib/crm-destination-state";
 import { statementReviewHref } from "@/lib/statement-request-paths";
@@ -16,14 +22,22 @@ export interface InboundRequestRow {
   requestReceipt: string;
   shortRef: string;
   businessName: string | null;
+  contactName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  statedVolume?: string | null;
+  /** Form and recorded campaign, for example "Terminal inquiry form · Facebook". */
+  source?: string;
   staffTest?: boolean;
+  /** The name reads like a staff test. Nobody has confirmed it. */
+  possibleTest?: boolean;
   processingNeedsAttention: boolean;
   work: { taskId: number | null; ticketId: number | null; title: string | null; status: string | null; assignedTo?: string | null; dueAt?: string | null } | null;
   receipt: { state: string; reason: string | null } | null;
   /** The canonical partner application behind this request, when there is one. */
   application?: { reviewStatus: string } | null;
   /** The staff notification for this request, when one was recorded. */
-  teamAlert?: { state: string; dispatchedAt: string | null } | null;
+  teamAlert?: { state: string; dispatchedAt: string | null; problem?: StaffAlertProblem | null } | null;
   sourceClass: string;
   sourceCategory: string;
   sourceType: string;
@@ -111,12 +125,12 @@ const ASSIGNMENT_LABEL: Record<string, string> = {
   assigned: "Assigned", pending: "Waiting for an owner", unassigned_policy_missing: "No owner policy", review_required: "Needs review",
 };
 const RECEIPT_LABEL: Record<string, string> = {
-  prepared: "Receipt prepared", sent: "Receipt sent (accepted by mail server)", blocked: "Receipt held — not sent", failed: "Receipt failed",
-  suppressed: "Receipt not sent (suppressed)", pending: "Receipt waiting", sending: "Receipt sending",
+  prepared: "Prepared", sent: "Sent (accepted by the mail server)", blocked: "Held, not sent", failed: "Failed",
+  suppressed: "Not sent (suppressed)", pending: "Waiting to send", sending: "Sending",
 };
 const EFFECT_LABEL: Record<string, string> = {
   assignment: "Owner assignment", sales_work: "Review task", sales_sla: "Response deadline", statement_review: "Statement processing",
-  transactional_ack: "Receipt email", ghl_projection: "GoHighLevel sync", sales_notification: "Team notification",
+  transactional_ack: "Confirmation email", ghl_projection: "GoHighLevel sync", sales_notification: "Team notification",
 };
 
 export const inboundSourceLabel = (row: Pick<InboundRequestRow, "sourceClass" | "sourceType">) =>
@@ -133,7 +147,7 @@ function statusClass(status: string | null | undefined) {
 function when(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "—" : formatBusinessDateTime(date);
 }
 
 /** Due-today and overdue are different states: a deadline earlier today is "due today" until it has actually passed. */
@@ -143,13 +157,13 @@ function dueState(value: string | null | undefined): { text: string; tone: "over
   if (Number.isNaN(due.getTime())) return { text: "No deadline set", tone: "none" };
   const now = new Date();
   const sameDay = due.toDateString() === now.toDateString();
-  if (due.getTime() < now.getTime()) return { text: sameDay ? `Past due today — ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Overdue since ${due.toLocaleDateString()}`, tone: "overdue" };
-  if (sameDay) return { text: `Due today — ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`, tone: "today" };
-  return { text: `Due ${due.toLocaleDateString()}`, tone: "later" };
+  if (due.getTime() < now.getTime()) return { text: sameDay ? `Past due today, ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Overdue since ${formatBusinessDate(due)}`, tone: "overdue" };
+  if (sameDay) return { text: `Due today, ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`, tone: "today" };
+  return { text: `Due ${formatBusinessDate(due)}`, tone: "later" };
 }
 const dueToneClass = { overdue: "text-red-700 dark:text-red-400 font-medium", today: "text-amber-700 dark:text-amber-400 font-medium", later: "text-muted-foreground", none: "text-muted-foreground" } as const;
 
-/** Admin-only: re-drive ONE retained statement that never reached a processor. Never resends the receipt. */
+/** Admin-only: re-drive ONE retained statement that never reached a processor. Never resends the confirmation email. */
 function StatementRecoveryAction({ requestReceipt }: { requestReceipt: string }) {
   const [message, setMessage] = useState<{ tone: "ok" | "blocked"; text: string } | null>(null);
   const mutation = useMutation({
@@ -158,7 +172,7 @@ function StatementRecoveryAction({ requestReceipt }: { requestReceipt: string })
       setMessage({
         tone: result.queued ? "ok" : "blocked",
         text: result.queued
-          ? "Statement handed to processing. The receipt email was not touched and no new submission was created."
+          ? "Statement handed to processing. The confirmation email was not touched and no new submission was created."
           : "The file is still safely retained, but processing is not available yet. Nothing was sent.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/inbound-requests"] });
@@ -207,18 +221,37 @@ function Links({ row }: { row: InboundRequestRow }) {
   );
 }
 
-function Actions({ row, isAdmin }: { row: InboundRequestRow; isAdmin: boolean }) {
+/** A person confirms what the name suggests. The request keeps its history and moves to Staff tests. */
+function MarkStaffTest({ row }: { row: InboundRequestRow }) {
+  const commandId = useRef(crypto.randomUUID());
+  const mark = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/crm/new-requests/${row.requestReceipt}/staff-test`, { idempotencyKey: commandId.current }),
+    onSuccess: () => refreshRequestLists(),
+  });
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button size="sm" variant="outline" className="min-h-11 whitespace-nowrap lg:min-h-9" disabled={mark.isPending} onClick={() => mark.mutate()} data-testid={`button-mark-staff-test-${row.shortRef}`}>
+        {mark.isPending ? "Saving…" : "Mark as staff test"}
+      </Button>
+      {mark.isError && <p role="alert" className="text-xs text-destructive">{parseApiRequestError(mark.error.message).reason ?? "This request could not be updated. Try again."}</p>}
+    </div>
+  );
+}
+
+/** Work that only some requests need. The everyday step is the one Review button on the row. */
+function SecondaryActions({ row, isAdmin }: { row: InboundRequestRow; isAdmin: boolean }) {
+  const resumable = !row.staffTest && row.sourceClass === "sales_request" && row.lifecycleState === "review_required" && !!row.contactId;
   return (
     <div className="flex flex-col items-start gap-2">
-      <IntakeRecordActions kind="forms" id={row.requestReceipt} />
       {isAdmin && row.sourceType === "statement_upload" && row.processingNeedsAttention && <StatementRecoveryAction requestReceipt={row.requestReceipt} />}
-      {!row.staffTest && row.sourceClass === "sales_request" && row.lifecycleState === "review_required" && row.contactId && (
+      {resumable && (
         <InboundResumeAction
           requestReceipt={row.requestReceipt}
           reviewRevision={row.reviewRevision ?? null}
           classifiableDealId={isAdmin && row.sourceCategory === "website_form" ? row.dealId : null}
         />
       )}
+      {row.possibleTest && !row.staffTest && <MarkStaffTest row={row} />}
     </div>
   );
 }
@@ -228,7 +261,7 @@ function Diagnostics({ row }: { row: InboundRequestRow }) {
     <details className="text-xs" data-testid={`diagnostics-${row.shortRef}`}>
       <summary className="cursor-pointer min-h-11 lg:min-h-0 inline-flex items-center text-muted-foreground hover:text-foreground">Diagnostics</summary>
       <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-3">
-        <div className="break-all"><span className="text-muted-foreground">Full receipt: </span><span className="font-mono">{row.requestReceipt}</span></div>
+        <div className="break-all"><span className="text-muted-foreground">Full reference: </span><span className="font-mono">{row.requestReceipt}</span></div>
         <div><span className="text-muted-foreground">Source: </span>{row.sourceCategory} / {row.sourceType}</div>
         {row.acquisition?.channel === "google_ads" && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 break-words">
@@ -243,7 +276,7 @@ function Diagnostics({ row }: { row: InboundRequestRow }) {
           {row.effects.length === 0 ? <div className="text-muted-foreground">No steps reported</div> : row.effects.map((effect) => (
             <div key={effect.effectKey} className="flex flex-wrap items-center gap-1.5">
               <span>{label(EFFECT_LABEL, effect.effectKey)}</span>
-              <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(effect.state)}`}>{effect.state}</Badge>
+              <Badge variant="outline" className={`px-1.5 py-0 text-xs ${statusClass(effect.state)}`}>{effect.state}</Badge>
               {effect.externalSideEffect && <span className="text-muted-foreground">(external effect)</span>}
               {effect.terminalReason && <span className="text-muted-foreground break-words">{effect.terminalReason}</span>}
             </div>
@@ -275,14 +308,14 @@ export function rowDueFor(row: Pick<InboundRequestRow, "slaDueAt" | "work">): st
   return row.slaDueAt || row.work?.dueAt || null;
 }
 
-/** Receipt wording for a request with no CRM receipt row; never "waiting" when the provider path owns the confirmation. */
+/** Confirmation-email wording for a request with no CRM receipt row; never "waiting" when the provider path owns the confirmation. */
 export function receiptEvidenceFor(row: Pick<InboundRequestRow, "receipt" | "sourceType" | "teamAlert">): string | null {
   if (row.receipt) return null;
   if (row.sourceType === "appointment_booked") {
-    return "No CRM receipt: the booking confirmation and reminders come from GoHighLevel's own booking notifications, which this page does not track."
+    return "No CRM confirmation email: the booking confirmation and reminders come from GoHighLevel's own booking notifications, which this page does not track."
       + (row.teamAlert?.state === "sent" ? " The staff alert was sent." : "");
   }
-  return row.teamAlert?.state === "sent" ? "No applicant receipt on record. The staff alert was sent." : null;
+  return row.teamAlert?.state === "sent" ? "No confirmation email on record. The staff alert was sent." : null;
 }
 
 function StatusBadges({ row }: { row: InboundRequestRow }) {
@@ -305,7 +338,7 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
         )}
       </div>
       <div className="text-xs">
-        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(ownerBadge.tone)}`} data-testid={`badge-owner-${row.shortRef}`}>{ownerBadge.text}</Badge>
+        <Badge variant="outline" className={`px-1.5 py-0 text-xs ${statusClass(ownerBadge.tone)}`} title="Owner assignment" data-testid={`badge-owner-${row.shortRef}`}>{ownerBadge.text}</Badge>
         {row.assignedTo && <div className="mt-1 text-muted-foreground break-words">Sales owner: {row.assignedTo}</div>}
         {row.work?.assignedTo && (
           <div className="mt-1 text-muted-foreground">Review task assigned to {row.work.assignedTo}.</div>
@@ -325,18 +358,24 @@ function StatusBadges({ row }: { row: InboundRequestRow }) {
   );
 }
 
-function ReceiptLine({ row }: { row: InboundRequestRow }) {
+const ALERT_PROBLEM: Record<StaffAlertProblem, string> = {
+  not_confirmed: "Staff alert not confirmed", waiting: "Staff alert not sent yet", late: "Staff alert went out late",
+};
+
+function EmailStatus({ row }: { row: InboundRequestRow }) {
   const alert = row.teamAlert;
+  const alertText = !alert ? "No staff alert on record" : alert.problem ? ALERT_PROBLEM[alert.problem]
+    : alert.state === "sent" || alert.state === "accepted" ? "Accepted by the mail server" : alert.state.replaceAll("_", " ");
   return (
-    <div className="text-xs space-y-0.5">
-      {row.receipt ? (
-        <>
-          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 h-5 ${statusClass(row.receipt.state)}`}>{label(RECEIPT_LABEL, row.receipt.state)}</Badge>
-          {row.receipt.reason && <div className="text-muted-foreground break-words">{row.receipt.reason}</div>}
-        </>
-      ) : <div className="text-muted-foreground" data-testid={`text-receipt-evidence-${row.shortRef}`}>{receiptEvidenceFor(row) ?? "No receipt on record"}</div>}
-      {alert && (row.receipt || alert.state !== "sent") && <div className="text-muted-foreground">Staff alert: {alert.state === "sent" || alert.state === "accepted" ? "Accepted by mail transport" : alert.state.replaceAll("_", " ")}</div>}
-    </div>
+    <dl className="space-y-2 text-sm">
+      <div><dt className="text-xs text-muted-foreground">Confirmation email</dt>
+        <dd>{row.receipt ? (
+          <><Badge variant="outline" className={`px-1.5 py-0 text-xs ${statusClass(row.receipt.state)}`}>{label(RECEIPT_LABEL, row.receipt.state)}</Badge>
+            {row.receipt.reason && <span className="mt-1 block break-words text-muted-foreground">{row.receipt.reason}</span>}</>
+        ) : <span data-testid={`text-receipt-evidence-${row.shortRef}`}>{receiptEvidenceFor(row) ?? "No confirmation email on record"}</span>}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Staff alert</dt>
+        <dd className={alert?.problem ? "text-amber-800 dark:text-amber-300" : undefined} data-testid={`text-staff-alert-${row.shortRef}`}>{alertText}{alert?.dispatchedAt ? `, ${when(alert.dispatchedAt)}` : ""}</dd></div>
+    </dl>
   );
 }
 
@@ -388,71 +427,114 @@ function RequestDetails({ row }: { row: InboundRequestRow }) {
   );
 }
 
-function Title({ row }: { row: InboundRequestRow }) {
+const factsOf = (row: InboundRequestRow): RequestFactsRow => ({
+  contactName: row.contactName ?? null, businessName: row.businessName, phone: row.phone ?? null, email: row.email ?? null, statedVolume: row.statedVolume ?? null,
+  source: row.source ?? inboundSourceLabel(row), owner: row.assignedTo ?? row.work?.assignedTo ?? null, createdAt: row.createdAt,
+});
+
+function RowBadges({ row }: { row: InboundRequestRow }) {
   return (
-    <div className="min-w-0">
-      <div className="font-medium break-words">{row.businessName ?? "Business name not provided"}</div>
-      <div className="text-xs text-muted-foreground">{inboundSourceLabel(row)}</div>
-      {row.staffTest && <Badge variant="secondary" className="my-1 mr-1 text-xs">Staff test</Badge>}
-      {row.acquisition?.channel === "google_ads" && (
-        <Badge variant="outline" className="my-1 text-xs">Google Ads · Paid Search</Badge>
-      )}
-      <div className="text-xs text-muted-foreground">Ref <span className="font-mono">{row.shortRef}</span> · {when(row.createdAt)}</div>
-      <RequestDetails row={row} />
+    <>
+      {row.staffTest && <Badge variant="secondary" className="shrink-0 text-xs">Staff test</Badge>}
+      {row.possibleTest && !row.staffTest && <Badge variant="secondary" className="shrink-0 text-xs">Possible staff test</Badge>}
+      {row.acquisition?.channel === "google_ads" && <Badge variant="outline" className="shrink-0 text-xs">Google Ads</Badge>}
+    </>
+  );
+}
+
+/** A lead a reviewer turned down says so, with the reason; every other request keeps its plain state. */
+function stateText(row: InboundRequestRow) {
+  const reason = NEW_REQUEST_REJECT_REASONS.find((value) => row.terminalReason === `REVIEW_REJECTED_${value.toUpperCase()}`);
+  return reason ? `Rejected: ${NEW_REQUEST_REJECT_LABELS[reason].toLowerCase()}` : label(LIFECYCLE_LABEL, row.lifecycleState);
+}
+
+/** Where the request stands, and the one thing about it that needs a look. */
+function RowStatus({ row }: { row: InboundRequestRow }) {
+  const problem = row.teamAlert?.problem;
+  const attention = row.processingNeedsAttention ? PROCESSING_NEEDS_ATTENTION : problem && problem !== "late" ? ALERT_PROBLEM[problem] : null;
+  const due = dueState(["completed", "canceled", "cancelled"].includes(row.work?.status ?? "") ? null : rowDueFor(row));
+  return (
+    <div className="min-w-0 space-y-0.5">
+      <Badge variant="outline" className={`whitespace-normal px-1.5 py-0 text-xs leading-4 ${statusClass(row.lifecycleState)}`}>{stateText(row)}</Badge>
+      {attention ? <span className="block text-xs text-amber-800 dark:text-amber-300" data-testid={`badge-needs-attention-${row.shortRef}`}>{attention}</span>
+        : (due.tone === "overdue" || due.tone === "today") && <span className={`block text-xs ${dueToneClass[due.tone]}`}>{due.text}</span>}
     </div>
   );
 }
 
-export function InboundRequestList({ requests, isLoading, isAdmin }: { requests: InboundRequestRow[]; isLoading: boolean; isAdmin: boolean }) {
+function RowDetails({ row, isAdmin }: { row: InboundRequestRow; isAdmin: boolean }) {
+  return (
+    <div className="grid gap-x-6 gap-y-4 whitespace-normal py-2 text-sm md:grid-cols-2 xl:grid-cols-4" data-testid={`request-expanded-${row.shortRef}`}>
+      <section className="min-w-0 space-y-1"><h4 className="font-medium">What they sent</h4>
+        <p className="text-muted-foreground">Ref <span className="font-mono">{row.shortRef}</span>, received {when(row.createdAt)}</p>
+        <p className="text-muted-foreground">{row.source ?? inboundSourceLabel(row)}</p>
+        <RequestDetails row={row} />
+      </section>
+      <section className="min-w-0 space-y-2"><h4 className="font-medium">Status and owner</h4><StatusBadges row={row} /></section>
+      <section className="min-w-0 space-y-2"><h4 className="font-medium">Emails</h4><EmailStatus row={row} /></section>
+      <section className="min-w-0 space-y-2"><h4 className="font-medium">Records and work</h4><Links row={row} /><SecondaryActions row={row} isAdmin={isAdmin} /></section>
+      <div className="md:col-span-2 xl:col-span-4"><Diagnostics row={row} /></div>
+    </div>
+  );
+}
+
+const DetailsToggle = ({ row, open, onToggle }: { row: InboundRequestRow; open: boolean; onToggle: () => void }) => (
+  <Button type="button" size="icon" variant="ghost" className="h-11 w-11 shrink-0 lg:h-9 lg:w-9" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} details for ${row.businessName ?? row.shortRef}`} onClick={onToggle} data-testid={`button-details-${row.shortRef}`}>
+    <ChevronDown className={`h-4 w-4 ${open ? "rotate-180" : ""}`} aria-hidden />
+  </Button>
+);
+
+/** `confirmTests` puts the staff-test decision on the row itself. `expanded` opens the details at once, for a lookup that was made to see exactly one request. */
+export function InboundRequestList({ requests, isLoading, isAdmin, expanded = false, confirmTests = false, emptyText = "No requests match the current filters." }: {
+  requests: InboundRequestRow[]; isLoading: boolean; isAdmin: boolean; expanded?: boolean; confirmTests?: boolean; emptyText?: string;
+}) {
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   if (isLoading) {
     return (
       <div className="space-y-3 p-4" aria-busy="true" data-testid="inbound-loading">
-        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)}
+        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
       </div>
     );
   }
   if (requests.length === 0) {
-    return <div className="px-6 py-10 text-center text-sm text-muted-foreground" data-testid="inbound-empty">No inbound requests match the current filters.</div>;
+    return <div className="px-6 py-10 text-center text-sm text-muted-foreground" data-testid="inbound-empty">{emptyText}</div>;
   }
+  const isOpen = (row: InboundRequestRow) => expanded !== toggled.has(row.requestReceipt);
+  const toggle = (row: InboundRequestRow) => setToggled((current) => { const next = new Set(current); if (!next.delete(row.requestReceipt)) next.add(row.requestReceipt); return next; });
   return (
     <>
       {/* Narrow screens: one readable card per request, no sideways scrolling. */}
       <div className="lg:hidden divide-y" data-testid="inbound-cards">
         {requests.map((row) => (
           <article key={row.requestReceipt} className="space-y-3 p-4" data-testid={`inbound-card-${row.shortRef}`}>
-            <Title row={row} />
-            <StatusBadges row={row} />
-            <ReceiptLine row={row} />
-            <Links row={row} />
-            <Actions row={row} isAdmin={isAdmin} />
-            <Diagnostics row={row} />
+            <RequestCardFacts row={factsOf(row)} badges={row.staffTest || row.possibleTest || row.acquisition ? <RowBadges row={row} /> : undefined} />
+            <RowStatus row={row} />
+            <div className="flex items-center gap-2"><IntakeRecordActions kind="forms" id={row.requestReceipt} label="Review" />{confirmTests && <MarkStaffTest row={row} />}<DetailsToggle row={row} open={isOpen(row)} onToggle={() => toggle(row)} /></div>
+            {isOpen(row) && <RowDetails row={row} isAdmin={isAdmin} />}
           </article>
         ))}
       </div>
 
-      {/* Wide screens: compact table; technical detail stays behind Diagnostics. */}
+      {/* Wide screens: two lines per request; everything else opens below the row. */}
       <div className="crm-dense-worklist hidden lg:block" data-testid="inbound-table">
-        <Table>
+        <Table className={REQUEST_TABLE_CLASS}>
           <TableHeader>
             <TableRow>
-              <TableHead>Request</TableHead>
-              <TableHead>Status and deadline</TableHead>
-              <TableHead>Receipt email</TableHead>
-              <TableHead>Open</TableHead>
-              <TableHead>Actions</TableHead>
+              <RequestHeadCells />
+              {!confirmTests && <TableHead>Status</TableHead>}
+              <TableHead className={confirmTests ? "w-[290px]" : "w-[140px]"}><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {requests.map((row) => (
-              <TableRow key={row.requestReceipt} data-testid={`inbound-row-${row.shortRef}`} className="align-top">
-                <TableCell className="max-w-[18rem]"><Title row={row} /><div className="mt-2"><Diagnostics row={row} /></div></TableCell>
-                <TableCell><StatusBadges row={row} /></TableCell>
-                <TableCell><ReceiptLine row={row} /></TableCell>
-                <TableCell><Links row={row} /></TableCell>
-                <TableCell><Actions row={row} isAdmin={isAdmin} /></TableCell>
+          {requests.map((row) => (
+            <TableBody key={row.requestReceipt} className="border-b" data-testid={`inbound-row-${row.shortRef}`}>
+              <TableRow className={isOpen(row) ? "border-b-0" : undefined}>
+                <RequestCells row={factsOf(row)} badges={<RowBadges row={row} />} />
+                {!confirmTests && <TableCell><RowStatus row={row} /></TableCell>}
+                <TableCell><div className="flex items-center justify-end gap-1"><IntakeRecordActions kind="forms" id={row.requestReceipt} label="Review" />{confirmTests && <MarkStaffTest row={row} />}<DetailsToggle row={row} open={isOpen(row)} onToggle={() => toggle(row)} /></div></TableCell>
               </TableRow>
-            ))}
-          </TableBody>
+              {isOpen(row) && <TableRow><TableCell colSpan={confirmTests ? 7 : 8}><RowDetails row={row} isAdmin={isAdmin} /></TableCell></TableRow>}
+            </TableBody>
+          ))}
         </Table>
       </div>
     </>

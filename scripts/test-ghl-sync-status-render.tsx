@@ -30,9 +30,9 @@ function check(name: string, test: () => void) { test(); checks++; console.log(`
 
 check("Partial provider acceptance renders without crashing and shows held fields", () => {
   const html = render(base);
-  assert.match(html, /Provider accepted \(partial\)/);
+  assert.match(html, /Partly accepted by GHL/);
   assert.match(html, /held, not installed in GHL: lb_can_email, lb_can_sms/);
-  assert.match(html, /not a read-back verification/);
+  assert.match(html, /We have not checked the saved copy in GHL/);
 });
 check("Every server receipt level has a label", () => {
   for (const level of ["recorded_locally", "waiting", "processing", "provider_accepted", "provider_accepted_partial", "held", "ambiguous", "failed", "not_applicable"]) {
@@ -42,7 +42,7 @@ check("Every server receipt level has a label", () => {
 check("Unrecognized level is shown as unrecognized, not healthy, and does not crash", () => {
   const html = render({ ...base, receiptLevel: "brand_new_level" as any });
   assert.match(html, /Unrecognized state/);
-  assert.doesNotMatch(html, /Provider accepted/);
+  assert.doesNotMatch(html, /[Aa]ccepted by GHL/);
 });
 check("Page no longer claims outgoing writes are unavailable", () => {
   const html = render(base);
@@ -69,6 +69,6 @@ check("Unknown/unavailable control makes no claim either way", () => {
 });
 check("Local link is labelled as locally recorded with native existence unverified", () => {
   const html = render(base, { state: "paused" });
-  assert.match(html, /linked ID recorded locally; current native existence unverified/);
+  assert.match(html, /saved here, not checked in GHL/);
 });
 console.log(`${checks} checks passed`);

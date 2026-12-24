@@ -100,6 +100,7 @@ import {
   leaderboardSettings, type LeaderboardSettings,
 } from "@shared/schema";
 import { eq, desc, and, lt, isNull, isNotNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
+import { ownerEmailSql } from "../services/owner-email";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 import { auditChange } from "../services/audit-change";
 import { deriveLinkedDealClassInTransaction } from "../services/commercial-classification-authority";
@@ -199,7 +200,7 @@ export async function getOrCreateConversionSalesDeal(
 
 type DealReadScope={exactOwner?:string;ownerEmail?:string;recordClass?:"production"};
 function dealReadWhere(params?:DealReadScope){
-  const ownership=params?.exactOwner?eq(deals.owner,params.exactOwner):params?.ownerEmail?eq(deals.owner,params.ownerEmail):undefined;
+  const ownership=params?.exactOwner?ownerEmailSql(deals.owner,params.exactOwner):params?.ownerEmail?ownerEmailSql(deals.owner,params.ownerEmail):undefined;
   return params?.recordClass==="production"
     ?and(isNull(deals.archivedAt),eq(deals.recordClass,"production"),ownership)
     :and(isNull(deals.archivedAt),ownership);
@@ -299,7 +300,7 @@ export async function readBoardingDealPopulation(scope:DealReadScope&{recordClas
 
   async getDealsByPipeline(pipeline: string, params?: PaginationParams & { ownerEmail?: string }) {
     const { limit, offset } = normalizePagination(params);
-    const ownership = params?.ownerEmail ? eq(deals.owner, params.ownerEmail) : undefined;
+    const ownership = params?.ownerEmail ? ownerEmailSql(deals.owner, params.ownerEmail) : undefined;
     const whereClause = and(eq(deals.pipeline, pipeline), isNull(deals.archivedAt), ownership);
     const [totalResult] = await db.select({ count: count() }).from(deals).where(whereClause);
     const rows = await db
@@ -367,7 +368,9 @@ export async function readBoardingDealPopulation(scope:DealReadScope&{recordClas
   }
 
 
-  async updateDeal(id: number, updates: UpdateDealRequest, auditCtx?: { userId?: string | null; actorType?: string; actorId?: string | null }) {
+  async updateDeal(id: number, updates: UpdateDealRequest, auditCtx?: { userId?: string | null; actorType?: string; actorId?: string | null },
+    /** The version the person was looking at; nothing is written when the deal has moved on since. */
+    expectedUpdatedAt?: Date) {
     const { auditChange } = await import("../services/audit-change");
     // TypeScript callers cannot provide stage, but runtime callers (HTTP JSON,
     // stale compiled clients, and `as any`) must not regain that authority.
@@ -390,7 +393,8 @@ export async function readBoardingDealPopulation(scope:DealReadScope&{recordClas
       }
     }
     return await db.transaction(async (tx) => {
-      const [updated] = await tx.update(deals).set({ ...coercedUpdates, updatedAt: new Date() } as typeof deals.$inferInsert).where(eq(deals.id, id)).returning();
+      const [updated] = await tx.update(deals).set({ ...coercedUpdates, updatedAt: new Date() } as typeof deals.$inferInsert).where(and(eq(deals.id, id),
+        expectedUpdatedAt ? eq(sql`date_trunc('milliseconds', ${deals.updatedAt})`, sql`${expectedUpdatedAt.toISOString()}::timestamp`) : undefined)).returning();
       if (updated) {
         await auditChange({
           userId: auditCtx?.userId ?? null,

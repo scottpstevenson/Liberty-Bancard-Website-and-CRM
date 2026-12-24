@@ -38,7 +38,8 @@ if(!process.argv.includes("--child")){
   }
   await pool.query(`CREATE UNIQUE INDEX settings_key_fixture ON system_settings(key); CREATE TABLE commercial_purpose_policies(purpose text,policy_version integer,required_edges jsonb,mode text); CREATE UNIQUE INDEX task_command_fixture ON task_authority_events(task_id,event_key); CREATE UNIQUE INDEX ticket_command_fixture ON ticket_authority_events(ticket_id,event_key);
    CREATE TABLE crm_deal_changes(actor_id varchar,command_id uuid,operation text,selection jsonb,PRIMARY KEY(actor_id,command_id));
-   CREATE TABLE staff_test_records(source_kind text,source_id text);`);
+   CREATE TABLE staff_test_records(source_kind text,source_id text);
+   CREATE TABLE crm_attribution_coverage(id boolean PRIMARY KEY DEFAULT true,started_at timestamptz NOT NULL DEFAULT now());INSERT INTO crm_attribution_coverage DEFAULT VALUES;`);
   await pool.query(await readFile(new URL("../migrations/0411_record_collaboration.sql",import.meta.url),"utf8"));
   for(const file of ["0430_operations_service.sql","0431_department_movement.sql","0432_finance_review.sql","0433_operations_admin.sql","0434_operations_recovery.sql","0435_partner_workspace.sql","0436_recovery_restore_state.sql","0437_service_reply_documents.sql","0438_partner_summary_visibility.sql","0439_report_summary_runs.sql","0442_master_record_retention.sql","0444_work_local_trash.sql"]){await pool.query(await readFile(new URL("../migrations/"+file,import.meta.url),"utf8"));}
   await pool.query("ALTER TABLE deals ADD COLUMN IF NOT EXISTS opportunity_type text");
@@ -75,7 +76,7 @@ if(!process.argv.includes("--child")){
   const report=await readDepartmentReport(admin,query);assert.equal(report.closing,2);assert.equal(report.reconciles,true);
   const scoped=await readDepartmentReport(a,query);assert.deepEqual(scoped.closingIds,[]);
   const other=await readDepartmentReport(b,query);assert.deepEqual(other.closingIds,[d1,d2]);assert.equal(other.reconciles,true);
-  await assert.rejects(()=>readDepartmentReport(admin,{...query,from:"2020-01-01T00:00:00Z"}),/History before/);
+  await assert.rejects(()=>readDepartmentReport(admin,{...query,from:"2020-01-01T00:00:00Z"}),/not recording deal changes yet/);
   console.log("PASS AC14 recorded history, reopen, owner change, exact authorized IDs, pre-coverage denial");
   await pool.query(`UPDATE deals SET owner='a@example.test' WHERE id=$1`,[d1]);
   const {freezeRecoverySelection,commitRecoverySelection}=await import("../server/services/operations-recovery");
@@ -144,7 +145,7 @@ if(!process.argv.includes("--child")){
     assert.equal(current.status,200,JSON.stringify(current.body));assert.equal(saved.status,201,JSON.stringify(saved.body));
     const slot=new Date().toISOString(),run=await request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:slot});assert.equal(run.status,201,JSON.stringify(run.body));
     const summary=await request(role,"GET",run.body.summaryUrl);assert.equal(summary.status,200,JSON.stringify(summary.body));
-    const exported=await fetch(base+run.body.downloadUrl,{headers:{"X-Fixture-User":role}});assert.equal(exported.status,200);const csv=await exported.text();const ids=csv.trim().split('\n').slice(2).filter(Boolean).map(Number);
+    const exported=await fetch(base+run.body.downloadUrl,{headers:{"X-Fixture-User":role}});assert.equal(exported.status,200);const csv=await exported.text();const ids=csv.trim().split('\n').slice(2).filter(Boolean).map(row=>Number(row.split(',')[0]));
     assert.deepEqual(summary.body.summary.recordIds,current.body.closingIds);assert.deepEqual(ids,current.body.closingIds);assert.equal(summary.body.report.asOf,summary.body.summary.asOf);
     const replay=await request(role,"POST",`/api/department-reports/requests/${saved.body.id}/run`,{scheduledFor:slot});assert.equal(replay.body.id,run.body.id);assert.equal(replay.body.replayed,true);
     assert.equal((await request("m1","GET",run.body.summaryUrl)).status,403);
@@ -326,7 +327,7 @@ if(!process.argv.includes("--child")){
    await assert.rejects(()=>pool.query(`DELETE FROM crm_attribution_occurrences WHERE id=$1`,[applicationEvent.id]));
    console.log('PASS attribution capture, inquiry linking, explicit reviewed opportunity, application/boarding/live, unmatched coverage, distinct touch counts, bitemporal correction and pre-capture/role denial');
    const {comparableMonthWindows,percentageChange}=await import('../shared/metric-contract');
-   const bounded=comparableMonthWindows(new Date('2026-03-31T12:00:00Z'));assert.equal(Date.parse(bounded.currentUntil)-Date.parse(bounded.currentFrom),Date.parse(bounded.previousUntil)-Date.parse(bounded.previousFrom));assert.equal(bounded.previousUntil,'2026-03-01T00:00:00.000Z');assert.equal(percentageChange(1,0).change,null);assert.equal(percentageChange(0,2).change,-100);
+   const bounded=comparableMonthWindows(new Date('2026-03-31T12:00:00Z'));assert.equal(Date.parse(bounded.currentUntil)-Date.parse(bounded.currentFrom),Date.parse(bounded.previousUntil)-Date.parse(bounded.previousFrom));assert.equal(bounded.previousUntil,'2026-03-01T05:00:00.000Z');assert.equal(percentageChange(1,0).change,null);assert.equal(percentageChange(0,2).change,-100);
    const comparisonBefore=await request('b','GET','/api/kpi/comparative');assert.equal(comparisonBefore.status,200,JSON.stringify(comparisonBefore.body));
    const windows=comparisonBefore.body.windows;
    await pool.query(`INSERT INTO deals(contact_id,owner,record_class,stage,created_at,closed_at,updated_at) VALUES($1,'b@example.test','production','Closed Won',$2,$2,$3)`,[c2,new Date(Date.parse(windows.currentFrom)+60000),windows.previousFrom]);

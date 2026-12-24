@@ -1,3 +1,4 @@
+import { DocumentViewButton } from "@/components/crm/DocumentViewer";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useRef, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -345,6 +346,7 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
                           )}
                         </>
                       )}
+                      <DocumentViewButton id={doc.id} fileName={doc.fileName}/>
                       <Button
                         variant="ghost"
                         size="icon"

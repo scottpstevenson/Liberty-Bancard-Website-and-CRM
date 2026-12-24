@@ -55,8 +55,8 @@ function HealthIcon({ health }: { health: "ok" | "warn" | "error" }) {
 
 function HealthBadge({ health }: { health: "ok" | "warn" | "error" }) {
   if (health === "ok") return <Badge className="bg-green-100 text-green-800 border border-green-200 text-xs">OK</Badge>;
-  if (health === "warn") return <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-200 text-xs">WARN</Badge>;
-  return <Badge className="bg-red-100 text-red-800 border border-red-200 text-xs">ERROR</Badge>;
+  if (health === "warn") return <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-200 text-xs">Check</Badge>;
+  return <Badge className="bg-red-100 text-red-800 border border-red-200 text-xs">Problem</Badge>;
 }
 
 function fmtTime(iso: string | null): string {
@@ -89,9 +89,9 @@ function StageCard({ stage, isLast }: { stage: StageMetric; isLast: boolean }) {
   const m = stage.metrics as Record<string, number | string | Record<string, number>>;
 
   return (
-    <div className="flex flex-col md:flex-row items-stretch gap-0">
+    <div className="flex min-w-0 flex-col items-stretch gap-0 md:flex-row">
       <Card
-        className={`flex-1 border-2 transition-colors ${
+        className={`min-w-0 flex-1 border-2 transition-colors ${
           stage.health === "ok"
             ? "border-green-200 dark:border-green-900"
             : stage.health === "warn"
@@ -100,10 +100,10 @@ function StageCard({ stage, isLast }: { stage: StageMetric; isLast: boolean }) {
         }`}
       >
         <CardHeader className="pb-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
-              <CardTitle className="text-sm truncate">{stage.label}</CardTitle>
+              <CardTitle className="min-w-0 break-words text-sm">{stage.label}</CardTitle>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <HealthIcon health={stage.health} />
@@ -303,13 +303,13 @@ function SystemStateBar({ state }: { state: SystemState }) {
   const items = [
     {
       label: "Global Outbound",
-      value: state.outboundGlobalPaused ? "PAUSED" : "Running",
+      value: state.outboundGlobalPaused ? "Paused" : "Running",
       health: state.outboundGlobalPaused ? "warn" : "ok",
       icon: Activity,
     },
     {
       label: "SMS Channel",
-      value: state.smsA2pStatus === "registered" ? "A2P Registered" : state.smsA2pStatus || "Not configured",
+      value: state.smsA2pStatus === "registered" ? "Approved by carriers" : state.smsA2pStatus && state.smsA2pStatus !== "not_configured" ? state.smsA2pStatus.replace(/_/g, " ") : "Not set up",
       health: state.smsA2pStatus === "registered" ? "ok" : "warn",
       icon: MessageSquare,
     },
@@ -326,8 +326,8 @@ function SystemStateBar({ state }: { state: SystemState }) {
       icon: Wifi,
     },
     {
-      label: "Circuit Breaker",
-      value: state.circuitBreakerState === "open" ? "OPEN (GHL failing)" : state.circuitBreakerState === "half_open" ? "Half-open" : "Closed",
+      label: "GHL error stop",
+      value: state.circuitBreakerState === "open" ? "Stopped, GHL is failing" : state.circuitBreakerState === "half_open" ? "Testing again" : "Not triggered",
       health: state.circuitBreakerState === "open" ? "error" : state.circuitBreakerState === "half_open" ? "warn" : "ok",
       icon: Shield,
     },
@@ -494,7 +494,7 @@ export default function InformationFlowPage() {
             {/* Pipeline stages */}
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Pipeline Stages</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3">
                 {data.stages.map((stage, idx) => (
                   <StageCard
                     key={stage.id}

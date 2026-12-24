@@ -414,7 +414,7 @@ export default function CallOutcome() {
   if (step === "review" && drafts) {
     return (
       <CrmPage className="max-w-3xl space-y-4" data-testid="calloutcome-review">
-        <CrmPageHeader title="Call outcome" description="Review drafts; outbound authority remains separate." />
+        <CrmPageHeader title="Log a call" description="Check each draft before it is used." />
         <p role="status">{pause.reason}</p>
         <Card>
           <CardHeader className="pb-3">
@@ -535,20 +535,20 @@ export default function CallOutcome() {
 
   return (
     <CrmPage className="max-w-2xl space-y-4" data-testid="calloutcome-page">
-      <CrmPageHeader title="Sales Call Outcome" description="Record an existing call or prepare follow-ups through the existing authorities." />
+      <CrmPageHeader title="Log a call" description="Save what happened on a call, or prepare follow-ups to review." />
       <p role="status" data-testid="call-outcome-pause-reason">{pause.reason}</p>
-      <p role="status">{generation.reason} Log Only saves a local call record; it does not change stages or create follow-up tasks.</p>
-      {(contactsQuery.isError || recordQuery.isError) && <CrmDataState state="unavailable" message="Authorized contact search or exact record is unavailable." onRetry={() => {contactsQuery.refetch();if(selectedContactId)recordQuery.refetch();}} />}
-      <Input aria-label="Search authorized contacts" value={contactSearch} onChange={event => setContactSearch(event.target.value)} data-testid="call-outcome-contact-search" placeholder="Search all authorized contacts…" />
-      <p className="text-xs text-muted-foreground">Up to 50 matches; refine search for more. The selected record is read by exact ID.</p>
+      <p role="status">{generation.reason} "Log Only" saves the call. It does not move the deal or create tasks.</p>
+      {(contactsQuery.isError || recordQuery.isError) && <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={() => {contactsQuery.refetch();if(selectedContactId)recordQuery.refetch();}} />}
+      <Input aria-label="Search contacts" value={contactSearch} onChange={event => setContactSearch(event.target.value)} data-testid="call-outcome-contact-search" placeholder="Search contacts" />
+      <p className="text-xs text-muted-foreground">Shows up to 50 matches. Type more to narrow the list.</p>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2" data-testid="text-calloutcome-title">
             <Phone className="w-5 h-5" />
-            Sales Call Outcome
+            What happened on the call
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Log the call, paste your Fireflies recap, and we'll draft personalized follow-ups for you to review before sending.
+            Paste your Fireflies recap to have follow-ups drafted. You review them before anything is sent.
           </p>
         </CardHeader>
         <CardContent>

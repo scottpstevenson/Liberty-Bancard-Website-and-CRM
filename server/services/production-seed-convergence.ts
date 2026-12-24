@@ -1003,13 +1003,17 @@ export async function convergeContactRecordClassBackfill(): Promise<SeedTargetRe
     const testResult = await tx.execute(sql`
       UPDATE contacts SET record_class = 'test'
       WHERE record_class = 'unknown' AND (${TEST_COND})
+        AND NOT EXISTS (SELECT 1 FROM inbound_requests r WHERE r.contact_id = contacts.id)
     `);
     const testUpdated = (testResult as any)?.rowCount ?? 0;
 
-    // Step 2 — all remaining 'unknown' rows are real production contacts.
+    // Step 2 — all remaining 'unknown' rows are real production contacts. A contact
+    // that arrived with a website request is not history: staff approve or reject it,
+    // so a restart must not make that decision.
     const prodResult = await tx.execute(sql`
       UPDATE contacts SET record_class = 'production'
       WHERE record_class = 'unknown'
+        AND NOT EXISTS (SELECT 1 FROM inbound_requests r WHERE r.contact_id = contacts.id)
     `);
     const prodUpdated = (prodResult as any)?.rowCount ?? 0;
 

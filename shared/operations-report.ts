@@ -11,11 +11,11 @@ const incident = z.object({
 export function parseOperationsSpend(raw: unknown): number {
   const value = typeof raw === "string" ? raw.trim() : raw === undefined ? "0" : "";
   if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)) {
-    throw new Error("Enter a non-negative USD estimate with at most two decimal places.");
+    throw new Error("Enter an amount in dollars, with at most two decimal places.");
   }
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount > Number.MAX_SAFE_INTEGER / 100) {
-    throw new Error("The USD estimate is too large.");
+    throw new Error("That amount is too large.");
   }
   return amount;
 }
@@ -51,7 +51,7 @@ export const operationsReportSchema = z.object({
       requestedAt: timestamp, completedBy: timestamp, consistency: z.string(),
     })),
     period: z.object({
-      startInclusive: timestamp, endExclusive: timestamp, timezone: z.literal("UTC"),
+      startInclusive: timestamp, endExclusive: timestamp, timezone: z.literal("America/New_York"),
       basis: z.string(),
     }),
     operationalPeriods: z.object({

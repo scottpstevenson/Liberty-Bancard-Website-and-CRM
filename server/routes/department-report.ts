@@ -1,4 +1,4 @@
-import {reportTimer,listLocalPeriods,changeLocalSchedule} from "../services/department-periods";
+import {listLocalPeriods,changeLocalSchedule} from "../services/department-periods";
 import {executeScheduledReportRequest,readReportRun} from "../services/report-summary-runs";
 import type {Express,Response} from "express";
 import {randomUUID} from "node:crypto";
@@ -9,7 +9,7 @@ import {db} from "../db";
 import {isDashboardUser} from "../replit_integrations/auth";
 import {operationsPrincipal} from "../services/operations-authority";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
-import {readClosedOutcomes,readDepartmentReport,readRequestedReport} from "../services/department-report";
+import {dealLabelsForExport,readClosedOutcomes,readDepartmentReport,readRequestedReport} from "../services/department-report";
 import {auditChange} from "../services/audit-change";
 import {serverError} from "../utils/server-error";
 export function operationsFailure(res:Response,e:unknown){
@@ -33,7 +33,7 @@ export function registerDepartmentReports(app:Express){
   const result=await db.transaction(async tx=>{
    await operationsPrincipal(tx,bindWorkActor(req.user));
    const row=(await tx.execute(sql`SELECT started_at FROM crm_movement_coverage`)).rows[0];
-   if(!row)throw new WorkCommandError("Movement capture is unavailable.",409);
+   if(!row)throw new WorkCommandError("The CRM is not recording deal changes yet.",409);
    return {coverageStart:new Date(row.started_at as string).toISOString(),timezone:"America/New_York"};
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});
@@ -50,7 +50,7 @@ export function registerDepartmentReports(app:Express){
    await tx.execute(sql`INSERT INTO crm_report_requests(id,user_id,account_version,definition,cadence) VALUES(${id}::uuid,${u.id},${u.accountVersion},${JSON.stringify(b.definition)}::jsonb,${b.cadence})`);
    await auditChange({userId:u.id,action:"report_request_saved",entityType:"report",entityKey:id,details:{cadence:b.cadence,delivery:"in_app",providerEffects:false}},tx);return id;
   });
-  res.status(201).json({id,delivery:"in_app",schedulerEnabled:b.cadence!=="once"&&reportTimer.isRunning(),downloadUrl:`/api/department-reports/requests/${id}/export`});
+  res.status(201).json({id,delivery:"in_app",schedulerEnabled:b.cadence!=="once",downloadUrl:`/api/department-reports/requests/${id}/export`});
  }catch(e){operationsFailure(res,e)}});
  app.post("/api/department-reports/requests/:id/run",isDashboardUser,async(req,res)=>{try{
   const requestId=z.string().uuid().parse(req.params.id),b=z.object({scheduledFor:z.iso.datetime().optional()}).strict().parse(req.body);
@@ -60,13 +60,13 @@ export function registerDepartmentReports(app:Express){
  for(const suffix of ["","/export"])app.get(`/api/department-reports/runs/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
   const result=await readReportRun(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));
   res.set("Cache-Control","private, no-store");
-  if(suffix)return res.type("text/csv").attachment("scheduled-report-population.csv").send(reportPopulationCsv(result.report));
+  if(suffix)return res.type("text/csv").attachment("opportunity-movement-saved-copy.csv").send(reportPopulationCsv(result.report,await dealLabelsForExport(result.report.closingIds)));
   res.json(result);
  }catch(e){operationsFailure(res,e)}});
  for(const suffix of ["","/export"])app.get(`/api/department-reports/requests/:id${suffix}`,isDashboardUser,async(req,res)=>{try{
   const report=await readRequestedReport(bindWorkActor(req.user),z.string().uuid().parse(req.params.id));
   res.set("Cache-Control","private, no-store");
-  if(suffix)return res.type("text/csv").attachment("department-population.csv").send(reportPopulationCsv(report));
+  if(suffix)return res.type("text/csv").attachment("opportunity-movement.csv").send(reportPopulationCsv(report,await dealLabelsForExport(report.closingIds)));
   res.json(report);
  }catch(e){operationsFailure(res,e)}});
 }

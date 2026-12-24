@@ -217,7 +217,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Evidence intent accepted", description: "Queued only. No transmission or final card-brand receipt is established." });
+      toast({ title: "Evidence queued", description: "It has not been sent to the processor yet." });
     },
       onError: (err: any) => toast({ title: "Acceptance not confirmed", description: `${err.message} Retry unchanged and refresh submission status.`, variant: "destructive" }),
   });
@@ -911,7 +911,7 @@ export default function Chargebacks() {
             <CheckCircle className="w-4 h-4 text-green-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-600 dark:text-green-400" data-testid="text-stat-winrate">{stats?.thisMonthWinRate == null ? "No decided deals" : `${stats.thisMonthWinRate}%`}</div>
+            <div className={`text-2xl font-bold ${stats?.thisMonthWinRate == null ? "text-muted-foreground" : "text-green-600 dark:text-green-400"}`} data-testid="text-stat-winrate">{stats?.thisMonthWinRate == null ? "None decided" : `${stats.thisMonthWinRate}%`}</div>
             <p className="text-xs text-muted-foreground" data-testid="text-stat-winrate-basis">
               {stats?.thisMonthWinRateBasis ? `${stats.thisMonthWinRateBasis.numerator} won of ${stats.thisMonthWinRateBasis.denominator} decided this month` : "This month's decided disputes"}
               {" · "}all time: {stats?.won ?? 0} won / {stats?.lost ?? 0} lost

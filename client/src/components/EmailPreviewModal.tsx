@@ -150,7 +150,7 @@ function AssetFinalPreview({ asset }: { asset: NonNullable<EmailPreviewModalProp
     retry: false,
   });
   if (q.isLoading) return <p className="text-sm text-muted-foreground" data-testid="asset-preview-loading">Building the message as it would be sent...</p>;
-  if (q.isError || !q.data) return <p role="alert" className="text-sm text-destructive" data-testid="asset-preview-error">The sent-message preview could not be built. This is not a blank message.</p>;
+  if (q.isError || !q.data) return <p role="alert" className="text-sm text-destructive" data-testid="asset-preview-error">The preview could not be loaded.</p>;
   const d = q.data;
   return (
     <div className="space-y-2" data-testid="asset-final-preview">

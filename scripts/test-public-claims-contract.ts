@@ -1403,7 +1403,7 @@ family("w-b-design-consumers", () => {
     for (const b of buttons) ensure(/whitespace-normal/.test(b) && /\bh-auto\b/.test(b) && /max-w-full/.test(b), `button can overflow at 320px: ${b.slice(0, 80)}`);
   };
   passes("terminal page CTAs wrap and stay inside the viewport", () => assertCtaWraps(fstSource));
-  negative("nonwrapping terminal CTA", () => assertCtaWraps(fstSource.replace("public-cta h-auto max-w-full gap-2 whitespace-normal", "public-cta gap-2 whitespace-nowrap")));
+  negative("nonwrapping terminal CTA", () => assertCtaWraps(fstSource.replace(/(public-cta[^"]*?) h-auto max-w-full whitespace-normal/, "$1 whitespace-nowrap")));
 });
 
 // ── Report ───────────────────────────────────────────────────────────────────

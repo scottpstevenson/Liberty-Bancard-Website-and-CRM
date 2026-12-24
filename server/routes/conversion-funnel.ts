@@ -37,7 +37,7 @@ export function registerConversionFunnelRoutes(app: Express) {
             .json({
               code: "FUNNEL_INVALID_FILTERS",
               message:
-                "Invalid funnel filters; no broader population was read.",
+                "Check the dates and filters, then try again.",
             });
         const code = e instanceof Error ? e.message : "";
         res
@@ -46,7 +46,7 @@ export function registerConversionFunnelRoutes(app: Express) {
             code:
               code === "FUNNEL_FUTURE_SNAPSHOT" ? code : "FUNNEL_UNAVAILABLE",
             message:
-              "Cohort evidence unavailable; no zero counts were inferred.",
+              "The conversion funnel could not be loaded. Try again in a moment.",
           });
       }
     },

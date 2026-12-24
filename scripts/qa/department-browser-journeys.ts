@@ -52,7 +52,7 @@ export async function departmentBrowserJourneys(h:Awaited<ReturnType<typeof stag
     row.assertions.push('Actual Finance Home exception link preserves period/line and focuses the selected obligation evidence');
    }
    if(plan.name==='Executive'){
-    await browser.navigate('/dashboard?department=Executive');await browser.waitFor(/Review transitions and companies/);
+    await browser.navigate('/dashboard?department=Executive');await browser.waitFor(/See the changes/);
     await browser.click('[data-testid="home-movement-link"]');await browser.waitFor(/Company opportunity movement/);
     assert.ok(await browser.evaluate(`new URLSearchParams(location.search).has('movementFromInstant')&&new URLSearchParams(location.search).has('movementToInstant')`));
     await browser.click('[data-testid="movement-company-'+ids.companyId+'"]');await browser.waitFor(/Journey Market/);

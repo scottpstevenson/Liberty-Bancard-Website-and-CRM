@@ -1,38 +1,56 @@
-import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { mayDiscard } from "@/lib/discard-changes";
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { BookOpen, ChevronDown, ChevronUp, Handshake, MoreHorizontal, PlayCircle, Plus, Target, TrendingUp } from "lucide-react";
+import { formatMoney, plural } from "@shared/crm-format";
+import { PARTNER_GUIDE_AUDIENCES, PARTNER_GUIDE_AUDIENCE_LABEL, PARTNER_GUIDE_INTRO, partnerGuideSections, type PartnerGuideAudience } from "@shared/partner-program-guide";
+import type { PartnerOperatorRecord as Partner } from "@shared/partner-response";
+import { PARTNER_TYPES, type Referral } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { usePartnerReferralPolicy } from "@/hooks/use-partner-policy";
+import { useToast } from "@/hooks/use-toast";
+import { useUrlParam } from "@/hooks/use-url-param";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { ViewSelect } from "@/components/crm/ViewSelect";
+import { PartnerCommissionPanel } from "@/components/partner/PartnerCommissionPanel";
 import { MerchantReferralsPanel } from "@/components/partner/MerchantReferralsPanel";
 import { PartnerApplicationsPanel } from "@/components/partner/PartnerApplicationsPanel";
 import { PartnerIntroductionsReview } from "@/components/partner/PartnerIntroductionsReview";
 import { PartnerPolicyPanel } from "@/components/partner/PartnerPolicyPanel";
-import { useAuth } from "@/hooks/use-auth";
-import { useUrlParam } from "@/hooks/use-url-param";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { StaffTable } from "@/components/crm/StaffTable";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Users, Handshake, DollarSign, Award, Plus, PlayCircle, Target, BookOpen, TrendingUp, Star, ChevronDown, ChevronUp, Link2, CheckCircle, XCircle, Copy, ExternalLink, Eye, Trophy, Medal } from "lucide-react";
-import type { Referral } from "@shared/schema";
-import type { PartnerOperatorRecord as Partner } from "@shared/partner-response";
-import { PARTNER_TYPES, REFERRAL_STATUSES } from "@shared/schema";
-import { HelpCenter } from "@/components/HelpCenter";
-import { usePartnerReferralPolicy } from "@/hooks/use-partner-policy";
-import { PARTNER_GUIDE_AUDIENCES, PARTNER_GUIDE_AUDIENCE_LABEL, PARTNER_GUIDE_INTRO, partnerGuideSections, type PartnerGuideAudience } from "@shared/partner-program-guide";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 
+// Every address that existed before still opens the right group: introductions with referrals, leaderboard with commission.
 const REFERRAL_TABS = ["partners", "applications", "introductions", "referrals", "tiers", "leaderboard"] as const;
 type ReferralTab = (typeof REFERRAL_TABS)[number];
+const GROUPS = [
+  { value: "partners", label: "Partners", tabs: ["partners"] },
+  { value: "applications", label: "Applications", tabs: ["applications"] },
+  { value: "referrals", label: "Referrals", tabs: ["introductions", "referrals"] },
+  { value: "tiers", label: "Commission", tabs: ["tiers", "leaderboard"] },
+] as const satisfies ReadonlyArray<{ value: ReferralTab; label: string; tabs: readonly ReferralTab[] }>;
+
+const TYPE_LABEL: Record<string, string> = { iso_agent: "Sales agent", bank_partner: "Bank partner", referral: "Referral", affiliate: "Affiliate", strategic: "Strategic" };
+const partnerType = (type: string | null) => TYPE_LABEL[type ?? "referral"] ?? (type ?? "referral").replaceAll("_", " ");
+const STATUS_LABEL: Record<string, string> = { active: "Active", pending: "Waiting for approval", suspended: "Suspended", inactive: "Inactive" };
+const partnerName = (p: Partner) => p.companyName || p.contactName || "Partner";
+const wholePercent = (value: string) => /^\d{1,3}$/.test(value.trim()) && Number(value) >= 1 && Number(value) <= 100;
 
 const partnerFormSchema = z.object({
   companyName: z.string().min(1, "Required"),
@@ -50,54 +68,6 @@ const partnerFormSchema = z.object({
 
 type PartnerFormData = z.infer<typeof partnerFormSchema>;
 
-/** Shows recorded terms, or "Pending" when none were agreed, and records an explicit whole-number term. No preset values. */
-function PartnerTermsCell({ partnerId, current, onSave, saving }: {
-  partnerId: number; current: number | null; onSave: (id: number, pct: number) => void; saving: boolean;
-}) {
-  const [value, setValue] = useState("");
-  const valid = /^\d{1,3}$/.test(value.trim()) && Number(value.trim()) >= 1 && Number(value.trim()) <= 100;
-  return (
-    <div className="flex items-center gap-2">
-      <span className="min-w-[4.5rem] text-xs" data-testid={`text-commission-${partnerId}`}>{current === null || current === undefined ? "Pending" : `${current}%`}</span>
-      <Input aria-label="Set commission percent" inputMode="numeric" className="h-8 w-16 text-xs" placeholder="%" value={value}
-        onChange={(e) => setValue(e.target.value)} data-testid={`input-commission-${partnerId}`} />
-      <Button size="sm" variant="outline" className="h-8 text-xs" disabled={!valid || saving}
-        onClick={() => { onSave(partnerId, Number(value.trim())); setValue(""); }} data-testid={`button-save-commission-${partnerId}`}>Save</Button>
-    </div>
-  );
-}
-
-function KpiCard({ icon: Icon, label, value, testId }: { icon: typeof Users; label: string; value: string | number; testId: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
-              <Icon className="h-4 w-4 text-primary" />
-            </div>
-            <span className="text-sm text-muted-foreground">{label}</span>
-          </div>
-          <span className="text-2xl font-bold" data-testid={testId}>{value}</span>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function partnerTypeBadgeVariant(type: string): "default" | "secondary" | "outline" {
-  switch (type) {
-    case "iso_agent": return "default";
-    case "bank_partner": return "secondary";
-    case "strategic": return "default";
-    default: return "outline";
-  }
-}
-
-function formatPartnerType(type: string): string {
-  return type.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
 const GUIDE_ICON: Record<PartnerGuideAudience, typeof PlayCircle> = { applicant: PlayCircle, staff: Target, referral: Handshake, sales_agent: TrendingUp };
 
 /** Audience-specific guide built from the shared approved partner content: no rate card, no bonus tiers, no payout promises. */
@@ -111,6 +81,7 @@ function ReferralExplainer() {
     <Card data-testid="referral-explainer">
       <CardContent className="p-4">
         <button
+          type="button"
           className="w-full flex items-center justify-between gap-2 min-h-11"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
@@ -122,7 +93,7 @@ function ReferralExplainer() {
               <BookOpen className="w-5 h-5 text-primary" />
             </div>
             <div className="text-left">
-              <p className="text-sm font-semibold">Partner Program Guide</p>
+              <p className="text-sm font-semibold">Partner program guide</p>
               <p className="text-xs text-muted-foreground">How applications, terms, invitations and introductions work</p>
             </div>
           </div>
@@ -176,800 +147,200 @@ function ReferralExplainer() {
   );
 }
 
-type LeaderboardEntry = {
-  rank: number;
-  displayName: string;
-  referrals: number;
-  conversions: number;
-  earnings: number;
-  badge: "Bronze" | "Silver" | "Gold" | "Platinum";
-  partnerId: number;
-};
+type Terms = { partner: Partner; approve: boolean };
 
-type LeaderboardResponse = {
-  period: "monthly" | "alltime";
-  leaderboard: LeaderboardEntry[];
-  lastMonth: LeaderboardEntry[];
-  month: string;
-  lastMonthDate: string;
-  currentPartnerId: number | null;
-};
-
-const BADGE_STYLES: Record<string, { label: string; className: string }> = {
-  Bronze:   { label: "Bronze",   className: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700" },
-  Silver:   { label: "Silver",   className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600" },
-  Gold:     { label: "Gold",     className: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 border border-yellow-300 dark:border-yellow-700" },
-  Platinum: { label: "Platinum", className: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700" },
-};
-
-function LeaderboardTable({
-  entries,
-  currentPartnerId,
-  testIdPrefix,
-}: {
-  entries: LeaderboardEntry[];
-  currentPartnerId: number | null;
-  testIdPrefix: string;
-}) {
-  if (entries.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground text-center py-6">No referral activity recorded for this period.</p>
-    );
-  }
+/** Records commission terms and, when asked, approves in the same step: the server refuses an approval without terms. */
+function TermsDialog({ terms, onClose }: { terms: Terms; onClose: () => void }) {
+  const { toast } = useToast();
+  const { partner, approve } = terms;
+  const [value, setValue] = useState(partner.commissionPercent == null ? "" : String(partner.commissionPercent));
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("PATCH", `/api/partners/${partner.id}`, { commissionPercent: Number(value), ...(approve ? { status: "active" } : {}) })).json(),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/partners"] }); toast({ title: approve ? "Partner approved" : "Commission saved" }); onClose(); },
+    onError: (error) => toast({ title: approve ? "Partner not approved" : "Commission not saved", description: plainError(error), variant: "destructive" }),
+  });
+  const leave = () => { if (!save.isPending && mayDiscard(value !== (partner.commissionPercent == null ? "" : String(partner.commissionPercent)))) onClose(); };
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-14">Rank</TableHead>
-          <TableHead>Affiliate</TableHead>
-          <TableHead className="text-center">Referrals</TableHead>
-          <TableHead className="text-center">Conversions</TableHead>
-          <TableHead className="text-right">Earnings</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {entries.map((entry) => {
-          const badgeStyle = BADGE_STYLES[entry.badge] || BADGE_STYLES.Bronze;
-          const isCurrentUser = currentPartnerId != null && entry.partnerId === currentPartnerId;
-          const rankIcons = [
-            <Trophy key="1" className="w-4 h-4 text-yellow-500" />,
-            <Medal key="2" className="w-4 h-4 text-slate-400" />,
-            <Medal key="3" className="w-4 h-4 text-amber-600" />,
-          ];
-          return (
-            <TableRow
-              key={entry.partnerId}
-              className={isCurrentUser ? "bg-primary/5 dark:bg-primary/10 font-semibold" : ""}
-              data-testid={`${testIdPrefix}-row-${entry.rank}`}
-            >
-              <TableCell>
-                <div className="flex items-center gap-1.5">
-                  {entry.rank <= 3 ? rankIcons[entry.rank - 1] : (
-                    <span className="text-sm font-bold text-muted-foreground">#{entry.rank}</span>
-                  )}
-                </div>
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-medium text-sm" data-testid={`text-leaderboard-name-${entry.rank}`}>
-                    {entry.displayName}
-                    {isCurrentUser && (
-                      <span className="ml-1 text-[11px] text-primary font-semibold">(you)</span>
-                    )}
-                  </span>
-                  <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${badgeStyle.className}`} data-testid={`badge-leaderboard-${entry.rank}`}>
-                    {entry.badge}
-                  </span>
-                </div>
-              </TableCell>
-              <TableCell className="text-center font-medium" data-testid={`text-leaderboard-referrals-${entry.rank}`}>{entry.referrals}</TableCell>
-              <TableCell className="text-center font-medium" data-testid={`text-leaderboard-conversions-${entry.rank}`}>{entry.conversions}</TableCell>
-              <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400" data-testid={`text-leaderboard-earnings-${entry.rank}`}>
-                ${entry.earnings.toLocaleString()}
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+    <Dialog open onOpenChange={(open) => { if (!open) leave(); }}>
+      <DialogContent className="flex max-h-[85dvh] max-w-md flex-col gap-0 p-0">
+        <DialogHeader className="border-b p-4 pr-12">
+          <DialogTitle>{approve ? "Approve" : "Commission for"} {partnerName(partner)}</DialogTitle>
+          <DialogDescription>{approve ? "Approving also sends this partner their portal invitation." : "Use the share in the signed agreement."}</DialogDescription>
+        </DialogHeader>
+        <form id="partner-terms" className="flex-1 space-y-2 overflow-y-auto p-4" onSubmit={(e) => { e.preventDefault(); if (wholePercent(value)) save.mutate(); }}>
+          <Label htmlFor="partner-commission">Commission, percent</Label>
+          <Input id="partner-commission" className="min-h-11 text-base" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} data-testid={`input-commission-${partner.id}`} />
+          <p className="text-xs text-muted-foreground">A whole number from 1 to 100.</p>
+        </form>
+        <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <Button variant="outline" className="min-h-11" disabled={save.isPending} onClick={leave}>Cancel</Button>
+          <Button type="submit" form="partner-terms" className="min-h-11" disabled={!wholePercent(value) || save.isPending} data-testid={`button-save-commission-${partner.id}`}>{save.isPending ? "Saving…" : approve ? "Approve partner" : "Save"}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function LeaderboardTab() {
-  const [lastMonthOpen, setLastMonthOpen] = useState(false);
-  const [period, setPeriod] = useState<"alltime" | "monthly">("alltime");
-
-  const { data, isLoading } = useQuery<LeaderboardResponse>({
-    queryKey: ["/api/partners/leaderboard", period],
-    queryFn: () =>
-      fetch(`/api/partners/leaderboard?period=${period}`, { credentials: "include" })
-        .then((r) => r.json()),
+function AddPartnerDialog({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const form = useForm<z.input<typeof partnerFormSchema>, unknown, PartnerFormData>({
+    resolver: zodResolver(partnerFormSchema),
+    defaultValues: { companyName: "", contactName: "", email: "", phone: "", partnerType: "referral", commissionPercent: "", notes: "" },
   });
-
-  const monthLabel = data?.month
-    ? new Date(data.month).toLocaleString("en-US", { month: "long", year: "numeric" })
-    : "";
-  const lastMonthLabel = data?.lastMonthDate
-    ? new Date(data.lastMonthDate).toLocaleString("en-US", { month: "long", year: "numeric" })
-    : "";
-
-  const leaderboard = data?.leaderboard || [];
-  const lastMonth = data?.lastMonth || [];
-  const currentPartnerId = data?.currentPartnerId ?? null;
-
-  const headingLabel = period === "monthly"
-    ? `Top Affiliates — ${monthLabel || "This Month"}`
-    : "Top Affiliates — All Time";
-  const subLabel = period === "monthly"
-    ? "Ranked by referrals this calendar month"
-    : "Ranked by all-time referrals";
-  const emptyLabel = period === "monthly"
-    ? "No referral activity yet this month"
-    : "No referral activity recorded yet";
-
-  if (isLoading) {
-    return (
-      <div className="space-y-3" data-testid="leaderboard-loading">
-        {[1,2,3,4,5].map(i => <Skeleton key={i} className="h-14 w-full" />)}
-      </div>
-    );
-  }
-
+  const create = useMutation({
+    mutationFn: async ({ commissionPercent, ...rest }: PartnerFormData) =>
+      (await apiRequest("POST", "/api/partners", { ...rest, ...(commissionPercent?.trim() ? { commissionPercent: Number(commissionPercent.trim()) } : {}) })).json(),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/partners"] }); toast({ title: "Partner added" }); onClose(); },
+    onError: (error) => toast({ title: "Partner not added", description: plainError(error), variant: "destructive" }),
+  });
+  const text = (name: "companyName" | "contactName" | "email" | "phone" | "commissionPercent", label: string, testId: string, props: { type?: string; inputMode?: "numeric" } = {}) => (
+    <FormField control={form.control} name={name} render={({ field }) => (
+      <FormItem><FormLabel>{label}</FormLabel><FormControl><Input {...field} {...props} className="min-h-11 text-base md:text-sm" data-testid={testId} /></FormControl><FormMessage /></FormItem>
+    )} />
+  );
+  const { isDirty } = form.formState;
+  const leave = () => { if (!create.isPending && mayDiscard(isDirty)) onClose(); };
   return (
-    <div className="space-y-6" data-testid="leaderboard-tab">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-yellow-500" />
-            {headingLabel}
-          </h2>
-          <p className="text-sm text-muted-foreground">{subLabel}</p>
+    <Dialog open onOpenChange={(open) => { if (!open) leave(); }}>
+      <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
+        <DialogHeader className="border-b p-4 pr-12"><DialogTitle>Add partner</DialogTitle><DialogDescription>A new partner waits for approval.</DialogDescription></DialogHeader>
+        <Form {...form}>
+          <form id="add-partner" onSubmit={form.handleSubmit((data) => create.mutate(data))} className="grid flex-1 gap-4 overflow-y-auto p-4 sm:grid-cols-2">
+            {text("companyName", "Company", "input-partner-company")}
+            {text("contactName", "Contact name", "input-partner-contact")}
+            {text("email", "Email", "input-partner-email", { type: "email" })}
+            {text("phone", "Phone", "input-partner-phone", { type: "tel" })}
+            <FormField control={form.control} name="partnerType" render={({ field }) => (
+              <FormItem><FormLabel>Type</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value}>
+                  <FormControl><SelectTrigger className="min-h-11" data-testid="select-partner-type"><SelectValue /></SelectTrigger></FormControl>
+                  <SelectContent>{PARTNER_TYPES.map((type) => <SelectItem key={type} value={type}>{partnerType(type)}</SelectItem>)}</SelectContent>
+                </Select><FormMessage />
+              </FormItem>
+            )} />
+            {text("commissionPercent", "Commission, percent (optional)", "input-partner-commission", { inputMode: "numeric" })}
+            <FormField control={form.control} name="notes" render={({ field }) => (
+              <FormItem className="sm:col-span-2"><FormLabel>Notes</FormLabel><FormControl><Textarea {...field} className="text-base md:text-sm" data-testid="input-partner-notes" /></FormControl><FormMessage /></FormItem>
+            )} />
+          </form>
+        </Form>
+        <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <Button variant="outline" className="min-h-11" disabled={create.isPending} onClick={leave}>Cancel</Button>
+          <Button type="submit" form="add-partner" className="min-h-11" disabled={create.isPending} data-testid="button-submit-partner">{create.isPending ? "Adding…" : "Add partner"}</Button>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Period toggle */}
-          <div className="flex rounded-md border border-border overflow-hidden" data-testid="leaderboard-period-toggle">
-            <button
-              className={`px-3 py-1.5 text-sm font-medium transition-colors ${period === "alltime" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted"}`}
-              onClick={() => setPeriod("alltime")}
-              data-testid="button-period-alltime"
-            >
-              All Time
-            </button>
-            <button
-              className={`px-3 py-1.5 text-sm font-medium transition-colors border-l border-border ${period === "monthly" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted"}`}
-              onClick={() => setPeriod("monthly")}
-              data-testid="button-period-monthly"
-            >
-              This Month
-            </button>
-          </div>
-          {/* Badge legend */}
-          <div className="flex gap-2 flex-wrap">
-            {Object.entries(BADGE_STYLES).map(([key, val]) => (
-              <span key={key} className={`text-xs font-medium px-2 py-0.5 rounded-full ${val.className}`}>
-                {val.label}
-              </span>
-            ))}
-          </div>
-        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PartnerDirectory({ isAdmin }: { isAdmin: boolean }) {
+  const { toast } = useToast();
+  const query = useCrmQuery<Partner[]>({ queryKey: ["/api/partners"] });
+  const referrals = useCrmQuery<Referral[]>({ queryKey: ["/api/referrals"] });
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [terms, setTerms] = useState<Terms | null>(null);
+  const setPartnerStatus = useMutation({
+    mutationFn: async ({ id, next }: { id: number; next: string }) => (await apiRequest("PATCH", `/api/partners/${id}`, { status: next })).json(),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/partners"] }); toast({ title: "Partner updated" }); },
+    onError: (error) => toast({ title: "Partner not updated", description: plainError(error), variant: "destructive" }),
+  });
+  if (query.isError) return <CrmDataState state="unavailable" message="Partners could not be loaded." onRetry={() => void query.refetch()} />;
+  if (!query.data) return <CrmDataState state="loading" message="Loading partners…" />;
+
+  const partners = query.data, term = search.trim().toLowerCase();
+  const shown = partners.filter((p) => (status === "all" || (p.status ?? "pending") === status)
+    && (!term || [p.companyName, p.contactName, p.email, p.affiliateCode].some((v) => v?.toLowerCase().includes(term))));
+  const all = referrals.data, converted = all?.filter((r) => r.status === "converted" || r.status === "paid").length ?? 0;
+  const summary: Array<[string, string, string]> = [
+    ["Active partners", `${partners.filter((p) => p.status === "active").length} of ${partners.length}`, "kpi-total-partners"],
+    ["Waiting for approval", String(partners.filter((p) => p.status === "pending").length), "kpi-pending-partners"],
+    ["Open referrals", all ? String(all.filter((r) => !["lost", "paid", "converted"].includes(r.status ?? "")).length) : "—", "kpi-active-referrals"],
+    ["Referrals converted", all?.length ? `${converted} of ${all.length}` : "—", "kpi-conversion-rate"],
+  ];
+  // Counted from the referrals themselves, so a new referral shows at once.
+  const results = (p: Partner) => {
+    const own = all?.filter((r) => r.partnerId === p.id);
+    return !own ? "—" : own.length ? `${own.filter((r) => r.status === "converted" || r.status === "paid").length} of ${own.length} converted` : "None yet";
+  };
+  const commission = (p: Partner) => p.commissionPercent == null ? "Not agreed" : `${p.commissionPercent}%`;
+  const paid = (p: Partner) => p.totalPayouts && Number(p.totalPayouts) ? formatMoney(p.totalPayouts) : "—";
+  const badge = (p: Partner) => <Badge variant={p.status === "active" ? "secondary" : "outline"} data-testid={`badge-partner-status-${p.id}`}>{STATUS_LABEL[p.status ?? "pending"] ?? "Unknown"}</Badge>;
+  const menu = (p: Partner) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Actions for ${partnerName(p)}`} data-testid={`button-partner-actions-${p.id}`}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {isAdmin && p.status !== "active" && <DropdownMenuItem className="min-h-11" onSelect={() => setTerms({ partner: p, approve: true })} data-testid={`button-approve-${p.id}`}>{p.status === "pending" ? "Approve" : "Make active"}</DropdownMenuItem>}
+        {isAdmin && <DropdownMenuItem className="min-h-11" onSelect={() => setTerms({ partner: p, approve: false })}>Set commission</DropdownMenuItem>}
+        {p.affiliateCode && <DropdownMenuItem className="min-h-11" data-testid={`button-copy-affiliate-${p.id}`} onSelect={() => { void navigator.clipboard.writeText(`${window.location.origin}?ref=${p.affiliateCode}`).then(() => toast({ title: "Referral link copied" }), () => toast({ title: "Link not copied", description: `The referral code is ${p.affiliateCode}.`, variant: "destructive" })); }}>Copy referral link</DropdownMenuItem>}
+        {p.email && <DropdownMenuItem className="min-h-11" asChild><a href={`mailto:${p.email}`}>Email {p.contactName || "partner"}</a></DropdownMenuItem>}
+        {isAdmin && p.status === "active" && <DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => setPartnerStatus.mutate({ id: p.id, next: "suspended" })} data-testid={`button-suspend-${p.id}`}>Suspend</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  return (
+    <div className="space-y-4">
+      <dl className="liberty-partner-stats grid grid-cols-2 gap-3 rounded-lg border bg-card p-4 lg:grid-cols-4">
+        {summary.map(([label, value, testId]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Input type="search" aria-label="Search partners" placeholder="Search partners" className="min-h-11 min-w-0 flex-1 text-base md:max-w-sm md:text-sm" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-partner-search" />
+        <Select value={status} onValueChange={setStatus}>
+          <SelectTrigger aria-label="Status" className="min-h-11 w-44" data-testid="select-partner-status"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All statuses</SelectItem>{Object.entries(STATUS_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+        </Select>
       </div>
-
-      {leaderboard.length === 0 ? (
-        <Card data-testid="card-leaderboard-empty">
-          <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
-            <Trophy className="w-12 h-12 text-muted-foreground/40" />
-            <div className="text-center space-y-1">
-              <p className="font-semibold text-foreground">{emptyLabel}</p>
-              <p className="text-sm text-muted-foreground">
-                The leaderboard will populate once affiliates start converting referrals.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card data-testid="card-leaderboard">
-          <CardContent className="p-0">
-            <LeaderboardTable entries={leaderboard} currentPartnerId={currentPartnerId} testIdPrefix={period === "monthly" ? "this-month" : "all-time"} />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Last Month Winners Accordion — only shown in monthly view */}
-      {period === "monthly" && (
-      <Card data-testid="card-last-month-accordion">
-        <button
-          className="w-full flex items-center justify-between p-4 hover:bg-muted/30 transition-colors text-left"
-          onClick={() => setLastMonthOpen((o) => !o)}
-          data-testid="button-last-month-toggle"
-        >
-          <div className="flex items-center gap-2">
-            <Medal className="w-5 h-5 text-amber-600" />
-            <div>
-              <span className="font-semibold text-sm">Last Month's Winners</span>
-              {lastMonthLabel && (
-                <span className="ml-2 text-xs text-muted-foreground">({lastMonthLabel})</span>
-              )}
-            </div>
-          </div>
-          {lastMonthOpen
-            ? <ChevronUp className="w-4 h-4 text-muted-foreground" />
-            : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-        </button>
-        {lastMonthOpen && (
-          <CardContent className="p-0 border-t border-border" data-testid="last-month-content">
-            <LeaderboardTable entries={lastMonth} currentPartnerId={currentPartnerId} testIdPrefix="last-month" />
-          </CardContent>
-        )}
-      </Card>
-      )}
-
-      <Card className="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/20">
-        <CardContent className="p-4">
-          <div className="flex items-start gap-3">
-            <Star className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
-            <div>
-              <p className="font-semibold text-blue-800 dark:text-blue-200 mb-1">Badge Tiers (All-Time)</p>
-              <p className="text-sm text-blue-700 dark:text-blue-300">
-                <strong>Bronze</strong>: 1+ conversions · <strong>Silver</strong>: 5+ · <strong>Gold</strong>: 10+ · <strong>Platinum</strong>: 25+ converted referrals.
-                Your row is highlighted if you're registered as an affiliate.
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <p role="status" className="text-sm text-muted-foreground">{shown.length === partners.length ? plural(partners.length, "partner") : `${shown.length} of ${plural(partners.length, "partner")}`}</p>
+      {shown.length === 0 ? (
+        <p className="rounded-lg border bg-card p-4 text-sm" data-testid="text-no-partners">{partners.length ? "No partners match. Clear the search or choose another status." : "No partners yet. Add one, or approve an application."}</p>
+      ) : <>
+        <div className="hidden rounded-lg border bg-card xl:block" data-testid="partner-directory">
+          <Table aria-label="Referral partners" className="table-fixed [&_td]:px-3 [&_td]:!py-0 [&_th]:px-3">
+            <TableHeader><TableRow><TableHead className="w-[22%]">Partner</TableHead><TableHead className="w-[20%]">Email</TableHead><TableHead>Type</TableHead><TableHead className="w-44">Status</TableHead><TableHead>Commission</TableHead><TableHead className="w-36">Referrals</TableHead><TableHead>Paid out</TableHead><TableHead className="w-16"><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+            <TableBody>{shown.map((p) => (
+              <TableRow key={p.id} data-testid={`row-partner-${p.id}`} className="h-14">
+                <TableCell><p className="truncate font-medium" title={partnerName(p)} data-testid={`text-partner-company-${p.id}`}>{partnerName(p)}</p>{p.contactName && p.companyName && <p className="truncate text-xs text-muted-foreground" title={p.contactName}>{p.contactName}</p>}</TableCell>
+                <TableCell className="truncate text-muted-foreground" title={p.email ?? undefined}>{p.email || "Not recorded"}</TableCell>
+                <TableCell>{partnerType(p.partnerType)}</TableCell><TableCell>{badge(p)}</TableCell>
+                <TableCell data-testid={`text-commission-${p.id}`}>{commission(p)}</TableCell><TableCell data-testid={`text-partner-referrals-${p.id}`}><p>{results(p)}</p><p className="text-xs text-muted-foreground" data-testid={`text-partner-clicks-${p.id}`}>{plural(p.totalClicks ?? 0, "link visit")}</p></TableCell>
+                <TableCell className="tabular-nums" data-testid={`text-partner-payouts-${p.id}`}>{paid(p)}</TableCell><TableCell>{menu(p)}</TableCell>
+              </TableRow>))}</TableBody>
+          </Table>
+        </div>
+        <ul className="grid gap-2 md:grid-cols-2 xl:hidden">{shown.map((p) => (
+          <li key={p.id} className="rounded-lg border bg-card p-3 text-sm">
+            <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="break-words font-medium">{partnerName(p)}</p>{p.contactName && p.companyName && <p className="text-muted-foreground">{p.contactName}</p>}</div>{menu(p)}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">{badge(p)}<span>{partnerType(p.partnerType)}</span></div>
+            <p className="mt-1 text-muted-foreground">Commission {commission(p).toLowerCase()}. Referrals: {results(p).toLowerCase()}. {plural(p.totalClicks ?? 0, "link visit")}.</p>
+          </li>))}</ul>
+      </>}
+      {terms && <TermsDialog terms={terms} onClose={() => setTerms(null)} />}
     </div>
   );
 }
 
 export default function ReferralProgram() {
-  const { toast } = useToast();
-  const { user: staffUser } = useAuth();
-  const isAdmin = staffUser?.role === "admin";
-  const [activeTab, setActiveTab] = useUrlParam<ReferralTab>("tab", "partners", (raw) => ((REFERRAL_TABS as readonly string[]).includes(raw) ? (raw as ReferralTab) : undefined), { history: "replace" });
-  const [isPartnerDialogOpen, setIsPartnerDialogOpen] = useState(false);
-  const [isTierDialogOpen, setIsTierDialogOpen] = useState(false);
-
-  const { data: partners = [], isLoading: loadingPartners } = useQuery<Partner[]>({
-    queryKey: ["/api/partners"],
-  });
-
-  const { data: referrals = [], isLoading: loadingReferrals } = useQuery<Referral[]>({
-    queryKey: ["/api/referrals"],
-  });
-
-  const { data: commissionTiers = [] } = useQuery<any[]>({
-    queryKey: ["/api/commission-tiers"],
-  });
-
-  const createPartner = useMutation({
-    mutationFn: async (data: PartnerFormData) => {
-      const { commissionPercent, ...rest } = data;
-      const terms = commissionPercent && commissionPercent.trim() ? { commissionPercent: Number(commissionPercent.trim()) } : {};
-      const res = await apiRequest("POST", "/api/partners", { ...rest, ...terms });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partners"] });
-      toast({ title: "Partner created" });
-      setIsPartnerDialogOpen(false);
-      partnerForm.reset();
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const updatePartnerStatus = useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) => {
-      const res = await apiRequest("PATCH", `/api/partners/${id}`, { status });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partners"] });
-      toast({ title: "Partner status updated" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const updatePartnerCommission = useMutation({
-    mutationFn: async ({ id, commissionPercent }: { id: number; commissionPercent: number }) => {
-      const res = await apiRequest("PATCH", `/api/partners/${id}`, { commissionPercent });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partners"] });
-      toast({ title: "Commission terms updated" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const createTier = useMutation({
-    mutationFn: async (data: { minReferrals: number; maxReferrals: number | null; commissionAmount: string; label: string }) => {
-      const res = await apiRequest("POST", "/api/commission-tiers", data);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/commission-tiers"] });
-      toast({ title: "Commission tier created" });
-      setIsTierDialogOpen(false);
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const deleteTier = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("DELETE", `/api/commission-tiers/${id}`);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/commission-tiers"] });
-      toast({ title: "Tier deleted" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-
-  const partnerForm = useForm<z.input<typeof partnerFormSchema>, unknown, PartnerFormData>({
-    resolver: zodResolver(partnerFormSchema),
-    defaultValues: {
-      companyName: "",
-      contactName: "",
-      email: "",
-      phone: "",
-      partnerType: "referral",
-      commissionPercent: "",
-      notes: "",
-    },
-  });
-
-
-  const totalPartners = partners.length;
-  const affiliatePartners = partners.filter((p) => p.partnerType === "affiliate");
-  const pendingApproval = partners.filter((p) => p.status === "pending");
-  const activeReferrals = referrals.filter((r) => r.status !== "lost" && r.status !== "paid").length;
-  const totalConverted = referrals.filter((r) => r.status === "converted" || r.status === "paid").length;
-  const conversionRate = referrals.length > 0 ? Math.round((totalConverted / referrals.length) * 100) : 0;
-  const totalPayouts = partners.reduce((sum, p) => sum + parseFloat(p.totalPayouts || "0"), 0);
-  const totalClicks = partners.reduce((sum, p) => sum + ((p as any).totalClicks || 0), 0);
-
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [tab, setTab] = useUrlParam<ReferralTab>("tab", "partners", (raw) => (REFERRAL_TABS as readonly string[]).includes(raw) ? raw as ReferralTab : undefined, { history: "replace" });
+  const [adding, setAdding] = useState(false);
+  const group = GROUPS.find((g) => (g.tabs as readonly string[]).includes(tab)) ?? GROUPS[0];
   return (
-    <CrmPage className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
+    <CrmPage className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <CrmPageHeader title="Referral program" titleTestId="text-page-title" />
-        <div className="flex items-center gap-2 flex-wrap">
-          <Dialog open={isPartnerDialogOpen} onOpenChange={setIsPartnerDialogOpen}>
-            <DialogTrigger asChild>
-              <Button className="gap-2" data-testid="button-add-partner">
-                <Plus className="w-4 h-4" /> Add Partner
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Add New Partner</DialogTitle>
-              </DialogHeader>
-              <Form {...partnerForm}>
-                <form onSubmit={partnerForm.handleSubmit((d) => createPartner.mutate(d))} className="space-y-4">
-                  <FormField control={partnerForm.control} name="companyName" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Company Name</FormLabel>
-                      <FormControl><Input {...field} data-testid="input-partner-company" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField control={partnerForm.control} name="contactName" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Contact Name</FormLabel>
-                        <FormControl><Input {...field} data-testid="input-partner-contact" /></FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={partnerForm.control} name="email" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Email</FormLabel>
-                        <FormControl><Input {...field} type="email" data-testid="input-partner-email" /></FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField control={partnerForm.control} name="phone" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Phone</FormLabel>
-                        <FormControl><Input {...field} data-testid="input-partner-phone" /></FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={partnerForm.control} name="partnerType" render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Partner Type</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-partner-type">
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {PARTNER_TYPES.map((t) => (
-                              <SelectItem key={t} value={t}>{formatPartnerType(t)}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                  </div>
-                  <FormField control={partnerForm.control} name="commissionPercent" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Commission % (from the written agreement)</FormLabel>
-                      <FormControl><Input {...field} value={field.value ?? ""} inputMode="numeric" placeholder="Leave blank until terms are agreed" data-testid="input-partner-commission" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={partnerForm.control} name="notes" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Notes</FormLabel>
-                      <FormControl><Textarea {...field} className="resize-none" data-testid="input-partner-notes" /></FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <div className="flex justify-end pt-4">
-                    <Button type="submit" disabled={createPartner.isPending} data-testid="button-submit-partner">
-                      {createPartner.isPending ? "Creating..." : "Create Partner"}
-                    </Button>
-                  </div>
-                </form>
-              </Form>
-            </DialogContent>
-          </Dialog>
-        </div>
+        {group.value === "partners" && <Button className="min-h-11 gap-2" onClick={() => setAdding(true)} data-testid="button-add-partner"><Plus className="h-4 w-4" /> Add partner</Button>}
       </div>
-
-      <div className="liberty-partner-stats grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <KpiCard icon={Users} label="Total Partners" value={loadingPartners ? "..." : totalPartners} testId="kpi-total-partners" />
-        <KpiCard icon={Link2} label="Affiliates" value={loadingPartners ? "..." : affiliatePartners.length} testId="kpi-affiliates" />
-        <KpiCard icon={Eye} label="Link Clicks" value={loadingPartners ? "..." : totalClicks} testId="kpi-total-clicks" />
-        <KpiCard icon={Handshake} label="Active Referrals" value={loadingReferrals ? "..." : activeReferrals} testId="kpi-active-referrals" />
-        <KpiCard icon={Award} label="Conversion Rate" value={loadingReferrals ? "..." : `${conversionRate}%`} testId="kpi-conversion-rate" />
-        <KpiCard icon={DollarSign} label="Total Payouts" value={loadingPartners ? "..." : `$${totalPayouts.toLocaleString()}`} testId="kpi-total-payouts" />
-      </div>
-
-      {pendingApproval.length > 0 && (
-        <Card className="border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/20">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
-              <Users className="w-5 h-5" />
-              <span className="font-semibold">{pendingApproval.length} affiliate{pendingApproval.length > 1 ? "s" : ""} pending approval</span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {pendingApproval.slice(0, 5).map((p) => (
-                <div key={p.id} className="flex items-center gap-2 bg-white dark:bg-background rounded px-3 py-1.5 text-sm border">
-                  <span>{p.contactName || p.companyName}</span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-green-600"
-                    onClick={() => updatePartnerStatus.mutate({ id: p.id, status: "active" })}
-                    data-testid={`button-quick-approve-${p.id}`}
-                  >
-                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="flex gap-2 flex-wrap">
-        <Button
-          variant={activeTab === "partners" ? "default" : "outline"}
-          onClick={() => setActiveTab("partners")}
-          data-testid="tab-partners"
-        >
-          Partners
-        </Button>
-        <Button
-          variant={activeTab === "applications" ? "default" : "outline"}
-          onClick={() => setActiveTab("applications")}
-          data-testid="tab-applications"
-        >
-          Applications
-        </Button>
-        <Button
-          variant={activeTab === "introductions" ? "default" : "outline"}
-          onClick={() => setActiveTab("introductions")}
-          data-testid="tab-introductions"
-        >
-          Introductions
-        </Button>
-        <Button
-          variant={activeTab === "referrals" ? "default" : "outline"}
-          onClick={() => setActiveTab("referrals")}
-          data-testid="tab-referrals"
-        >
-          Referrals
-        </Button>
-        <Button
-          variant={activeTab === "tiers" ? "default" : "outline"}
-          onClick={() => setActiveTab("tiers")}
-          data-testid="tab-tiers"
-        >
-          Commission Tiers
-        </Button>
-        <Button
-          variant={activeTab === "leaderboard" ? "default" : "outline"}
-          onClick={() => setActiveTab("leaderboard")}
-          className="gap-2"
-          data-testid="tab-leaderboard"
-        >
-          <Trophy className="w-4 h-4" />
-          Leaderboard
-        </Button>
-      </div>
-
-      {activeTab === "applications" && (
-        <div className="space-y-4">
-          <PartnerApplicationsPanel />
-          {isAdmin ? <PartnerPolicyPanel /> : null}
-        </div>
-      )}
-
-      {activeTab === "introductions" && <PartnerIntroductionsReview />}
-
-      {activeTab === "partners" && (
-        <Card>
-          <CardContent className="p-0 min-w-0 overflow-hidden">
-            <StaffTable singleAction aria-label="Referral partners" data-testid="partner-directory" className="md:min-w-[1100px] [&_th]:px-2 [&_td]:px-2">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Company / Contact</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Affiliate Code</TableHead>
-                  <TableHead>Commission</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Clicks</TableHead>
-                  <TableHead>Referrals</TableHead>
-                  <TableHead>Conversions</TableHead>
-                  <TableHead>Payouts</TableHead>
-                  <TableHead className="md:sticky right-0 z-10 w-20 border-l bg-muted text-center">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loadingPartners ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="text-center h-24">
-                      <div className="flex items-center justify-center gap-2">
-                        <Skeleton className="h-4 w-32" />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ) : partners.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="text-center h-24 text-muted-foreground" data-testid="text-no-partners">
-                      No partners yet
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  partners.map((partner) => (
-                    <TableRow key={partner.id} data-testid={`row-partner-${partner.id}`}>
-                      <TableCell className="md:min-w-36 [overflow-wrap:anywhere]" data-testid={`text-partner-company-${partner.id}`}>
-                        <div className="font-medium">{partner.companyName}</div>
-                        <div className="text-xs text-muted-foreground">{partner.contactName || ""}</div>
-                      </TableCell>
-                      <TableCell className="md:min-w-36 text-sm text-muted-foreground [overflow-wrap:anywhere]">{partner.email || "—"}</TableCell>
-                      <TableCell>
-                        <Badge variant={partnerTypeBadgeVariant(partner.partnerType || "referral")} data-testid={`badge-partner-type-${partner.id}`}>
-                          {formatPartnerType(partner.partnerType || "referral")}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {(partner as any).affiliateCode ? (
-                          <button
-                            className="min-h-11 w-full max-w-40 font-mono text-xs bg-muted px-2 py-1 rounded flex items-center gap-1 hover:bg-muted/80 [overflow-wrap:anywhere]"
-                            onClick={() => {
-                              navigator.clipboard.writeText(`${window.location.origin}?ref=${(partner as any).affiliateCode}`);
-                              toast({ title: "Affiliate link copied!" });
-                            }}
-                            data-testid={`button-copy-affiliate-${partner.id}`}
-                          >
-                            {(partner as any).affiliateCode} <Copy className="w-3 h-3" />
-                          </button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <PartnerTermsCell
-                          partnerId={partner.id}
-                          current={partner.commissionPercent}
-                          onSave={(id, pct) => updatePartnerCommission.mutate({ id, commissionPercent: pct })}
-                          saving={updatePartnerCommission.isPending}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={partner.status === "active" ? "default" : partner.status === "pending" ? "secondary" : "outline"} data-testid={`badge-partner-status-${partner.id}`}>
-                          {partner.status || "pending"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-center" data-testid={`text-partner-clicks-${partner.id}`}>{(partner as any).totalClicks ?? 0}</TableCell>
-                      <TableCell className="text-center" data-testid={`text-partner-referrals-${partner.id}`}>{partner.totalReferrals ?? 0}</TableCell>
-                      <TableCell className="text-center" data-testid={`text-partner-conversions-${partner.id}`}>{partner.totalConversions ?? 0}</TableCell>
-                      <TableCell data-testid={`text-partner-payouts-${partner.id}`}>${parseFloat(partner.totalPayouts || "0").toLocaleString()}</TableCell>
-                      <TableCell className="md:sticky right-0 z-10 border-l bg-card">
-                        <div className="flex justify-center">
-                          {partner.status !== "active" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="min-h-11 min-w-11 px-2 text-green-700 dark:text-green-300"
-                              onClick={() => updatePartnerStatus.mutate({ id: partner.id, status: "active" })}
-                              data-testid={`button-approve-${partner.id}`}
-                              aria-label={"Approve " + (partner.companyName || partner.contactName || "partner")}
-                              title="Approve"
-                            >
-                              <CheckCircle className="w-4 h-4" /><span className="md:hidden">Approve</span>
-                            </Button>
-                          )}
-                          {partner.status === "active" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="min-h-11 min-w-11 px-2 text-red-700 dark:text-red-300"
-                              onClick={() => updatePartnerStatus.mutate({ id: partner.id, status: "suspended" })}
-                              data-testid={`button-suspend-${partner.id}`}
-                              aria-label={"Suspend " + (partner.companyName || partner.contactName || "partner")}
-                              title="Suspend"
-                            >
-                              <XCircle className="w-4 h-4" /><span className="md:hidden">Suspend</span>
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </StaffTable>
-          </CardContent>
-        </Card>
-      )}
-
-      {activeTab === "referrals" && <MerchantReferralsPanel />}
-
-      {activeTab === "tiers" && (
-        <>
-          <div className="flex justify-between items-center">
-            <p className="text-sm text-muted-foreground">Set tiered commission rates based on the number of converted referrals an affiliate has.</p>
-            <Dialog open={isTierDialogOpen} onOpenChange={setIsTierDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="gap-2" data-testid="button-add-tier">
-                  <Plus className="w-4 h-4" /> Add Tier
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add Commission Tier</DialogTitle>
-                </DialogHeader>
-                <form
-                  className="space-y-4"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const fd = new FormData(e.target as HTMLFormElement);
-                    const maxVal = fd.get("maxReferrals") as string;
-                    createTier.mutate({
-                      minReferrals: Number(fd.get("minReferrals")) || 1,
-                      maxReferrals: maxVal ? Number(maxVal) : null,
-                      commissionAmount: (fd.get("commissionAmount") as string) || "100",
-                      label: (fd.get("label") as string) || "",
-                    });
-                  }}
-                >
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-sm font-medium block mb-1">Min Referrals</label>
-                      <Input name="minReferrals" type="number" min={1} defaultValue={1} data-testid="input-tier-min" />
-                    </div>
-                    <div>
-                      <label className="text-sm font-medium block mb-1">Max Referrals (blank = unlimited)</label>
-                      <Input name="maxReferrals" type="number" min={1} placeholder="e.g. 5" data-testid="input-tier-max" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium block mb-1">Commission Amount ($)</label>
-                    <Input name="commissionAmount" defaultValue="100" data-testid="input-tier-amount" />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium block mb-1">Label (optional)</label>
-                    <Input name="label" placeholder="e.g. Bronze Tier" data-testid="input-tier-label" />
-                  </div>
-                  <div className="flex justify-end pt-4">
-                    <Button type="submit" disabled={createTier.isPending} data-testid="button-submit-tier">
-                      {createTier.isPending ? "Creating..." : "Create Tier"}
-                    </Button>
-                  </div>
-                </form>
-              </DialogContent>
-            </Dialog>
-          </div>
-
-          <Card>
-            <CardContent className="p-0 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Label</TableHead>
-                    <TableHead>Min Referrals</TableHead>
-                    <TableHead>Max Referrals</TableHead>
-                    <TableHead>Commission Amount</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {commissionTiers.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center h-24 text-muted-foreground" data-testid="text-no-tiers">
-                        No commission tiers configured. Add tiers to enable tiered pricing (e.g., 1-5 referrals = $100, 6-10 = $150, 11+ = $200).
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    commissionTiers.map((tier: any) => (
-                      <TableRow key={tier.id} data-testid={`row-tier-${tier.id}`}>
-                        <TableCell className="font-medium">{tier.label || "—"}</TableCell>
-                        <TableCell>{tier.minReferrals}</TableCell>
-                        <TableCell>{tier.maxReferrals ?? "Unlimited"}</TableCell>
-                        <TableCell className="font-semibold">${tier.commissionAmount}</TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-red-600"
-                            onClick={() => deleteTier.mutate(tier.id)}
-                            data-testid={`button-delete-tier-${tier.id}`}
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          <Card className="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/20">
-            <CardContent className="p-4">
-              <div className="flex items-start gap-3">
-                <DollarSign className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
-                <div>
-                  <p className="font-semibold text-blue-800 dark:text-blue-200 mb-1">How Tiered Commissions Work</p>
-                  <p className="text-sm text-blue-700 dark:text-blue-300">
-                    When tiers are configured, the commission per referral is determined by the affiliate's total number of converted referrals. 
-                    For example: 1-5 referrals = $100 each, 6-10 = $150 each, 11+ = $200 each. 
-                    If no tiers are set, the default $100 per referral is used.
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      )}
-
-      {activeTab === "leaderboard" && <LeaderboardTab />}
-
+      <ViewSelect label="Referral program section" value={group.value} options={GROUPS} onChange={(value) => setTab(value as ReferralTab)} />
+      <div className="hidden md:block"><Tabs value={group.value} onValueChange={(value) => setTab(value as ReferralTab)}>
+        <TabsList aria-label="Referral program">{GROUPS.map((g) => <TabsTrigger key={g.value} value={g.value} data-testid={`tab-${g.value}`}>{g.label}</TabsTrigger>)}</TabsList>
+      </Tabs></div>
+      {group.value === "partners" && <PartnerDirectory isAdmin={isAdmin} />}
+      {group.value === "applications" && <div className="space-y-4"><PartnerApplicationsPanel />{isAdmin ? <PartnerPolicyPanel /> : null}</div>}
+      {group.value === "referrals" && <div className="space-y-6"><PartnerIntroductionsReview /><MerchantReferralsPanel /></div>}
+      {group.value === "tiers" && <PartnerCommissionPanel isAdmin={isAdmin} />}
       <ReferralExplainer />
-
-      <HelpCenter context="referral" />
+      {adding && <AddPartnerDialog onClose={() => setAdding(false)} />}
     </CrmPage>
   );
 }

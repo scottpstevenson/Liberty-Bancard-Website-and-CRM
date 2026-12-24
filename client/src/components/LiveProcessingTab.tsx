@@ -252,13 +252,13 @@ export default function LiveProcessingTab({ dealId, mid }: LiveProcessingTabProp
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
               <XAxis
                 dataKey="date"
-                tick={{ fontSize: 10 }}
+                tick={{ fontSize: 12 }}
                 interval="preserveStartEnd"
                 stroke="hsl(var(--muted-foreground))"
               />
               <YAxis
                 tickFormatter={v => `$${(v / 1000).toFixed(0)}k`}
-                tick={{ fontSize: 10 }}
+                tick={{ fontSize: 12 }}
                 stroke="hsl(var(--muted-foreground))"
               />
               <Tooltip

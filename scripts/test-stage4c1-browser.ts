@@ -70,7 +70,7 @@ try{
   check(after.s===before.s&&after.o===before.o&&after.st==="paused","Previewing created no step or outbound message and left the sequence paused");
 
   // ── B. Template draft editor (R03): draft saves, live content and activation are untouched ──
-  await b.navigate("/dashboard/ghl-integration?tab=settings");
+  await b.navigate("/dashboard/ghl-integration?tab=settings&section=messages");
   await until(async()=>await count(`[data-testid="button-edit-template-${tpl.id}"]`)>0,"template edit button",120);
   await b.click(`[data-testid="button-edit-template-${tpl.id}"]`);
   await until(async()=>await count('[data-testid="dialog-template-editor"]')>0,"template dialog");
@@ -173,7 +173,7 @@ try{
     await openCampaignStep(cGood);
     await until(async()=>await count('[data-testid="asset-final-preview"]')>0,`campaign preview at ${width}`);
     const dlg=await b.evaluate(`(()=>{const e=document.querySelector('[role="dialog"]');if(!e)return null;const r=e.getBoundingClientRect();return {l:r.left,r:r.right,w:window.innerWidth,sw:document.documentElement.scrollWidth}})()`) as {l:number;r:number;w:number;sw:number}|null;
-    check(!!dlg&&dlg.l>=-1&&dlg.r<=dlg.w+1&&dlg.sw<=dlg.w+1,`At ${width}px the 'Message as sent' dialog fits the viewport`);
+    check(!!dlg&&dlg.l>=-1&&dlg.r<=dlg.w+1&&dlg.sw<=dlg.w+1,`At ${width}px the 'Message as sent' dialog fits the viewport (${JSON.stringify(dlg)})`);
     await b.screenshot(`campaign-step-as-sent-${width}`);
   }
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});

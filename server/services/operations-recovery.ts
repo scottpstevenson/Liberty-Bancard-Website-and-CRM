@@ -7,6 +7,7 @@ import {commandContactLifecycle} from "./contact-lifecycle-command";
 import {changeLocalDeals} from "./local-deal-changes";
 import {auditChange} from "./audit-change";
 import {WorkCommandError,type WorkActor} from "./work-item-command";
+import { ownerEmailSql } from "./owner-email";
 type Kind="contact"|"deal";type Operation="archive"|"trash"|"restore";
 type RecoveryReceipt={ids:number[];operation:Operation;kind:Kind;changed:number;providerEffects:boolean;outreachResumed:boolean;replayed:boolean};
 type GraphRecord={id:number;label:string;owner:string|null;ownerName?:string|null;recordClass:string;version?:number;archivedAt:string|null;email?:string|null;updatedAt?:string|null;linkedContactArchived?:string|null;ownerAccountState?:string|null;duplicateContactIds?:number[]|null;state:string};
@@ -42,10 +43,10 @@ export async function freezeRecoverySelection(actor:WorkActor,b:{kind:Kind;opera
    const q=b.filterSnapshot.q??"",owner=b.filterSnapshot.owner??"";
    const archived=b.operation==="restore";
    const matched=b.kind==="contact"?await tx.execute(sql`SELECT c.id FROM contacts c WHERE c.record_class='production' AND NOT ${sql.raw(syntheticQaIdentitySql('c'))}
-    AND (c.archived_at IS NOT NULL)=${archived} AND (${owner}='' OR c.assigned_to=${owner})
+    AND (c.archived_at IS NOT NULL)=${archived} AND (${owner}='' OR ${ownerEmailSql(sql`c.assigned_to`,owner)})
     AND strpos(lower(concat_ws(' ',c.id,c.first_name,c.last_name,c.company_name)),lower(${q}))>0 ORDER BY c.id LIMIT 501 FOR UPDATE`):
     await tx.execute(sql`SELECT d.id FROM deals d WHERE d.record_class='production' AND (d.archived_at IS NOT NULL)=${archived}
-     AND (${owner}='' OR d.owner=${owner}) AND strpos(lower(concat_ws(' ',d.id,d.name,d.stage)),lower(${q}))>0
+     AND (${owner}='' OR ${ownerEmailSql(sql`d.owner`,owner)}) AND strpos(lower(concat_ws(' ',d.id,d.name,d.stage)),lower(${q}))>0
      AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.id=d.contact_id AND (c.record_class<>'production' OR ${sql.raw(syntheticQaIdentitySql('c'))})) ORDER BY d.id LIMIT 501 FOR UPDATE`);
    if(matched.rows.length>500)throw new WorkCommandError("More than 500 records match. Narrow the filter before freezing the selection.",409);
    requested=matched.rows.map(r=>Number(r.id));

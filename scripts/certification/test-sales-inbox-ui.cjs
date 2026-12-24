@@ -1,6 +1,6 @@
 const {JSDOM}=require('jsdom'),assert=require('node:assert/strict');
 const dom=new JSDOM('<div id="root"></div>',{url:'https://example.invalid/dashboard/comms-hub?view=sales',pretendToBeVisual:true});
-for(const k of ['window','document','HTMLElement','HTMLInputElement','HTMLButtonElement','Node','NodeFilter','MutationObserver','Event','CustomEvent','MouseEvent','getComputedStyle','requestAnimationFrame','cancelAnimationFrame','localStorage','sessionStorage','location','history'])global[k]=dom.window[k];
+for(const k of ['window','document','HTMLElement','HTMLInputElement','HTMLButtonElement','DocumentFragment','Element','SVGElement','Node','NodeFilter','MutationObserver','Event','CustomEvent','MouseEvent','getComputedStyle','requestAnimationFrame','cancelAnimationFrame','localStorage','sessionStorage','location','history'])global[k]=dom.window[k];
 global.dispatchEvent=window.dispatchEvent.bind(window);global.addEventListener=window.addEventListener.bind(window);global.removeEventListener=window.removeEventListener.bind(window);global.PopStateEvent=window.PopStateEvent;
 const msg={id:"1:1",from:"sample@example.invalid",kind:"prospect",subject:"Example inquiry",body:"Can I get a quote?",account:"sales@example.invalid",replyTo:"sample@example.invalid"};
 const seen=[];
@@ -24,5 +24,6 @@ await wait(()=>document.querySelector('[role=dialog]')?.textContent.includes('Or
 assert(document.querySelector('[role=dialog]').textContent.includes(msg.body));
 document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
 await wait(()=>!document.querySelector('[role=dialog]'));
+assert(seen.some(s=>s.includes('category=inbox'))&&!seen.some(s=>s.includes('category=all')),'The mailbox opens without warm-up mail');
 console.log('PASS filters, fullscreen, sent and received bodies, Escape');process.exit(0)
 })().catch(e=>{console.error(e);process.exit(1)})

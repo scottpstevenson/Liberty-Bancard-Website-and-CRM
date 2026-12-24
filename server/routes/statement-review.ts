@@ -18,6 +18,7 @@ import { FIRST_PARTY_BOOK_URL, resolveSalesBooking } from "../services/message-c
 import { serverError } from "../utils/server-error";
 
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
+import { formatMoney } from "@shared/crm-format";
 import { resolveStatementRequestByDocument } from "../services/statement-request-link";
 
 const DRAFT_STATUSES = ["received", "in_review", "ai_analyzed", "reviewed", "complete"] as const;
@@ -69,7 +70,7 @@ function buildFollowUpDraft(params: {
   const firstName = contactName.split(" ")[0] || "there";
   const processorInfo = processor ? ` (currently with ${processor})` : "";
   const savingsText = savings
-    ? `Our documented estimate identifies potential savings of ${savings.currency} ${savings.amount} per ${savings.period}.`
+    ? `Our estimate shows possible savings of ${formatMoney(savings.amount, { currency: savings.currency })} a ${savings.period === "annual" ? "year" : "month"}.`
     : "We have prepared a review draft for your discussion.";
 
   const bookingLine = resolveSalesBooking(process.env).available

@@ -12,7 +12,7 @@ export const INTEGRATION_LANES: ReadonlyArray<{
   key: string; lane: string; effect: string; control: string; href: string | null;
 }> = [
   { key: "receipt", lane: "Request receipt",
-    effect: "A transactional email Replit sends once per request, using the reviewed wording. It is the only confirmation of a submitted request.",
+    effect: "A transactional email the CRM sends once per request, using the reviewed wording. It is the only confirmation of a submitted request.",
     control: "GHL Integration → Settings → Request receipts", href: "/dashboard/ghl-integration?tab=settings" },
   { key: "internal", lane: "Internal task and notification",
     effect: "Creates the follow-up task and tells the team a request arrived. It sends nothing to the person who asked.",
@@ -21,10 +21,10 @@ export const INTEGRATION_LANES: ReadonlyArray<{
     effect: `A separate, default-closed email lane for website forms, with its own approval, pause and release. It carries two programs: ${WEBSITE_PROGRAM_EXPLANATION}.`,
     control: "Outbound Readiness → Website email follow-up lane", href: "/dashboard/outbound-readiness" },
   { key: "cold", lane: "Cold outreach sequences",
-    effect: "Replit's sequence engine decides eligibility, timing and suppression. Sequences start paused and stay under the global outbound pause.",
+    effect: "The CRM decides eligibility, timing and suppression. Sequences start paused and stay under the global outbound pause.",
     control: "Sequences and Outbound Readiness", href: "/dashboard/outbound-readiness" },
   { key: "export", lane: "GHL contact sync and export",
-    effect: "Moves contact records between Replit and GHL under its own switches. Syncing a contact does not message anyone.",
+    effect: "Moves contact records between the CRM and GHL under its own switches. Syncing a contact does not message anyone.",
     control: "GHL Integration → Settings → Sync", href: "/dashboard/ghl-integration?tab=settings" },
   { key: "booking", lane: "Booking",
     effect: "Appointments are scheduled and cancelled locally. A booking handoff workflow, if used, only mirrors an appointment that already exists.",

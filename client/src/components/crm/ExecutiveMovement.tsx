@@ -26,18 +26,18 @@ export function ExecutiveMovement(){
       <button className="min-h-11 text-sm font-medium underline" disabled={summary.isFetching||coverage.isFetching}
         onClick={()=>{void coverage.refetch();setEnd(new Date().toISOString())}}>Refresh</button>
     </div>
-    {coverage.isError||summary.isError?<p role="alert">Movement is unavailable. Refresh to retry.</p>:
-      coverage.isLoading?<p role="status">Checking ledger coverage…</p>:
-      !available?<p role="status">No completed period is available yet.</p>:
-      !report?<p role="status">Checking movement…</p>:<>
-        <p className="text-sm text-muted-foreground">{start>week?"Partial week · Capture began":"Seven days from"} {formatBusinessDateTime(from)} through {formatBusinessDateTime(end)}.</p>
-        <p className="text-xs text-muted-foreground">Recorded history starts {formatBusinessDateTime(report.coverageStart)}. Earlier history is unavailable.</p><details className="text-sm"><summary>What these numbers mean</summary><p>Opening and closing count authorized production sales opportunities at those exact instants. Entries and exits are recorded changes into or out of that same population, including creation and local archival. The report link keeps this period and pipeline.</p></details><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {Object.entries({Opening:report.opening,Entered:report.entered.length,Exited:report.exited.length,Closing:report.closing}).map(([title,value])=>
+    {coverage.isError||summary.isError?<p role="alert">Deal movement could not be loaded. Refresh to try again.</p>:
+      coverage.isLoading?<p role="status">Loading…</p>:
+      !available?<p role="status">Nothing has been recorded yet.</p>:
+      !report?<p role="status">Loading…</p>:<>
+        <p className="text-sm text-muted-foreground">{formatBusinessDateTime(from)} to {formatBusinessDateTime(end)}.{start>week?" The CRM began recording deal changes at that start time.":""}</p>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {Object.entries({"At the start":report.opening,"Came in":report.entered.length,"Went out":report.exited.length,"At the end":report.closing}).map(([title,value])=>
             <div key={title}><dt className="text-sm text-muted-foreground">{title}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd></div>)}
         </dl>
-        {!report.reconciles&&<p role="alert">These totals do not reconcile. Review the transitions.</p>}
+        {!report.reconciles&&<p role="alert">These totals do not add up. Open the report and check the changes.</p>}
         <Link className="inline-flex items-center min-h-11 underline font-medium" data-testid="home-movement-link"
-          href={"/dashboard/reporting?"+destination}>Review transitions and companies</Link>
+          href={"/dashboard/reporting?"+destination}>See the changes</Link>
       </>}
   </section>;
 }

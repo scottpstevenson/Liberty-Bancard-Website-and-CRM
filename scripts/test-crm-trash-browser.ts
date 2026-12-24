@@ -82,6 +82,8 @@ try{
  if(browser){
  const press=async(key:string)=>{const vk=key==='Enter'?13:key==='Escape'?27:9;await browser!.call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:vk,...(key==='Enter'?{text:'\r'}:{})});await browser!.call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:vk})};
  const activate=async(selector:string)=>{assert.equal(await browser!.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return false;e.scrollIntoView({block:'center'});e.focus();return document.activeElement===e})()`),true,'focus '+selector);await press('Enter')};
+ /** Opens a row or record menu with the keyboard and picks one item by its words. */
+ const choose=async(trigger:string,item:string)=>{await activate(trigger);await wait(`[...document.querySelectorAll('[role=menuitem]')].some(e=>e.textContent.trim()===${JSON.stringify(item)})`);await browser!.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.trim()===${JSON.stringify(item)}).focus()`);await press('Enter')};
  const wait=async(expression:string)=>{for(let n=0;n<160;n++){if(await browser!.evaluate(expression))return;await new Promise(r=>setTimeout(r,50))}throw new Error('Timed out '+expression+'\n'+(await browser!.text()).slice(-4000))};
  for(const width of [1440,375]){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
@@ -111,12 +113,9 @@ try{
   }
   await browser.navigate('/dashboard/contacts-leads?tab=companies&companyQuery=Design%20Journey');
   const actions=`[data-testid="company-actions-${company.id}"]`;
-  await wait(`document.querySelectorAll('${actions} > button').length===2`);
-  await activate(actions+' > button:first-child');
-  await wait('!!document.getElementById("local-change-field")');
-  await activate('[data-testid="cancel-record-change"]');
-  await wait('!document.getElementById("local-change-field")');
-  await activate(actions+' > button:nth-child(2)');
+  await wait(`!!document.querySelector('${actions}')`);
+  assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Delete to Trash')`),false,'the list shows no delete button outside the row menu');
+  await choose(actions,'Delete to Trash');
   await wait('!!document.getElementById("master-retention-reason")');
   await wait(`(()=>{const box=document.querySelector('[role="dialog"]')?.getBoundingClientRect();return !!box&&box.x>=0&&box.right<=innerWidth+1&&box.y>=0&&box.bottom<=innerHeight+1})()`);
   await new Promise(resolve=>setTimeout(resolve,350));
@@ -124,18 +123,20 @@ try{
   await activate('[data-testid="cancel-record-change"]');
   await wait('!document.getElementById("master-retention-reason")');
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
-  console.log('PASS company list edit, Delete to Trash and cancel',width);
-  await browser.navigate('/dashboard/contacts/'+contact.id);await wait(`!!document.querySelector('[data-testid="button-trash-contact-${contact.id}"]')`);
-  await activate(`[data-testid="button-trash-contact-${contact.id}"]`);await wait(`document.querySelector('[data-testid="recovery-impact-dialog"]')?.innerText.includes('Design Journey')`);
+  console.log('PASS company row menu, Delete to Trash and cancel',width);
+  const more='[data-testid="contact-more-actions"]';
+  await browser.navigate('/dashboard/contacts/'+contact.id);await wait(`!!document.querySelector('${more}')`);
+  await choose(more,'Delete to Trash');await wait(`document.querySelector('[data-testid="recovery-impact-dialog"]')?.innerText.includes('Design Journey')`);
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
   for(let n=0;n<5;n++){await press('Tab');assert.equal(await browser.evaluate(`!!document.activeElement.closest('[role="dialog"]')`),true,'dialog contains keyboard focus')}
   await browser.screenshot('contact-trash-preview-'+width);await activate('[data-testid="cancel-local-change"]');assert.equal(await state('contact',contact.id),'active');
-  await activate(`[data-testid="button-trash-contact-${contact.id}"]`);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('[data-testid="restore-contact-${contact.id}"]')`);assert.equal(await state('contact',contact.id),'trash');await wait(`document.body.innerText.includes('In Trash')`);
+  await choose(more,'Delete to Trash');await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('[data-testid="restore-contact-${contact.id}"]')`);assert.equal(await state('contact',contact.id),'trash');await wait(`document.body.innerText.includes('In Trash')`);
   assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="retained-contact-summary"]') && !document.body.innerText.match(/Edit contact|Log Call|New Task|Company links could not be read/i)`),true,'Trashed contact is read only and avoids the active-company lookup');
   await wait(`document.getAnimations().every(a=>a.playState!=='running'||a.effect?.getTiming().iterations===Infinity)`);
   await browser.screenshot('contact-in-trash-'+width);
-  await activate(`[data-testid="restore-contact-${contact.id}"]`);await browser.waitFor(/Restore in Liberty/);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('[data-testid="button-trash-contact-${contact.id}"]')`);assert.equal(await state('contact',contact.id),'active');
-  await browser.navigate('/dashboard/pipeline?view=list');await wait(`!!document.querySelector('[data-testid="${width===375?'mobile':'list'}-trash-deal-${deal.id}"]')`);
+  await activate(`[data-testid="restore-contact-${contact.id}"]`);await browser.waitFor(/Restore in Liberty/);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('${more}')`);assert.equal(await state('contact',contact.id),'active');
+  await browser.navigate('/dashboard/pipeline?view=list');await wait(`!!document.querySelector('${width===375?`.crm-pipeline-mobile-record `:'tbody '}[data-testid="button-deal-actions-${deal.id}"]')`);
+  await activate(`${width===375?`.crm-pipeline-mobile-record `:'tbody '}[data-testid="button-deal-actions-${deal.id}"]`);await wait(`!!document.querySelector('[role="menu"] [data-testid="${width===375?'mobile':'list'}-trash-deal-${deal.id}"]')`);
   await activate(`[data-testid="${width===375?'mobile':'list'}-trash-deal-${deal.id}"]`);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await browser.screenshot('opportunity-trash-preview-'+width);await activate('[data-testid="confirm-local-change"]');await wait(`!document.querySelector('[data-testid="recovery-impact-dialog"]')`);assert.equal(await state('deal',deal.id),'trash');
   await commit(await preview('deal','restore',[deal.id]));assert.equal(await state('deal',deal.id),'active');
   evidence.push({width,contactDetail:'native keyboard Trash/cancel/confirm/restore',opportunityList:'native keyboard named Trash review',focusContained:true,rootOverflow:false});console.log('PASS keyboard Trash journeys',width);

@@ -1,457 +1,127 @@
 import { useEffect, useState } from "react";
-import { useLocation, useSearch } from "wouter";
-import { useCrmQuery } from "@/hooks/use-crm-query";
+import { Link, useLocation, useSearch } from "wouter";
 import { useMutation } from "@tanstack/react-query";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
+import { plainError } from "@/lib/report-error";
+import { funnelFilterKeys } from "@/lib/crm-destination-state";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CrmDataState } from "@/components/crm/CrmPresentation";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import {
-  defaultFunnelDates,
-  funnelQuerySchema,
-  funnelResponseSchema,
-  FUNNEL_LABELS,
-  type FunnelStage,
-} from "@shared/conversion-funnel";
-import { funnelFilterKeys } from "@/lib/crm-destination-state";
-const keyMap = {
-  start: "funnelStart",
-  end: "funnelEnd",
-  vertical: "funnelVertical",
-  rep: "funnelRep",
-  source: "funnelSource",
-  campaign: "funnelCampaign",
-  breakdown: "funnelBreakdown",
-  stage: "funnelStage",
-  asOf: "funnelAsOf",
-  cursor: "funnelCursor",
-} as const;
+import { defaultFunnelDates, funnelQuerySchema, funnelResponseSchema, FUNNEL_LABELS, type FunnelStage } from "@shared/conversion-funnel";
+import { formatBusinessDate, formatBusinessDateTime, formatRate, plural } from "@shared/crm-format";
+import { Download } from "lucide-react";
+
+const keyMap = { start: "funnelStart", end: "funnelEnd", vertical: "funnelVertical", rep: "funnelRep", source: "funnelSource", campaign: "funnelCampaign", breakdown: "funnelBreakdown", stage: "funnelStage", asOf: "funnelAsOf", cursor: "funnelCursor" } as const;
+const BREAKDOWN = { vertical: "Industry", rep: "Rep", source: "Source", campaign: "Campaign" } as const;
+const SOURCES: Record<string, string> = { inbound_request: "Website forms", statement_request: "Statement requests", statement_upload: "Statement uploads", proposal_send: "Proposals sent by email", merchant_application: "Applications", deal_transition: "Won deals", phase7_feedback: "Email replies", qualified_reply: "Confirmed replies" };
+const named = (value: string) => value === "unknown" ? "Not recorded" : value;
+
 export default function ConversionFunnel() {
   const { user } = useAuth();
-  const search = useSearch(),
-    [, navigate] = useLocation();
-  const params = new URLSearchParams(search),
-    raw: Record<string, string> = { ...defaultFunnelDates() };
+  const search = useSearch(), [, navigate] = useLocation();
+  const params = new URLSearchParams(search), raw: Record<string, string> = { ...defaultFunnelDates() };
   let conflict = false;
   for (const [key, param] of Object.entries(keyMap)) {
     const values = [...new Set(params.getAll(param))];
     if (values.length > 1) conflict = true;
     if (values.length) raw[key] = values[0];
   }
-  const parsed = funnelQuerySchema.safeParse(raw);
-  const valid = parsed.success && !conflict;
-  const api = new URLSearchParams(
-    valid ? Object.entries(parsed.data).map(([k, v]) => [k, String(v)]) : [],
-  );
-  const [draft, setDraft] = useState(raw),
-    [filterError, setFilterError] = useState("");
-  useEffect(() => {
-    setDraft(raw);
-    setFilterError("");
-  }, [search]);
-  function update(
-    next: Record<string, string | undefined>,
-    retainSnapshot = false,
-  ) {
+  const parsed = funnelQuerySchema.safeParse(raw), valid = parsed.success && !conflict;
+  const api = new URLSearchParams(valid ? Object.entries(parsed.data).map(([k, v]) => [k, String(v)]) : []);
+  const [draft, setDraft] = useState(raw), [filterError, setFilterError] = useState("");
+  useEffect(() => { setDraft(raw); setFilterError(""); }, [search]);
+  function update(next: Record<string, string | undefined>, retainSnapshot = false) {
     const p = new URLSearchParams(search);
     for (const k of funnelFilterKeys) p.delete(k);
     const merged = { ...raw, ...next };
-    if (!retainSnapshot) {
-      delete merged.asOf;
-      delete merged.cursor;
-    }
-    for (const [key, param] of Object.entries(keyMap)) {
-      const value = merged[key];
-      if (value) p.set(param, value);
-    }
-    p.set("tab", "growth");
-    p.set("growthView", "conversion-funnel");
+    if (!retainSnapshot) { delete merged.asOf; delete merged.cursor; }
+    for (const [key, param] of Object.entries(keyMap)) { const value = merged[key]; if (value) p.set(param, value); }
+    p.set("tab", "growth"); p.set("growthView", "conversion-funnel");
     navigate("/dashboard/reporting?" + p.toString() + window.location.hash);
   }
   const query = useCrmQuery({
-    queryKey: ["/api/analytics/conversion-cohort", api.toString()],
-    enabled: valid,
+    queryKey: ["/api/analytics/conversion-cohort", api.toString()], enabled: valid, refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
-      const r = await fetch("/api/analytics/conversion-cohort?" + api, {
-        credentials: "include",
-        signal,
-      });
-      if (!r.ok)
-        throw new Error(
-          r.status === 403
-            ? "Permission denied"
-            : "Cohort evidence unavailable",
-        );
+      const r = await fetch("/api/analytics/conversion-cohort?" + api, { credentials: "include", signal });
+      if (!r.ok) throw new Error(r.status === 403 ? "Your account cannot open this report." : "The conversion funnel could not be loaded.");
       return funnelResponseSchema.parse(await r.json());
     },
-    refetchOnWindowFocus: false,
   });
   const reconcile = useMutation({
-    mutationFn: async (): Promise<{ repaired: number; complete: boolean }> =>
-      (await apiRequest("POST", "/api/analytics/conversion-cohort/reconcile")).json(),
-    onSuccess: () => {
-      if (raw.asOf || raw.cursor) update({});
-      else void query.refetch();
-    },
+    mutationFn: async (): Promise<{ repaired: number; complete: boolean }> => (await apiRequest("POST", "/api/analytics/conversion-cohort/reconcile")).json(),
+    onSuccess: () => { if (raw.asOf || raw.cursor) update({}); else void query.refetch(); },
   });
   const data = query.data;
+  const historyStart = (data?.meta as { historyStart?: string | null } | undefined)?.historyStart;
   const exportParams = new URLSearchParams(api);
   if (data) exportParams.set("asOf", data.meta.asOf);
   exportParams.delete("cursor");
-  const percent = (v: number | null) =>
-    v == null ? "Unavailable" : (v * 100).toFixed(1) + "%";
-  const drill = (stage: FunnelStage) =>
-    update({ stage, asOf: data?.meta.asOf, cursor: undefined }, true);
+  const activeFilters = (["vertical", "rep", "source", "campaign"] as const).filter(k => raw[k]).length;
+
   return (
-    <section
-      className="space-y-4 min-w-0"
-      data-testid="conversion-funnel-report"
-      aria-labelledby="conversion-funnel-title"
-    >
-      <div>
-        <h2 id="conversion-funnel-title" className="text-xl font-semibold">
-          Conversion Funnel
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Canonical business sales journeys with ordered, durable milestone
-          evidence. Activity counts and earned revenue are separate reports.
-        </p>
+    <section className="min-w-0 space-y-5" data-testid="conversion-funnel-report" aria-labelledby="conversion-funnel-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 id="conversion-funnel-title" className="text-lg font-semibold">Conversion Funnel</h2><p className="text-sm text-muted-foreground">Leads that came in between the two dates, and how far each one got.</p></div>
+        <Button asChild variant="outline" className="min-h-11"><a href={"/api/analytics/conversion-cohort/export?" + exportParams}><Download className="mr-2 h-4 w-4" aria-hidden="true" />Export</a></Button>
       </div>
-      <div role="status" className="rounded-lg border p-3 text-sm space-y-1">
-        <p>
-          {data
-            ? `${data.meta.completeness === "partial" ? "Partial evidence coverage" : "Complete evidence coverage"} · ${data.entered} entered journeys · America/New_York · Captured ${new Date(data.meta.asOf).toLocaleString("en-US", { timeZone: "America/New_York" })}`
-            : "Evidence coverage is not yet available."}
-        </p>
-        <p>
-          Reports do not authorize sending, enrollment, or experiment admission.
-        </p>
-      </div>
-      <form
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const test = funnelQuerySchema.safeParse({
-            ...defaultFunnelDates(),
-            ...Object.fromEntries(Object.entries(draft).filter(([, v]) => v)),
-          });
-          if (!test.success) {
-            setFilterError(test.error.issues[0].message);
-            return;
-          }
-          update(draft);
-        }}
-      >
-        {(
-          ["start", "end", "vertical", "rep", "source", "campaign"] as const
-        ).map((k) => (
-          <div key={k} className="min-w-0 space-y-1">
-            <Label htmlFor={"funnel-" + k}>
-              {k === "start"
-                ? "Cohort start"
-                : k === "end"
-                  ? "Cohort end (inclusive)"
-                  : k === "rep"
-                    ? "Rep at acquisition"
-                    : k[0].toUpperCase() + k.slice(1)}
-            </Label>
-            <Input
-              id={"funnel-" + k}
-              className="min-h-11 text-base"
-              type={k === "start" || k === "end" ? "date" : "text"}
-              maxLength={120}
-              value={draft[k] ?? ""}
-              placeholder="All"
-              onChange={(e) => setDraft((v) => ({ ...v, [k]: e.target.value }))}
-            />
-          </div>
-        ))}
-        <div className="space-y-1">
-          <Label htmlFor="funnel-breakdown">Break down by</Label>
-          <select
-            id="funnel-breakdown"
-            className="w-full min-h-11 rounded-md border bg-background px-3 text-base"
-            value={draft.breakdown ?? "vertical"}
-            onChange={(e) =>
-              setDraft((v) => ({ ...v, breakdown: e.target.value }))
-            }
-          >
-            {["vertical", "rep", "source", "campaign"].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+      <form className="space-y-3" onSubmit={(e) => {
+        e.preventDefault();
+        const test = funnelQuerySchema.safeParse({ ...defaultFunnelDates(), ...Object.fromEntries(Object.entries(draft).filter(([, v]) => v)) });
+        if (!test.success) { setFilterError("Choose a start date before the end date, no more than a year apart."); return; }
+        update(draft);
+      }}>
+        <div className="flex flex-wrap items-end gap-3">
+          {(["start", "end"] as const).map(k => <div key={k} className="min-w-0 flex-1 basis-36 space-y-1 sm:flex-none"><Label htmlFor={"funnel-" + k}>{k === "start" ? "Came in from" : "To"}</Label><Input id={"funnel-" + k} type="date" className="min-h-11 text-base" value={draft[k] ?? ""} onChange={e => setDraft(v => ({ ...v, [k]: e.target.value }))} /></div>)}
+          <div className="min-w-0 flex-1 basis-36 space-y-1 sm:flex-none"><Label htmlFor="funnel-breakdown">Group by</Label><select id="funnel-breakdown" className="block min-h-11 w-full rounded-md border bg-background px-3 text-base" value={draft.breakdown ?? "vertical"} onChange={e => setDraft(v => ({ ...v, breakdown: e.target.value }))}>{Object.entries(BREAKDOWN).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></div>
+          <Button type="submit" className="min-h-11">Apply</Button>
+          <Button type="button" variant="outline" className="min-h-11" data-testid="funnel-refresh" onClick={() => { if (!valid) return; if (raw.asOf || raw.cursor) update({ asOf: undefined, cursor: undefined }); else void query.refetch(); }}>Refresh</Button>
         </div>
-        <div className="flex flex-wrap gap-2 items-end">
-          <Button type="submit" className="min-h-11">
-            Apply filters
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            data-testid="funnel-refresh"
-            onClick={() => {
-              if (valid) {
-                if (raw.asOf || raw.cursor)
-                  update({ asOf: undefined, cursor: undefined });
-                else void query.refetch();
-              }
-            }}
-          >
-            Refresh
-          </Button>
-        </div>
+        <details open={activeFilters > 0 || undefined} className="rounded-md border bg-card"><summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">Filters{activeFilters ? ` (${activeFilters})` : ""}</summary>
+          <div className="grid gap-3 px-3 pb-3 sm:grid-cols-2 lg:grid-cols-4">{(["vertical", "rep", "source", "campaign"] as const).map(k => <div key={k} className="space-y-1"><Label htmlFor={"funnel-" + k}>{k === "rep" ? "Rep's email" : BREAKDOWN[k]}</Label><Input id={"funnel-" + k} maxLength={120} className="min-h-11 text-base" placeholder="All" value={draft[k] ?? ""} onChange={e => setDraft(v => ({ ...v, [k]: e.target.value }))} /></div>)}</div></details>
       </form>
-      {(filterError || !valid) && (
-        <CrmDataState
-          state="conflict"
-          message={
-            filterError ||
-            "Invalid or conflicting URL filters. No broader population has been requested."
-          }
-        />
-      )}
-      {valid && query.isLoading && (
-        <CrmDataState state="loading" message="Loading cohort evidence…" />
-      )}
-      {valid && query.isError && (
-        <CrmDataState
-          state="unavailable"
-          message={
-            query.error.message + `; this is not a zero-conversion result.`
-          }
-          onRetry={() => void query.refetch()}
-        />
-      )}
-      {valid && data && (
-        <>
-          {data.entered === 0 && (
-            <CrmDataState
-              state="empty"
-              message="No linked business journeys entered this cohort. Unknown and unlinked evidence is shown separately below; no historical conversion was inferred."
-            />
-          )}
-          <Card>
-            <CardHeader>
-              <CardTitle>Seven-stage cohort</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {data.stages.map((s) => (
-                <div
-                  key={s.key}
-                  className="grid grid-cols-1 sm:grid-cols-[12rem_1fr_5rem] gap-2 items-center"
-                >
-                  <Button
-                    variant="ghost"
-                    className="min-h-11 justify-start whitespace-normal h-auto text-left"
-                    onClick={() => drill(s.key)}
-                  >
-                    {s.label}
-                  </Button>
-                  <div
-                    role="img"
-                    aria-label={`${s.count} qualified journeys at ${s.label}`}
-                    className="h-5 rounded bg-muted overflow-hidden"
-                  >
-                    <div
-                      className="h-full bg-accent"
-                      style={{
-                        width: `${data.entered ? (100 * s.count) / data.entered : 0}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="tabular-nums text-right">{s.count}</span>
-                </div>
-              ))}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm tabular-nums">
-                  <caption className="text-left py-2">
-                    Readable equivalent: qualified stages require every
-                    preceding milestone in order.
-                  </caption>
-                  <thead>
-                    <tr>
-                      {[
-                        "Stage",
-                        "Qualified",
-                        "Observed journeys",
-                        "Missing/out of order",
-                        "Adjacent rate",
-                        "Entry rate",
-                      ].map((v) => (
-                        <th className="text-left p-2" key={v}>
-                          {v}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.stages.map((s) => (
-                      <tr className="border-t" key={s.key}>
-                        <th className="text-left p-2">{s.label}</th>
-                        <td className="p-2">{s.count}</td>
-                        <td className="p-2">{s.observedJourneys}</td>
-                        <td className="p-2">{s.missingOrOutOfOrder}</td>
-                        <td className="p-2">{percent(s.adjacentRate)}</td>
-                        <td className="p-2">{percent(s.entryRate)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Breakdown by {data.breakdown.by}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm">
-                Dimensions are frozen at acquisition.{" "}
-                {!data.breakdown.complete &&
-                  "Showing the first 100 groups; full journey export covers all matching groups."}
-              </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm tabular-nums">
-                  <thead>
-                    <tr>
-                      <th className="text-left p-2">{data.breakdown.by}</th>
-                      <th className="text-right p-2">Entered journeys</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.breakdown.items.map((r) => (
-                      <tr key={r.dimension} className="border-t">
-                        <td>
-                          <Button
-                            variant="ghost"
-                            className="min-h-11"
-                            onClick={() =>
-                              update(
-                                {
-                                  [data.breakdown.by]: r.dimension,
-                                  asOf: data.meta.asOf,
-                                  cursor: undefined,
-                                },
-                                true,
-                              )
-                            }
-                          >
-                            {r.dimension}
-                          </Button>
-                        </td>
-                        <td className="text-right p-2">{r.entered}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                Evidence: {FUNNEL_LABELS[data.drilldown.stage]}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm">
-                {data.drilldown.total} matching journeys under the same filter
-                and observation cutoff.
-              </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      <th className="text-left p-2">Journey</th>
-                      <th className="text-left p-2">Business</th>
-                      <th className="text-left p-2">Entry (Eastern)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.drilldown.items.map((r) => (
-                      <tr key={r.journey_key} className="border-t">
-                        <td className="p-2">{r.journey_key}</td>
-                        <td className="p-2">{r.business_id}</td>
-                        <td className="p-2">
-                          {new Date(r.entry_at).toLocaleString("en-US", {
-                            timeZone: "America/New_York",
-                          })}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Button
-                variant="outline"
-                disabled={!data.drilldown.hasMore}
-                onClick={() =>
-                  update(
-                    {
-                      cursor: data.drilldown.nextCursor ?? undefined,
-                      asOf: data.meta.asOf,
-                    },
-                    true,
-                  )
-                }
-              >
-                Next evidence page
-              </Button>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Coverage and limitations</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <p>
-                {data.meta.coverage.observations} latest observations in the date
-                window; {data.meta.coverage.unlinked} unlinked;{" "}
-                {data.meta.coverage.unknown} unknown-class;{" "}
-                {data.meta.coverage.excluded_test} test observations excluded.
-              </p>
-              {data.meta.sources.map((s) => (
-                <p key={s.source_type}>
-                  <strong>
-                    {s.source_type}: {s.status}.
-                  </strong>{" "}
-                  {s.reason}
-                </p>
-              ))}
-              {data.meta.limitations.map((x) => (
-                <p key={x}>{x}</p>
-              ))}
-              {user?.role === "admin" && (
-                <div className="space-y-2">
-                  <p>Check up to 100 explicit CRM links per batch across all dates.</p>
-                  <Button variant="outline" className="min-h-11" disabled={reconcile.isPending}
-                    onClick={() => reconcile.mutate()}>
-                    {reconcile.isPending ? "Checking links…" : "Reconcile CRM links"}
-                  </Button>
-                  {reconcile.data && <p role="status">
-                    {reconcile.data.repaired} observations linked.
-                    {!reconcile.data.complete && " Run another batch to check for more."}
-                  </p>}
-                  {reconcile.isError && <p role="alert">Couldn’t reconcile links. Try again shortly.</p>}
-                </div>
-              )}
-              <Button asChild variant="outline" className="min-h-11">
-                <a
-                  href={
-                    "/api/analytics/conversion-cohort/export?" + exportParams
-                  }
-                >
-                  Export all matching journeys (CSV)
-                </a>
-              </Button>
-            </CardContent>
-          </Card>
-        </>
-      )}
+      {(filterError || !valid) && <CrmDataState state="conflict" message={filterError || "The dates or filters in this link are not valid. Choose the dates again."} />}
+      {valid && query.isLoading && <CrmDataState state="loading" message="Loading the conversion funnel…" />}
+      {valid && query.isError && <CrmDataState state="unavailable" message={plainError(query.error, "The conversion funnel could not be loaded.")} onRetry={() => void query.refetch()} />}
+      {valid && data && <>
+        <p className="text-sm" role="status">{plural(data.entered, "lead")} in this period. {historyStart ? `The CRM began recording these steps on ${formatBusinessDate(historyStart)}; earlier leads are not here.` : "No steps have been recorded yet."}</p>
+        {data.entered === 0
+          ? <CrmDataState state="empty" message="No lead between these dates is linked to a deal yet. A lead shows here once its website form or statement is linked to a deal; open Coverage to see how many are not." />
+          : <>
+            <Card><CardHeader className="pb-3"><CardTitle className="text-base">Steps reached</CardTitle></CardHeader><CardContent>
+              <ol className="divide-y">{data.stages.map((s, i) => (
+                <li key={s.key} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-2 text-sm sm:grid-cols-[12rem_1fr_3rem_9rem]">
+                  <button type="button" className="min-h-11 text-left font-medium underline underline-offset-2" onClick={() => update({ stage: s.key, asOf: data.meta.asOf, cursor: undefined }, true)}>{s.label}</button>
+                  <div className="order-last col-span-2 h-3 overflow-hidden rounded bg-muted sm:order-none sm:col-span-1" aria-hidden="true"><div className="h-full bg-primary" style={{ width: `${(100 * s.count) / data.entered}%` }} /></div>
+                  <span className="text-right font-semibold tabular-nums">{s.count}</span>
+                  <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1">{i === 0 ? "" : s.adjacentDenominator >= 5 ? `${formatRate(s.count, s.adjacentDenominator)} of the step before` : `${s.count} of ${s.adjacentDenominator} from the step before`}{s.missingOrOutOfOrder > 0 ? ` · ${s.missingOrOutOfOrder} skipped a step` : ""}</span>
+                </li>))}</ol>
+            </CardContent></Card>
+            <Card><CardHeader className="pb-3"><CardTitle className="text-base">By {BREAKDOWN[data.breakdown.by].toLowerCase()}</CardTitle></CardHeader><CardContent>
+              <ul className="divide-y">{data.breakdown.items.map(r => <li key={r.dimension} className="flex items-center justify-between gap-3 text-sm"><button type="button" className="min-h-11 min-w-0 truncate text-left underline underline-offset-2" onClick={() => update({ [data.breakdown.by]: r.dimension, asOf: data.meta.asOf, cursor: undefined }, true)}>{named(r.dimension)}</button><span className="tabular-nums">{plural(r.entered, "lead")}</span></li>)}</ul>
+              <p className="mt-2 text-xs text-muted-foreground">As recorded when the lead came in.{data.breakdown.complete ? "" : " Showing the 100 largest; the export has all of them."}</p>
+            </CardContent></Card>
+            <Card><CardHeader className="pb-3"><CardTitle className="text-base">Deals that reached {FUNNEL_LABELS[data.drilldown.stage]} ({data.drilldown.total})</CardTitle></CardHeader><CardContent>
+              {data.drilldown.items.length === 0 ? <p className="text-sm text-muted-foreground">No deal reached this step.</p> : <ul className="divide-y">{data.drilldown.items.map(r => {
+                const item = r as typeof r & { deal_name?: string | null; business_name?: string | null };
+                return <li key={r.journey_key} className="flex flex-wrap items-center justify-between gap-x-4 text-sm"><Link className="inline-flex min-h-11 min-w-0 items-center truncate font-medium underline underline-offset-2" href={`/dashboard/pipeline?id=${r.journey_key.replace("deal:", "")}`}>{item.deal_name ?? item.business_name ?? "Unnamed deal"}</Link><span className="text-muted-foreground">{item.business_name && item.business_name !== item.deal_name ? `${item.business_name} · ` : ""}Came in {formatBusinessDateTime(r.entry_at)}</span></li>;
+              })}</ul>}
+              {(data.drilldown.hasMore || raw.cursor) && <div className="mt-3 flex gap-2">{raw.cursor && <Button variant="outline" className="min-h-11" onClick={() => update({ cursor: undefined }, true)}>First page</Button>}<Button variant="outline" className="min-h-11" disabled={!data.drilldown.hasMore} onClick={() => update({ cursor: data.drilldown.nextCursor ?? undefined, asOf: data.meta.asOf }, true)}>Next page</Button></div>}
+            </CardContent></Card>
+          </>}
+        <details className="rounded-md border bg-card text-sm" data-testid="funnel-coverage"><summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">Coverage: what is and is not counted</summary>
+          <div className="space-y-3 px-3 pb-3 text-muted-foreground">
+            <p>{plural(data.meta.coverage.observations, "step")} recorded in this period. {data.meta.coverage.unlinked} not linked to a deal, {data.meta.coverage.excluded_test} from test records.</p>
+            <ul className="list-disc space-y-1 pl-5">{data.meta.limitations.map(x => <li key={x}>{x}</li>)}</ul>
+            <p>Recorded from its start date only: {data.meta.sources.filter(s => s.status === "partial").map(s => SOURCES[s.source_type] ?? "Other activity").join(", ") || "none"}. Not recorded yet: {data.meta.sources.filter(s => s.status === "unavailable").map(s => SOURCES[s.source_type] ?? "Other activity").join(", ") || "none"}.</p>
+            {user?.role === "admin" && <div className="space-y-2"><Button variant="outline" className="min-h-11" disabled={reconcile.isPending} onClick={() => reconcile.mutate()}>{reconcile.isPending ? "Matching…" : "Match older forms to deals"}</Button>
+              {reconcile.data && <p role="status">{plural(reconcile.data.repaired, "record")} matched.{reconcile.data.complete ? "" : " There may be more; run it again."}</p>}
+              {reconcile.isError && <p role="alert">The match could not be run. Try again in a moment.</p>}</div>}
+          </div></details>
+      </>}
     </section>
   );
 }

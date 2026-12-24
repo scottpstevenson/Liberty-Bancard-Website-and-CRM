@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 /**
  * NextStepsWidget — sticky bottom bar on desktop / bottom-sheet trigger on mobile.
  * Lets reps quickly set the next action type, scheduled datetime, and a reminder note.
@@ -200,12 +201,7 @@ export function NextStepsWidget({
               <CalendarClock className="h-3.5 w-3.5 text-green-500" />
               Next follow-up:{" "}
               <span className="font-medium text-foreground">
-                {new Date(nextFollowUp).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
+                {formatBusinessDateTime(nextFollowUp)}
               </span>
             </div>
           )}

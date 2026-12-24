@@ -28,7 +28,7 @@ const triggerCheck = `
     ON t.tgrelid=to_regclass('public.'||v.rel) AND t.tgname=v.name`;
 const checks = routineCheck + " UNION ALL " + triggerCheck;
 export const CRM_NATIVE_ENTRY:NativeObjectEntry = {
-  id:"crm-reviewed-guards",version:"0409-0464",
+  id:"crm-reviewed-guards",version:"0409-0466",
   verifySql:`SELECT (${prerequisites}) AND NOT EXISTS (
     SELECT FROM (${checks}) checks WHERE missing OR matches IS NOT TRUE
   ) AS repair_verified`,
@@ -51,3 +51,5 @@ export const CRM_NATIVE_ENTRY:NativeObjectEntry = {
     END LOOP;
   END $crm_preflight$;`,
 };
+/** Read-only list of the objects that fail the same comparison, for the administrator alert. */
+export const CRM_NATIVE_MISMATCHES=`SELECT checks.name,(${prerequisites}) AS prerequisites FROM (${checks}) checks WHERE missing OR matches IS NOT TRUE ORDER BY 1`;

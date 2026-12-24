@@ -3,6 +3,7 @@ import { db } from "../db";
 import { contacts, systemSettings, users } from "@shared/schema";
 import { resolveWorkAssignee, workPrincipalFields, WorkCommandError, type WorkActor } from "./work-item-command";
 import { auditChange } from "./audit-change";
+import { sameOwnerEmail } from "./owner-email";
 
 const KEY="round_robin_pool";
 export type RoundRobinPool = {
@@ -97,7 +98,7 @@ export async function assignNextRep(contactId:number,_displayName:string,actor?:
     }
     const [contact]=await tx.select().from(contacts).where(eq(contacts.id,contactId)).for("update");
     if (!contact || contact.archivedAt || contact.recordClass!=="production") throw new WorkCommandError("Contact unavailable for assignment.",404);
-    if (contact.assignedTo) return eligible.find(r=>r.user.email===contact.assignedTo)?.user.email ?? null;
+    if (contact.assignedTo) return eligible.find(r=>sameOwnerEmail(r.user.email,contact.assignedTo))?.user.email ?? null;
     const deps=await tx.execute(sql`SELECT EXISTS(SELECT 1 FROM deals WHERE contact_id=${contactId})
       OR EXISTS(SELECT 1 FROM tasks WHERE contact_id=${contactId})
       OR EXISTS(SELECT 1 FROM tickets WHERE contact_id=${contactId}) AS worked`);

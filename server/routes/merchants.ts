@@ -811,6 +811,8 @@ export function registerMerchantsRoutes(app: Express) {
   app.get("/api/equipment-orders", isDashboardUser, async (req, res) => {
     try {
       const dealId = req.query.dealId ? Number(req.query.dealId) : undefined;
+      // A rep sees the equipment on their own deals, one deal at a time.
+      if ((req.user as any)?.role === "agent" && !await authorizeDealAccess(req, res, dealId ?? 0)) return;
       const orders = dealId ? await storage.getEquipmentOrdersByDeal(dealId) : await storage.getEquipmentOrders();
       res.json(orders);
     } catch (err: any) {
@@ -822,6 +824,7 @@ export function registerMerchantsRoutes(app: Express) {
     try {
       const order = await storage.getEquipmentOrder(Number(req.params.id));
       if (!order) return res.status(404).json({ message: "Not found" });
+      if ((req.user as any)?.role === "agent" && !await authorizeDealAccess(req, res, order.dealId ?? 0)) return;
       res.json(order);
     } catch (err: any) {
       serverError(res, err);
@@ -945,7 +948,7 @@ export function registerMerchantsRoutes(app: Express) {
         }
       } else if (user.role !== "admin" && user.role !== "manager" && user.role !== "agent") {
         return res.status(403).json({ message: "Forbidden" });
-      }
+      } else if (!await authorizeDealAccess(req, res, dealId)) return;
       const steps = await storage.getOnboardingStepsByDeal(dealId);
       res.json(steps);
     } catch (err: any) {
@@ -955,7 +958,14 @@ export function registerMerchantsRoutes(app: Express) {
 
   app.get("/api/onboarding-steps/application/:applicationId", isDashboardUser, async (req, res) => {
     try {
-      const steps = await storage.getOnboardingStepsByApplication(Number(req.params.applicationId));
+      const applicationId = Number(req.params.applicationId);
+      if ((req.user as any)?.role === "agent") {
+        // An application belongs to whoever owns its deal, or its contact before a deal exists.
+        const application = Number.isInteger(applicationId) && applicationId > 0 ? await storage.getMerchantApplication(applicationId) : undefined;
+        if (application?.dealId) { if (!await authorizeDealAccess(req, res, application.dealId)) return; }
+        else if (!await authorizeContactAccess(req, res, application?.contactId ?? 0)) return;
+      }
+      const steps = await storage.getOnboardingStepsByApplication(applicationId);
       res.json(steps);
     } catch (err: any) {
       serverError(res, err);

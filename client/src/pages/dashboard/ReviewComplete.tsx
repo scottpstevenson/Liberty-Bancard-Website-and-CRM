@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useRef, useEffect } from "react";
 import { useSearch } from "wouter";
 import { useForm } from "react-hook-form";
@@ -209,7 +210,7 @@ export default function ReviewComplete() {
         </CardHeader>
         <CardContent>
           {selectedContactQuery.isError && <div className="mb-4 rounded-md border border-destructive/40 p-3 text-sm" role="alert">
-            {selectedContactQuery.error.message} <Button variant="outline" className="ml-2" onClick={() => void selectedContactQuery.refetch()}>Retry</Button>
+            {humanErrorMessage(selectedContactQuery.error)} <Button variant="outline" className="ml-2" onClick={() => void selectedContactQuery.refetch()}>Retry</Button>
           </div>}
           {partialOutcome && <div className="mb-4 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="status">{partialOutcome}</div>}
           <Form {...form}>

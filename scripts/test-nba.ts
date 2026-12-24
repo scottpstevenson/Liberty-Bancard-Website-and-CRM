@@ -257,15 +257,10 @@ async function main() {
     console.log("\nCase 10: getPriorityQueue surfaces OPEN recommendations");
     {
       await NBAService.computeNBA(proposalSentId);
-      const rows = await NBAService.getPriorityQueue({ limit: 200 });
-      const arr = rows as any[];
-      ok("Priority queue returns array", Array.isArray(arr));
+      const queue = await NBAService.getPriorityQueue({ limit: 200 });
+      ok("Priority queue returns array", Array.isArray(queue.items));
       // The PROPOSAL_SENT fixture should appear as OPEN
-      const found = arr.some(
-        (r: any) =>
-          (r.contact_id ?? r.nba?.contactId ?? r.contactId) === proposalSentId ||
-          (r.nba?.contactId) === proposalSentId,
-      );
+      const found = queue.items.some((item) => item.contactId === proposalSentId);
       ok("Fixture contact appears in priority queue", found);
     }
 

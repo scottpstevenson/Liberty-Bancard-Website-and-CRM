@@ -98,12 +98,12 @@ const REP_DAILY_ACTIONS = [
   {
     icon: AlertTriangle,
     iconClass: "text-red-500",
-    text: "Check intent flags in Lead Command Center — angry/stop = immediate action required",
+    text: "Check replies in the Inbox. Act right away on anyone who is angry or asks to stop",
   },
   {
     icon: Clock,
     iconClass: "text-amber-500",
-    text: "Call any leads that replied interested or call_me within 1 hour",
+    text: "Call any leads that reply that they are interested or ask for a call, within 1 hour",
   },
   {
     icon: Upload,
@@ -113,7 +113,7 @@ const REP_DAILY_ACTIONS = [
   {
     icon: Eye,
     iconClass: "text-purple-500",
-    text: "Review any proposals opened in the last 24h (proposal_viewed intent auto-fires)",
+    text: "Follow up on proposals opened in the last 24 hours",
   },
 ];
 

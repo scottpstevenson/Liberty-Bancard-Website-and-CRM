@@ -9,6 +9,7 @@ import {requireRole} from "../replit_integrations/auth";
 import {operationsPrincipal,type OperationsTx} from "../services/operations-authority";
 import {bindWorkActor,commandWorkItems,validateLinks,resolveWorkAssignee,WorkCommandError,type WorkActor} from "../services/work-item-command";
 import {operationsFailure} from "./department-report";
+import { sameOwnerEmail } from '../services/owner-email';
 const selection=z.object({items:workSelection.refine(items=>items.length<=100,'Select at most 100 page rows'),operation:z.enum(['resolve','assign']),assignedTo:z.string().min(1).max(190).optional()}).strict();
 type Selection=z.infer<typeof selection>;
 async function preview(tx:OperationsTx,actor:WorkActor,b:Selection,lock=false){
@@ -26,13 +27,13 @@ async function preview(tx:OperationsTx,actor:WorkActor,b:Selection,lock=false){
    const links=await validateLinks(tx,row,principal,'production');
    if(principal.role==='agent'&&!row.contactId)throw new WorkCommandError('Ticket unavailable.',404);
    snapshot={row,contactOwner:links.contact?.assignedTo??null,assignee:assignee?.id??null};
-   if(row.authorityFence!==item.expectedFence)reason='Ticket changed since selection; reload and select it again.';
-   else if(assignee&&links.contact&&links.contact.assignedTo!==assignee.email)reason='The proposed assignee must own the linked contact. Use the record ownership handoff first.';
+   if(row.authorityFence!==item.expectedFence)reason='This ticket changed after you selected it. Reload the list and select it again.';
+   else if(assignee&&links.contact&&!sameOwnerEmail(links.contact.assignedTo,assignee.email))reason='This ticket is linked to a contact, so it can only go to that contact\u2019s owner.';
    results.push({id:item.id,label:row.subject,eligible:!reason,reason,snapshot});
-  }catch(e){if(!(e instanceof WorkCommandError))throw e;results.push({id:item.id,label:'Unavailable ticket',eligible:false,reason:'Ticket is unavailable under your current authority.',snapshot:null})}
+  }catch(e){if(!(e instanceof WorkCommandError))throw e;results.push({id:item.id,label:'Unavailable ticket',eligible:false,reason:'You no longer have access to this ticket.',snapshot:null})}
  }
  const fingerprint=createHash('sha256').update(JSON.stringify({actor,selection:b,results})).digest('hex');
- return {fingerprint,matched:results.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length,results:results.map(({snapshot,...row})=>row),policy:'Selected page rows only. All selected rows must be eligible; otherwise nothing changes. Status, comments and audit are local. No provider calls.'};
+ return {fingerprint,matched:results.length,eligible:results.filter(r=>r.eligible).length,blocked:results.filter(r=>!r.eligible).length,results:results.map(({snapshot,...row})=>row),policy:'Every selected ticket must be ready, otherwise nothing changes. Nothing is sent to a merchant.'};
 }
 export function registerOperationsServiceBulk(app:Express){
  app.post('/api/operations/tickets/bulk-preview',requireRole('admin','manager','agent'),async(req,res)=>{try{

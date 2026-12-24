@@ -111,7 +111,7 @@ export default function MobileQuickLog({
       if (contact?.phone) {
         window.location.href = `sms:${contact.phone}?body=${encodeURIComponent(body)}`;
       }
-      toast({ title: "Message draft opened — sending not confirmed", description: queued ? reason : "Opening your messaging app; no send receipt is available." });
+      toast({ title: "Message draft opened — sending not confirmed", description: queued ? reason : "Opening your messaging app. The CRM cannot see whether you send it." });
       onClose();
     } else toast({title:"Message draft log not confirmed",description:reason,variant:"destructive"});
     setSendingSms(false);

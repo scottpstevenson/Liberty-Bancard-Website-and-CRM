@@ -18,6 +18,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { storage } from "../storage";
 import type { LifecycleState } from "./lifecycle-service";
 import { recordAiDecision } from "./ai-memory";
+import { nbaPriorityResponseSchema, type NbaPriorityFilter, type NbaPriorityResponse } from "@shared/nba-priority";
 
 // ---------------------------------------------------------------------------
 // Action types
@@ -684,83 +685,37 @@ export const NBAService = {
    * Priority view: top open NBAs for managers.
    * Sorted by urgency (critical first) then due_at.
    */
-  async getPriorityQueue(opts: {
-    limit?: number;
-    offset?: number;
-    filter?: "highest_value" | "overdue" | "human_required" | "at_risk" | null;
-  } = {}) {
-    const { sql } = await import("drizzle-orm");
+  async getPriorityQueue(opts: { limit?: number; offset?: number; filter?: NbaPriorityFilter | null } = {}): Promise<NbaPriorityResponse> {
     const limit = opts.limit ?? 50;
     const offset = opts.offset ?? 0;
-
-    const urgencyOrder = sql`CASE urgency WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
-    const now = new Date();
-
-    let query = db
-      .select({
-        nba: contactNba,
-        contactId: contacts.id,
-        contactEmail: contacts.email,
-        contactFirstName: contacts.firstName,
-        contactLastName: contacts.lastName,
+    const urgencyRank = sql`CASE ${contactNba.urgency} WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
+    const narrowed = {
+      overdue: sql`${contactNba.dueAt} < now()`,
+      human_required: eq(contactNba.humanRequired, true),
+      highest_value: sql`${contactNba.opportunityValueCents} IS NOT NULL`,
+      at_risk: sql`${contactNba.actionType} IN ('CONTACT_AT_RISK_MERCHANT', 'RETENTION_CALL')`,
+    } satisfies Record<NbaPriorityFilter, unknown>;
+    const order = opts.filter === "overdue" ? [contactNba.dueAt]
+      : opts.filter === "highest_value" ? [sql`${contactNba.opportunityValueCents} DESC`, urgencyRank]
+      : [urgencyRank, contactNba.dueAt];
+    const where = and(eq(contactNba.status, "OPEN"), opts.filter ? narrowed[opts.filter] : undefined);
+    const [items, counts] = await Promise.all([
+      db.select({
+        id: contactNba.id, contactId: contactNba.contactId,
+        firstName: contacts.firstName, lastName: contacts.lastName, companyName: contacts.companyName, email: contacts.email,
         lifecycleState: contacts.lifecycleState,
-      })
-      .from(contactNba)
-      .innerJoin(contacts, eq(contactNba.contactId, contacts.id))
-      .where(eq(contactNba.status, "OPEN"))
-      .orderBy(urgencyOrder, contactNba.dueAt)
-      .limit(limit)
-      .offset(offset);
-
-    // Can't add .where() dynamically with Drizzle's typed query builder —
-    // use raw queries for filtered variants
-    if (opts.filter === "overdue") {
-      return db.execute(
-        sql`SELECT n.*, c.email, c.first_name, c.last_name, c.lifecycle_state
-            FROM contact_nba n
-            JOIN contacts c ON c.id = n.contact_id
-            WHERE n.status = 'OPEN'
-              AND n.due_at < ${now}
-            ORDER BY n.due_at ASC
-            LIMIT ${limit} OFFSET ${offset}`,
-      ).then(r => r.rows);
-    }
-
-    if (opts.filter === "human_required") {
-      return db.execute(
-        sql`SELECT n.*, c.email, c.first_name, c.last_name, c.lifecycle_state
-            FROM contact_nba n
-            JOIN contacts c ON c.id = n.contact_id
-            WHERE n.status = 'OPEN' AND n.human_required = true
-            ORDER BY ${urgencyOrder}, n.due_at ASC
-            LIMIT ${limit} OFFSET ${offset}`,
-      ).then(r => r.rows);
-    }
-
-    if (opts.filter === "highest_value") {
-      return db.execute(
-        sql`SELECT n.*, c.email, c.first_name, c.last_name, c.lifecycle_state
-            FROM contact_nba n
-            JOIN contacts c ON c.id = n.contact_id
-            WHERE n.status = 'OPEN' AND n.opportunity_value_cents IS NOT NULL
-            ORDER BY n.opportunity_value_cents DESC, ${urgencyOrder}
-            LIMIT ${limit} OFFSET ${offset}`,
-      ).then(r => r.rows);
-    }
-
-    if (opts.filter === "at_risk") {
-      return db.execute(
-        sql`SELECT n.*, c.email, c.first_name, c.last_name, c.lifecycle_state
-            FROM contact_nba n
-            JOIN contacts c ON c.id = n.contact_id
-            WHERE n.status = 'OPEN'
-              AND n.action_type IN ('CONTACT_AT_RISK_MERCHANT', 'RETENTION_CALL')
-            ORDER BY ${urgencyOrder}, n.due_at ASC
-            LIMIT ${limit} OFFSET ${offset}`,
-      ).then(r => r.rows);
-    }
-
-    return query;
+        actionType: contactNba.actionType, channel: contactNba.channel, dueAt: contactNba.dueAt, urgency: contactNba.urgency,
+        explanation: contactNba.explanation, opportunityValueCents: contactNba.opportunityValueCents, humanRequired: contactNba.humanRequired,
+      }).from(contactNba).innerJoin(contacts, eq(contactNba.contactId, contacts.id))
+        .where(where).orderBy(...order, contactNba.id).limit(limit).offset(offset),
+      db.select({ urgency: contactNba.urgency, count: sql<number>`count(*)::int` }).from(contactNba).where(where).groupBy(contactNba.urgency),
+    ]);
+    const of = (urgency: string) => counts.find((row) => row.urgency === urgency)?.count ?? 0;
+    return nbaPriorityResponseSchema.parse({
+      items, total: counts.reduce((sum, row) => sum + row.count, 0),
+      urgency: { critical: of("critical"), high: of("high"), normal: of("normal"), low: of("low") },
+      limit, offset, asOf: new Date(),
+    });
   },
 
   // ── Internal: upsert NBA, move old row to history ──────────────────────────

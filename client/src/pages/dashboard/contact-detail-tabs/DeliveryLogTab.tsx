@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -55,10 +56,7 @@ function StatusBadge({ status }: { status: string }) {
 
 function formatTs(ts: string | null): string {
   if (!ts) return "—";
-  return new Date(ts).toLocaleString(undefined, {
-    month: "short", day: "numeric", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  });
+  return formatBusinessDateTime(ts);
 }
 
 export function DeliveryLogTab({ contactId }: { contactId: number }) {

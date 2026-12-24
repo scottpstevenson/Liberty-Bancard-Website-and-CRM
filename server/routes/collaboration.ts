@@ -38,7 +38,8 @@ const cleanDeal=sql`d.archived_at IS NULL AND d.record_class='production'
  AND NOT EXISTS(SELECT 1 FROM contacts qa WHERE qa.id=d.contact_id AND (qa.archived_at IS NOT NULL OR qa.record_class<>'production' OR ${sql.raw(syntheticQaIdentitySql("qa"))}))`;
 async function control(tx:Tx,u:Viewer,kind:"company"|"deal",recordId:number){
  const target=kind==="deal"?sql`SELECT d.contact_id,o.id AS owner,concat('Deal #',d.id,' · ',d.stage) AS label
-  FROM deals d JOIN users o ON o.email=d.owner WHERE d.id=${recordId} AND ${cleanDeal} FOR SHARE OF d,o`:
+  FROM deals d JOIN users o ON lower(btrim(o.email))=lower(nullif(btrim(d.owner),'')) WHERE d.id=${recordId} AND ${cleanDeal}
+  ORDER BY (o.account_state='active') DESC,o.id FOR SHARE OF d,o`:
  sql`SELECT o.id AS owner,c.legal_name AS label FROM companies c JOIN users o ON o.id=c.steward_user_id
   WHERE c.id=${recordId} AND c.record_class='production' FOR SHARE OF c,o`;
  const row=(await tx.execute(target)).rows[0];
@@ -69,7 +70,7 @@ async function grants(tx:Tx,u:Viewer,filter:{grantId?:number;kind?:string;record
    LEFT JOIN deals d ON d.id=g.deal_id LEFT JOIN companies c ON c.id=g.company_id
    WHERE g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND o.account_state='active' AND m.account_state='active'
    AND m.role IN ('agent','manager','admin') AND o.role IN ('agent','manager','admin')
-   AND ((g.deal_id IS NOT NULL AND d.owner=o.email AND ${cleanDeal})
+   AND ((g.deal_id IS NOT NULL AND lower(btrim(d.owner))=lower(btrim(o.email)) AND ${cleanDeal})
       OR (g.company_id IS NOT NULL AND c.steward_user_id=o.id AND c.record_class='production'))
    AND ${kind?(kind==="deal"?sql`g.deal_id=${recordId}`:sql`g.company_id=${recordId}`):sql`g.member_id=${u.id}`}
    ${grantId?sql`AND g.id=${grantId}`:sql``}

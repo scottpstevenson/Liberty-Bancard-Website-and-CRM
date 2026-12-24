@@ -649,7 +649,7 @@ try{
             await b.navigate("/dashboard?department="+name);
             await b.waitFor(new RegExp(label,"i"));
             if(name==="Finance")await b.waitFor(/1 line to review/);
-            if(name==="Executive")await b.waitFor(/Review transitions and companies/);
+            if(name==="Executive")await b.waitFor(/See the changes/);
             await b.screenshot("home-"+name);
             if(name==="Finance"){
               await b.click("[data-testid=finance-exception-2026-11]");
@@ -714,11 +714,10 @@ try{
             const companyList="/dashboard/contacts-leads?tab=companies&companyQuery="+encodeURIComponent("Harbor View");
             const companyLink='main a[href="/dashboard/companies/'+company.id+'"]';
             await b.navigate(companyList);
-            await b.waitFor(/Search legal name/);
+            await b.waitFor(/Companies/);
             await b.waitFor(/Harbor View Studio/);
             await b.click(companyLink);
             await b.waitFor(/Related work/);
-            await b.click(".crm-related-work > summary");
             await b.waitFor(/Recent deals/);
             await b.screenshot("company-work");
             const editStart=await one("select edit_version from companies where id=$1",[company.id]);
@@ -748,14 +747,13 @@ try{
             console.log("PASS company editor cancel, single save and record continuity");
 
             await b.click('[data-testid="btn-back-company"]');
-            await b.waitFor(/Search legal name/);
+            await b.waitFor(/Companies/);
             await b.waitFor(/Harbor View Studio/);
             assert.equal(await b.evaluate('document.getElementById("company-directory-search").value'),"Harbor View");
             assert.equal(await b.evaluate('new URLSearchParams(location.search).get("companyQuery")'),"Harbor View");
             await b.click(companyLink);
             await b.waitFor(/Related work/);
             assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
-            await b.click(".crm-related-work > summary");
             await b.waitFor(/Recent deals/);
             console.log("PASS filtered company list return and reopen");
             await b.click('[aria-label="Related work"] a[href*="pipeline"]');
@@ -793,7 +791,7 @@ try{
             assert.equal((await read("manager",removeUrl)).body.rows.length,0);
             console.log("PASS browser request delete, Trash center and restore");
             await b.navigate("/dashboard/trash");
-            await b.waitFor(/No deleted records match/);
+            await b.waitFor(/Trash is empty|Nothing in Trash matches/);
             await b.screenshot("trash-desktop");
             await b.click("[data-testid=trash-work]");
             await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -801,7 +799,7 @@ try{
             assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"));
             await b.waitFor(/Work Trash/);
             await b.screenshot("trash-work-phone");
-            for (const [key,title] of [["masters",/Company and location Trash/],["drafts",/Draft Delete to Trash/]] as const) {
+            for (const [key,title] of [["masters",/Company and location Trash/],["drafts",/Campaign and sequence drafts in Trash/]] as const) {
               await b.click("[data-testid=trash-"+key+"]");
               await b.waitFor(title);
               await new Promise(resolve=>setTimeout(resolve,500));
@@ -885,12 +883,12 @@ try{
         await b.waitFor(/Assigned to me/);
         await b.click("[data-testid=toggle-work-filters]");
         await b.click('.liberty-dock a[href*="contacts-leads"]');
-        await b.waitFor(/Filters, views and email health/);
-        await b.click('[data-testid=toggle-contact-tools]');
-        await b.waitFor(/Hide contact tools/);
+        await b.waitFor(/Add contact/);
+        await b.click('[data-testid=button-advanced-filters]');
+        await b.waitFor(/Show only/);
         await b.screenshot("mobile-filters");
-        await b.click('[data-testid=toggle-contact-tools]');
-        await b.waitFor(/Filters, views and email health/);
+        await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+        await b.waitFor(/Add contact/);
         await b.click('.liberty-dock a[href*="tasks-appointments"]');
         await b.waitFor(/My open tasks/);
         await b.click("[data-testid=toggle-work-filters]");
@@ -934,20 +932,22 @@ try{
             console.log("DEVICE",width,area.name,audit.main,audit.overflow,audit.path);
             if(!audit.text||audit.main<115||audit.overflow>2||/Something went wrong|Page Not Found|Unexpected Application Error/i.test(audit.text))problems.push(width+" "+area.name);
             if(area.name==="Inbox"&&width===390){
-              const panel='[data-testid=conversation-filters]';
+              const filters='[data-testid=button-conversation-filters]',contactFilter='[data-testid=filter-contact]';
               const visible=await b.evaluate(`(()=>{const item=[...document.querySelectorAll("main *")].find(el=>!el.children.length&&el.textContent.includes("Terminal delivery window"));return !!item&&item.getBoundingClientRect().top>0&&item.getBoundingClientRect().bottom<innerHeight-56})()`);
               assert.ok(visible,"The first conversation should be visible above the mobile dock");
-              await b.click(panel+' summary');
-              await b.set(panel+' input','Cedar Market');
+              const applied=(predicate:string)=>b.evaluate(`(async()=>{for(let i=0;i<100;i++){if(${predicate})return true;await new Promise(r=>setTimeout(r,50));}return false;})()`);
+              await b.click(filters);
+              await b.click(contactFilter);
+              await b.set('[data-testid=filter-contact-search]','Cedar Market');
+              assert.ok(await applied(`document.querySelectorAll('[data-testid^="filter-contact-option-"]').length===1&&document.querySelector('[data-testid^="filter-contact-option-"]').textContent.includes('Morgan Reed')`),"Contact search finds the one matching record");
               await b.screenshot("inbox-filter-phone");
-              await b.click(panel+' button[type=submit]');
-              await b.waitFor(/Applied/);
+              await b.click('[data-testid^="filter-contact-option-"]');
+              assert.ok(await applied(`JSON.parse(new URLSearchParams(location.search).get("crmQueue")??"{}").contactId===${sender.id}`),"The chosen contact is the applied filter");
+              assert.ok(await applied(`document.querySelector('[data-testid=button-conversation-filters]')?.textContent.includes('1')`),"The Filters button counts the hidden filter");
               await b.waitFor(/Terminal delivery window/);
-              assert.ok(await b.evaluate('new URLSearchParams(location.search).get("crmQueue")?.includes("Cedar Market")'));
-              await b.click(panel+' summary');
-              await b.click(panel+' button[type=button]');
+              await b.click('[data-testid=button-clear-filters]');
               assert.ok(await b.evaluate('!new URLSearchParams(location.search).has("crmQueue")'));
-              console.log("PASS phone Inbox message visibility, apply and clear company filters");
+              console.log("PASS phone Inbox message visibility, choose and clear a contact filter");
             }
           }
         }

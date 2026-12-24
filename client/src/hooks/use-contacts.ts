@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { api, buildUrl } from "@shared/routes";
 import { apiRequest, protectedScope } from "@/lib/queryClient";
+import { readSaveProblem } from "@/lib/record-save-error";
 import { useAuth } from "@/hooks/use-auth";
 import { useRef } from "react";
 import type { z } from "zod";
@@ -192,7 +193,8 @@ export function useContact(id: number) {
   });
 }
 
-export function useCreateContact() {
+/** `quiet` leaves the error to a form that shows it beside the fields. */
+export function useCreateContact(options: { quiet?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -221,8 +223,8 @@ export function useCreateContact() {
       if(context?.scope===scopeRef.current)void queryClient.invalidateQueries({ queryKey: [api.contacts.list.path] });
     },
     onError: (err: Error,_data,context) => {
-      if(context?.scope!==scopeRef.current)return;
-      toast({ title: "Failed to create contact", description: err.message, variant: "destructive" });
+      if(options.quiet || context?.scope!==scopeRef.current)return;
+      toast({ title: "Contact not saved", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 }
@@ -243,7 +245,7 @@ export function useUpdateContact() {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.contacts.list.path] }),
     onError: (err: Error) => {
-      toast({ title: "Failed to update contact", description: err.message, variant: "destructive" });
+      toast({ title: "Contact not saved", description: readSaveProblem(err, "contact").message, variant: "destructive" });
     },
   });
 }

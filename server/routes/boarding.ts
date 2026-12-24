@@ -1,5 +1,6 @@
 import {registerPayarcPreparationRoutes} from "./payarc-preparation";
 import {performBoardingStatusRefresh} from "../services/boarding-status-refresh";
+import { ownerEmailSql } from "../services/owner-email";
 export {performBoardingStatusRefresh,__boardingTest__} from "../services/boarding-status-refresh";
 import {startPayarcLifecycleWorker,readPayarcLifecycle} from "../services/payarc-lifecycle";
 import type { Express } from "express";
@@ -414,7 +415,7 @@ export function registerBoardingRoutes(app: Express) {
           SELECT id FROM deals
           WHERE boarding_status IN (${sql.join(IN_FLIGHT_BOARDING_STATUSES.map((v) => sql`${v}`), sql`, `)})
             AND archived_at IS NULL
-            ${privileged ? sql`` : sql`AND owner = ${user!.email}`}
+            ${privileged ? sql`` : sql`AND ${ownerEmailSql(sql`owner`, user!.email)}`}
           ORDER BY id
           LIMIT ${BULK_REFRESH_MAX}
         `);
@@ -1248,7 +1249,7 @@ export function registerBoardingRoutes(app: Express) {
   app.get("/api/onboarding-board", isDashboardUser, async (req, res) => {
     try {
       const { data: allDeals } = await storage.getDeals({ limit: 5000 });
-      const onboardingDeals = allDeals.filter((d) => d.pipeline === "onboarding" && !d.archivedAt);
+      const onboardingDeals = allDeals.filter((d) => d.pipeline === "onboarding" && !d.archivedAt && canAccessOwner(req.user as any, d.owner, false));
 
       const results = await Promise.all(
         onboardingDeals.map(async (deal) => {
@@ -1311,7 +1312,7 @@ export function registerBoardingRoutes(app: Express) {
 
   app.get("/api/operator/onboarding-kpis", isDashboardUser, async (req, res) => {
     try {
-      const kpis = await storage.getOnboardingKpis();
+      const kpis = await storage.getOnboardingKpis((owner) => canAccessOwner(req.user as any, owner, false));
       res.json(kpis);
     } catch (err: any) {
       serverError(res, err);

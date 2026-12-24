@@ -14,6 +14,7 @@
  *      last_error is scrubbed through audit-sanitizer before persist/log.
  */
 
+import { crmChangesBlocked } from "./crm-protection";
 import { sql, eq, lt, and } from "drizzle-orm";
 import { db, pool } from "../db";
 import { merchantApplications, merchantApplicationProtectedOutbox, contacts, auditLogs, deals } from "@shared/schema";
@@ -835,6 +836,7 @@ async function processRow(row: OutboxRow): Promise<void> {
 }
 
 async function tick(): Promise<void> {
+  if (crmChangesBlocked()) return; // Held while the database protection check is failing.
   if (running) return;
   // Pool-pressure backpressure: if callers are already queued waiting for a
   // DB connection, skip this tick rather than adding more pressure. The next

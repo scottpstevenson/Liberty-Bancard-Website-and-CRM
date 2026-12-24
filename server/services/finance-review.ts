@@ -67,10 +67,12 @@ export async function readFinanceReview(actor:WorkActor,period:string,existingTx
  const execute=async(tx:Parameters<Parameters<typeof db.transaction>[0]>[0])=>{
   await operationsPrincipal(tx,actor,["admin","manager"]);
   const rows=(await tx.execute(sql`SELECT l.id,l.source_key AS "sourceKey",l.revision,l.mid,l.amount_cents::text AS "amountCents",l.replaces_id AS "replacesId",
-   b.source,b.currency,b.period,r.contact_id AS "contactId",r.company_id AS "companyId",r.deal_id AS "dealId",
+   b.source,b.currency,b.period,l.created_at AS "recordedAt",r.contact_id AS "contactId",r.company_id AS "companyId",r.deal_id AS "dealId",
+   coalesce(nullif(co.dba,''),co.legal_name) AS "companyName",coalesce(nullif(c.company_name,''),nullif(concat_ws(' ',c.first_name,c.last_name),'')) AS "contactName",
    CASE WHEN r.line_id IS NULL THEN 'quarantined' ELSE 'reconciled' END AS state,
    EXISTS(SELECT 1 FROM crm_finance_lines n WHERE n.replaces_id=l.id) AS superseded
    FROM crm_finance_lines l JOIN crm_finance_batches b ON b.id=l.batch_id LEFT JOIN crm_finance_reviews r ON r.line_id=l.id
+   LEFT JOIN companies co ON co.id=r.company_id LEFT JOIN contacts c ON c.id=r.contact_id
    WHERE b.period=${period} ORDER BY b.source,l.source_key,l.revision`)).rows;
   const active=rows.filter(r=>!r.superseded);
   const totals=(state:string)=>exactCurrencyTotals(active.filter(r=>r.state===state) as unknown as Array<{currency:string;amountCents:string}>);

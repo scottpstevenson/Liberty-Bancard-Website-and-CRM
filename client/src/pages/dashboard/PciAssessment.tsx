@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -132,7 +133,7 @@ export default function PciAssessment() {
         <Alert variant="destructive" data-testid="alert-pci-load-error">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            Failed to load PCI assessment checklist: {(error as any)?.message || "Unknown error"}. Please refresh to try again.
+            Failed to load PCI assessment checklist: {humanErrorMessage(error)}. Please refresh to try again.
           </AlertDescription>
         </Alert>
       </div>

@@ -16,6 +16,10 @@ import { DataState } from "@/components/ui/data-state";
 import { boardingStatuses, boardingViews } from "@/lib/crm-destination-state";
 import MidRegistryView, { type MidStatusFilter } from "@/components/boarding/MidRegistryView";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
+import { formatBusinessDate, plural } from "@shared/crm-format";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { plainError } from "@/lib/report-error";
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
 import {
   Search, RefreshCw, Loader2, ExternalLink, Building2,
@@ -57,8 +61,8 @@ interface SubmissionsResponse {
 const STATUS_TABS: { value: string; label: string }[] = [
   { value: "all", label: "All" },
   { value: "submitted", label: "Submitted" },
-  { value: "under_review", label: "Under Review" },
-  { value: "more_info_needed", label: "More Info Needed" },
+  { value: "under_review", label: "Under review" },
+  { value: "more_info_needed", label: "More information needed" },
   { value: "approved", label: "Approved" },
   { value: "declined", label: "Declined" },
 ];
@@ -87,25 +91,21 @@ function getStatusLabel(status: string): string {
     case "submitted":
       return "Submitted";
     case "under_review":
-      return "Under Review";
+      return "Under review";
     case "more_info_needed":
-      return "More Info Needed";
+      return "More information needed";
     case "approved":
       return "Approved";
     case "declined":
       return "Declined";
     default:
-      return status;
+      return "Status not recognized";
   }
 }
 
 function formatDate(date: string | null | undefined): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatBusinessDate(date);
 }
 
 const IN_FLIGHT_STATUSES: BoardingStatus[] = [
@@ -119,7 +119,7 @@ function BoardingViewSwitch({ view, setView }: { view: (typeof boardingViews)[nu
     <Tabs value={view} onValueChange={(v) => { if ((boardingViews as readonly string[]).includes(v)) setView(v as (typeof boardingViews)[number]); }} data-testid="tabs-boarding-view">
       <TabsList className="flex-wrap h-auto gap-1">
         <TabsTrigger value="submissions" data-testid="tab-boarding-view-submissions">Submissions</TabsTrigger>
-        <TabsTrigger value="mid-registry" data-testid="tab-boarding-view-mid-registry">MID Registry</TabsTrigger>
+        <TabsTrigger value="mid-registry" data-testid="tab-boarding-view-mid-registry">Merchant IDs</TabsTrigger>
       </TabsList>
     </Tabs>
   );
@@ -133,8 +133,8 @@ export default function BoardingTracker() {
   if (viewState.value === "mid-registry") {
     return (
       <CrmPage className="space-y-6" data-testid="page-mid-registry">
-        <Helmet><title>MID Registry | Liberty Bancard</title></Helmet>
-        <PageHeader title="MID Registry" subtitle="Merchant IDs by deal. MIDs are masked; a closed MID is history, never live." />
+        <Helmet><title>Merchant IDs | Liberty Bancard</title></Helmet>
+        <PageHeader title="Merchant IDs" />
         {switcher}
         {viewState.issues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
         <SearchRecordSelection type="mid"/>
@@ -151,6 +151,8 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   const statusFilter=statusState.value;
   const setStatusFilter=(value:string)=>{if(boardingStatuses.includes(value as typeof statusFilter))statusState.setValue(value as typeof statusFilter);};
   const [search, setSearch] = useState("");
+  const staff=useQuery<Array<{id:string;name:string;email:string|null}>>({queryKey:["/api/records/staff"]});
+  const ownerName=(owner:string|null)=>owner?(staff.data?.find(p=>p.email?.toLowerCase()===owner.toLowerCase()||p.name===owner)?.name??owner):"No owner";
 
   const { data, isLoading,isError,error,refetch,dataUpdatedAt } = useQuery<SubmissionsResponse>({
     queryKey: ["/api/boarding/submissions", statusFilter],
@@ -219,25 +221,22 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
     },
     onSuccess: (result) => {
       if (result.resultState === "no_op_with_reason") {
-        toast({ title: "Nothing to refresh", description: result.reason || "No in-flight deals." });
+        toast({ title: "Nothing to refresh", description: "No submission is waiting for a decision." });
       } else if (result.resultState === "success") {
         toast({
           title: "Statuses refreshed",
-          description: `${result.succeeded} of ${result.attempted} updated successfully.`,
+          description: `${result.succeeded} of ${result.attempted} updated.`,
         });
       } else if (result.resultState === "partial_success") {
-        const firstFailure = result.results.find((r) => r.outcome === "failed" || r.outcome === "skipped");
         toast({
-          title: "Refresh partially completed",
-          description: `${result.succeeded} of ${result.attempted} updated · ${result.failed} failed · ${result.skipped} skipped.${
-            firstFailure ? ` e.g. Deal #${firstFailure.dealId}: ${firstFailure.error}` : ""
-          }`,
+          title: "Some statuses were not refreshed",
+          description: `${result.succeeded} of ${result.attempted} updated. ${plural(result.failed + result.skipped, "submission")} could not be checked. Try again later.`,
           variant: "destructive",
         });
       } else {
         toast({
           title: "Refresh failed",
-          description: `All ${result.attempted} deals failed to refresh. ${result.results[0]?.error || ""}`,
+          description: `None of the ${plural(result.attempted, "submission")} could be checked. Nothing was changed.`,
           variant: "destructive",
         });
       }
@@ -246,7 +245,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
     onError: (err: any) => {
       toast({
         title: "Refresh failed",
-        description: err.message || "Could not refresh statuses.",
+        description: plainError(err),
         variant: "destructive",
       });
     },
@@ -259,12 +258,11 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   return (
     <CrmPage className="space-y-6" data-testid="page-boarding-tracker">
       <Helmet>
-        <title>Boarding Submissions | Liberty Bancard</title>
+        <title>Boarding | Liberty Bancard</title>
       </Helmet>
 
       <PageHeader
-        title="Boarding Submissions"
-        subtitle="Underwriting tracker for all deals submitted to the processor."
+        title="Boarding submissions"
         actions={
           <Button
             variant="outline"
@@ -277,7 +275,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
             ) : (
               <RefreshCw className="w-4 h-4 mr-2" />
             )}
-            Refresh All Statuses{inFlightCount > 0 ? ` (${inFlightCount})` : ""}
+            Refresh statuses{inFlightCount > 0 ? ` (${inFlightCount})` : ""}
           </Button>
         }
       />
@@ -298,8 +296,8 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
           <Card key={s} data-testid={`kpi-${s}`}>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">{getStatusLabel(s)}</p>
-              <p className={`${isLoading||isError?"text-sm":"text-2xl"} font-bold text-foreground mt-1 break-words`}>
-                {isLoading?"Loading":isError?"Unavailable":counts[s] ?? "—"}
+              <p className={`text-2xl font-bold text-foreground mt-1 break-words`}>
+                {isLoading||isError?"—":counts[s] ?? "—"}
               </p>
             </CardContent>
           </Card>
@@ -310,7 +308,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
-            placeholder="Search by merchant, application ID, MID..."
+            placeholder="Search by merchant, application or merchant ID"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -319,7 +317,9 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         </div>
       </div>
 
+      <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS} onChange={setStatusFilter} />
       <Tabs
+        className="hidden md:block"
         value={statusFilter}
         onValueChange={setStatusFilter}
         data-testid="tabs-boarding-status"
@@ -338,22 +338,16 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
       </Tabs>
       {statusState.issues.map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
 
-      {!isLoading&&!isError&&data&&<div className="space-y-1 text-xs text-muted-foreground">
-        <p>Recorded boarding state, not a processor refresh receipt. Counts follow the selected status; search filters returned records locally.</p>
-        <details><summary>Read scope and source</summary>
-          <p>{data.read.ownerScope} · production, nonarchived deals · complete authorized recorded cohort · UTC as of {data.read.asOf}</p>
-          <p className="break-all">Source: {data.read.source} · {data.read.consistency} · snapshot {data.snapshot}</p>
-        </details>
-      </div>}
+      {!isLoading&&!isError&&data&&<p className="text-sm text-muted-foreground">Statuses as last recorded, read {formatBusinessDateTime(data.read.asOf)}. Use Refresh statuses to ask the processor again.</p>}
       <DataState
         query={{ isLoading,isError,error,refetch,dataUpdatedAt, data: filtered }}
-        errorTitle="Boarding submissions unavailable"
+        errorTitle="Boarding submissions could not be loaded"
         source="Boarding submissions"
-        scope={statusFilter === "all" ? "All authorized statuses" : statusFilter}
-        emptyTitle="No boarding submissions found"
+        scope={statusFilter === "all" ? "All statuses" : getStatusLabel(statusFilter)}
+        emptyTitle="No boarding submissions"
         emptyMessage={
           search || statusFilter !== "all"
-            ? "Try adjusting your filters."
+            ? "No submission matches these filters."
             : "Deals submitted to the processor will appear here."
         }
         testId="boarding"
@@ -375,14 +369,14 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                         {s.merchantName}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Deal #{s.dealId}{s.owner ? ` · ${s.owner}` : ""}
+                        {ownerName(s.owner)}
                       </p>
                     </div>
                   </div>
                 ),
               },
               {
-                header: "Application ID",
+                header: "Processor reference",
                 cell: (s) => (
                   <span className="font-mono text-xs" data-testid={`text-app-id-${s.dealId}`}>
                     {s.processorApplicationId || "—"}
@@ -406,15 +400,15 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                 ),
               },
               {
-                header: "Days Pending",
+                header: "Waiting",
                 cell: (s) => (
                   <span className="text-sm font-medium" data-testid={`text-days-${s.dealId}`}>
-                    {s.daysPending !== null ? `${s.daysPending}d` : "—"}
+                    {s.daysPending !== null ? plural(s.daysPending, "day") : "—"}
                   </span>
                 ),
               },
               {
-                header: "Latest Log",
+                header: "Latest update",
                 className: "max-w-xs",
                 cell: (s) => (
                   <div>
@@ -422,13 +416,13 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                       {s.latestLogMessage || "—"}
                     </p>
                     {s.latestLogTimestamp && (
-                      <p className="text-[10px] text-muted-foreground/70">{formatDate(s.latestLogTimestamp)}</p>
+                      <p className="text-xs text-muted-foreground">{formatDate(s.latestLogTimestamp)}</p>
                     )}
                   </div>
                 ),
               },
               {
-                header: "MID",
+                header: "Merchant ID",
                 cell: (s) => (
                   <span className="font-mono text-xs" data-testid={`text-mid-${s.dealId}`}>
                     {(s.midMasked ?? s.mid) || "—"}
@@ -462,7 +456,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                           {s.merchantName}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Deal #{s.dealId}{s.owner ? ` · ${s.owner}` : ""}
+                          {ownerName(s.owner)}
                         </p>
                       </div>
                     </div>
@@ -472,11 +466,11 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <span className="text-muted-foreground">App ID: </span>
+                      <span className="text-muted-foreground">Reference: </span>
                       <span className="font-mono">{s.processorApplicationId || "—"}</span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground">MID: </span>
+                      <span className="text-muted-foreground">Merchant ID: </span>
                       <span className="font-mono">{(s.midMasked ?? s.mid) || "—"}</span>
                     </div>
                     <div>
@@ -485,7 +479,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                     </div>
                     <div>
                       <span className="text-muted-foreground">Pending: </span>
-                      <span className="font-medium">{s.daysPending !== null ? `${s.daysPending}d` : "—"}</span>
+                      <span className="font-medium">{s.daysPending !== null ? plural(s.daysPending, "day") : "—"}</span>
                     </div>
                   </div>
                   {s.latestLogMessage && (
@@ -495,7 +489,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                     <Link href={`/dashboard/contacts/${s.contactId}`}>
                       <Button variant="outline" size="sm" className="w-full gap-1" aria-label={`Open ${s.merchantName}`} data-testid={`button-open-${s.dealId}`}>
                         <ExternalLink className="w-3.5 h-3.5" />
-                        Open Contact
+                        Open
                       </Button>
                     </Link>
                   )}

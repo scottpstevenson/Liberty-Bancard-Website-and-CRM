@@ -218,7 +218,7 @@ async function checkTasks(): Promise<SubsystemResult> {
     // One task authority: nondeleted tasks in the production class, authority state wins over the legacy
     // status, overdue = open or in progress and due before asOf. UTC is stated, not assumed.
     const asOf = new Date();
-    const metrics = await readTaskMetrics({ actor: { role: "admin" }, recordClass: "production", asOf, timezone: "UTC" });
+    const metrics = await readTaskMetrics({ actor: { role: "admin" }, recordClass: "production", asOf, timezone: "America/New_York" });
     const m = metrics.rows[0];
     if (!m) throw new Error("task metrics returned no row");
     const total = Number(m.total);

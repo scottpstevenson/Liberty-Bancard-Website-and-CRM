@@ -75,6 +75,11 @@ The existing independent QA `Q05-mcp-capability-boundary` now performs SDK-compa
 
 Optional per-user `records` grants contain separate positive ID lists for
 `contact`, `deal`, `task` and `ticket` (500 maximum each). Omitted lists grant
-nothing. Each read-only context tool returns only an ID and display label.
+nothing. Each read-only context tool returns only an ID and display label,
+unless that user's grant also sets `"summary": true`. It is off by default and
+adds, for the same permitted records, the stage or status, the owner's name,
+the due time and the next step (a contact's next step is its earliest open task
+that the user can already read). It never adds an email address, phone number,
+description or note.
 The current grant and CRM row visibility are checked again on every call.
 Provider access and edits are outside these grants.

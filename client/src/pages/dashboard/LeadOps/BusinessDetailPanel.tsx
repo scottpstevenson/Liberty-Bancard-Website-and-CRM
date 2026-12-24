@@ -15,6 +15,9 @@
  * 9. Field activity (field_route_stops active claim — informational only)
  * 10. Master lead staging state
  */
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
+import { ApiRequestError } from "@/lib/api-error";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -210,7 +213,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
     queryKey: [`/api/lead-ops/businesses/${businessId}`],
     queryFn: async () => {
       const r = await fetch(`/api/lead-ops/businesses/${businessId}`, { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     enabled: !!businessId,
@@ -220,7 +223,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
     queryKey: [`/api/lead-ops/businesses/${businessId}/routing-preview`],
     queryFn: async () => {
       const r = await fetch(`/api/lead-ops/businesses/${businessId}/routing-preview`, { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     enabled: !!businessId,
@@ -248,7 +251,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
               }
             </h2>
             {b?.vertical && (
-              <Badge variant="outline" className="text-[11px] mt-0.5">{b.vertical}</Badge>
+              <Badge variant="outline" className="text-xs mt-0.5">{b.vertical}</Badge>
             )}
           </div>
           <Button variant="ghost" size="icon" className="shrink-0 h-10 w-10" onClick={onClose} aria-label="Close panel">
@@ -280,12 +283,12 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                   d!.sourceLinks.map((sl, i) => (
                     <Card key={i} className="text-xs border bg-muted/5">
                       <CardContent className="pt-3 pb-3 space-y-1">
-                        <Row label="Source system" value={<span className="font-mono">{sl.source_system}</span>} />
-                        <Row label="Source type" value={sl.adapter_source_type ?? sl.source_type} />
-                        <Row label="Stable key" value={<span className="font-mono text-[10px]">{sl.stable_key}</span>} />
-                        {sl.registry_id && <Row label="Registry ID" value={<span className="font-mono text-[10px]">{sl.registry_id}</span>} />}
-                        <Row label="Last confirmed" value={sl.last_confirmed_at ? new Date(sl.last_confirmed_at).toLocaleDateString() : null} />
-                        <Row label="Import status" value={sl.last_import_status} />
+                        <Row label="Source" value={plainLabel(sl.source_system)} />
+                        <Row label="Source type" value={plainLabel(sl.adapter_source_type ?? sl.source_type)} />
+                        <Row label="Source reference" value={<span className="font-mono text-xs">{sl.stable_key}</span>} />
+                        {sl.registry_id && <Row label="Registry ID" value={<span className="font-mono text-xs">{sl.registry_id}</span>} />}
+                        <Row label="Last confirmed" value={sl.last_confirmed_at ? formatBusinessDate(sl.last_confirmed_at) : null} />
+                        <Row label="Import status" value={plainLabel(sl.last_import_status)} />
                       </CardContent>
                     </Card>
                   ))
@@ -302,15 +305,15 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                 {/* cro03_source_observations/occurrences evidence */}
                 {d!.sourceObservations.length > 0 ? (
                   <div className="mt-2 space-y-1.5">
-                    <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+                    <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                       Source Observations ({d!.sourceObservations.length})
                     </div>
                     {d!.sourceObservations.map((obs, i) => (
                       <Card key={i} className="text-xs border bg-muted/5">
                         <CardContent className="pt-2 pb-2 space-y-0.5">
-                          <Row label="Source" value={<span className="font-mono text-[10px]">{obs.source_system}</span>} />
+                          <Row label="Source" value={<span className="font-mono text-xs">{obs.source_system}</span>} />
                           <Row label="Subject type" value={obs.subject_type} />
-                          <Row label="Observed" value={new Date(obs.source_observed_at).toLocaleDateString()} />
+                          <Row label="Observed" value={formatBusinessDate(obs.source_observed_at)} />
                            {(() => {
                              const p = obs.provenance as Record<string, unknown> | null;
                              const metadata = p?.metadata && typeof p.metadata === "object"
@@ -329,13 +332,13 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                                <>
                                  <Row label="Entity status" value={pick("entityStatus", "entity_status", "status")} />
                                  <Row label="License type" value={pick("licenseType", "license_type")} />
-                                 <Row label="Last activity" value={pick("lastActivity", "last_activity", "lastActivityAt", "last_activity_at") ?? (obs.source_observed_at ? new Date(obs.source_observed_at).toLocaleDateString() : null)} />
+                                 <Row label="Last activity" value={pick("lastActivity", "last_activity", "lastActivityAt", "last_activity_at") ?? (obs.source_observed_at ? formatBusinessDate(obs.source_observed_at) : null)} />
                                  <Row label="Provenance" value={p && Object.keys(p).length > 0 ? JSON.stringify(p) : null} mono />
                                </>
                              );
                            })()}
                           <Row label="Actor" value={obs.observed_by_actor_type} />
-                          <Row label="Timestamp provenance" value={obs.timestamp_provenance} />
+                          <Row label="Date from" value={plainLabel(obs.timestamp_provenance)} />
                         </CardContent>
                       </Card>
                     ))}
@@ -351,17 +354,17 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                   <>
                     <Row label="Disposition" value={dispositionBadge(d!.qualificationDecision.disposition)} />
                     <Row label="Score" value={d!.qualificationDecision.score} />
-                    <Row label="Reason codes" value={
+                    <Row label="Reasons" value={
                       Array.isArray(d!.qualificationDecision.reason_codes)
-                        ? (d!.qualificationDecision.reason_codes as string[]).join(", ") || "—"
+                        ? (d!.qualificationDecision.reason_codes as string[]).map((code) => plainLabel(code)).join(", ") || "—"
                         : "—"
                     } />
                     <Row label="Missing fields" value={
                       Array.isArray(d!.qualificationDecision.missing_field_classes)
-                        ? (d!.qualificationDecision.missing_field_classes as string[]).join(", ") || "None"
+                        ? (d!.qualificationDecision.missing_field_classes as string[]).map((code) => plainLabel(code)).join(", ") || "None"
                         : "—"
                     } />
-                    <Row label="Decided" value={new Date(d!.qualificationDecision.created_at).toLocaleDateString()} />
+                    <Row label="Decided" value={formatBusinessDate(d!.qualificationDecision.created_at)} />
                   </>
                 ) : (
                   <>
@@ -376,10 +379,10 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                   "Evidence" = data backed by source observation records
                   "Inferred" = data derived by the enrichment pipeline without direct source backing */}
               <Section icon={Database} title="4 · Evidence & Enrichment">
-                <Row label="Free enrich status" value={b.free_enrichment_status} />
+                <Row label="Free lookup" value={plainLabel(b.free_enrichment_status)} />
                 <Row label="Attempts" value={b.free_enrichment_attempt_count} />
                 {b.free_enrichment_last_error_code && (
-                  <Row label="Last error" value={<span className="text-red-600">{b.free_enrichment_last_error_code}</span>} />
+                  <Row label="Last problem" value={plainLabel(b.free_enrichment_last_error_code)} />
                 )}
                 <Row label="Processor signals" value={d!.processorSignals.length} />
                 {/* Field-level provenance: sourced from the provenance JSONB on each
@@ -387,36 +390,36 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                     provenance metadata — not from observation existence alone. */}
                 {d!.sourceObservations.length > 0 && (
                   <div className="mt-2 space-y-1">
-                    <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Source Provenance</div>
+                    <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Source Provenance</div>
                     {d!.sourceObservations.map((obs, i) => {
                       // Provenance is a JSONB object whose structure is source-system-specific.
                       // Display the actor type, system, and timestamp provenance as the truthful
                       // field-level signal — not an invented threshold comparison.
                       const prov = obs.provenance as Record<string, unknown> | null;
                       return (
-                        <div key={i} className="text-[10px] rounded border bg-muted/5 px-2 py-1.5 space-y-0.5">
+                        <div key={i} className="text-xs rounded border bg-muted/5 px-2 py-1.5 space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 bg-green-50 text-green-700 border-green-200" aria-label={`Source-observed from ${obs.source_system}`}>
-                              {obs.source_system}
+                            <Badge variant="outline" className="text-xs px-1 py-0 h-4 bg-green-50 text-green-700 border-green-200" aria-label={`Source-observed from ${obs.source_system}`}>
+                              {plainLabel(obs.source_system)}
                             </Badge>
-                            <span className="text-muted-foreground">{obs.subject_type}</span>
+                            <span className="text-muted-foreground">{plainLabel(obs.subject_type)}</span>
                           </div>
-                          <div className="text-muted-foreground">Actor: {obs.observed_by_actor_type}</div>
+                          <div className="text-muted-foreground">Recorded by: {plainLabel(obs.observed_by_actor_type)}</div>
                           {obs.timestamp_provenance && (
-                            <div className="text-muted-foreground">Timestamp: {obs.timestamp_provenance}</div>
+                            <div className="text-muted-foreground">Date from: {plainLabel(obs.timestamp_provenance)}</div>
                           )}
                           {prov && Object.keys(prov).length > 0 && (
                             <div className="text-muted-foreground">
                               {Object.entries(prov).slice(0, 3).map(([k, v]) => (
-                                <span key={k} className="mr-2">{k}: <span className="text-foreground">{String(v ?? "—")}</span></span>
+                                <span key={k} className="mr-2">{plainLabel(k)}: <span className="text-foreground">{String(v ?? "—")}</span></span>
                               ))}
                             </div>
                           )}
                         </div>
                       );
                     })}
-                    <p className="text-[10px] text-muted-foreground">
-                      Source observations from cro03_source_observations via canonical_source_links (subject_type + stable_key).
+                    <p className="text-xs text-muted-foreground">
+                      Each entry is what one source reported about this business.
                     </p>
                   </div>
                 )}
@@ -441,13 +444,13 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                         <span className="font-medium capitalize">{r.provider}</span>
                         <span className="text-muted-foreground text-xs">— {r.operation.replace(/_/g, " ")}</span>
                         {r.requiresPaidEligibility && (
-                          <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 text-amber-600 border-amber-300" aria-label="Requires paid eligibility">
+                          <Badge variant="outline" className="text-xs px-1 py-0 h-4 text-amber-600 border-amber-300" aria-label="Requires paid eligibility">
                             paid
                           </Badge>
                         )}
                       </div>
                     ))}
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Stop reason: {routingQuery.data?.routePlan.stopReasons.join(", ")}
                     </p>
                   </div>
@@ -464,7 +467,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                 )}
                 <Row label="Validation updated" value={
                   d!.emailValidationUpdatedAt
-                    ? new Date(d!.emailValidationUpdatedAt).toLocaleDateString()
+                    ? formatBusinessDate(d!.emailValidationUpdatedAt)
                     : null
                 } />
                 {d!.isStale && (
@@ -476,7 +479,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                   <Row label="Staged free-discovery email candidates" value={d!.emailEvidenceDisplay.candidateCount} />
                 )}
                 {d!.winnerSelection && (
-                  <Row label="Winner (masked)" value={d!.winnerSelection.masked_value ?? "—"} />
+                  <Row label="Chosen email, partly hidden" value={d!.winnerSelection.masked_value ?? "—"} />
                 )}
                 {d!.emailEvidenceDisplay && d!.emailEvidenceDisplay.candidateCount > 0 && (
                   <div className="rounded border bg-muted/10 px-2 py-1.5 text-xs space-y-1">
@@ -494,7 +497,7 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                   <Row label="Validation intent" value={`${d!.emailEvidenceDisplay.validationIntent.state ?? "unknown"}${d!.emailEvidenceDisplay.validationIntent.disposition ? ` · ${d!.emailEvidenceDisplay.validationIntent.disposition}` : ""}`} />
                 )}
                 {b.email_outreach_catch_all_approved_at && (
-                  <Row label="Catch-all approved" value={new Date(b.email_outreach_catch_all_approved_at).toLocaleDateString()} />
+                  <Row label="Catch-all approved" value={formatBusinessDate(b.email_outreach_catch_all_approved_at)} />
                 )}
               </Section>
 
@@ -547,12 +550,12 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                     <div className="flex items-center gap-1.5 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-2 py-1" aria-label="Field claim active">
                       <Navigation className="h-3 w-3" aria-hidden /> Active field claim
                     </div>
-                    <Row label="Claimed at" value={d!.fieldClaim.claimedAt ? new Date(d!.fieldClaim.claimedAt).toLocaleString() : null} />
+                    <Row label="Claimed at" value={d!.fieldClaim.claimedAt ? formatBusinessDateTime(d!.fieldClaim.claimedAt) : null} />
                     {d!.fieldClaim.claimedByEmail && (
                       <Row label="Claimed by" value={d!.fieldClaim.claimedByEmail} />
                     )}
-                    <p className="text-[11px] text-muted-foreground">
-                      Promotion eligibility is enforced server-side regardless of field claim status.
+                    <p className="text-xs text-muted-foreground">
+                      A field claim does not make a business ready to promote. The usual checks still apply.
                     </p>
                   </div>
                 ) : (
@@ -569,9 +572,9 @@ export function BusinessDetailPanel({ businessId, onClose }: Props) {
                     <Row label="Email type" value={d!.masterLead.email_type} />
                     <Row label="Suppression reason" value={d!.masterLead.suppression_reason} />
                     {d!.masterLead.promoted_at && (
-                      <Row label="Promoted at" value={new Date(d!.masterLead.promoted_at).toLocaleString()} />
+                      <Row label="Promoted at" value={formatBusinessDateTime(d!.masterLead.promoted_at)} />
                     )}
-                    <Row label="Staged" value={new Date(d!.masterLead.created_at).toLocaleDateString()} />
+                    <Row label="Staged" value={formatBusinessDate(d!.masterLead.created_at)} />
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">Not in master leads staging pipeline</p>

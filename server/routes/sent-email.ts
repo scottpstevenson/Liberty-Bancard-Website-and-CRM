@@ -90,7 +90,7 @@ type SentEmailActor = { role: "admin" | "manager"; id?: string; email?: string }
 
 function restrictToOwner(actor: SentEmailActor, owner: ReturnType<typeof sql>) {
   return actor.role === "admin" ? sql`` : sql`AND (
-    ${owner} = ${actor.id || null} OR ${owner} = ${actor.email || null}
+    ${owner} = ${actor.id || null} OR lower(${owner}::text) = lower(${actor.email || null}::text)
   )`;
 }
 

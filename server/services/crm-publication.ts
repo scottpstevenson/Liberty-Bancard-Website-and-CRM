@@ -10,6 +10,10 @@ export async function preparePublishedCrm(client:pg.ClientBase) {
     if (attempt>=4) throw new Error("CRM publication missing required database protections");
     await new Promise(resolve=>setTimeout(resolve,500));
   }
+  await initializePublishedCrm(client);
+}
+/** Baseline rows only. Callers must have checked the protections first. */
+export async function initializePublishedCrm(client:pg.ClientBase) {
   for (let retry=0;;) {
     try {
       await client.query("BEGIN");

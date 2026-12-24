@@ -1,3 +1,6 @@
+import { plainLabel } from "@/lib/plain-label";
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useQuery } from "@tanstack/react-query";
 
 /**
@@ -39,7 +42,7 @@ function SectionShell({ title, testId, children, section }: {
       {section.isLoading && <p className="text-xs text-muted-foreground" data-testid={`${testId}-loading`}>Loading…</p>}
       {section.error && (
         <p className="text-xs text-red-500" role="alert" data-testid={`${testId}-error`}>
-          {section.error.message}. History for this section is unavailable, not empty.
+          {humanErrorMessage(section.error)} This history could not be read.
         </p>
       )}
       {!section.isLoading && !section.error && children}
@@ -47,7 +50,7 @@ function SectionShell({ title, testId, children, section }: {
   );
 }
 
-const when = (v?: string | null) => (v ? new Date(v).toLocaleString() : "—");
+const when = (v?: string | null) => (v ? formatBusinessDateTime(v) : "—");
 
 export function PilotHistoryPanel() {
   const preflight = useHistoryQuery<{ passed: boolean; checks: Record<string, { passed: boolean; detail?: string }> }>("/api/lead-ops/pilot/preflight");
@@ -81,7 +84,7 @@ export function PilotHistoryPanel() {
         )}
       </SectionShell>
 
-      <SectionShell title="Recorded pool authority decision" testId="pilot-history-pool" section={pool}>
+      <SectionShell title="Recorded pool decision" testId="pilot-history-pool" section={pool}>
         {pool.data?.decision ? (
           <div className="text-xs">
             <span className="font-mono px-2 py-0.5 rounded bg-muted">{pool.data.decision.pool}</span>{" "}
@@ -112,7 +115,7 @@ export function PilotHistoryPanel() {
         ) : (
           <ul className="space-y-1 text-xs">
             {defList.map((d: any) => (
-              <li key={d.id} className="font-mono">Level {d.level} — {String(d.pilot_definition_hash ?? "").slice(0, 10)}…</li>
+              <li key={d.id}>Level {d.level}</li>
             ))}
           </ul>
         )}
@@ -125,19 +128,19 @@ export function PilotHistoryPanel() {
           runList.map((r: any) => (
             <div key={r.id} className="rounded border p-3 text-xs space-y-1" data-testid="pilot-history-run">
               <div className="flex items-center justify-between">
-                <span className="font-semibold font-mono">Level {r.level} — {String(r.id ?? "").slice(0, 8)}…</span>
+                <span className="font-semibold">Level {r.level}</span>
                 <StateBadge state={String(r.state)} />
               </div>
               <div className="text-muted-foreground">Started: {when(r.started_at)}</div>
-              <div className="text-muted-foreground">Release SHA: {String(r.release_sha ?? "").slice(0, 12)}…</div>
-              {r.cohort_frozen_hash && <div className="text-muted-foreground">Cohort frozen: {String(r.cohort_frozen_hash).slice(0, 12)}…</div>}
-              {r.stop_reason && <div className="text-red-600">Stop reason: {r.stop_reason}</div>}
+              <div className="text-muted-foreground">App version: {String(r.release_sha ?? "").slice(0, 7) || "Not recorded"}</div>
+              {r.cohort_frozen_hash && <div className="text-muted-foreground">The group of businesses was fixed for this run.</div>}
+              {r.stop_reason && <div className="text-red-600">Stopped because: {plainLabel(r.stop_reason)}</div>}
             </div>
           ))
         )}
       </SectionShell>
 
-      <SectionShell title={`Recorded CRO-08A schedule definitions (${scheduleList.length})`} testId="pilot-history-schedules" section={schedules}>
+      <SectionShell title={`Recorded schedules (${scheduleList.length})`} testId="pilot-history-schedules" section={schedules}>
         {scheduleList.length === 0 ? (
           <p className="text-xs text-muted-foreground" data-testid="pilot-history-schedules-empty">No schedule definitions recorded.</p>
         ) : (

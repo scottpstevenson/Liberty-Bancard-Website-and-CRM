@@ -53,14 +53,14 @@ try{
  assert.equal(afterRetry.responseLossCount,1);
  assert.equal(afterRetry.reviewRows.filter((r:any)=>r.document_id===incoming.documentId).length,1);
  evidence.push({phase:'committed-response-loss-and-UI-retry',documentId:incoming.documentId,responseLossCount:afterRetry.responseLossCount,reviewCount:1,resumed:process.argv.includes('--resume')});
- await browser.click('[data-testid=task-evidence-action-review]');await browser.waitFor(/Analyst Notes/);await dismissTour();
+ await browser.click('[data-testid=task-evidence-action-review]');await browser.waitFor(/Analyst notes/);await dismissTour();
  assert.equal(await browser.evaluate('new URLSearchParams(location.search).get("documentId")'),String(incoming.documentId));
  await wait('!!document.querySelector("[data-testid=link-review-website-request]")');
  await browser.screenshot('committed-response-loss-review');
  evidence.push({journey:'Work -> retained file -> analyst queue -> committed response loss -> actual UI retry -> exact analyst review',taskId:incoming.taskId,documentId:incoming.documentId,reviewCount:1,originalRequestLinked:true});
  // This second document includes explicit retained synthetic analysis evidence.
  // No analysis endpoint or provider is invoked by this browser.
- await browser.navigate(pathOnly(analyzed.reviewUrl));await browser.waitFor(/Analyst Notes/);await dismissTour();
+ await browser.navigate(pathOnly(analyzed.reviewUrl));await browser.waitFor(/Analyst notes/);await dismissTour();
  if((await readReview(analyzed.documentId)).status==='received'){
   await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.includes('ai analyzed')`);
  }
@@ -79,11 +79,14 @@ try{
  evidence.push({journey:'Retained synthetic analysis -> actual browser claim/status/notes/annual savings -> reviewed -> complete -> Work proposal-ready',documentId:analyzed.documentId,analysisProviderInvoked:false});
  for(const state of ['archived','active']){
   await browser.navigate('/dashboard/companies/'+fixture.archiveCompanyId);await browser.waitFor(/Quiet Archive Fixture/);await dismissTour();
-  await textButton('Edit record');await browser.waitFor(/Review company changes/);
-  for(const [selector,value] of [['#local-change-field','retention'],['#local-change-value',state]])await browser.evaluate(`(()=>{const e=document.querySelector('${selector}');e.value='${value}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  const label=state==='archived'?'Archive':'Restore';
+  await browser.evaluate(`(()=>{const e=document.querySelector('[data-testid=company-more-actions]');e.focus();e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))})()`);
+  await wait(`[...document.querySelectorAll('[role=menuitem]')].some(e=>e.textContent==='${label}')`);
+  await browser.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='${label}').click()`);
+  await wait('!!document.querySelector("#master-retention-reason")');
   await browser.set('#master-retention-reason','Independent local retention review; retain all source relationships.');
-  await textButton('Calculate impact preview');await browser.waitFor(/1 matched · 1 eligible · 0 blocked/);await browser.screenshot('master-'+state+'-impact');
-  await textButton('Confirm all selected changes');await wait('!document.querySelector("#local-change-field")');
+  await textButton('Review');await browser.waitFor(/Ready:/);await browser.screenshot('master-'+state+'-impact');
+  await browser.evaluate(`[...document.querySelectorAll('[data-testid=record-change-drawer] button[type=submit]')][0].click()`);await wait('!document.querySelector("[data-testid=record-change-drawer]")');
   evidence.push({journey:'Actual shared company retention impact/confirm',companyId:fixture.archiveCompanyId,state});
  }
  const final=await request('GET','/__fixture/state');assert.equal(final.providerCalls,0);

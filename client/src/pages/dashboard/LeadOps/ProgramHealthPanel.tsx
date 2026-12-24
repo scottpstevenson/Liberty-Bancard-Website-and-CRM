@@ -4,6 +4,8 @@
  * depth with per-metric { value, available, stale, staleSince?, error? } signals.
  * Polls /api/lead-ops/health every 30 seconds.
  */
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -193,7 +195,7 @@ function MetricDisplay({ label, cell, unit = "" }: { label: string; cell?: Metri
         <div className="text-sm font-medium text-red-500 flex items-center gap-1">
           <XCircle className="h-3 w-3" /> Unavailable
         </div>
-        {cell.error && <div className="text-[10px] text-red-400 mt-0.5">{cell.error}</div>}
+        {cell.error && <div className="text-xs text-red-400 mt-0.5">{cell.error}</div>}
       </div>
     );
   }
@@ -202,7 +204,7 @@ function MetricDisplay({ label, cell, unit = "" }: { label: string; cell?: Metri
       <div className="text-xs text-muted-foreground mb-0.5 flex items-center gap-1">
         {label}
         {cell.stale && (
-          <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 text-amber-600 border-amber-300" aria-label="Stale data">
+          <Badge variant="outline" className="text-xs px-1 py-0 h-3.5 text-amber-600 border-amber-300" aria-label="Stale data">
             stale
           </Badge>
         )}
@@ -213,7 +215,7 @@ function MetricDisplay({ label, cell, unit = "" }: { label: string; cell?: Metri
           : "—"}
       </div>
       {cell.stale && cell.staleSince && (
-        <div className="text-[10px] text-amber-500 mt-0.5">
+        <div className="text-xs text-amber-500 mt-0.5">
           Since {new Date(cell.staleSince).toLocaleTimeString()}
         </div>
       )}
@@ -327,7 +329,7 @@ export function ProgramHealthPanel() {
     queryKey: ["/api/lead-ops/health"],
     queryFn: async () => {
       const r = await fetch("/api/lead-ops/health", { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     refetchInterval: 30_000,
@@ -337,7 +339,7 @@ export function ProgramHealthPanel() {
     queryKey: ["/api/lead-ops/candidates/promotion-state"],
     queryFn: async () => {
       const r = await fetch("/api/lead-ops/candidates/promotion-state", { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     refetchInterval: 30_000,
@@ -347,7 +349,7 @@ export function ProgramHealthPanel() {
     queryKey: ["/api/admin/cro03c/gate-diagnostics"],
     queryFn: async () => {
       const r = await fetch("/api/admin/cro03c/gate-diagnostics", { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     enabled: isAdmin,
@@ -379,7 +381,7 @@ export function ProgramHealthPanel() {
     onError: (err) => {
       toast({
         title: "Backfill failed",
-        description: err.message,
+        description: humanErrorMessage(err),
         variant: "destructive",
       });
     },
@@ -522,7 +524,7 @@ export function ProgramHealthPanel() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Current summary</CardTitle>
           <CardDescription className="text-xs">
-            Each figure opens to its unit, scope, exclusions, read time and authority. These are different populations, so they are not added together and are not expected to match. {asOfLabel(asOf)}.
+            Each figure opens to its unit, scope, exclusions, read time and source. These are different populations, so they are not added together and are not expected to match. {asOfLabel(asOf)}.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -616,9 +618,9 @@ export function ProgramHealthPanel() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 text-[11px] px-2 gap-1"
+                        className="h-6 text-xs px-2 gap-1"
                         disabled={backfillMutation.isPending || !ps?.gateOpen}
-                        title={!ps?.gateOpen ? (ps?.promotionEnabled ? `Durable runtime owner unavailable: ${ps.runtimeOwnerReason ?? "identity not ready"}` : "Gate is closed — enable FREE_DISCOVERY_VALIDATION_PROMOTION_ENABLED first") : `Promote up to ${backfillLimit} staged candidates`}
+                        title={!ps?.gateOpen ? (ps?.promotionEnabled ? `The background worker is not ready` : "Promotion is turned off in the server settings") : `Promote up to ${backfillLimit} staged candidates`}
                         onClick={() => backfillMutation.mutate(backfillLimit)}
                       >
                         {backfillMutation.isPending
@@ -628,7 +630,7 @@ export function ProgramHealthPanel() {
                       </Button>
                     </div>
                     {!ps?.gateOpen && (
-                      <p className="mt-1 text-[10px] text-red-500">
+                      <p className="mt-1 text-xs text-red-500">
                         {ps?.promotionEnabled && !ps?.runtimeOwnerReady
                           ? "Runtime owner unavailable"
                           : "Gate closed"}
@@ -663,8 +665,8 @@ export function ProgramHealthPanel() {
                     </div>
                     <WorkerStatusBadge hb={hb} />
                     {hb.available && hb.lastFinishedAt && (
-                      <div className="text-[10px] text-muted-foreground mt-1 truncate">
-                        Last: {new Date(hb.lastFinishedAt).toLocaleString()}
+                      <div className="text-xs text-muted-foreground mt-1 truncate">
+                        Last: {formatBusinessDateTime(hb.lastFinishedAt)}
                       </div>
                     )}
                   </div>
@@ -687,9 +689,9 @@ export function ProgramHealthPanel() {
       {/* ── Legacy master-lead staging counts (historical) ─────────────── */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Legacy Master-Lead Staging Counts</CardTitle>
+          <CardTitle className="text-sm">Older lead list counts</CardTitle>
           <CardDescription className="text-xs">
-            Historical totals from the legacy master_leads staging table. They are not the current South Florida population and are not expected to match it.
+            Historical totals from the older lead list. They are not the current South Florida population and are not expected to match it.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -714,11 +716,9 @@ export function ProgramHealthPanel() {
       {/* ── Legacy Sunbiz enrichment throughput (reference) ───────────────── */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Legacy Sunbiz Enrichment Throughput (24 h, reference)</CardTitle>
+          <CardTitle className="text-sm">Older Sunbiz lookups, last 24 hours</CardTitle>
           <CardDescription className="text-xs">
-            Unit: raw Sunbiz source entities and their contacts, last 24 hours. This is supplemental legacy evidence, not the current
-            South Florida Prospecting count; current canonical status and backlog are on the Canonical Enrichment page. An unavailable
-            value means the query could not be read, not zero.
+            Sunbiz records and their contacts, last 24 hours. For reference only. The current South Florida count is on the Prospecting page. "Unavailable" means the number could not be read, not zero.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -780,7 +780,7 @@ export function ProgramHealthPanel() {
         if (!diag && gateDiagnosticsQuery.isLoading) {
           return (
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">CRO-03C Readiness</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Certified release checks</CardTitle></CardHeader>
               <CardContent><Skeleton className="h-16 w-full" /></CardContent>
             </Card>
           );
@@ -821,12 +821,12 @@ export function ProgramHealthPanel() {
             detail: diag.inventory.present ? (diag.inventory.expired ? "expired" : "present") : "missing",
           },
           {
-            label: "API release SHA",
+            label: "Web app version",
             pass: apiShaOk,
             detail: diag.deployedReleaseSha ? diag.deployedReleaseSha.slice(0, 12) + "…" : "missing",
           },
           {
-            label: "Worker release SHA",
+            label: "Worker version",
             // SHA equality is diagnostic — mark as pass, use warn=shasDiffer for yellow
             pass: diag.workerFleet.present,
             warn: shasDiffer,
@@ -838,7 +838,7 @@ export function ProgramHealthPanel() {
             label: "SHA equality",
             pass: true,  // never a hard gate
             warn: shasDiffer,
-            detail: shasDiffer ? "SHA differs — diagnostic only" : "matches",
+            detail: shasDiffer ? "Versions differ, for information only" : "matches",
           },
           {
             label: "Deployment inventory",
@@ -868,13 +868,13 @@ export function ProgramHealthPanel() {
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-sm">CRO-03C Readiness</CardTitle>
-                  <CardDescription className="text-xs mt-0.5">Separate certificate-governed CRO-03C lane. These checks do not authorize or block routine SFP. SHA equality is diagnostic.</CardDescription>
+                  <CardTitle className="text-sm">Certified release checks</CardTitle>
+                  <CardDescription className="text-xs mt-0.5">Checks for the separate certified release. They do not start or stop routine outreach.</CardDescription>
                 </div>
                 {allPass ? (
                   warnings.length > 0 ? (
                     <Badge className="shrink-0 bg-yellow-100 text-yellow-800 border-yellow-300 hover:bg-yellow-100" variant="outline">
-                      <AlertTriangle className="h-3 w-3 mr-1" /> SHA differs (warning)
+                      <AlertTriangle className="h-3 w-3 mr-1" /> Versions differ
                     </Badge>
                   ) : (
                     <Badge className="shrink-0 bg-green-100 text-green-800 border-green-300 hover:bg-green-100" variant="outline">
@@ -910,7 +910,7 @@ export function ProgramHealthPanel() {
                         <Icon className={`h-3 w-3 ${iconColor}`} />
                         {isWarnOnly ? "Warn" : c.pass ? "OK" : "Fail"}
                       </span>
-                      {c.detail && <div className="text-[10px] text-muted-foreground mt-0.5 truncate" title={c.detail}>{c.detail}</div>}
+                      {c.detail && <div className="text-xs text-muted-foreground mt-0.5 truncate" title={c.detail}>{c.detail}</div>}
                     </div>
                   );
                 })}

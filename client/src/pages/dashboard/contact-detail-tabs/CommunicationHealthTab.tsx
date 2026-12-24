@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -169,13 +170,13 @@ export function CommunicationHealthTab({ contactId }: { contactId: number }) {
           {data.call.lastVoicemailAt && (
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Last Voicemail</span>
-              <span className="text-xs" data-testid="last-voicemail-at">{new Date(data.call.lastVoicemailAt).toLocaleString()}</span>
+              <span className="text-xs" data-testid="last-voicemail-at">{formatBusinessDateTime(data.call.lastVoicemailAt)}</span>
             </div>
           )}
           {data.email.bouncedAt && (
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Email Bounced At</span>
-              <span className="text-xs" data-testid="bounced-at">{new Date(data.email.bouncedAt).toLocaleString()}</span>
+              <span className="text-xs" data-testid="bounced-at">{formatBusinessDateTime(data.email.bouncedAt)}</span>
             </div>
           )}
           {data.preferredChannel && (
@@ -215,7 +216,7 @@ export function CommunicationHealthTab({ contactId }: { contactId: number }) {
                     )}
                   </div>
                   <span className="text-xs text-muted-foreground shrink-0">
-                    {event.createdAt ? new Date(event.createdAt).toLocaleString() : "—"}
+                    {event.createdAt ? formatBusinessDateTime(event.createdAt) : "—"}
                   </span>
                 </div>
               ))}

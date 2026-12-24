@@ -15,10 +15,10 @@ export default function MerchantRiskHub() {
 
   return (
     <Tabs value={state.value} onValueChange={goTab} className="min-w-0 space-y-4">
-      {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">{state.issues[0].reason}</p>}
+      {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">That section does not exist, so Chargebacks is shown.</p>}
       <TabsList>
         <TabsTrigger value="chargebacks" data-testid="tab-merchant-risk-chargebacks">Chargebacks</TabsTrigger>
-        <TabsTrigger value="health" data-testid="tab-merchant-risk-health">Merchant Health</TabsTrigger>
+        <TabsTrigger value="health" data-testid="tab-merchant-risk-health">Merchant health</TabsTrigger>
       </TabsList>
       <TabsContent value="chargebacks"><Chargebacks /></TabsContent>
       <TabsContent value="health"><MerchantHealth /></TabsContent>

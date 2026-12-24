@@ -42,7 +42,8 @@ try{
  check('Workflow enabled is independent from credential and heartbeat evidence',()=>{
   const w={enabled:true,retired:false,lastRunAt:null,lastSuccessAt:null,lastOutcome:null,credentials:'expired' as const,heartbeatAt:null};
   assert.deepEqual([workflowRuntime(w,Date.now(),1000).configured,workflowRuntime(w,Date.now(),1000).runtime],['Published','Failed']);
-  assert.equal(workflowRuntime({...w,credentials:'unobserved'},Date.now(),1000).runtime,'Unknown');
+  assert.equal(workflowRuntime({...w,credentials:'unobserved'},Date.now(),1000).runtime,'Never recorded');
+  assert.equal(workflowRuntime({...w,credentials:'unobserved',heartbeatAt:new Date().toISOString()},Date.now(),60_000).runtime,'Unknown');
   assert.equal(healthState(health,Date.parse(event.occurredAt)+2000,1000),'Stale');
   assert.equal(healthState({...health,lastError:'EXPIRED'},Date.parse(event.occurredAt),1000),'Failed');
  });
@@ -278,10 +279,10 @@ try{
       (3,'2026-12-22 12:00:00','2026-12-22 12:02:00','completed','[{"status":"failed","step":1},{"status":"completed","step":1}]');`);
   const {readWorkflowObservations}=await import('../server/services/communications/workflow-observation');
   const observations=await readWorkflowObservations();
-  assert.equal(observations.get(1)?.runtime,'Unknown');assert.equal(observations.get(2)?.runtime,'Failed');
+  assert.equal(observations.get(1)?.runtime,'Never recorded');assert.equal(observations.get(2)?.runtime,'Failed');
   assert.equal(observations.get(1)?.lastSuccessAt,'2026-12-22T12:01:00.000Z');
-  assert.equal(observations.get(3)?.runtime,'Unknown');assert.equal(observations.get(3)?.lastSuccessAt,'2026-12-22T12:02:00.000Z');
-  checks++;console.log('PASS SQL workflow history keeps enabled/unknown and failed runtime states distinct');
+  assert.equal(observations.get(3)?.runtime,'Never recorded');assert.equal(observations.get(3)?.lastSuccessAt,'2026-12-22T12:02:00.000Z');
+  checks++;console.log('PASS SQL workflow history keeps never recorded and failed runtime states distinct');
   await pool.query(`ALTER TABLE communication_events ADD COLUMN provider text,ADD COLUMN external_message_id text,ADD COLUMN ghl_message_id text,
     ADD COLUMN metadata jsonb,ADD COLUMN created_at timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'),ADD COLUMN updated_at timestamp,
     ADD COLUMN deal_id integer,ADD COLUMN subject text,ADD COLUMN body text,ADD COLUMN sent_by text,ADD COLUMN intent_classification text,

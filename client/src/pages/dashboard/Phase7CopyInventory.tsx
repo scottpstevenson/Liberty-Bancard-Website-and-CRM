@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState } from "react";
 import { z } from "zod";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -160,7 +161,7 @@ export function Phase7CopyInventory({
           {eligibility.isError && (
             <CrmDataState
               state="unavailable"
-              message={eligibility.error.message}
+              message={humanErrorMessage(eligibility.error)}
               onRetry={() => void eligibility.refetch()}
             />
           )}
@@ -203,7 +204,7 @@ export function Phase7CopyInventory({
           ) : inventory.isError ? (
             <CrmDataState
               state="unavailable"
-              message={inventory.error.message}
+              message={humanErrorMessage(inventory.error)}
               onRetry={() => void inventory.refetch()}
             />
           ) : (

@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 /**
  * CommunicationTimelineTab — Task #1413
  * Unified inbound + outbound communication history for a contact.
@@ -105,10 +106,7 @@ function statusConfig(status: string): {
 }
 
 function formatTs(ts: string): string {
-  return new Date(ts).toLocaleString(undefined, {
-    month: "short", day: "numeric", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  });
+  return formatBusinessDateTime(ts);
 }
 
 function formatConfidence(val: string | null): string | null {

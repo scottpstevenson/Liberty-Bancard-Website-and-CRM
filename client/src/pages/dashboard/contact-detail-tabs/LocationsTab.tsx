@@ -111,7 +111,7 @@ export function LocationsTab({ contact }: LocationsTabProps) {
   const markParentMutation = useMutation({
     mutationFn: async (isParent: boolean) => {
       const res = await apiRequest("PUT", `/api/contacts/${contact.id}`, {
-        isParentAccount: isParent,expectedVersion:contact.editVersion,
+        isParentAccount: isParent,expectedVersion:contact.editVersion,expectedValues:{isParentAccount:contact.isParentAccount??null},
       });
       return res.json();
     },
@@ -309,7 +309,7 @@ export function LocationsTab({ contact }: LocationsTabProps) {
               <div className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-md border p-1">
                 {contactSearch.isError ? <div className="p-3 text-sm text-destructive" role="alert">
                   Contact search unavailable. <button type="button" className="underline" onClick={() => void contactSearch.refetch()}>Retry</button>
-                </div> : contactSearch.isLoading ? <p className="p-3 text-sm text-muted-foreground" role="status">Searching authorized records…</p> :
+                </div> : contactSearch.isLoading ? <p className="p-3 text-sm text-muted-foreground" role="status">Searching…</p> :
                   availableContacts.length === 0 ? <p className="p-3 text-sm text-muted-foreground" role="status">{locationSearch.trim() ? "No matching available contacts." : "Search by name or company to find a contact."}</p> :
                   availableContacts.map(c => <button key={c.id} type="button" onClick={() => setLinkContactId(String(c.id))}
                     aria-pressed={linkContactId === String(c.id)} data-testid={`option-contact-${c.id}`}

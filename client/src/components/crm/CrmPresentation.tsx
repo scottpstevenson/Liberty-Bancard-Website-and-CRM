@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useHeadingLevel } from "@/components/ui/page-header";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {useIsMobile} from "@/hooks/use-mobile";
+import {useScrollOverflow} from "@/hooks/use-scroll-cue";
 
 export interface CrmPageHeaderProps {
   title: string;
@@ -269,14 +270,15 @@ export function CrmDataTable<Row extends { id: string | number }>({
    density?: "standard" | "comfortable";
    pinIdentity?: boolean;
 }) {
+  const scroller = useRef<HTMLDivElement>(null), overflow = useScrollOverflow(scroller);
   const toggle = (id: string | number) => {
     if (!onSelectionChange) return;
     onSelectionChange(selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]);
   };
   return (
-    <div className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={0}
+    <div ref={scroller} className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={overflow.x || overflow.y ? 0 : undefined}
       data-page={page} data-page-size={pageSize} data-total-availability={totalAvailability} data-cursor={cursor ?? undefined}>
-      <p className="crm-table-scroll-cue">Scroll sideways for additional columns →</p>
+      {overflow.x && <p className="crm-table-scroll-cue">Scroll sideways for more columns →</p>}
       <div className={mobileCard ? containerResponsive ? "crm-worklist-table" : "hidden md:block" : undefined}
         data-testid={testId ? `${testId}-desktop` : undefined}>
       <table className="w-full border-collapse text-left text-sm crm-data-table">

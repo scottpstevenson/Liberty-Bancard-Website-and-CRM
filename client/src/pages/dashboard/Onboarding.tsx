@@ -12,12 +12,15 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Calendar, Sparkles, Loader2, Package, CheckCircle2, Circle, Clock, AlertTriangle, FileText, Users, ArrowRight, Timer, Mail, ShieldCheck, ShieldAlert, Rocket } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
+import { MerchantHandoffReview } from "@/components/crm/MerchantHandoffReview";
 import { useToast } from "@/hooks/use-toast";
+import { plainError } from "@/lib/report-error";
+import { businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import type { Deal, Contact } from "@shared/schema";
 import { ONBOARDING_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
@@ -49,18 +52,6 @@ interface GoLiveCheck {
   passed: boolean;
   detail?: string;
 }
-const STAGE_COLORS: Record<string, string> = {
-  "Contract Sent": "bg-blue-300 dark:bg-blue-700",
-  "Application Started": "bg-blue-400 dark:bg-blue-600",
-  "Underwriting Submitted": "bg-cyan-500 dark:bg-cyan-600",
-  "Approved": "bg-teal-500 dark:bg-teal-600",
-  "Terminal Ordered": "bg-emerald-400 dark:bg-emerald-600",
-  "Go-Live Scheduled": "bg-emerald-500 dark:bg-emerald-500",
-  "Live (First Batch)": "bg-green-500 dark:bg-green-600",
-  "Active (7 Days)": "bg-green-600 dark:bg-green-500",
-  "Active (30 Days)": "bg-green-700 dark:bg-green-400",
-};
-
 function getDaysLabel(days: number): string {
   if (days === 0) return "Today";
   if (days === 1) return "1 day";
@@ -95,7 +86,7 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
       toast({ title: "Portal invitation sent", description: "The activation link expires in 72 hours." });
     },
     onError: (err: Error) => {
-      toast({ title: "Could not send invitation", description: err.message, variant: "destructive" });
+      toast({ title: "Invitation not sent", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -111,7 +102,7 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
       </p>
       {status.data?.lastSentAt && (
         <p className="text-xs text-muted-foreground">Last sent{" "}
-          <time dateTime={status.data.lastSentAt}>{new Date(status.data.lastSentAt).toLocaleString()}</time>
+          <time dateTime={status.data.lastSentAt}>{formatBusinessDateTime(status.data.lastSentAt)}</time>
         </p>
       )}
       {!status.data?.activated && (
@@ -154,7 +145,7 @@ function StaffMerchantPortalTest() {
       }
     },
     onSuccess: () => { void status.refetch(); },
-    onError: (err: Error) => toast({ title: "Could not update the portal test", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Portal test not changed", description: plainError(err), variant: "destructive" }),
   });
   async function copyActivationLink() {
     if (!activationPath) return;
@@ -223,8 +214,8 @@ function MerchantMilestones({ dealId }: { dealId: number }) {
   ] : [];
   return <section aria-label="Merchant milestones" className="overflow-hidden rounded-xl border bg-card">
     <h4 className="bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Merchant milestones</h4>
-    {milestones.isPending && <p className="p-4 text-sm" role="status">Reading milestones…</p>}
-    {milestones.isError && <p className="flex flex-wrap items-center gap-2 p-4 text-sm" role="alert">Milestones unavailable. <Button size="sm" variant="outline" onClick={() => void milestones.refetch()}>Retry</Button></p>}
+    {milestones.isPending && <p className="p-4 text-sm" role="status">Loading milestones…</p>}
+    {milestones.isError && <p className="flex flex-wrap items-center gap-2 p-4 text-sm" role="alert">Milestones could not be loaded. <Button size="sm" variant="outline" onClick={() => void milestones.refetch()}>Retry</Button></p>}
     {record && <dl className="divide-y px-4">
       {rows.map(row => <div key={row.label} className="grid gap-1 py-2.5 text-sm sm:grid-cols-2">
         <dt className="font-medium">{row.label}</dt>
@@ -302,7 +293,7 @@ export default function Onboarding() {
       setPreflightData(null);
       setOverrideReason("");
       setPendingStage(null);
-      toast({ title: "Deal updated successfully" });
+      toast({ title: "Changes saved" });
     },
     onError: async (err: Error, variables) => {
       let readbackMessage = "";
@@ -315,13 +306,13 @@ export default function Onboarding() {
           queryClient.setQueriesData({ queryKey: ["/api/deals"] }, (old: any) => old && Array.isArray(old.data)
             ? { ...old, data: old.data.map((deal: Deal) => deal.id === authoritativeDeal.id ? authoritativeDeal : deal) }
             : old);
-          readbackMessage = ` Server read-back confirms the current stage is “${authoritativeDeal.stage}”.`;
+          readbackMessage = ` The stage is still ${authoritativeDeal.stage}.`;
         } catch {
-          readbackMessage = " Server read-back was unavailable; current stage remains unconfirmed.";
+          readbackMessage = " Refresh the page to check the current stage.";
         }
       }
       void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Deal update not confirmed", description: `${err.message}${readbackMessage}`, variant: "destructive" });
+      toast({ title: "Changes not saved", description: `${plainError(err)}${readbackMessage}`, variant: "destructive" });
     },
   });
 
@@ -340,12 +331,16 @@ export default function Onboarding() {
     }
   };
 
+  // The field shows and takes Eastern time. An untouched date is not sent back.
+  const goLiveChanged = !!selectedDeal && !!editGoLiveDate && editGoLiveDate !== instantToBusinessInput(selectedDeal.goLiveDate);
+  const goLiveInstant = editGoLiveDate ? businessInputToInstant(editGoLiveDate) : null;
+
   const buildUpdatePayload = (overrideReasonStr?: string): Record<string, unknown> | null => {
     if (!selectedDeal) return null;
     const updates: Record<string, unknown> = {};
     if (editStage && editStage !== selectedDeal.stage) updates.stage = editStage;
     if (editNotes !== (selectedDeal.notes || "")) updates.notes = editNotes;
-    if (editGoLiveDate) updates.goLiveDate = new Date(editGoLiveDate).toISOString();
+    if (goLiveChanged && goLiveInstant) updates.goLiveDate = goLiveInstant.toISOString();
     if (editTerminalRec !== (selectedDeal.terminalRecommendation || "")) updates.terminalRecommendation = editTerminalRec;
     if (editTerminalStatus !== (selectedDeal.terminalStatus || "")) updates.terminalStatus = editTerminalStatus;
     if (overrideReasonStr) updates.overrideReason = overrideReasonStr;
@@ -356,10 +351,9 @@ export default function Onboarding() {
     if (!selectedDeal) return;
 
     // Validate go-live date if one was entered
-    if (editGoLiveDate) {
-      const goLive = new Date(editGoLiveDate);
-      if (isNaN(goLive.getTime()) || goLive <= new Date()) {
-        toast({ title: "Invalid go-live date", description: "Go-live date must be in the future.", variant: "destructive" });
+    if (goLiveChanged) {
+      if (!goLiveInstant || goLiveInstant <= new Date()) {
+        toast({ title: "Check the go-live date", description: "Choose a date and time in the future.", variant: "destructive" });
         return;
       }
     }
@@ -419,15 +413,15 @@ export default function Onboarding() {
     setSelectedDeal(deal);
     setEditStage(deal.stage);
     setEditNotes(deal.notes || "");
-    setEditGoLiveDate(deal.goLiveDate ? new Date(deal.goLiveDate).toISOString().slice(0, 16) : "");
+    setEditGoLiveDate(instantToBusinessInput(deal.goLiveDate));
     setEditTerminalRec(deal.terminalRecommendation || "");
     setEditTerminalStatus(deal.terminalStatus || "");
     setDetailOpen(true);
   };
 
-  const getDealsByStage = (stage: string) => {
-    return deals?.filter((d) => d.stage === stage) || [];
-  };
+  const getDealsByStage = (stage: string) => deals?.filter((d) => (d.stage || "No stage") === stage) || [];
+  // A deal in a stage outside the standard list still gets its own column, so none drops out of view.
+  const columns: string[] = [...new Set((deals ?? []).map(d => d.stage || "No stage"))].filter(s => !(ONBOARDING_STAGES as readonly string[]).includes(s)).concat(ONBOARDING_STAGES);
 
   const totalDeals = deals?.length || 0;
   const dealIds=new Set((deals ?? []).map(deal=>deal.id));
@@ -436,29 +430,27 @@ export default function Onboarding() {
   const avgProgress = statusComplete && scopedStatuses.length>0
     ? Math.round(scopedStatuses.reduce((sum, s) => sum + s.progress, 0) / scopedStatuses.length)
     : null;
-  const atRiskDeals = statusComplete ? scopedStatuses.filter(s => s.daysSinceSignup > 7 && s.progress < 50).length : "Unavailable";
-  const pendingDocsCount = statusComplete ? scopedStatuses.filter(s => s.docReadiness && s.docReadiness.score < 100).length : "Unavailable";
+  const atRiskDeals = statusComplete ? scopedStatuses.filter(s => s.daysSinceSignup > 7 && s.progress < 50).length : "—";
+  const pendingDocsCount = statusComplete ? scopedStatuses.filter(s => s.docReadiness && s.docReadiness.score < 100).length : "—";
 
   if (dealsLoading) {
     return (
       <div className="flex items-center justify-center h-64" data-testid="onboarding-loading">
-        <div className="text-muted-foreground">Loading onboarding pipeline...</div>
+        <div className="text-muted-foreground">Loading onboarding…</div>
       </div>
     );
   }
-  if (dealsError) return <CrmDataState state="unavailable" message="Onboarding deal population unavailable; no empty pipeline conclusion." onRetry={()=>void retryDeals()}/>;
+  if (dealsError) return <CrmDataState state="unavailable" message="Onboarding could not be loaded." onRetry={()=>void retryDeals()}/>;
 
   return (
     <div className="space-y-6" data-testid="onboarding-page">
-      {statusError && <CrmDataState state="unavailable" message="Onboarding status unavailable; deal population remains independently readable." onRetry={()=>void retryStatuses()}/>}
-      {contactsError && <CrmDataState state="unavailable" message="Exact contact relationships unavailable. Names and assignments are not confirmed." onRetry={()=>void retryContacts()}/>}
-      {contactsLoading && <CrmDataState state="loading" message="Reading exact onboarding contact relationships…"/>}
+      <MerchantHandoffReview />
+      {statusError && <CrmDataState state="unavailable" message="Progress could not be loaded. The merchants below are still correct." onRetry={()=>void retryStatuses()}/>}
+      {contactsError && <CrmDataState state="unavailable" message="Contact names could not be loaded." onRetry={()=>void retryContacts()}/>}
+      {contactsLoading && <CrmDataState state="loading" message="Loading contact names…"/>}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold" data-testid="text-onboarding-title">Onboarding Pipeline</h2>
-          <p className="text-sm text-muted-foreground mt-1" data-testid="text-onboarding-stages-note">
-            Stages: Contract Sent &rarr; Application &rarr; Underwriting &rarr; Approved &rarr; Terminal &rarr; Go-Live &rarr; Active
-          </p>
+          <h2 className="text-lg font-semibold" data-testid="text-onboarding-title">Merchants in onboarding</h2>
         </div>
         <DashboardLink
           href="/dashboard/onboarding-kickoff"
@@ -466,191 +458,70 @@ export default function Onboarding() {
           data-testid="link-onboarding-kickoff"
         >
           <Rocket className="w-4 h-4" />
-          Onboarding Kickoff
+          New onboarding
         </DashboardLink>
       </div>
 
-      {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}
+      <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-4 md:grid-cols-4" data-testid="onboarding-summary-stats">
+        <div><dt className="text-sm text-muted-foreground">In onboarding</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-total-onboarding">{totalDeals}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Average progress</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-avg-progress">{avgProgress===null ? "—" : `${avgProgress}%`}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Over a week and under half done</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-at-risk">{atRiskDeals}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Missing documents</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-pending-docs">{pendingDocsCount}</dd></div>
+      </dl>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4" data-testid="onboarding-summary-stats">
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold" data-testid="text-total-onboarding">{totalDeals}</p>
-              <p className="text-xs text-muted-foreground">Total Onboarding</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900 flex items-center justify-center shrink-0">
-              <ArrowRight className="w-5 h-5 text-green-600 dark:text-green-400" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold" data-testid="text-avg-progress">{avgProgress===null ? "Unavailable" : `${avgProgress}%`}</p>
-              <p className="text-xs text-muted-foreground">Avg Progress</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold" data-testid="text-at-risk">{atRiskDeals}</p>
-              <p className="text-xs text-muted-foreground">At Risk ({">"}7d, {"<"}50%)</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-purple-100 dark:bg-purple-900 flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold" data-testid="text-pending-docs">{pendingDocsCount}</p>
-              <p className="text-xs text-muted-foreground">Pending Docs</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <ScrollArea className="w-full" data-testid="onboarding-board">
-        <div className="flex gap-4 pb-4" style={{ minWidth: `${ONBOARDING_STAGES.length * 280}px` }}>
-          {ONBOARDING_STAGES.map((stage) => {
+      <div className="md:overflow-x-auto" data-testid="onboarding-board" role="region" aria-label="Onboarding stages" tabIndex={0}>
+        <div className="flex flex-col gap-4 md:w-max md:flex-row md:pb-4">
+          {columns.map((stage) => {
             const stageDeals = getDealsByStage(stage);
-            const colorClass = STAGE_COLORS[stage] || "bg-gray-500";
-
             return (
-              <div key={stage} className="w-[270px] flex-shrink-0" data-testid={`stage-column-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>
-                <div className={`${colorClass} text-white px-3 py-2 rounded-md mb-3 flex items-center justify-between gap-2`}>
-                  <span className="text-sm font-semibold truncate">{stage}</span>
-                  <Badge variant="secondary" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-count-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>
-                    {stageDeals.length}
-                  </Badge>
-                </div>
-                <div className="space-y-3 min-h-[200px]">
+              <section key={stage} aria-label={stage} className={`md:w-[270px] md:flex-shrink-0 ${stageDeals.length ? "" : "hidden md:block"}`} data-testid={`stage-column-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>
+                <h3 className="mb-3 flex items-center justify-between gap-2 border-b-2 border-primary pb-2 text-sm font-semibold">
+                  <span className="truncate" title={stage}>{stage}</span>
+                  <Badge variant="secondary" data-testid={`badge-count-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>{stageDeals.length}</Badge>
+                </h3>
+                <div className="space-y-3">
                   {stageDeals.map((deal) => {
                     const status = onboardingStatuses?.find(s => s.dealId === deal.id);
-                    const cardContact = contactsMap.get(deal.contactId ?? 0);
-                    const cardIdentity = getDealCardIdentity(deal, cardContact);
+                    const cardIdentity = getDealCardIdentity(deal, contactsMap.get(deal.contactId ?? 0));
+                    const docs = status?.docReadiness;
+                    const missing = docs ? [!docs.statement && "statement", !docs.voidedCheck && "voided check", !docs.id && "ID", !docs.appCompleted && "application"].filter(Boolean) : [];
                     return (
-                      <Card
-                        key={deal.id}
-                        className="cursor-pointer hover-elevate"
-                        onClick={() => openDealDetail(deal)}
-                        data-testid={`card-onboarding-deal-${deal.id}`}
-                      >
-                        <CardContent className="p-3 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="font-medium text-sm" data-testid={`text-onboarding-contact-${deal.id}`}>
-                              {cardIdentity.primary}
-                            </div>
-                            {status && (
-                              <div className={`text-xs font-medium flex items-center gap-1 shrink-0 ${getDaysColor(status.daysSinceSignup)}`} data-testid={`text-days-since-${deal.id}`}>
-                                <Timer className="w-3 h-3" />
-                                {getDaysLabel(status.daysSinceSignup)}
-                              </div>
-                            )}
-                          </div>
-                          {cardIdentity.secondary && (
-                            <div className="text-xs text-muted-foreground" data-testid={`text-onboarding-company-${deal.id}`}>
-                              {cardIdentity.secondary}
-                            </div>
-                          )}
-                          {deal.goLiveDate && (
-                            <div className="text-xs text-muted-foreground" data-testid={`text-onboarding-golive-${deal.id}`}>
-                              <Calendar className="w-3 h-3 inline-block mr-1" />
-                              Go-Live: {new Date(deal.goLiveDate).toLocaleDateString()}
-                            </div>
-                          )}
-                          {deal.offerPath && (
-                            <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-onboarding-offer-${deal.id}`}>
-                              {deal.offerPath}
-                            </Badge>
-                          )}
-                          {status ? (
-                            <div className="space-y-1.5 pt-1 border-t mt-2" data-testid={`onboarding-progress-${deal.id}`}>
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs text-muted-foreground">{status.progress}%</span>
-                                {status.pendingTasks > 0 && (
-                                  <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate">
-                                    {status.pendingTasks} tasks
-                                  </Badge>
-                                )}
-                              </div>
-                              <Progress value={status.progress} className="h-1.5" />
-                              <div className="text-xs text-muted-foreground flex items-center gap-1">
-                                <Clock className="w-3 h-3" />
-                                Next: {status.nextStep}
-                              </div>
-                              {status.docReadiness && status.docReadiness.score < 100 && (
-                                <div className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400" data-testid={`doc-readiness-${deal.id}`}>
-                                  <FileText className="w-3 h-3" />
-                                  Docs: {status.docReadiness.score}%
-                                  {!status.docReadiness.statement && <span className="text-[10px]">(stmt)</span>}
-                                  {!status.docReadiness.voidedCheck && <span className="text-[10px]">(check)</span>}
-                                  {!status.docReadiness.id && <span className="text-[10px]">(ID)</span>}
-                                </div>
-                              )}
-                            </div>
-                          ) : null}
-                          <div className="flex items-center gap-1 flex-wrap mt-1">
-                            {deal.mid ? (
-                              <Badge
-                                variant="outline"
-                                className="text-xs font-mono text-green-700 dark:text-green-400 border-green-300 no-default-hover-elevate no-default-active-elevate"
-                                data-testid={`badge-mid-${deal.id}`}
-                              >
-                                MID: {deal.mid}
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="text-xs text-muted-foreground no-default-hover-elevate no-default-active-elevate"
-                                data-testid={`badge-mid-pending-${deal.id}`}
-                              >
-                                MID Pending
-                              </Badge>
-                            )}
-                            {deal.terminalStatus && (
-                              <Badge
-                                variant="outline"
-                                className="text-xs no-default-hover-elevate no-default-active-elevate"
-                                data-testid={`badge-terminal-${deal.id}`}
-                              >
-                                <Package className="w-3 h-3 mr-1" />
-                                {deal.terminalStatus}
-                              </Badge>
-                            )}
-                          </div>
-                        </CardContent>
-                      </Card>
+                      <button type="button" key={deal.id} onClick={() => openDealDetail(deal)} data-testid={`card-onboarding-deal-${deal.id}`}
+                        className="block w-full space-y-1.5 rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/40">
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 font-medium" data-testid={`text-onboarding-contact-${deal.id}`}>{cardIdentity.primary}</span>
+                          {status && <span className="shrink-0 text-xs text-muted-foreground" data-testid={`text-days-since-${deal.id}`}>{getDaysLabel(status.daysSinceSignup)}</span>}
+                        </span>
+                        {cardIdentity.secondary && <span className="block truncate text-xs text-muted-foreground" data-testid={`text-onboarding-company-${deal.id}`}>{cardIdentity.secondary}</span>}
+                        {deal.goLiveDate && <span className="block text-xs text-muted-foreground" data-testid={`text-onboarding-golive-${deal.id}`}>Go-live {formatBusinessDate(deal.goLiveDate)}</span>}
+                        {status && <span className="block space-y-1.5" data-testid={`onboarding-progress-${deal.id}`}>
+                          <Progress value={status.progress} className="h-1.5" aria-label={`${status.progress}% done`} />
+                          <span className="block text-xs">{status.progress}% done. Next: {status.nextStep}</span>
+                          {missing.length > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400" data-testid={`doc-readiness-${deal.id}`}>Missing {missing.join(", ")}</span>}
+                          {status.pendingTasks > 0 && <span className="block text-xs text-muted-foreground">{plural(status.pendingTasks, "open task")}</span>}
+                        </span>}
+                        <span className="block text-xs text-muted-foreground" data-testid={deal.mid ? `badge-mid-${deal.id}` : `badge-mid-pending-${deal.id}`}>{deal.mid ? `Merchant ID ${deal.mid}` : "No merchant ID yet"}{deal.terminalStatus ? `, terminal ${deal.terminalStatus.toLowerCase()}` : ""}</span>
+                      </button>
                     );
                   })}
-                  {stageDeals.length === 0 && (
-                    <div className="text-xs text-muted-foreground text-center py-8">No deals</div>
-                  )}
+                  {stageDeals.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">None</p>}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>
-        <ScrollBar orientation="horizontal" />
-      </ScrollArea>
+      </div>
+      {totalDeals === 0 && <p className="text-sm text-muted-foreground">No merchants are in onboarding. Use New onboarding to start one from a won deal.</p>}
+      {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}
 
       {/* ── Detail edit dialog ─────────────────────────────────────────────── */}
-      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-w-md" data-testid="dialog-onboarding-detail">
-          <DialogHeader>
-            <DialogTitle>Onboarding Deal Details</DialogTitle>
+      <Dialog open={detailOpen && !preflightOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0" data-testid="dialog-onboarding-detail">
+          <DialogHeader className="border-b p-4 pr-12">
+            <DialogTitle>{selectedDeal ? getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary : "Onboarding"}</DialogTitle>
           </DialogHeader>
-          {selectedDeal && (
-            <div className="space-y-4 pt-2">
+          {selectedDeal && (<>
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <span className="text-muted-foreground">Contact</span>
@@ -658,26 +529,22 @@ export default function Onboarding() {
                 </div>
                 <div>
                   <span className="text-muted-foreground">Company</span>
-                  <div className="font-medium" data-testid="text-onboarding-detail-company">{contactsMap.get(selectedDeal.contactId ?? 0)?.companyName || "N/A"}</div>
+                  <div className="font-medium" data-testid="text-onboarding-detail-company">{contactsMap.get(selectedDeal.contactId ?? 0)?.companyName || "Not recorded"}</div>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Pipeline</span>
-                  <div className="font-medium" data-testid="text-onboarding-detail-pipeline">{selectedDeal.pipeline}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Offer Path</span>
-                  <div className="font-medium" data-testid="text-onboarding-detail-offer">{selectedDeal.offerPath || "N/A"}</div>
+                  <span className="text-muted-foreground">Offer</span>
+                  <div className="font-medium" data-testid="text-onboarding-detail-offer">{selectedDeal.offerPath || "Not recorded"}</div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Created</span>
                   <div className="font-medium" data-testid="text-onboarding-detail-created">
-                    {selectedDeal.createdAt ? new Date(selectedDeal.createdAt).toLocaleDateString() : "N/A"}
+                    {formatBusinessDate(selectedDeal.createdAt)}
                   </div>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Go-Live Date</span>
+                  <span className="text-muted-foreground">Go-live date</span>
                   <div className="font-medium" data-testid="text-onboarding-detail-golive">
-                    {selectedDeal.goLiveDate ? new Date(selectedDeal.goLiveDate).toLocaleDateString() : "Not set"}
+                    {formatBusinessDate(selectedDeal.goLiveDate, "Not set")}
                   </div>
                 </div>
               </div>
@@ -688,7 +555,7 @@ export default function Onboarding() {
                   <>
                     <div className="border-t pt-3 space-y-2">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-medium">Onboarding Progress</h4>
+                        <h4 className="text-sm font-medium">Progress</h4>
                         <span className={`text-xs font-medium ${getDaysColor(status.daysSinceSignup)}`}>
                           {getDaysLabel(status.daysSinceSignup)} since signup
                         </span>
@@ -714,7 +581,7 @@ export default function Onboarding() {
 
                     {status.docReadiness && (
                       <div className="border-t pt-3 space-y-2">
-                        <h4 className="text-sm font-medium">Document Readiness ({status.docReadiness.score}%)</h4>
+                        <h4 className="text-sm font-medium">Documents ({status.docReadiness.score}%)</h4>
                         <Progress value={status.docReadiness.score} className="h-1.5" />
                         <div className="grid grid-cols-2 gap-2 text-sm">
                           <div className="flex items-center gap-2" data-testid="doc-statement-status">
@@ -723,7 +590,7 @@ export default function Onboarding() {
                           </div>
                           <div className="flex items-center gap-2" data-testid="doc-check-status">
                             {status.docReadiness.voidedCheck ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
-                            <span className={status.docReadiness.voidedCheck ? "text-muted-foreground" : ""}>Voided Check</span>
+                            <span className={status.docReadiness.voidedCheck ? "text-muted-foreground" : ""}>Voided check</span>
                           </div>
                           <div className="flex items-center gap-2" data-testid="doc-id-status">
                             {status.docReadiness.id ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
@@ -759,7 +626,7 @@ export default function Onboarding() {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label>Terminal Recommendation</Label>
+                    <Label>Recommended terminal</Label>
                     <Select value={editTerminalRec} onValueChange={setEditTerminalRec}>
                       <SelectTrigger data-testid="select-terminal-recommendation">
                         <SelectValue placeholder="Select terminal" />
@@ -776,7 +643,7 @@ export default function Onboarding() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>Shipping Status</Label>
+                    <Label>Shipping status</Label>
                     <Select value={editTerminalStatus} onValueChange={setEditTerminalStatus}>
                       <SelectTrigger data-testid="select-terminal-status">
                         <SelectValue placeholder="Select status" />
@@ -802,7 +669,7 @@ export default function Onboarding() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {ONBOARDING_STAGES.map((s) => (
+                    {columns.map((s) => (
                       <SelectItem key={s} value={s}>{s}</SelectItem>
                     ))}
                   </SelectContent>
@@ -810,14 +677,15 @@ export default function Onboarding() {
                 {isGoLiveStage(editStage) && editStage !== selectedDeal.stage && (
                   <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-1">
                     <ShieldAlert className="w-3 h-3 shrink-0" />
-                    A pre-flight check will run before saving this stage change.
+                    Liberty checks that everything is ready before this stage is saved.
                   </p>
                 )}
               </div>
 
               <div className="space-y-2">
-                <Label>Go-Live Date</Label>
+                <Label htmlFor="onboarding-golive">Go-live date (Eastern time)</Label>
                 <Input
+                  id="onboarding-golive"
                   type="datetime-local"
                   value={editGoLiveDate}
                   onChange={(e) => setEditGoLiveDate(e.target.value)}
@@ -838,7 +706,8 @@ export default function Onboarding() {
               {/* Resend portal invitation */}
               {(user?.role === "admin" || user?.role === "manager") && <ResendInviteButton key={selectedDeal.id} dealId={selectedDeal.id} />}
 
-              <div className="flex justify-end gap-2 pt-2">
+            </div>
+              <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <Button variant="outline" onClick={() => setDetailOpen(false)} data-testid="button-onboarding-cancel-edit">
                   Cancel
                 </Button>
@@ -849,31 +718,30 @@ export default function Onboarding() {
                 >
                   {preflightLoading ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Checking…</>
-                  ) : updateDealMutation.isPending ? "Saving..." : "Save Changes"}
+                  ) : updateDealMutation.isPending ? "Saving…" : "Save changes"}
                 </Button>
               </div>
-            </div>
-          )}
+          </>)}
         </DialogContent>
       </Dialog>
 
       {/* ── Go-Live Pre-flight Dialog ──────────────────────────────────────── */}
       <Dialog open={preflightOpen} onOpenChange={(open) => { if (!open) handlePreflightCancel(); }}>
-        <DialogContent className="max-w-md" data-testid="dialog-golive-preflight">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] max-w-md flex-col gap-0 p-0" data-testid="dialog-golive-preflight">
+          <DialogHeader className="border-b p-4 pr-12">
             <DialogTitle className="flex items-center gap-2">
               {preflightData?.ready ? (
                 <ShieldCheck className="w-5 h-5 text-green-500" />
               ) : (
                 <ShieldAlert className="w-5 h-5 text-amber-500" />
               )}
-              Go-Live Pre-flight Check
+              Ready to go live?
             </DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4 pt-2">
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
             <p className="text-sm text-muted-foreground">
-              Moving to <strong>{pendingStage}</strong> requires all prerequisites to be satisfied.
+              Every item below should be done before moving to <strong>{pendingStage}</strong>.
             </p>
 
             {preflightError ? (
@@ -881,7 +749,7 @@ export default function Onboarding() {
                 <div className="flex items-start gap-2 text-sm p-3 rounded-md bg-red-50 dark:bg-red-950/30">
                   <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-red-700 dark:text-red-300 font-medium">Unable to load readiness data</p>
+                    <p className="text-red-700 dark:text-red-300 font-medium">The checks could not be loaded</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       The server could not be reached. Check your connection and try again.
                     </p>
@@ -944,15 +812,15 @@ export default function Onboarding() {
             {preflightData && !preflightData.ready && isManagerOrAdmin && (
               <div className="border-t pt-3 space-y-2" data-testid="preflight-override-section">
                 <Label className="text-amber-600 dark:text-amber-400 text-xs font-semibold uppercase tracking-wide">
-                  Admin Override
+                  Save anyway
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  As an admin/manager you can override this gate. A reason is required and will be recorded in the audit log.
+                  You can save this stage with items missing. Give a reason; it is kept in the audit log.
                 </p>
                 <Textarea
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
-                  placeholder="Reason for override (required)…"
+                  placeholder="Reason (required)"
                   className="text-sm"
                   rows={3}
                   data-testid="input-override-reason"
@@ -962,11 +830,12 @@ export default function Onboarding() {
 
             {preflightData && !preflightData.ready && !isManagerOrAdmin && (
               <p className="text-sm text-red-600 dark:text-red-400 font-medium" data-testid="preflight-blocked-message">
-                This transition is blocked. Contact an admin or manager to proceed.
+                Finish the missing items first, or ask a manager to approve the change.
               </p>
             )}
 
-            <div className="flex justify-end gap-2 pt-1">
+          </div>
+            <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <Button variant="outline" onClick={handlePreflightCancel} data-testid="button-preflight-cancel">
                 Cancel
               </Button>
@@ -983,14 +852,13 @@ export default function Onboarding() {
                   {updateDealMutation.isPending ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</>
                   ) : preflightData.ready ? (
-                    "Confirm Go-Live"
+                    "Confirm"
                   ) : (
-                    "Override & Save"
+                    "Save anyway"
                   )}
                 </Button>
               )}
             </div>
-          </div>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,5 +1,6 @@
+import { OriginalRequestCard } from "@/components/crm/OriginalRequestCard";
 import {CompanyPartnerReferrals} from '@/components/crm/CompanyPartnerReferrals';
-import {RecordChangeActions} from '@/components/crm/RecordChangeActions';
+import {RecordChangeDrawer,type MasterAction} from '@/components/crm/RecordChangeActions';
 import {companyReturn} from "@/lib/company-return";
 import {CompanyWorkspaceFacets} from "@/components/crm/CompanyWorkspaceFacets";
 import {CompanyRecordEditor} from "@/components/crm/CompanyRecordEditor";
@@ -12,21 +13,24 @@ import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { apiRequest, protectedContextToken } from "@/lib/queryClient";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useHeadingLevel } from "@/components/ui/page-header";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import {
-  ArrowLeft, Building2, Globe, MapPin, HelpCircle, Plus, Trash2,
-  Star, Mail, AlertTriangle, Search, CheckCircle2, XCircle, Shield, Users
-} from "lucide-react";
-import { useState } from "react";
-import { CrmPage, CrmPageHeader, RecordHeader } from "@/components/crm/CrmPresentation";
+import { ArrowLeft } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CrmPage, RecordHeader } from "@/components/crm/CrmPresentation";
 import { AuthorizedContactPicker } from "@/components/crm/AuthorizedContactPicker";
+import { CompanyOwnerDrawer } from "@/components/crm/CompanyOwnerDrawer";
+import { RecordEditDrawer, SaveProblemNotice } from "@/components/crm/RecordEditDrawer";
+import { RowMenu } from "@/components/crm/RowMenu";
+import { readSaveProblem, type SaveProblem } from "@/lib/record-save-error";
+import { recordedEmail, volumeText } from "@/lib/record-text";
+import { formatBusinessDate, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 
 interface Company {
   editVersion:number;
@@ -41,6 +45,11 @@ interface Company {
   currentProvider: string | null;
   notes: string | null;
   managementType: string;
+  localState?: "active" | "archived" | "trashed";
+  stewardUserId?: string | null;
+  stewardName?: string | null;
+  mainContact?: { id: number; name: string | null; phone: string | null; email: string | null } | null;
+  monthlyVolume?: { value: string; source: keyof typeof VOLUME_SOURCE } | null;
 }
 
 interface CompanyContact {
@@ -68,35 +77,17 @@ interface MaEvent {
   createdBy: string | null;
 }
 
-interface ContactSearchResult {
-  id: number;
-  firstName: string;
-  lastName: string;
-  companyName: string | null;
-  email: string | null;
-}
-
 const MA_EVENT_LABELS: Record<string, string> = {
   acquired: "Acquired",
-  merged_into: "Merged Into",
+  merged_into: "Merged",
   rebranded: "Rebranded",
-  closed: "Closed Down",
-  ownership_change: "Ownership Change",
+  closed: "Closed down",
+  ownership_change: "Ownership change",
 };
 
-const STATUS_BADGE: Record<string, string> = {
-  active: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 border-0",
-  bounced: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 border-0",
-  invalid: "bg-red-100 text-red-800 border-0",
-  "opted-out": "bg-orange-100 text-orange-800 border-0",
-  "role-based": "bg-yellow-100 text-yellow-800 border-0",
-};
-
-function ManagementTypePill({ value }: { value: string | null }) {
-  if (!value || value === "unknown") return <Badge variant="secondary">Unknown</Badge>;
-  if (value === "unified") return <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 border-0">Unified (Corporate Buyer)</Badge>;
-  return <Badge className="bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 border-0">Per Location</Badge>;
-}
+const EMAIL_STATUS: Record<string, string> = { active: "Email active", bounced: "Email bounced", invalid: "Email invalid", opted_out: "Opted out", "opted-out": "Opted out", unvalidated: "Email not checked", unknown: "Email not checked", "role-based": "Shared mailbox" };
+const PURCHASING: Record<string, string> = { unified: "One buyer for every location", per_location: "Each location decides", unknown: "Not recorded" };
+const VOLUME_SOURCE = { opportunity: "from the latest deal", company: "from company details", contact: "from the main contact" } as const;
 
 function CounterpartyPicker({
   value,
@@ -107,11 +98,9 @@ function CounterpartyPicker({
 }) {
   return (
     <div className="space-y-1">
-      <Label>Counterparty (CRM Contact)</Label>
-      <AuthorizedContactPicker value={value} onSelect={onSelect} label="CRM counterparty" testId="counterparty"/>
-      <p className="text-[11px] text-muted-foreground">
-        Selecting a CRM contact creates a linked entity relationship. Optional — leave blank for external parties.
-      </p>
+      <Label>Other party (contact)</Label>
+      <AuthorizedContactPicker value={value} onSelect={onSelect} label="Other party" testId="counterparty"/>
+      <p className="text-sm text-muted-foreground">Optional. Leave blank if they are not a contact here.</p>
     </div>
   );
 }
@@ -123,7 +112,7 @@ export default function CompanyDetail() {
 }
 
 function CompanyWorkspace() {
-  const {user}=useAuth();
+  const {user}=useAuth(), Title=useHeadingLevel()===2?"h2" as const:"h1" as const;
   const canManageMa=user?.role==="admin" || user?.role==="manager";
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
@@ -133,6 +122,9 @@ function CompanyWorkspace() {
   const validCompanyId = Number.isSafeInteger(companyId) && companyId > 0;
 
   const [maOpen, setMaOpen] = useState(false);
+  const [maProblem, setMaProblem] = useState<SaveProblem | null>(null);
+  const [ownerOpen, setOwnerOpen] = useState(false);
+  const [change, setChange] = useState<MasterAction | null>(null);
   const [counterparty, setCounterparty] = useState<{ id: number; name: string } | null>(null);
   const [maForm, setMaForm] = useState({
     eventType: "acquired",
@@ -141,7 +133,7 @@ function CompanyWorkspace() {
     note: "",
   });
 
-  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company & {localState?:string;stewardName?:string|null}>({
+  const { data: company, isLoading, isError: companyError, refetch: retryCompany } = useQuery<Company>({
     queryKey: [`/api/companies/${companyId}`],
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/companies/${companyId}`, { credentials: "include", signal });
@@ -156,9 +148,9 @@ function CompanyWorkspace() {
     queryKey:[`/api/companies/${companyId}/work`],enabled:validCompanyId&&!!company&&!companyError,staleTime:0,refetchOnWindowFocus:true,
   });
   const groups=related.data?[
-    {name:"Recent deals",href:"/dashboard/pipeline?id=",items:related.data.opportunities.map(d=>({id:d.id,title:d.stage,status:d.pipeline}))},
-    {name:"Open tasks",href:"/dashboard/tasks-appointments?tab=tasks&taskId=",items:related.data.work},
-    ...(related.data.service?[{name:"Recent tickets",href:"/dashboard/support-hub?tab=tickets&id=",items:related.data.service}]:[]),
+    {name:"Recent deals",empty:"No deals yet",href:"/dashboard/pipeline?id=",items:related.data.opportunities.map(d=>({id:d.id,title:d.stage,status:d.pipeline}))},
+    {name:"Open tasks",empty:"No open tasks",href:"/dashboard/tasks-appointments?tab=tasks&taskId=",items:related.data.work},
+    ...(related.data.service?[{name:"Recent tickets",empty:"No tickets",href:"/dashboard/support-hub?tab=tickets&id=",items:related.data.service}]:[]),
   ]:[];
   const { data: linkedContacts, isLoading: contactsLoading, isError: contactsError, refetch: retryContacts } = useQuery<CompanyContact[]>({
     queryKey: [`/api/companies/${companyId}/contacts`],
@@ -186,9 +178,9 @@ function CompanyWorkspace() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/companies/${companyId}`] });
       qc.invalidateQueries({ queryKey: ["/api/companies"] });
-      toast({ title: "Management type updated" });
+      toast({ title: "Purchasing saved" });
     },
-    onError: () => toast({ title: "Error", variant: "destructive" }),
+    onError: (error) => toast({ title: "Purchasing not saved", description: readSaveProblem(error, "company").message, variant: "destructive" }),
   });
 
   const createMaEvent = useMutation({
@@ -206,9 +198,9 @@ function CompanyWorkspace() {
       setMaOpen(false);
       setCounterparty(null);
       setMaForm({ eventType: "acquired", counterpartyName: "", eventDate: new Date().toISOString().slice(0, 10), note: "" });
-      toast({ title: "M&A Event logged" });
+      toast({ title: "Ownership event saved" });
     },
-    onError: () => toast({ title: "Error", variant: "destructive" }),
+    onError: (error) => setMaProblem(readSaveProblem(error, "event")),
   });
 
   const deleteMaEvent = useMutation({
@@ -217,11 +209,11 @@ function CompanyWorkspace() {
       qc.invalidateQueries({ queryKey: ["/api/ma-events", "company", companyId] });
       toast({ title: "Event deleted" });
     },
-    onError: () => toast({ title: "Error", variant: "destructive" }),
+    onError: (error) => toast({ title: "Event not deleted", description: readSaveProblem(error, "event").message, variant: "destructive" }),
   });
 
   if (!validCompanyId) {
-    return <div className="container max-w-4xl mx-auto py-6" role="alert">Company reference is not a valid local record ID.</div>;
+    return <div className="container max-w-4xl mx-auto py-6" role="alert">This link does not point to a company.</div>;
   }
   if (isLoading) {
     return (
@@ -236,262 +228,104 @@ function CompanyWorkspace() {
   if (companyError || !company) {
     return (
       <div className="container max-w-4xl mx-auto py-6">
-        <p className="text-muted-foreground" role="alert">Company record unavailable; no company was opened.</p>
-        <Button className="mt-3" variant="outline" onClick={() => void retryCompany()}>Retry</Button>
+        <p className="text-muted-foreground" role="alert">This company could not be opened. It may not exist, or your account may not have access.</p>
+        <Button className="mt-3" variant="outline" onClick={() => void retryCompany()}>Try again</Button>
       </div>
     );
   }
 
-  const safeLinkedContacts = linkedContacts ?? [];
-  const safeEvents = events ?? [];
-  const decisionMakers = safeLinkedContacts.filter(c => c.isDecisionMaker);
-  const bouncedCount = safeLinkedContacts.filter(c => c.emailStatus === "bounced").length;
-  const activeCount = safeLinkedContacts.filter(c => !c.emailStatus || c.emailStatus === "active").length;
+  const people = linkedContacts ?? [], safeEvents = events ?? [];
+  const state = company.localState ?? "active", latest = related.data?.opportunities[0], task = related.data?.work[0];
+  const bounced = people.filter((c) => c.emailStatus === "bounced").length, deciders = people.filter((c) => c.isDecisionMaker).length;
+  const muted = (text: string) => <span className="text-muted-foreground">{text}</span>;
+  const link = "underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center";
+  const main = company.mainContact, email = recordedEmail(main?.email);
+  const facts: Array<[string, ReactNode]> = [
+    ["Owner", <>{company.stewardName ?? muted("No owner")}{canManageMa && state === "active" && <button type="button" className={`${link} ml-2 font-normal`} onClick={() => setOwnerOpen(true)} data-testid="change-company-owner">{company.stewardUserId || company.stewardName ? "Change" : "Set owner"}</button>}</>],
+    ["Main contact", main ? <Link href={`/dashboard/contacts/${main.id}`} className={link}>{main.name ?? "Name not recorded"}</Link> : muted(NOT_RECORDED)],
+    ["Phone", main?.phone ? <a href={`tel:${main.phone}`} className={link}>{formatPhone(main.phone)}</a> : muted(NOT_RECORDED)],
+    ["Email", email ? <a href={`mailto:${email}`} title={email} className={`${link} block truncate`}>{email}</a> : muted(NOT_RECORDED)],
+    ["Monthly volume", company.monthlyVolume ? <>{volumeText(company.monthlyVolume.value)}<span className="block text-xs font-normal text-muted-foreground">{VOLUME_SOURCE[company.monthlyVolume.source]}</span></> : muted(NOT_RECORDED)],
+    ["Lifecycle", related.isError ? muted("Could not be loaded") : related.isLoading ? muted("Loading…") : latest?.stage ?? muted("No deal yet")],
+    ["Next step", state !== "active" ? muted("Restore this company first") : related.isError ? muted("Could not be loaded") : related.isLoading ? muted("Loading…") : task ? <Link className={link} href={`/dashboard/tasks-appointments?taskId=${task.id}`}>{task.title}</Link> : latest ? <Link className={link} href={`/dashboard/pipeline?id=${latest.id}`}>Open the latest deal</Link> : muted("No open task")],
+  ];
 
   return (
     <CrmPage className="space-y-4 crm-domain-design crm-company-record">
       <RecordHeader>
-      <CompanyRecordEditor company={company}/>
-      {canManageMa&&<div className="flex flex-wrap gap-2">{company.localState==='trashed'?<RecordChangeActions kind="company" ids={[company.id]} masterAction="restore"/>:<><RecordChangeActions kind="company" ids={[company.id]} masterAction={company.localState==='archived'?'activate':'archive'}/><RecordChangeActions kind="company" ids={[company.id]} masterAction="trash"/></>}</div>}
-      <dl className="grid gap-3 sm:grid-cols-3 text-sm">
-        <div><dt className="text-muted-foreground">Owner</dt><dd>{company.stewardName??"Needs owner review"}</dd></div>
-        <div><dt className="text-muted-foreground">Lifecycle · latest linked opportunity</dt><dd>{related.isError?'Unavailable':related.isLoading?'Checking…':related.data?.opportunities[0]?.stage??'No opportunity recorded'}</dd></div>
-        <div><dt className="text-muted-foreground">Next step</dt><dd>{company.localState==='trashed'?'Review Restore from Trash before editing':company.localState==='archived'?'Review Restore Archive before editing':related.isError?'Refresh related work before choosing a next step':related.data?.work[0]?<Link className="underline" href={`/dashboard/tasks-appointments?taskId=${related.data.work[0].id}`}>{related.data.work[0].title}</Link>:related.data?.opportunities[0]?<Link className="underline" href={`/dashboard/pipeline?id=${related.data.opportunities[0].id}`}>Review the latest opportunity</Link>:'Confirm the recorded company and contact relationships'}</dd></div>
-      </dl>
-      <p className="text-sm text-muted-foreground">CRM status: {company.localState??'active'}. Archive and Trash retain relationships and history. Restore resumes no work.</p>
-      <CrmPageHeader title={company.legalName} description={company.dba ? `DBA: ${company.dba}` : "Authorized company record"}
-        secondaryActions={
-        <Button variant="ghost" size="sm" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company">
-          <ArrowLeft className="h-4 w-4 mr-1" /> Back
-        </Button>
-      } />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
+            <Button variant="ghost" className="h-11 w-11 shrink-0 p-0 md:w-auto md:px-3" aria-label="Back to companies" onClick={() => setLocation(companyReturn(window.history.state),{replace:true})} data-testid="btn-back-company"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">Back</span></Button>
+            <div className="min-w-0"><Title className="break-words text-xl font-semibold leading-tight">{company.legalName}</Title>{company.dba && <p className="break-words text-sm text-muted-foreground">DBA {company.dba}</p>}</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <CompanyRecordEditor company={company}/>
+            <ShareRecord kind="company" recordId={companyId}/>
+            {canManageMa && <RowMenu label={`More actions for ${company.legalName}`} testId="company-more-actions">
+              {state === "active" && <DropdownMenuItem onSelect={() => setOwnerOpen(true)}>{company.stewardName ? "Change owner" : "Set owner"}</DropdownMenuItem>}
+              {state === "trashed" ? <DropdownMenuItem onSelect={() => setChange("restore")}>Restore from Trash</DropdownMenuItem> : <>
+                <DropdownMenuItem onSelect={() => setChange(state === "archived" ? "activate" : "archive")}>{state === "archived" ? "Restore" : "Archive"}</DropdownMenuItem>
+                <DropdownMenuItem className="text-destructive" onSelect={() => setChange("trash")}>Delete to Trash</DropdownMenuItem></>}
+            </RowMenu>}
+          </div>
+        </div>
+        {state !== "active" && <p role="status" className="mt-3 rounded-md border border-amber-500 p-3 text-sm">{state === "archived" ? "This company is archived. Restore it to make changes." : "This company is in Trash. It stays there until an administrator removes it, and it can be restored."}</p>}
+        {company.recordClass === "unknown" && <p role="status" className="mt-3 rounded-md border p-3 text-sm">This company has not been checked yet. Confirm it is a real business before onboarding.</p>}
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-card p-3 text-sm sm:grid-cols-3 xl:grid-cols-7">
+          {facts.map(([label, value]) => <div key={label} className="min-w-0 max-sm:last:col-span-2"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 break-words font-medium">{value}</dd></div>)}
+        </dl>
       </RecordHeader>
-      <ShareRecord kind="company" recordId={companyId}/>
-      {canManageMa&&<CompanyPartnerReferrals companyId={companyId}/>}
-      {company.recordClass==="unknown"&&<p role="status" className="rounded-md border p-3 text-sm">Pending review · This company needs verification before onboarding.</p>}
+      <OriginalRequestCard companyId={companyId} />
       <CompanyWorkspaceFacets companyId={companyId}>
-      <details className="crm-related-work rounded-lg border bg-card">
-        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold">Related work · deals, tasks and service{related.isError?" · unavailable":related.isLoading?" · loading":""}</summary>
-      <section aria-label="Related work" className="space-y-2 px-4 pb-4">
-        <div className="flex flex-wrap gap-2 items-baseline justify-between"><h2>Related work</h2><span className="text-xs text-muted-foreground">Up to five per list · Based on your access</span></div>
-        {related.isError?<Button variant="outline" onClick={()=>related.refetch()}>Retry related work</Button>:related.isLoading?<Skeleton className="h-24"/>:
+      <section aria-label="Related work" className="crm-related-work space-y-2">
+        <h2 className="text-base font-semibold">Related work</h2>
+        {related.isError?<div role="alert" className="rounded-lg border p-4 text-sm"><p>Related work could not be loaded.</p><Button variant="outline" className="mt-2 min-h-11" onClick={()=>related.refetch()}>Try again</Button></div>:related.isLoading?<Skeleton className="h-24"/>:
         <div className={canManageMa?"grid gap-3 lg:grid-cols-3":"grid gap-3 md:grid-cols-2"}>
           {groups.map(group=><Card key={group.name} className="min-w-0">
-            <h3 className="border-b p-3 font-semibold text-sm">{group.name}</h3>
+            <h3 className="border-b p-3 text-sm font-semibold">{group.name}</h3>
             {group.items.length?group.items.map(item=><Link key={item.id} href={group.href+item.id}
-              className="flex min-h-12 items-center gap-2 justify-between px-3 py-2 text-sm hover:bg-muted border-b last:border-0">
-              <span className="break-words min-w-0">{item.title} <span className="text-muted-foreground">#{item.id}</span></span>
-              <span className="text-xs text-muted-foreground capitalize">{item.status.replaceAll("_"," ")}</span>
-            </Link>):<p className="p-3 text-sm text-muted-foreground">No matching records</p>}
+              className="flex min-h-11 items-center justify-between gap-2 border-b px-3 py-1.5 text-sm last:border-0 hover:bg-muted">
+              <span className="min-w-0 truncate" title={item.title}>{item.title}</span>
+              <span className="shrink-0 text-xs text-muted-foreground first-letter:uppercase">{item.status.replaceAll("_"," ")}</span>
+            </Link>):<p className="p-3 text-sm text-muted-foreground">{group.empty}</p>}
           </Card>)}
         </div>}
       </section>
-      </details>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-muted-foreground" /> Company Info
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 text-sm">
-            {![company.vertical,company.address,company.website,company.volumeRange,company.currentProvider].some(Boolean)&&<p className="text-muted-foreground">No industry, address, website or processing details on file.</p>}
-            {company.vertical && <div><span className="text-muted-foreground">Vertical:</span> {company.vertical}</div>}
-            {company.address && <div className="flex items-center gap-1"><MapPin className="h-3 w-3 text-muted-foreground" /> {company.address}</div>}
-            {company.website && <div className="flex items-center gap-1"><Globe className="h-3 w-3 text-muted-foreground" /> <a href={`https://${company.website.replace(/^https?:\/\//, "")}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{company.website}</a></div>}
-            {company.volumeRange && <div><span className="text-muted-foreground">Volume:</span> {company.volumeRange}</div>}
-            {company.currentProvider && <div><span className="text-muted-foreground">Current Provider:</span> {company.currentProvider}</div>}
+          <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Company details</CardTitle></CardHeader>
+          <CardContent className="text-sm">
+            <dl className="grid grid-cols-[minmax(110px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2">
+              {([["Industry", company.vertical], ["Address", company.address], ["Website", company.website && <a href={`https://${company.website.replace(/^https?:\/\//, "")}`} target="_blank" rel="noopener noreferrer" className={link}>{company.website}</a>], ["Current processor", company.currentProvider]] as Array<[string, ReactNode]>).map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 break-words">{value || muted(NOT_RECORDED)}</dd></div>)}
+              <dt className="self-center text-muted-foreground"><Label htmlFor="company-purchasing" className="font-normal">Who buys</Label></dt>
+              <dd className="min-w-0" data-testid="card-company-management-type">
+                <Select value={company.managementType && company.managementType in PURCHASING ? company.managementType : "unknown"} onValueChange={(v) => setMgmtType.mutate(v)} disabled={setMgmtType.isPending || state !== "active"}>
+                  <SelectTrigger id="company-purchasing" className="h-11 w-full max-w-64" data-testid="select-company-mgmt-type"><SelectValue /></SelectTrigger>
+                  <SelectContent>{Object.entries(PURCHASING).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </dd>
+            </dl>
           </CardContent>
         </Card>
-
-        <Card data-testid="card-company-management-type">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Star className="h-4 w-4 text-blue-500" /> Management Type
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-3 mb-2">
-              <ManagementTypePill value={company.managementType} />
-            </div>
-            <Select
-              value={company.managementType ?? "unknown"}
-              onValueChange={(v) => setMgmtType.mutate(v)}
-              disabled={setMgmtType.isPending}
-            >
-              <SelectTrigger className="w-48 h-8 text-xs" data-testid="select-company-mgmt-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="unified">Unified (Corporate Buyer)</SelectItem>
-                <SelectItem value="per_location">Per Location</SelectItem>
-                <SelectItem value="unknown">Unknown</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground mt-2">
-              Unified = corporate purchasing for all locations. Per Location = each site decides independently.
-            </p>
+        <Card data-testid="card-company-contacts">
+          <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Contacts{linkedContacts && ` (${people.length.toLocaleString("en-US")})`}</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {contactsLoading ? <p className="text-muted-foreground" role="status">Loading contacts…</p>
+              : contactsError ? <p role="alert">Contacts could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryContacts()}>Try again</Button></p>
+              : people.length === 0 ? <p className="text-muted-foreground">No contacts you can open are linked to this company.</p>
+              : <>
+                <p className="text-muted-foreground">{deciders ? `${plural(deciders, "decision maker")} marked.` : "No decision maker marked."} {bounced > 0 ? `${plural(bounced, "email")} bounced, so outreach may be blocked.` : "No bounced email."}</p>
+                <ul className="divide-y rounded-md border">{people.slice(0, 5).map((c) => <li key={c.id} data-testid={`company-contact-row-${c.id}`}>
+                  <Link href={`/dashboard/contacts/${c.id}`} className="flex min-h-11 items-center justify-between gap-2 px-3 py-1.5 hover:bg-muted" data-testid={`link-contact-${c.id}`}>
+                    <span className="min-w-0"><span className="block truncate font-medium">{[c.firstName, c.lastName].filter(Boolean).join(" ") || recordedEmail(c.email) || "Name not recorded"}</span>{(c.title || c.isDecisionMaker) && <span className="block truncate text-xs text-muted-foreground">{[c.title, c.isDecisionMaker && "Decision maker"].filter(Boolean).join(", ")}</span>}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground" data-testid={`badge-email-status-${c.id}`}>{EMAIL_STATUS[c.emailStatus ?? "unknown"] ?? "Email not checked"}</span>
+                  </Link></li>)}</ul>
+                {people.length > 5 && <Link href={`/dashboard/companies/${companyId}?facet=contacts`} className={link}>See all {people.length.toLocaleString("en-US")} contacts</Link>}
+              </>}
           </CardContent>
         </Card>
       </div>
-
-
-      {/* Linked Contacts — Delivery Health & Decision Maker Status */}
-      <Card data-testid="card-company-contacts">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold flex items-center gap-2">
-            <Users className="h-4 w-4 text-purple-500" /> Linked Contacts — Delivery Health &amp; Decision Makers
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {contactsLoading ? <p className="text-sm text-muted-foreground" role="status">Loading linked contacts…</p>
-            : contactsError ? <p className="text-sm text-destructive" role="alert">Linked contacts unavailable. <Button size="sm" variant="outline" onClick={() => void retryContacts()}>Retry</Button></p>
-            : safeLinkedContacts.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">No contacts linked to this company.</p>
-          ) : (
-            <>
-              <div className="grid grid-cols-3 gap-3 mb-4">
-                <div className="text-center">
-                  <div className="text-xl font-bold text-green-600" data-testid="company-active-contacts">{activeCount}</div>
-                  <div className="text-xs text-muted-foreground">Active Email</div>
-                </div>
-                <div className="text-center">
-                  <div className={`text-xl font-bold ${bouncedCount > 0 ? "text-red-600" : "text-muted-foreground"}`} data-testid="company-bounced-contacts">{bouncedCount}</div>
-                  <div className="text-xs text-muted-foreground">Bounced</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-xl font-bold text-amber-600" data-testid="company-dm-contacts">{decisionMakers.length}</div>
-                  <div className="text-xs text-muted-foreground">Decision Makers</div>
-                </div>
-              </div>
-
-              {bouncedCount > 0 && (
-                <div className="mb-3 p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 flex items-center gap-2">
-                  <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0" />
-                  <span className="text-xs text-red-700 dark:text-red-400">{bouncedCount} contact{bouncedCount > 1 ? "s" : ""} bounced — outreach may be blocked for affected contacts</span>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                {safeLinkedContacts.map(c => (
-                  <div key={c.id} className="flex items-center justify-between text-xs py-1.5 px-2 border rounded hover:bg-muted/30" data-testid={`company-contact-row-${c.id}`}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        className="font-medium hover:text-primary hover:underline text-left"
-                        onClick={() => setLocation(`/dashboard/contacts/${c.id}`)}
-                        data-testid={`link-contact-${c.id}`}
-                      >
-                        {c.firstName} {c.lastName}
-                      </button>
-                      {c.title && <span className="text-muted-foreground truncate">— {c.title}</span>}
-                      {c.isDecisionMaker && (
-                        <Badge className="bg-amber-500 text-white border-0 text-[10px] px-1.5 py-0 shrink-0" data-testid={`badge-dm-${c.id}`}>DM</Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 ml-2">
-                      {c.email && <span className="text-muted-foreground hidden sm:block">{c.email}</span>}
-                      <Badge
-                        className={`${STATUS_BADGE[c.emailStatus ?? "active"] ?? "bg-gray-100 text-gray-700 border-0"} text-[10px] px-1.5 py-0`}
-                        data-testid={`badge-email-status-${c.id}`}
-                      >
-                        {c.emailStatus ?? "active"}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* M&A / Ownership Events */}
-      <Card data-testid="card-company-ma-events">
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <HelpCircle className="h-4 w-4 text-indigo-500" /> M&amp;A / Ownership Events
-            </CardTitle>
-            <Dialog open={maOpen} onOpenChange={setMaOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" variant="outline" disabled={!canManageMa} title={!canManageMa?"M&A changes require an admin or manager":undefined} data-testid="btn-add-company-ma-event">
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Event
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader><DialogTitle>Log M&amp;A Event</DialogTitle></DialogHeader>
-                <div className="space-y-3 mt-2">
-                  <div>
-                    <Label>Event Type</Label>
-                    <Select value={maForm.eventType} onValueChange={v => setMaForm(f => ({ ...f, eventType: v }))}>
-                      <SelectTrigger data-testid="select-company-event-type"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="acquired">Acquired</SelectItem>
-                        <SelectItem value="merged_into">Merged Into</SelectItem>
-                        <SelectItem value="rebranded">Rebranded</SelectItem>
-                        <SelectItem value="closed">Closed Down</SelectItem>
-                        <SelectItem value="ownership_change">Ownership Change</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <CounterpartyPicker value={counterparty} onSelect={setCounterparty} />
-                  {!counterparty && (
-                    <div>
-                      <Label>Counterparty Name (external / free-text)</Label>
-                      <Input
-                        value={maForm.counterpartyName}
-                        onChange={e => setMaForm(f => ({ ...f, counterpartyName: e.target.value }))}
-                        placeholder="e.g. Acquirer Corp"
-                        data-testid="input-company-counterparty"
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <Label>Event Date</Label>
-                    <Input type="date" value={maForm.eventDate} onChange={e => setMaForm(f => ({ ...f, eventDate: e.target.value }))} data-testid="input-company-event-date" />
-                  </div>
-                  <div>
-                    <Label>Note (optional)</Label>
-                    <Textarea value={maForm.note} onChange={e => setMaForm(f => ({ ...f, note: e.target.value }))} rows={2} data-testid="input-company-event-note" />
-                  </div>
-                  <Button className="w-full" onClick={() => createMaEvent.mutate()} disabled={!canManageMa || createMaEvent.isPending} data-testid="btn-submit-company-ma-event">
-                    Save Event
-                  </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {eventsLoading ? <p className="text-sm text-muted-foreground" role="status">Loading M&amp;A history…</p>
-            : eventsError ? <p className="text-sm text-destructive" role="alert">M&amp;A event history unavailable. <Button size="sm" variant="outline" onClick={() => void retryEvents()}>Retry</Button></p>
-            : safeEvents.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4" data-testid="no-company-ma-events">No M&amp;A events logged.</p>
-          ) : (
-            <div className="space-y-2">
-              {safeEvents.map(event => (
-                <div key={event.id} className="flex items-start justify-between p-2 rounded border bg-muted/30" data-testid={`company-ma-event-${event.id}`}>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="secondary" className="text-xs">{MA_EVENT_LABELS[event.eventType] ?? event.eventType}</Badge>
-                      <span className="text-xs text-muted-foreground">{new Date(event.eventDate).toLocaleDateString()}</span>
-                      {event.counterpartyContactId && (
-                        <Badge variant="outline" className="text-xs border-indigo-300 text-indigo-700">linked</Badge>
-                      )}
-                    </div>
-                    {event.counterpartyName && <div className="text-xs mt-0.5">→ {event.counterpartyName}</div>}
-                    {event.note && <div className="text-xs text-muted-foreground mt-0.5">{event.note}</div>}
-                  </div>
-                  <Button variant="ghost" size="sm" disabled={!canManageMa || deleteMaEvent.isPending} aria-label="Delete M&A event" title={!canManageMa?"M&A changes require an admin or manager":undefined} onClick={() => deleteMaEvent.mutate(event.id)} data-testid={`btn-delete-company-ma-event-${event.id}`}>
-                    <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {company.notes && (
         <Card>
@@ -499,11 +333,42 @@ function CompanyWorkspace() {
             <CardTitle className="text-sm font-semibold">Notes</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{company.notes}</p>
+            <p className="whitespace-pre-wrap break-words text-sm">{company.notes}</p>
           </CardContent>
         </Card>
       )}
+
+      <Card data-testid="card-company-ma-events">
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-sm font-semibold">Ownership history</CardTitle>
+            {canManageMa && <Button variant="outline" className="min-h-11" onClick={() => { setMaProblem(null); setMaOpen(true); }} data-testid="btn-add-company-ma-event">Add event</Button>}
+          </div>
+        </CardHeader>
+        <CardContent className="text-sm">
+          {eventsLoading ? <p className="text-muted-foreground" role="status">Loading ownership history…</p>
+            : eventsError ? <p role="alert">Ownership history could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryEvents()}>Try again</Button></p>
+            : safeEvents.length === 0 ? <p className="text-muted-foreground" data-testid="no-company-ma-events">No sale, merger or rebrand is recorded.</p>
+            : <ul className="divide-y rounded-md border">{safeEvents.map(event => (
+                <li key={event.id} className="flex items-center justify-between gap-2 px-3 py-2" data-testid={`company-ma-event-${event.id}`}>
+                  <div className="min-w-0 break-words"><p className="font-medium">{MA_EVENT_LABELS[event.eventType] ?? "Ownership event"}{event.counterpartyName && `: ${event.counterpartyName}`}</p><p className="text-xs text-muted-foreground">{formatBusinessDate(event.eventDate)}{event.note && `, ${event.note}`}</p></div>
+                  {canManageMa && <RowMenu label="Actions for this event"><DropdownMenuItem className="text-destructive" disabled={deleteMaEvent.isPending} data-testid={`btn-delete-company-ma-event-${event.id}`} onSelect={() => { if (window.confirm("Delete this ownership event?")) deleteMaEvent.mutate(event.id); }}>Delete event</DropdownMenuItem></RowMenu>}
+                </li>))}</ul>}
+        </CardContent>
+      </Card>
+      {canManageMa && <CompanyPartnerReferrals companyId={companyId}/>}
       </CompanyWorkspaceFacets>
+      {ownerOpen && <CompanyOwnerDrawer open onOpenChange={setOwnerOpen} company={{ id: company.id, legalName: company.legalName, ownerId: company.stewardUserId ?? null, ownerName: company.stewardName ?? null, editVersion: company.editVersion }} />}
+      {change && <RecordChangeDrawer kind="company" ids={[company.id]} masterAction={change} open onOpenChange={(open) => { if (!open) setChange(null); }} />}
+      <RecordEditDrawer open={maOpen} onOpenChange={setMaOpen} title="Add ownership event" description="A sale, merger, rebrand or closure of this company." dirty={!!(counterparty || maForm.counterpartyName || maForm.note)} saving={createMaEvent.isPending}
+        onSubmit={() => { setMaProblem(null); createMaEvent.mutate(); }} submitLabel="Save" submitDisabled={!maForm.eventDate} submitTestId="btn-submit-company-ma-event">
+        <SaveProblemNotice problem={maProblem} />
+        <div className="space-y-1.5"><Label htmlFor="ma-event-type">What happened</Label><select id="ma-event-type" data-testid="select-company-event-type" className="h-11 w-full rounded-md border bg-background px-3 text-sm" value={maForm.eventType} onChange={(e) => setMaForm((f) => ({ ...f, eventType: e.target.value }))}>{Object.entries(MA_EVENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+        <CounterpartyPicker value={counterparty} onSelect={setCounterparty} />
+        {!counterparty && <div className="space-y-1.5"><Label htmlFor="ma-event-party">Other party (name)</Label><Input id="ma-event-party" maxLength={250} value={maForm.counterpartyName} onChange={(e) => setMaForm((f) => ({ ...f, counterpartyName: e.target.value }))} data-testid="input-company-counterparty" /></div>}
+        <div className="space-y-1.5"><Label htmlFor="ma-event-date">Date</Label><Input id="ma-event-date" type="date" value={maForm.eventDate} onChange={(e) => setMaForm((f) => ({ ...f, eventDate: e.target.value }))} data-testid="input-company-event-date" /></div>
+        <div className="space-y-1.5"><Label htmlFor="ma-event-note">Note</Label><Textarea id="ma-event-note" rows={3} value={maForm.note} onChange={(e) => setMaForm((f) => ({ ...f, note: e.target.value }))} data-testid="input-company-event-note" /></div>
+      </RecordEditDrawer>
     </CrmPage>
   );
 }

@@ -954,7 +954,7 @@ function RecentWorkflowRuns() {
             <Activity className="w-5 h-5" />
             Run History
           </CardTitle>
-          <p className="text-sm text-muted-foreground mt-1">Execution log for the workflows below — every trigger, step, and outcome.</p>
+          <p className="text-sm text-muted-foreground mt-1">Every run of the workflows below, with each step and result.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {statusCounts.completed > 0 && <Badge variant="secondary" data-testid="badge-runs-completed">{statusCounts.completed} completed</Badge>}
@@ -1118,7 +1118,7 @@ export default function Automation() {
           <h2 className="text-xl font-semibold" data-testid="text-automation-title">Automation</h2>
         </div>
         <p className="text-sm text-muted-foreground mt-1">
-          AI actions, workflow execution history, workflow definitions, message templates, proposal settings, and sales collateral — each section below is independently owned and scoped.
+          What runs on its own, what it did, and the messages it uses.
         </p>
       </div>
 
@@ -1166,7 +1166,7 @@ export default function Automation() {
           <Mail className="w-4 h-4 text-muted-foreground" />
           <h3 className="text-base font-semibold">Message Templates ({templates?.length || 0})</h3>
         </div>
-        <p className="text-sm text-muted-foreground mb-4">Note: these are the pre-written email and SMS bodies workflows and manual sends pull from — not a workflow or campaign themselves. Click to preview the full message.</p>
+        <p className="text-sm text-muted-foreground mb-4">The saved emails and texts that workflows use. Choose one to read it in full.</p>
         <div className="space-y-3" data-testid="template-list">
           {templates && templates.length > 0 ? (
             templates.map((t) => <TemplateCard key={t.id} template={t} />)

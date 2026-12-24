@@ -10,6 +10,7 @@
 
 import type { Express } from "express";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
+import { nbaPriorityFilters } from "@shared/nba-priority";
 import { NBAService } from "../services/nba-service";
 import { authorizeContactAccess } from "../services/crm-object-access";
 
@@ -116,19 +117,19 @@ export function registerNbaRoutes(app: Express) {
   // GET /api/nba/priority
   // -------------------------------------------------------------------------
   app.get("/api/nba/priority", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
-  const limit = Math.min(parseInt(String(req.query.limit ?? "50")), 200);
-  const offset = parseInt(String(req.query.offset ?? "0"));
-  const filter = (req.query.filter as string) || null;
-
-  const validFilters = ["highest_value", "overdue", "human_required", "at_risk"];
-  const safeFilter = validFilters.includes(filter ?? "") ? (filter as any) : null;
+  const whole = (value: unknown, fallback: number) => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n >= 0 ? n : fallback;
+  };
+  const limit = Math.max(1, Math.min(whole(req.query.limit, 50), 200));
+  const offset = whole(req.query.offset, 0);
+  const filter = nbaPriorityFilters.find((name) => name === req.query.filter) ?? null;
 
   try {
-    const rows = await NBAService.getPriorityQueue({ limit, offset, filter: safeFilter });
-    return res.json({ items: rows, limit, offset });
+    return res.json(await NBAService.getPriorityQueue({ limit, offset, filter }));
   } catch (err: any) {
     console.error("[NBA] Priority queue error:", err);
-    return res.status(500).json({ error: "Failed to retrieve priority queue" });
+    return res.status(500).json({ code: "NBA_QUEUE_UNAVAILABLE", message: "Recommended actions could not be read. Try again." });
   }
 });
 

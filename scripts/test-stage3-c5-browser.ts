@@ -6,6 +6,7 @@ import {privateStage3Browser} from "./fixtures/private-stage3-browser";
 import {verifyCandidateIdentity} from "./fixtures/candidate-build-identity";
 import {employeeSidebarFor, EMPLOYEE_SIDEBAR_ORDER} from "../client/src/lib/employee-sidebar";
 import {adminAreas,adminAreaTabs,adminPermittedFor} from "../client/src/lib/crm-destination-state";
+import {PAGE_RULES} from "../client/src/lib/workspace-identity";
 
 // C5 real-browser cutover smoke: real sessions for admin, manager and agent, compiled client, disposable database.
 // Navigation and read-only observation only. Every /api route except the session/CSRF fixture answers 501, so
@@ -49,24 +50,35 @@ try{
         results.push({role,target:item.href,path:here,activeAria:active});
       }
       if(role!=="agent"){
-        // All five Administration areas, per role: children mounted must equal the role's permitted children for
-        // that area; an area with no permitted child must say so and fall back instead of mounting admin-only children.
+        // Every Administration child, per role: an old area link opens a permitted child, each permitted child mounts
+        // on its own under one title, and a child the role may not open is explained instead of mounted.
         const permitted=adminPermittedFor(role) as readonly string[];
+        const mounted=async()=>await b.evaluate(`[...document.querySelectorAll('[data-testid="page-administration"] > section')].map(e=>e.getAttribute('aria-label'))`) as string[];
+        const labels=PAGE_RULES["/dashboard/admin-hub"].tabs!;
         for(const area of adminAreas){
           await b.navigate(`/dashboard/admin-hub?area=${area}`);
           await until(async()=>await count('[data-testid="page-administration"]')>0,`${role}: administration page for ${area}`);
-          const tabs=(await b.evaluate(`[...document.querySelectorAll('[data-testid^="tab-admin-"]')].map(e=>e.getAttribute('data-testid').replace('tab-admin-',''))`) as string[]).sort();
+          const shown=await mounted();
           const issue=await count('[data-testid="admin-selection-issue"]')>0;
-          const expected=(adminAreaTabs[area] as readonly string[]).filter(t=>permitted.includes(t)).sort();
-          results.push({role,administrationArea:area,tabs,selectionIssue:issue,expectedChildren:expected,path:await b.evaluate("location.pathname+location.search")});
-          if(expected.length){
-            check(!issue&&JSON.stringify(tabs)===JSON.stringify(expected),`${role}: Administration area ${area} mounts exactly its permitted children [${expected}] (got [${tabs}], issue ${issue})`);
-          } else {
+          const expected=(adminAreaTabs[area] as readonly string[]).filter(t=>permitted.includes(t));
+          results.push({role,administrationArea:area,shown,selectionIssue:issue,expectedChildren:expected,path:await b.evaluate("location.pathname+location.search")});
+          check(shown.length===1,`${role}: Administration area ${area} mounts one child (got [${shown}])`);
+          if(expected.length)check(!issue&&expected.map(t=>labels[t]).includes(shown[0]),`${role}: Administration area ${area} opens one of its permitted children [${expected}] (got ${shown[0]}, issue ${issue})`);
+          else {
             check(issue,`${role}: Administration area ${area} has no permitted child, explains the fallback`);
-            check(tabs.every(t=>permitted.includes(t)),`${role}: Administration area ${area} fallback mounts only permitted children (got [${tabs}])`);
+            check(permitted.map(t=>labels[t]).includes(shown[0]),`${role}: Administration area ${area} fallback mounts only a permitted child (got ${shown[0]})`);
           }
         }
-        if(role==="manager")check(await count('[data-testid="tab-admin-automations"]')===0,"manager: admin-only automations child is not mounted");
+        for(const tab of Object.keys(labels)){
+          await b.navigate(`/dashboard/admin-hub?tab=${tab}`);
+          await until(async()=>await count('[data-testid="page-administration"]')>0,`${role}: administration page for ${tab}`);
+          const shown=await mounted(),issue=await count('[data-testid="admin-selection-issue"]')>0,allowed=permitted.includes(tab);
+          check(allowed?!issue&&shown.join()===labels[tab]:issue&&!shown.includes(labels[tab]),`${role}: ${tab} ${allowed?"mounts":"is refused and explained"} (got [${shown}], issue ${issue})`);
+        }
+        await b.navigate("/dashboard/admin-hub?tab=integrations");
+        await until(async()=>await count('[data-testid="settings-sections"]')>0,`${role}: Settings sections`);
+        const sections=await b.evaluate(`document.querySelector('[data-testid="settings-sections"]').innerText`) as string;
+        check(!/release|legacy|deploy gate/i.test(sections),`${role}: release and legacy pages are not in normal Settings navigation`);
       } else {
         await b.navigate("/dashboard/admin-hub");
         await settle(1500);

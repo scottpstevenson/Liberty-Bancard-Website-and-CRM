@@ -110,7 +110,7 @@ try{
   }
   await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
   await browser.navigate('/dashboard/knowledge-base');await browser.waitFor(/Reviewing a long business statement/);
-  for(let n=0;n<60&&!await browser.evaluate(`!!document.querySelector('nav[aria-label="Related resources"]')`);n++)await new Promise(r=>setTimeout(r,25));
+  assert.equal(await browser.evaluate(`document.querySelectorAll('main nav[aria-label="Related resources"]').length`),0,'no stray resource label above the page title');
   assert.equal(await browser.evaluate(`document.querySelectorAll('main nav a[href="/dashboard/knowledge-base"]').length`),0,'no duplicate Resources destination rail');
   assert.ok(!/[<>]|&amp;|\[Read/.test(await browser.evaluate(`document.querySelector('[data-testid="text-content-${article.id}"]').innerText`)),'plain article excerpt');
   await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').focus()`);await press('Enter');for(let n=0;n<40&&await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').getAttribute('aria-expanded')`)!=='true';n++)await new Promise(r=>setTimeout(r,25));assert.equal(await browser.evaluate(`document.querySelector('[data-testid="button-read-article-${article.id}"]').getAttribute('aria-expanded')`),'true');await press('Enter');
@@ -125,7 +125,7 @@ try{
    assert.equal(await browser.evaluate(`!![...document.querySelectorAll('[role=dialog] details')].find(d=>d.open&&d.innerText.includes('Content reviewed December 23, 2026'))`),true,area+' contextual reviewed guide');
    await browser.screenshot('guide-'+area);await press('Escape');
   }
-  browser.failRead('/api/portfolio');await browser.navigate('/dashboard/portfolio');await browser.waitFor(/Failed to load data/);assert.ok(!/Total\s+0|Critical \/ High\s+0/.test(await browser.text()));await browser.screenshot('portfolio-unavailable-summary');browser.failRead(null);
+  browser.failRead('/api/portfolio');await browser.navigate('/dashboard/portfolio');await browser.waitFor(/Merchants could not be loaded/);assert.ok(!/Total\s+0|Critical \/ High\s+0/.test(await browser.text()));await browser.screenshot('portfolio-unavailable-summary');browser.failRead(null);
   browser.failRead('/api/finance-review');await browser.navigate('/dashboard/reporting?tab=financial&financialTab=revenue');await browser.waitFor(/Reviewed imports could not be refreshed/);assert.equal(await browser.evaluate('document.querySelector("[data-testid=finance-review-read-details]").open'),false);await browser.screenshot('finance-permissioned-error');browser.failRead(null);
   for(const [legacy,area] of [['/dashboard/calendar','Work'],['/dashboard/cold-leads','Marketing'],['/dashboard/user-management','Settings'],['/dashboard/contacts','Records'],['/dashboard/knowledge-base','Resources']]){
    await browser.navigate(legacy);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('!!document.querySelector("[data-testid=error-boundary-fallback]")'),false);evidence.push({legacy,area,destination:await browser.evaluate('location.pathname+location.search'),selected:await browser.evaluate('document.querySelector(".liberty-area[data-selected=true]")?.innerText.trim()')});
@@ -136,15 +136,15 @@ try{
   await browser.navigate('/dashboard/companies/'+longCompany.id);await browser.waitFor(/Design Long Business Identity/);
   assert.equal(await browser.evaluate(`(()=>{const tabs=[...document.querySelectorAll('[data-testid=company-facets] [role=tab]')];return tabs.every((e,i)=>e.scrollWidth<=e.clientWidth+2&&(!i||e.getBoundingClientRect().left>=tabs[i-1].getBoundingClientRect().right-1))})()`),true,'facet labels neither compress nor overlap');
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);await browser.screenshot('phone-readable-facets');
-  await browser.click('[data-testid=company-facet-service]');await browser.waitFor(/No authorized records in this facet/);
-  await browser.navigate('/dashboard/companies/'+company.id);await browser.waitFor(/Workspace steward/);await browser.click('[data-testid=company-facet-contacts]');await browser.waitFor(/1 authorized records/);await browser.click('[data-testid^=company-related-contact-]');await browser.waitFor(/Read-only company relationship context/);
+  await browser.click('[data-testid=company-facet-service]');await browser.waitFor(/No tickets you can open are linked to this company/);
+  await browser.navigate('/dashboard/companies/'+company.id);await browser.waitFor(/Monthly volume/);await browser.click('[data-testid=company-facet-documents]');await browser.waitFor(/1 document/);await browser.click('[data-testid^=company-related-document-]');await browser.waitFor(/Open contact/);
   await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');
   assert.deepEqual(await browser.evaluate('(()=>{const r=document.querySelector("[role=dialog]").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)}})()'),{width:430,height:900});await browser.screenshot('phone-full-width-drawer');
   for(let n=0;n<12;n++){await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert.equal(await browser.evaluate('!!document.activeElement.closest("[role=dialog]")'),true)}
   await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid^=company-related-contact-]")'),true);
-  await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active humans/);await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Add New Agent/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('Math.round(document.querySelector("[role=dialog]").getBoundingClientRect().width)'),430);await browser.screenshot('agent-full-width-phone');
-  await browser.click('[role=dialog] form > div:last-child > button[type=button]');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid=button-add-agent]")'),true);
+  await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid^=company-related-document-]")'),true);
+  await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active agents/);await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Commission, territory and contact details/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('Math.round(document.querySelector("[role=dialog]").getBoundingClientRect().width)'),430);await browser.screenshot('agent-full-width-phone');
+  await browser.click('[role=dialog] .crm-detail-footer button[type=button]');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');assert.equal(await browser.evaluate('document.activeElement.matches("[data-testid=button-add-agent]")'),true);
   await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await browser.navigate('/__design/disclosure');await browser.waitFor(/Authenticated fixture role: admin/);await browser.click('[data-testid=button-tour-help]');await browser.waitFor(/Workflow guides/);await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('workflow-guides-settled');
   assert.equal(await browser.evaluate('document.querySelectorAll("[role=dialog] details").length'),5);await browser.click('[role=dialog] details:nth-child(2) summary');await browser.waitFor(/Last approved review: pending/);await browser.screenshot('workflow-guide-company');
   evidence.push({phoneWidth:430,drawerHeight:900,readableNonoverlappingTabs:true,offscreenFacetReachable:true,nativeTabsContained:12,escapeFocusReturned:true,agentPhoneWidth:430,agentFooterCancelReachable:true,agentFocusReturned:true,guidesVisuallySettled:5});assert.equal(h.externalCalls(),0);assert.deepEqual(browser.exceptions,[]);console.log('PASS focused phone layout: nonoverlapping facet labels, full viewport drawers, native keyboard containment and focus return');
@@ -171,7 +171,7 @@ try{
  const journey=async(label:string,origin:string,enter:()=>Promise<unknown>)=>{
   await browser!.navigate(origin);await enter();await browser!.waitFor(/Edit details/);
   assert.equal(await browser!.evaluate('location.pathname'),'/dashboard/companies/'+company.id);
-  await browser!.click('[data-testid=company-facet-contacts]');await browser!.waitFor(/1 authorized records/);
+  await browser!.click('[data-testid=company-facet-contacts]');await browser!.waitFor(/1 contact/);
   const before=await snapshot();
   await browser!.click('[data-testid=edit-company-details]');await browser!.waitFor(/Edit company details/);
   await browser!.set('#company-edit-dba','Discarded draft '+label);browser!.acceptDialogs(false);
@@ -199,14 +199,17 @@ try{
   await journey(label,origin,async()=>{await browser!.waitFor(/Work|Pipeline/);await browser!.set('[data-testid=input-universal-search]','Design Journey Company');await browser!.waitFor(/Design Journey Company/);await browser!.click(`[data-testid=search-result-company-${company.id}]`)});
  }
  await journey('contact-relationship',`/dashboard/contacts/${contact.id}?area=overview&section=overview`,async()=>{await browser!.waitFor(/Design Journey Company/);await browser!.click('[data-testid^=link-company-detail-]')});
- await journey('opportunity-handoff','/dashboard/pipeline?view=list&pipeline=sales',async()=>{await browser!.waitFor(/Design Journey/);await browser!.click(`[data-testid=list-row-deal-${deal.id}]`);await browser!.waitFor(/Open exact company/);await browser!.click(`[data-testid=dialog-deal-detail] ${companyLink}`)});
+ await journey('opportunity-handoff','/dashboard/pipeline?view=list&pipeline=sales',async()=>{await browser!.waitFor(/Design Journey/);await browser!.click(`[data-testid=list-row-deal-${deal.id}]`);await browser!.waitFor(/Contact and company/);await browser!.waitFor(/Design Journey Company/);await browser!.click('[data-testid=dialog-deal-detail] [data-testid=text-detail-company]')});
  await browser.navigate('/dashboard/companies/'+company.id);
- await browser.waitFor(/Workspace steward/);
+ await browser.waitFor(/Monthly volume/);
  for(const facet of ['activity','contacts','opportunities','marketing','documents','accounts','service']){
-  await browser.click('[data-testid=company-facet-'+facet+']');await browser.waitFor(/authorized records/);await browser.click('[data-testid^=company-related-]');await browser.waitFor(/Read-only company relationship context/);assert.equal(await browser.evaluate('document.querySelector("[role=dialog]").getAttribute("aria-modal")'),'true');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('facet-'+facet);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await browser.click('[data-testid=company-facet-'+facet+']');for(let n=0;n<100&&!await browser.evaluate('!!document.querySelector("[data-testid^=company-related-]")');n++)await new Promise(resolve=>setTimeout(resolve,50));
+  // Contacts, deals, tickets and merchant accounts open their own page; the rest show what is recorded.
+  if(['contacts','opportunities','accounts','service'].includes(facet)){assert.match(String(await browser.evaluate('document.querySelector("[data-testid^=company-related-]").getAttribute("href")')),/^\/dashboard\/(contacts|pipeline|boarding|support-hub)/,facet+' row opens its record');await browser.screenshot('facet-'+facet);continue}
+  await browser.click('[data-testid^=company-related-]');for(let n=0;n<100&&!await browser.evaluate('!!document.querySelector("[role=dialog]")');n++)await new Promise(resolve=>setTimeout(resolve,50));assert.equal(await browser.evaluate('document.querySelector("[role=dialog]").getAttribute("aria-modal")'),'true');await browser.evaluate('new Promise(resolve=>setTimeout(resolve,600))');await browser.screenshot('facet-'+facet);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  }
- evidence.push({companyFacets:8,relatedRecordDrawers:7,metadataOnlyDocumentsAndAccounts:true});await browser.click('[data-testid=company-facet-overview]');
- await browser.click('[data-testid=company-relationship-drawer]');await browser.waitFor(/Explicit reviewed associations/);
+ evidence.push({companyFacets:8,relatedRecordDrawers:3,relatedRecordLinks:4,metadataOnlyDocumentsAndAccounts:true});await browser.click('[data-testid=company-facet-overview]');
+ await browser.click('[data-testid=company-relationship-drawer]');await browser.waitFor(/Only links a person has checked/);
  await browser.screenshot('company-relationship-drawer');
  await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -222,15 +225,15 @@ try{
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  for(const [name,url,read,source] of [['business','/__design/business','/api/lead-ops/businesses','Business inventory'],['enrichment','/__design/enrichment?view=health','/api/canonical-enrichment/status','Enrichment status'],['audience','/__design/audience?campaignStep=Audience','/api/campaigns/999991/audience-preview','Audience preview'],['delivery','/__design/delivery','/api/inbox/sent-email','Delivery receipts'],['operations','/__design/operations','/api/reporting/operations','Operations report']]){
   browser.failRead(read);await browser.navigate(url.replace('/ __','/__'));await browser.waitFor(new RegExp('Source: '+source));await browser.waitFor(/Failed to load data|Taking longer than expected/);
-  assert.match(await browser.text(),/Scope: .*Last successful read:/);assert.ok(!/No businesses match|No sent receipts|0 canonical businesses/.test(await browser.text()),'failure never implies zero or empty');
+  assert.match(await browser.text(),/Scope: .*Last successful read:/);assert.ok(!/No businesses match|No sent receipts|No emails were sent|0 canonical businesses/.test(await browser.text()),'failure never implies zero or empty');
   await browser.screenshot(name+'-unavailable');browser.failRead(null);
   await browser.click('[data-testid=datastate-retry]');
   await browser.waitFor(/Last successful read: (?!Not yet available)/);
   browser.failRead(read);await browser.click('[data-testid=fixture-refresh]');await browser.waitFor(/Previously loaded .* snapshot exists/);await browser.screenshot(name+'-stale');browser.failRead(null);
-  const started=Date.now();browser.delayRead(read,12000);await browser.navigate(url.replace('/ __','/__'));await browser.waitFor(/Taking longer than expected|Failed to load data/);assert.ok(Date.now()-started>=9000&&Date.now()-started<16000,"authorized read must reach its ten-second bound");assert.ok(!/No businesses match|No sent receipts/.test(await browser.text()));browser.delayRead(null,0);await browser.screenshot(name+'-timeout');
+  const started=Date.now();browser.delayRead(read,12000);await browser.navigate(url.replace('/ __','/__'));await browser.waitFor(/Taking longer than expected|Failed to load data/);assert.ok(Date.now()-started>=9000&&Date.now()-started<16000,"authorized read must reach its ten-second bound");assert.ok(!/No businesses match|No sent receipts|No emails were sent/.test(await browser.text()));browser.delayRead(null,0);await browser.screenshot(name+'-timeout');
   evidence.push({boundedReadMilliseconds:Date.now()-started,staleFailureLabeled:true,statePanel:name,actualComponent:true,fault503:true,sourceScopeLastSuccess:true,retry:true});console.log('PASS source states',name);
  }
- await browser.navigate('/dashboard/admin-hub?area=users-access&tab=users');await browser.waitFor(/Active humans/);
+ await browser.navigate('/dashboard/admin-hub?area=users-access&tab=users');await browser.waitFor(/Active accounts/);
  assert.equal(await browser.evaluate(`document.querySelector('select[aria-label="User account status"]').value`),'active');
  await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="User account status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
  await browser.waitFor(/stage3b-/);
@@ -238,11 +241,11 @@ try{
  assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-user-${h.userId('other')}"]')`),true);
  assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-user-${h.userId('agent')}"]')`),false);
  await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="User account status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-await browser.click(`[data-testid="edit-user-${h.userId('agent')}"]`);await browser.waitFor(/Edit user account/);
+await browser.click(`[data-testid="edit-user-${h.userId('agent')}"]`);await browser.waitFor(/Edit account details/);
  await browser.set('[role=dialog] input[name=firstName]','Unsaved synthetic account');browser.acceptDialogs(false);
  await browser.click('[role=dialog] > button');assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);
  browser.acceptDialogs(true);await browser.click('[role=dialog] > button');
- await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active humans/);
+ await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active agents/);
  assert.equal(await browser.evaluate(`document.querySelector('select[aria-label="Agent profile status"]').value`),'active');
  await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="Agent profile status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
  await browser.waitFor(/Design Profile/);
@@ -250,7 +253,7 @@ await browser.click(`[data-testid="edit-user-${h.userId('agent')}"]`);await brow
  await browser.waitFor(/Design Inactive/);assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-agent-${agent.id}"]')`),false);
  await browser.evaluate(`(()=>{const e=document.querySelector('select[aria-label="Agent profile status"]');e.value='test';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
 await browser.call('Emulation.setDeviceMetricsOverride',{width:430,height:900,deviceScaleFactor:1,mobile:false});
- await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Add New Agent/);await browser.set('[data-testid=input-first-name]','Unsaved synthetic profile');
+ await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Commission, territory and contact details/);await browser.set('[data-testid=input-first-name]','Unsaved synthetic profile');
  await browser.screenshot('agent-editor-phone');browser.acceptDialogs(false);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);browser.acceptDialogs(true);await browser.click('[role=dialog] > button');
  evidence.push({staff:'User and Agent active default, explicit test view, retained dirty profile/account drawer on declined discard; agent phone drawer',lifecycleWrites:0});console.log('PASS staff drawers');
  await browser.navigate('/__design/disclosure');await browser.waitFor(/Previously loaded information/);await browser.waitFor(/Technical details/);

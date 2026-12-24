@@ -5,12 +5,13 @@
  */
 import { inArray, sql } from "drizzle-orm";
 import { db } from "../db";
+import { staffAlertProblem, type StaffAlertProblem } from "@shared/staff-alert";
 import { intakeOperations, partnerApplications, tasks, teamIntakeAlerts } from "@shared/schema";
 
 export interface InboundRowEvidence {
   work: Map<string, { taskId: number; title: string | null; status: string | null; assignedTo: string | null; dueAt: Date | null }>;
   application: Map<string, { reviewStatus: string }>;
-  teamAlert: Map<string, { state: string; dispatchedAt: Date | null }>;
+  teamAlert: Map<string, { state: string; dispatchedAt: Date | null; problem: StaffAlertProblem | null }>;
 }
 
 export async function readInboundRowEvidence(requestIds: readonly string[]): Promise<InboundRowEvidence> {
@@ -44,12 +45,12 @@ export async function readInboundRowEvidence(requestIds: readonly string[]): Pro
     if (appId) keys.push(`application:${appId}`);
     return [id, keys];
   }));
-  const alerts = await db.select({ eventKey: teamIntakeAlerts.eventKey, state: teamIntakeAlerts.state, dispatchedAt: teamIntakeAlerts.dispatchedAt })
+  const alerts = await db.select({ eventKey: teamIntakeAlerts.eventKey, state: teamIntakeAlerts.state, dispatchedAt: teamIntakeAlerts.dispatchedAt, createdAt: teamIntakeAlerts.createdAt })
     .from(teamIntakeAlerts).where(inArray(teamIntakeAlerts.eventKey, [...keysByRequest.values()].flat()));
   const alertByKey = new Map(alerts.map((a) => [a.eventKey, a]));
   for (const [requestId, keys] of keysByRequest) {
     const alert = keys.map((k) => alertByKey.get(k)).find(Boolean);
-    if (alert) out.teamAlert.set(requestId, { state: alert.state, dispatchedAt: alert.dispatchedAt ?? null });
+    if (alert) out.teamAlert.set(requestId, { state: alert.state, dispatchedAt: alert.dispatchedAt ?? null, problem: staffAlertProblem(alert) });
   }
   return out;
 }

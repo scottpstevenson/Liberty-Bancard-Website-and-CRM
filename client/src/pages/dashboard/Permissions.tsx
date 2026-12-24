@@ -2,11 +2,18 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/crm/CrmPresentation";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
 import { useState, useMemo } from "react";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { plural } from "@shared/crm-format";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
+
+/** Rows on one page. The whole list is about 2,000 routes, which is far more than one screen should draw. */
+const ROUTES_PER_PAGE = 50;
 
 type RouteAccess = "public" | "authenticated" | "role" | "unknown";
 
@@ -53,10 +60,10 @@ const roleBadge = (role: string): "default" | "secondary" | "destructive" | "out
 };
 
 const ACCESS_LABEL: Record<RouteAccess, string> = {
-  public: "Explicitly public",
+  public: "Public",
   authenticated: "Signed in",
-  role: "Role restricted",
-  unknown: "Unknown (not proven)",
+  role: "Limited to",
+  unknown: "Not confirmed",
 };
 
 export default function Permissions() {
@@ -78,6 +85,8 @@ export default function Permissions() {
 
 function PermissionsInventory() {
   const [filter, setFilter] = useState("");
+  const [access, setAccess] = useState<RouteAccess | "all">("all");
+  const [page, setPage] = useState(0);
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery<RoutePermissionsResponse>({
     queryKey: ["/api/admin/route-permissions"],
@@ -85,9 +94,9 @@ function PermissionsInventory() {
   });
 
   const filtered = useMemo(() => {
-    const routes = data?.routes ?? [];
+    const routes = (data?.routes ?? []).filter((r) => access === "all" || (r.access ?? "unknown") === access);
     if (!filter.trim()) return routes;
-    const q = filter.toLowerCase();
+    const q = filter.trim().toLowerCase();
     return routes.filter(
       (r) =>
         r.path.toLowerCase().includes(q) ||
@@ -95,33 +104,48 @@ function PermissionsInventory() {
         (r.access ?? "").toLowerCase().includes(q) ||
         r.requiredRoles.some((role) => role.toLowerCase().includes(q))
     );
-  }, [data, filter]);
+  }, [data, filter, access]);
+  const pages = Math.max(1, Math.ceil(filtered.length / ROUTES_PER_PAGE));
+  const current = Math.min(page, pages - 1), first = current * ROUTES_PER_PAGE;
+  const shown = filtered.slice(first, first + ROUTES_PER_PAGE);
 
   return (
-    <div className="space-y-6" data-testid="page-permissions">
+    <div className="space-y-4" data-testid="page-permissions">
       <PageHeader
         headingLevel={2}
-        title="Permissions Audit"
-        subtitle="Inventory of registered API routes: full mount path, methods and the ordered guards each route inherits. This describes registered enforcement; it does not grant or change access."
+        title="Permissions"
+        subtitle="Who can use each part of the system. This list is read from the running server and cannot be edited here."
         data-testid="text-permissions-title"
       />
 
+      <div className="flex flex-wrap items-center gap-2">
       <Input
-        placeholder="Filter by path, method, access or role..."
+        placeholder="Search by address, method or role"
         aria-label="Filter routes by path, method, access or role"
         value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        className="max-w-md"
+        onChange={(e) => { setFilter(e.target.value); setPage(0); }}
+        className="min-w-0 flex-1 sm:max-w-md"
         data-testid="input-filter-permissions"
       />
+      <Select value={access} onValueChange={(v) => { setAccess(v as RouteAccess | "all"); setPage(0); }}>
+        <SelectTrigger className="w-full sm:w-52" aria-label="Filter by who has access" data-testid="select-permission-access"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All access</SelectItem>
+          <SelectItem value="role">Limited to certain roles</SelectItem>
+          <SelectItem value="authenticated">Anyone signed in</SelectItem>
+          <SelectItem value="public">Public</SelectItem>
+          <SelectItem value="unknown">Not confirmed</SelectItem>
+        </SelectContent>
+      </Select>
+      </div>
 
       {isLoading ? (
-        <CrmDataState state="loading" message="Loading the registered route inventory…" />
+        <CrmDataState state="loading" message="Loading permissions…" />
       ) : isError || !data ? (
         <div data-testid="permissions-error">
           <CrmDataState
             state="unavailable"
-            message={`${error instanceof Error ? error.message : "The route inventory could not be read."} This is not an empty route list.`}
+            message="The permissions list could not be loaded. Nothing has changed. Try again."
             onRetry={() => void refetch()}
           />
         </div>
@@ -129,29 +153,30 @@ function PermissionsInventory() {
         <>
           {data.summary && (
             <p className="text-xs text-muted-foreground" data-testid="text-permissions-summary">
-              {data.summary.role} role-restricted · {data.summary.authenticated} signed-in · {data.summary.public} explicitly public ·{" "}
-              {data.summary.unknown} unknown (guard not proven; never treated as public)
-              {data.summary.unresolvedMounts > 0 ? ` · ${data.summary.unresolvedMounts} mount(s) not recorded` : ""}
+              {data.summary.role.toLocaleString("en-US")} limited to certain roles · {data.summary.authenticated.toLocaleString("en-US")} for anyone signed in · {data.summary.public.toLocaleString("en-US")} public ·{" "}
+              {data.summary.unknown.toLocaleString("en-US")} not confirmed (treated as a gap, not as public)
+              {data.summary.unresolvedMounts > 0 ? ` · ${plural(data.summary.unresolvedMounts, "group")} not recorded` : ""}
               {isFetching ? " · refreshing…" : ""}
             </p>
           )}
           {(data.unsupported?.length ?? 0) > 0 && (
-            <p className="text-xs text-amber-700" role="note" data-testid="text-permissions-unsupported">
-              Unsupported registrations: {data.unsupported!.join("; ")}
-            </p>
+            <div className="text-xs" role="note" data-testid="text-permissions-unsupported">
+              <p className="text-amber-700 dark:text-amber-400">{plural(data.unsupported!.length, "entry", "entries")} could not be listed, so this page is not complete.</p>
+              <TechnicalDetails text={data.unsupported!.join("; ")} testId="permissions-unsupported-details" />
+            </div>
           )}
-          <div className="border rounded-md overflow-x-auto">
+          <div className="crm-dense-worklist border rounded-md overflow-x-auto">
             <Table data-testid="table-permissions">
-              <TableHeader>
+              <TableHeader className="max-md:sr-only">
                 <TableRow>
                   <TableHead className="w-20" data-testid="th-method">Method</TableHead>
-                  <TableHead data-testid="th-path">Path</TableHead>
+                  <TableHead data-testid="th-path">Address</TableHead>
                   <TableHead data-testid="th-roles">Access</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((r, i) => (
-                  <TableRow key={`${r.method}-${r.path}-${i}`} data-testid={`row-route-${i}`}>
+                {shown.map((r, i) => (
+                  <TableRow key={`${r.method}-${r.path}-${first + i}`} className="max-md:grid max-md:grid-cols-[5rem_1fr] max-md:items-center" data-testid={`row-route-${i}`}>
                     <TableCell data-testid={`text-method-${i}`}>
                       <Badge variant={methodColor(r.method)} className="text-xs font-mono">
                         {r.method}
@@ -160,7 +185,7 @@ function PermissionsInventory() {
                     <TableCell className="font-mono text-xs break-all" data-testid={`text-path-${i}`}>
                       {r.path}
                     </TableCell>
-                    <TableCell data-testid={`cell-roles-${i}`}>
+                    <TableCell className="max-md:col-span-2 max-md:pt-0" data-testid={`cell-roles-${i}`}>
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="text-xs text-muted-foreground">{ACCESS_LABEL[r.access ?? "unknown"]}</span>
                         {r.requiredRoles.map((role) => (
@@ -169,28 +194,35 @@ function PermissionsInventory() {
                           </Badge>
                         ))}
                       </div>
-                      {(r.guards?.length ?? 0) > 0 && (
+                      {r.guards?.some((g) => g.source === "mount") && (
                         <p className="mt-1 text-xs text-muted-foreground font-mono break-all">
                           {r.guards!.map((g) => `${g.source === "mount" ? g.mountPath : "route"}: ${g.roles.join("|")}`).join(" → ")}
                         </p>
                       )}
-                      {r.unresolved && <p className="mt-1 text-xs text-amber-700">{r.unresolved}</p>}
+                      {r.unresolved && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{r.unresolved}</p>}
                     </TableCell>
                   </TableRow>
                 ))}
                 {filtered.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={3} className="text-center text-muted-foreground" data-testid="text-no-routes">
-                      No routes match the filter.
+                      Nothing matches these filters.
                     </TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground" data-testid="text-route-count">
-            Showing {filtered.length} of {data.routes.length} registered API routes.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground" data-testid="text-route-count">
+              {filtered.length === 0 ? "Showing 0" : `Showing ${first + 1} to ${first + shown.length}`} of {filtered.length.toLocaleString("en-US")} routes{filtered.length === data.routes.length ? "" : ` (${data.routes.length.toLocaleString("en-US")} in total)`}.
+            </p>
+            {pages > 1 && <nav aria-label="Permissions pages" className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)} data-testid="button-permissions-previous">Previous</Button>
+              <span className="text-xs text-muted-foreground">Page {current + 1} of {pages}</span>
+              <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} data-testid="button-permissions-next">Next</Button>
+            </nav>}
+          </div>
         </>
       )}
     </div>

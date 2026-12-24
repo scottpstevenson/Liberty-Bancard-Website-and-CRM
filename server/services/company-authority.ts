@@ -48,9 +48,28 @@ export async function readCompanies(actor:WorkActor,id?:number) {
     const principal=await pinActor(tx,actor);
     const rows=await tx.select({...getTableColumns(companies),editVersion:sql<number>`edit_version`,stewardName:sql<string|null>`(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=${companies.stewardUserId})`,localState:masterStateSql('company',sql`${companies.id}`)}).from(companies).where(and(companyPredicate(principal),id===undefined?activeMasterSql('company',sql`${companies.id}`):eq(companies.id,id)))
       .orderBy(asc(companies.id));
-    if(id!==undefined && !rows.length) throw unavailable();
-    return id===undefined?rows:rows[0];
+    if(id===undefined) return rows;
+    if(!rows.length) throw unavailable();
+    return {...rows[0],...await companyHeaderFacts(tx,principal,rows[0])};
   });
+}
+/** The person to call: the primary linked contact, else the earliest linked one this account may see. */
+export const mainContactSql=(actor:Principal)=>sql`(SELECT jsonb_build_object('id',contacts.id,'name',nullif(trim(concat_ws(' ',contacts.first_name,contacts.last_name)),''),
+    'phone',nullif(trim(contacts.phone),''),'email',CASE WHEN contacts.email LIKE 'no-email-%@no-email.libertybancard.internal' THEN NULL ELSE nullif(trim(contacts.email),'') END,
+    'monthlyVolume',nullif(trim(contacts.monthly_volume),''))
+  FROM contact_companies mc JOIN contacts ON contacts.id=mc.contact_id
+  WHERE mc.company_id=companies.id AND ${revenuePredicateSql(actor,"contact",{recordClass:"production"})}
+  ORDER BY coalesce(mc.is_primary,false) DESC,mc.id LIMIT 1)`;
+/** Volume is stated in three places. Report one recorded value and where it came from; never add them up. */
+async function companyHeaderFacts(tx:Tx,actor:Principal,company:{id:number;volumeRange:string|null}) {
+  const row=(await tx.execute(sql`SELECT ${mainContactSql(actor)} AS contact,
+    (SELECT nullif(trim(deals.total_volume),'') FROM deals WHERE deals.company_id=companies.id AND nullif(trim(deals.total_volume),'') IS NOT NULL
+      AND ${revenuePredicateSql(actor,"deal")} ORDER BY deals.updated_at DESC NULLS LAST,deals.id DESC LIMIT 1) AS "dealVolume"
+    FROM companies WHERE companies.id=${company.id}`)).rows[0] as {contact:{id:number;name:string|null;phone:string|null;email:string|null;monthlyVolume:string|null}|null;dealVolume:string|null};
+  const monthlyVolume=row.dealVolume?{value:row.dealVolume,source:"opportunity" as const}
+    :company.volumeRange?.trim()?{value:company.volumeRange.trim(),source:"company" as const}
+    :row.contact?.monthlyVolume?{value:row.contact.monthlyVolume,source:"contact" as const}:null;
+  return {mainContact:row.contact?{id:row.contact.id,name:row.contact.name,phone:row.contact.phone,email:row.contact.email}:null,monthlyVolume};
 }
 /** Explicit relationships only. A company membership cannot expand object access. */
 export async function readCompanyWork(actor:WorkActor,id:number){
@@ -149,7 +168,7 @@ export async function readContactCompanies(actor:WorkActor,contactId:number) {
 export async function readCompanyMembers(actor:WorkActor,companyId:number) {
   return db.transaction(async tx=>{
     const principal=await pinActor(tx,actor);await pinCompany(tx,principal,companyId);
-    return tx.select({id:contacts.id,firstName:contacts.firstName,lastName:contacts.lastName,email:contacts.email,
+    return tx.select({id:contacts.id,firstName:contacts.firstName,lastName:contacts.lastName,email:contacts.email,phone:contacts.phone,isPrimary:contactCompanies.isPrimary,
       emailStatus:contacts.emailStatus,isDecisionMaker:contacts.isDecisionMaker,role:contactCompanies.role,
       decisionMakerConfidence:contacts.decisionMakerConfidence,title:contacts.title,companyName:contacts.companyName,bouncedAt:contacts.bouncedAt})
       .from(contactCompanies).innerJoin(contacts,eq(contactCompanies.contactId,contacts.id))

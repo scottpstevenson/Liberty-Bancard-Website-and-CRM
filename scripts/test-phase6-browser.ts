@@ -7,6 +7,7 @@ import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
 import { privateStage3Browser } from "./fixtures/private-stage3-browser";
 import { verifyCandidateIdentity } from "./fixtures/candidate-build-identity";
 import { formatBusinessDateTime } from "../shared/business-time";
+import { relativeDue } from "../shared/deal-summary";
 
 /**
  * Phase 6 closure: real Chromium against the compiled client, real persisted sessions and the real contact, deal, task and
@@ -181,7 +182,7 @@ try {
   await prepare(admin);
   const destinations: Array<{ path: string; ready: string; name: string }> = [
     { path: recordHref(c1), ready: "!!document.querySelector('[data-testid=\"text-contact-name\"]')", name: "contact-record" },
-    { path: "/dashboard/pipeline", ready: "!!document.querySelector('[data-testid^=\"card-deal-\"]')", name: "pipeline" },
+    { path: "/dashboard/pipeline", ready: "!!document.querySelector(innerWidth < 768 ? '[data-testid^=\"mobile-open-deal-\"]' : '[data-testid^=\"card-deal-\"]')", name: "pipeline" },
     { path: "/dashboard/notifications", ready: "!!document.querySelector('[data-testid^=\"card-notification-\"]')", name: "notifications" },
     { path: "/dashboard/lead-ops", ready: "!!document.querySelector('main')", name: "lead-ops-unregistered-sources" },
     // Today, Work, Applications and Reports run here with their readers unregistered (501): layout, heading and named-control audit only.
@@ -216,20 +217,22 @@ try {
   check(timings.notifications < 8000 && timings.pipeline < 8000 && timings["contact-record"] < 8000,
     `populated pages reach visible records within 8 s on the fixture (contact ${timings["contact-record"]} ms, Pipeline ${timings.pipeline} ms, Notifications ${timings.notifications} ms; fixture scale, not production)`);
   // Device time zone: a follow-up saved on a deal reads the same business time whatever zone the browser reports.
-  const expectedFollowUp = `Deal follow-up ${formatBusinessDateTime(new Date(FOLLOW_UP_ISO))}`;
-  const seenByZone: Record<string, { zone: string; text: string }> = {};
+  const expectedFollowUp = formatBusinessDateTime(new Date(FOLLOW_UP_ISO));
+  const relativeFollowUp = relativeDue(new Date(FOLLOW_UP_ISO))!.label;
+  const seenByZone: Record<string, { zone: string; text: string; relative: string }> = {};
   for (const zone of ["Pacific/Auckland", "America/Los_Angeles", "Asia/Tokyo"]) {
     await admin.call("Emulation.setTimezoneOverride", { timezoneId: zone });
     await admin.navigate("/dashboard/pipeline");
     await until(admin, `!!document.querySelector('[data-testid="deal-fact-next-${followUpDealId}"]')`, `Pipeline follow-up fact in ${zone}`, 300);
     seenByZone[zone] = {
       zone: String(await admin.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")),
-      text: String(await admin.evaluate(`document.querySelector('[data-testid="deal-fact-next-${followUpDealId}"]').textContent`)).trim(),
+      text: String(await admin.evaluate(`document.querySelector('[data-testid="deal-fact-next-${followUpDealId}"]').dataset.dueAt`)).trim(),
+      relative: String(await admin.evaluate(`document.querySelector('[data-testid="deal-fact-next-${followUpDealId}"]').textContent`)).trim(),
     };
   }
   await admin.call("Emulation.setTimezoneOverride", { timezoneId: "" });
-  check(Object.entries(seenByZone).every(([zone, seen]) => seen.zone === zone) && Object.values(seenByZone).every((seen) => seen.text === expectedFollowUp),
-    `a Pipeline card's saved follow-up reads "${expectedFollowUp}" with the browser reporting Auckland, Los Angeles and Tokyo (${JSON.stringify(seenByZone)})`);
+  check(Object.entries(seenByZone).every(([zone, seen]) => seen.zone === zone) && Object.values(seenByZone).every((seen) => seen.text === expectedFollowUp && seen.relative.endsWith(relativeFollowUp)),
+    `a Pipeline card's saved follow-up is "${expectedFollowUp}" and reads "${relativeFollowUp}" with the browser reporting Auckland, Los Angeles and Tokyo (${JSON.stringify(seenByZone)})`);
 
   });
   // ── 2. Native 200% browser zoom ──────────────────────────────────────────────────────────────────────────────────────

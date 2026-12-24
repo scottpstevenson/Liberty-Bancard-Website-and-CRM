@@ -166,6 +166,8 @@ export function registerCampaignsRoutes(app: Express) {
   }).strict();
   const campaignUpdateSchema = campaignCreateSchema.omit({ name: true }).extend({
     name: z.string().trim().min(1).max(500).optional(),
+    // The version the editor opened. When given, a draft that changed since is refused instead of overwritten.
+    expectedContentRevision: z.number().int().positive().optional(),
   }).strict();
   const campaignStepCreateSchema = z.object({
     stepOrder: z.coerce.number().int().min(1).max(100),
@@ -191,19 +193,17 @@ export function registerCampaignsRoutes(app: Express) {
       const campaigns = await storage.getCampaigns();
       const visibleCampaigns = campaigns.filter((campaign) => canMutateOwnedCampaignObject(req, campaign.createdBy));
       // Attach computed send stats from outbound_messages for each campaign
-      const campaignsWithStats = await Promise.all(
-        visibleCampaigns.map(async (campaign) => {
-          const stats = await storage.getOutboundStats(campaign.id);
-          return {
-            ...campaign,
-            totalSent: Number(stats.sent) || 0,
-            totalOpened: Number(stats.opened) || 0,
-            totalReplied: Number(stats.replied) || 0,
-            totalBounced: Number(stats.bounced) || 0,
-          };
-        })
-      );
-      res.json(campaignsWithStats);
+      const totals = await storage.getOutboundStatsByCampaign(visibleCampaigns.map((campaign) => campaign.id));
+      res.json(visibleCampaigns.map((campaign) => {
+        const stats = totals.get(campaign.id);
+        return {
+          ...campaign,
+          totalSent: stats?.sent ?? 0,
+          totalOpened: stats?.opened ?? 0,
+          totalReplied: stats?.replied ?? 0,
+          totalBounced: stats?.bounced ?? 0,
+        };
+      }));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -239,7 +239,7 @@ export function registerCampaignsRoutes(app: Express) {
       if (!existing) return res.status(404).json({ message: "Campaign not found" });
       if (!canMutateOwnedCampaignObject(req, existing.createdBy)) return denyManagerOwnership(res);
       if (await refuseIfPinned(res, "campaign", campaignId)) return;
-      const updates = campaignUpdateSchema.parse(req.body);
+      const { expectedContentRevision, ...updates } = campaignUpdateSchema.parse(req.body);
       // Status re-checked under the row lock (not just here) so a concurrent
       // activation can't slip through between this pre-check and the write.
       // Material edit: bump content_revision and clear approved_revision so any
@@ -248,6 +248,9 @@ export function registerCampaignsRoutes(app: Express) {
       const updated = await withLockedCampaign(campaignId, async (tx, campaign) => {
         if (campaign.status !== "draft") {
           throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
+        }
+        if (expectedContentRevision !== undefined && campaign.contentRevision !== expectedContentRevision) {
+          throw Object.assign(new Error("Someone else changed this draft after you opened it. Review the latest version, then save again."), { httpStatus: 409 });
         }
         const [updatedCampaign] = await tx.update(campaigns).set({ ...updates, updatedAt: new Date() }).where(eq(campaigns.id, campaignId)).returning();
         await invalidateApprovalTx(tx, campaignId);

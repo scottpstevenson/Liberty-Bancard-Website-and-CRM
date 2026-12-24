@@ -55,6 +55,30 @@ try{
   assert.equal((await call(foreign.client,name,{id})).isError,true);
   assert.equal((await call(scoped.client,name,{id:id+1})).isError,true);
  }
+ // A summary is a separate grant. It adds names and next steps for the same records, still inside the caller's own rules.
+ await one("UPDATE contacts SET company_name='Example Bakery',lifecycle_stage='Qualified' WHERE id=$1",[person.id]);
+ await one("UPDATE deals SET stage='Proposal',next_action='Send the revised proposal' WHERE id=$1",[deal.id]);
+ await one("INSERT INTO tasks(title,assigned_to,contact_id,due_date) VALUES('Call Robin back',$1,$2,'2030-01-02 15:00:00') RETURNING id",[h.email('agent'),person.id]);
+ await one("UPDATE users SET first_name='Robin',last_name='Rep' WHERE id=$1",[h.userId('agent')]);
+ await one("INSERT INTO crm_service_actions(ticket_id,next_action,updated_by) VALUES($1,'Check the statement',$2)",[ticket.id,h.userId('agent')]);
+ const summarized=(role:string)=>[h.userId(role),{companyIds:[],fields:[],records,summary:true}];
+ process.env.LIBERTY_MCP_COMPANY_SCOPES=JSON.stringify(Object.fromEntries([summarized('agent'),summarized('other')]));
+ const facts=Object.fromEntries(await Promise.all(Object.entries(records).map(async([kind,[id]])=>[kind,receipt(await call(scoped.client,kind+'_context',{id}))])));
+ assert.deepEqual(Object.keys(facts.contact).sort(),['company','id','label','nextStep','owner','stage','status']);
+ assert.deepEqual([facts.contact.company,facts.contact.stage,facts.contact.owner,facts.contact.nextStep],['Example Bakery','Qualified','Robin Rep','Call Robin back']);
+ assert.deepEqual(Object.keys(facts.deal).sort(),['id','label','nextStep','nextStepDue','owner','pipeline','stage']);
+ assert.deepEqual([facts.deal.stage,facts.deal.owner,facts.deal.nextStep],['Proposal','Robin Rep','Send the revised proposal']);
+ assert.deepEqual(Object.keys(facts.task).sort(),['due','id','label','owner','priority','state']);
+ assert.deepEqual([facts.task.state,facts.task.owner],['open','Robin Rep']);
+ assert.deepEqual(Object.keys(facts.ticket).sort(),['due','id','label','nextStep','owner','priority','status']);
+ assert.deepEqual([facts.ticket.owner,facts.ticket.nextStep],['Robin Rep','Check the statement']);
+ assert.doesNotMatch(JSON.stringify(facts),/@|5550008877|Private contents/,'a summary never carries an email, a phone number or a description');
+ for(const [kind,[id]] of Object.entries(records)){
+  assert.equal((await call(foreign.client,kind+'_context',{id})).isError,true,'a summary grant does not open another rep\'s record');
+  assert.equal((await call(scoped.client,kind+'_context',{id:id+1})).isError,true,'a summary grant does not open an unlisted record');
+ }
+ process.env.LIBERTY_MCP_COMPANY_SCOPES=JSON.stringify(Object.fromEntries([allow('agent')]));
+ assert.deepEqual(Object.keys(receipt(await call(scoped.client,'contact_context',{id:person.id}))).sort(),['id','label'],'removing the grant stops the extra facts at once');
  await one('UPDATE contacts SET assigned_to=NULL WHERE id=$1',[person.id]);
  assert.equal((await call(scoped.client,'contact_context',{id:person.id})).isError,true);
  delete process.env.LIBERTY_MCP_COMPANY_SCOPES;

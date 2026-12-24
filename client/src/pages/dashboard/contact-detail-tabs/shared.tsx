@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@shared/crm-format";
 import { File, FileImage, FileText, Activity, Mail, MessageSquare, UserPlus, TrendingUp, ArrowRight, Ticket, Sparkles, AlertTriangle, Zap, PhoneIncoming } from "lucide-react";
 import type { Contact, Deal, Ticket as TicketType, Task as TaskType, Note } from "@shared/schema";
 
@@ -68,7 +69,7 @@ export function formatRelativeTime(dateStr: string | Date): string {
 
 export function formatDate(dateStr: string | Date | null | undefined): string {
   if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString();
+  return formatBusinessDate(dateStr);
 }
 
 const INTENT_DISPLAY: Record<string, string> = {

@@ -26,6 +26,7 @@ import { authorizeCommercialUse, CRO02_POLICY_VERSION } from "./commercial-resol
 import { canEnrollContactInSequence } from "./sequence-eligibility";
 import { storage } from "../storage";
 import { resolveSender } from "./sender-policy";
+import { ownerEmailText, sameOwnerEmail } from "./owner-email";
 
 export const CR04_POLICY_VERSION = 1;
 export const CR04_REASON_TAXONOMY_VERSION = "cr04-reasons-v1";
@@ -174,7 +175,7 @@ async function resolveSequence(contactId: number, requestedId: number | null | u
 function scopeAllows(contact: { assignedTo: string | null }, scope?: Cr04ActorScope): boolean {
   if (!scope) return true;
   if (scope.role === "admin") return true;
-  return !!scope.email && contact.assignedTo === scope.email;
+  return sameOwnerEmail(contact.assignedTo, scope.email);
 }
 
 function normalizeContactabilityReason(reason: string): Cr04ReasonCode {
@@ -472,7 +473,7 @@ export async function listCr04Assignees(scope: Cr04ActorScope): Promise<Array<st
   if (scope.role !== "admin" && !scope.email) throw new Error("CR04_SCOPE_UNAVAILABLE");
   const result = scope.role === "admin"
     ? await pool.query(`SELECT DISTINCT assigned_to FROM contacts WHERE archived_at IS NULL AND assigned_to IS NOT NULL`)
-    : await pool.query(`SELECT DISTINCT assigned_to FROM contacts WHERE archived_at IS NULL AND assigned_to = $1`, [scope.email]);
+    : await pool.query(`SELECT DISTINCT assigned_to FROM contacts WHERE archived_at IS NULL AND ${ownerEmailText("assigned_to", "$1")}`, [scope.email]);
   return result.rows.map((row: any) => String(row.assigned_to)).sort((a: string, b: string) => a.localeCompare(b));
 }
 
@@ -498,12 +499,12 @@ export async function queryCr04ReadyProjection(input: {
   if (filters.assignedTo !== "unassigned") conditions.push("c.assigned_to IS NOT NULL");
   if (input.scope.role !== "admin") {
     params.push(input.scope.email);
-    conditions.push(`c.assigned_to = $${params.length}`);
+    conditions.push(ownerEmailText("c.assigned_to", `$${params.length}`));
   } else if (filters.assignedTo) {
     if (filters.assignedTo === "unassigned") conditions.push("c.assigned_to IS NULL");
     else {
       params.push(filters.assignedTo);
-      conditions.push(`c.assigned_to = $${params.length}`);
+      conditions.push(ownerEmailText("c.assigned_to", `$${params.length}`));
     }
   }
   if (filters.vertical) {
@@ -679,10 +680,10 @@ export async function freezeCr04Cohort(input: {
     const conditions = ["c.archived_at IS NULL", "c.id > $1"];
     if (input.scope.role !== "admin") {
       params.push(input.scope.email);
-      conditions.push(`c.assigned_to = $${params.length}`);
+      conditions.push(ownerEmailText("c.assigned_to", `$${params.length}`));
     } else if (filters.assignedTo) {
       if (filters.assignedTo === "unassigned") conditions.push("c.assigned_to IS NULL");
-      else { params.push(filters.assignedTo); conditions.push(`c.assigned_to = $${params.length}`); }
+      else { params.push(filters.assignedTo); conditions.push(ownerEmailText("c.assigned_to", `$${params.length}`)); }
     }
     if (filters.vertical) { params.push(filters.vertical); conditions.push(`c.vertical = $${params.length}`); }
     if (filters.city) { params.push(`%${filters.city.toLowerCase()}%`); conditions.push(`LOWER(COALESCE(c.city,'')) LIKE $${params.length}`); }
@@ -835,7 +836,7 @@ export async function enrollThroughCr04Fence(input: {
     if (locked.archived_at || locked.do_not_contact || locked.outreach_queue_skipped_at || !locked.assigned_to) {
       return { replayed: false, blocked: true, reasonCode: "LOCKED_RECHECK_BLOCKED", enrollmentId: null };
     }
-    if (input.actor.role !== "admin" && locked.assigned_to !== input.actor.email) {
+    if (input.actor.role !== "admin" && !sameOwnerEmail(locked.assigned_to, input.actor.email)) {
       return { replayed: false, blocked: true, reasonCode: "OUT_OF_SCOPE", enrollmentId: null };
     }
     const runResult = await tx.execute(sql`

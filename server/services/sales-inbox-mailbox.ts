@@ -3,7 +3,7 @@ import {readNativeMessageWork} from './communications/native-message-work';
 import { mailboxReports } from "./mailforge-diagnostics";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
-import { salesKind, warmupUids } from "./sales-mail-kind";
+import { isWarmupSubject, salesKind, warmupUids } from "./sales-mail-kind";
 import type { FetchMessageObject, ImapFlow, MessageStructureObject } from "imapflow";
 import { z } from "zod";
 import { htmlToPlainText } from "./gmail-mime";
@@ -96,7 +96,7 @@ function mailboxMessage(message: FetchMessageObject, uidValidity: string, path: 
   };
 }
 
-export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "all",work:nativeWorkFiltersInput = {filter:nativeWorkFilters.parse({}),actorId:''},deps?:SalesMailboxReadDeps) {
+export function listSalesInbox(search: string, before?: string, folder: "inbox" | "junk" = "inbox", category = "mail",work:nativeWorkFiltersInput = {filter:nativeWorkFilters.parse({}),actorId:''},deps?:SalesMailboxReadDeps) {
   const cursor = before ? splitMessageId(before) : null;
   if (cursor && Boolean(cursor.path) !== (folder === "junk")) throw new SalesInboxError(400, "Invalid Sales mailbox cursor.");
   return readMailbox(folder, cursor?.path ?? null, async (client, validity, highWater, account, path) => {
@@ -128,8 +128,8 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
       const contexts=await readNativeMessageWork('sales',account,ids);
       for (const message of messages.sort((a,b)=>b.uid-a.uid)) {
         const { messageId, references, ...row } = mailboxMessage(message, validity, path, reports);
-        const kind = row.delivery ? row.kind : salesKind(row.kind, warm.has(message.uid), matched.has(row.id));
-        if (category !== "all" && category !== kind && !(category === "inbox" && (kind === "prospect" || kind === "other"))) continue;
+        const kind = row.delivery ? row.kind : salesKind(row.kind, warm.has(message.uid) || isWarmupSubject(row.subject), matched.has(row.id));
+        if (category === "mail" ? kind === "warmup" : category !== "all" && category !== kind && !(category === "inbox" && (kind === "prospect" || kind === "other"))) continue;
         const item={...row,kind,context:contexts.get(row.id)??null};
         if(!matchesNativeWork(item,work.filter,work.actorId))continue;
         items.push(item);
@@ -155,7 +155,7 @@ export function readSalesInboxMessage(id: string, forSend = false) {
     if (!message || message.uid !== uid) throw new SalesInboxError(404, "This message is no longer in the Sales inbox.");
     const row = mailboxMessage(message, validity, path, await mailboxReports(client, [message]));
     const warm = forSend ? new Set<number>() : await warmupUids(client, [uid]);
-    return { ...row, kind: row.delivery ? row.kind : salesKind(row.kind, warm.has(uid), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
+    return { ...row, kind: row.delivery ? row.kind : salesKind(row.kind, warm.has(uid) || isWarmupSubject(row.subject), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
   });
 }
 

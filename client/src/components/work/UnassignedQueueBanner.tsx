@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { UNASSIGNED_POLICY_NOTE, type UnassignedSummary } from "@/lib/unassigned-work";
 
@@ -6,7 +7,7 @@ import { UNASSIGNED_POLICY_NOTE, type UnassignedSummary } from "@/lib/unassigned
  * plain words, and toggles the unassigned-only view. It performs no assignment itself.
  */
 export function UnassignedQueueBanner({
-  kind, summary, active, onShowUnassigned, onShowAll, canClaim, overdueLabel,
+  kind, summary, active, onShowUnassigned, onShowAll, canClaim, overdueLabel, review,
 }: {
   kind: "task" | "ticket";
   summary: UnassignedSummary;
@@ -15,39 +16,38 @@ export function UnassignedQueueBanner({
   onShowAll: () => void;
   canClaim: boolean;
   overdueLabel: string;
+  /** Assignment requests and the full unassigned queue, folded under the same line instead of in panels of their own. */
+  review?: { open: boolean; onToggle: () => void; content: ReactNode };
 }) {
   const plural = kind === "task" ? "tasks" : "tickets";
-  if (summary.unassigned === 0 && !active) return null;
+  if (summary.unassigned === 0 && !active && !review) return null;
+  const scope = kind === "ticket" ? " on this page" : "";
   return (
-    <section
-      aria-label={`Unassigned ${plural}`}
-      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
-      data-testid={`unassigned-queue-${kind}`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-label={`Unassigned ${plural}`} className="crm-inline-notice" data-active={summary.unassigned > 0 || undefined} data-testid={`unassigned-queue-${kind}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="font-medium" data-testid={`text-unassigned-summary-${kind}`}>
           {summary.unassigned === 0
-            ? `No unassigned ${plural} ${kind==="ticket"?"on this page":"in this view"}.`
-            : `${summary.unassigned} unassigned ${summary.unassigned === 1 ? kind : plural} ${kind==="ticket"?"on this page":"in this view"}`}
+            ? `No unassigned ${plural}${scope}.`
+            : `${summary.unassigned} unassigned ${summary.unassigned === 1 ? kind : plural}${scope}`}
           {summary.unassigned > 0 && summary.unassignedOverdue > 0 && ` · ${summary.unassignedOverdue} ${overdueLabel}`}
         </p>
-        {active ? (
-          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={onShowAll} data-testid={`button-show-all-${kind}s`}>
-            Show all {plural}
-          </Button>
-        ) : (
-          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}>
-            Show unassigned only
-          </Button>
-        )}
+        <details className="crm-notice-help">
+          <summary>How assignment works</summary>
+          <p data-testid={`text-unassigned-policy-${kind}`}>
+            {UNASSIGNED_POLICY_NOTE}
+            {canClaim ? "" : " Ask a manager or administrator to claim or assign it."}
+          </p>
+        </details>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {review && <Button size="sm" variant="ghost" aria-expanded={review.open} onClick={review.onToggle} data-testid={`button-review-assignments-${kind}`}>{review.open ? "Hide assignment requests" : "Assignment requests"}</Button>}
+          {active ? (
+            <Button size="sm" variant="outline" onClick={onShowAll} data-testid={`button-show-all-${kind}s`}>Show all {plural}</Button>
+          ) : summary.unassigned > 0 && (
+            <Button size="sm" variant="outline" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}>Show unassigned only</Button>
+          )}
+        </div>
       </div>
-      <details className="mt-1 text-xs">
-        <summary className="cursor-pointer py-2 font-medium">How assignment works</summary>
-        <p data-testid={`text-unassigned-policy-${kind}`}>
-        {UNASSIGNED_POLICY_NOTE}
-        {canClaim ? "" : " Ask a manager or administrator to claim or assign it."}
-      </p>
-      </details>
+      {review?.open && <div className="mt-3 space-y-3 border-t pt-3">{review.content}</div>}
     </section>
   );
 }

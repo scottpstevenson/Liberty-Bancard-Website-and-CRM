@@ -2,10 +2,13 @@ import { useWorkspaceViewport } from "@/components/crm/MobileWorkspace";
 import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
+import { useCompactNavigation } from "@/hooks/use-compact-navigation";
+import { useDeveloperTools } from "@/hooks/use-developer-tools";
+import { isWidePage } from "@/lib/liberty-navigation";
 import { Ellipsis } from "lucide-react";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { apiRequest as readInbox } from "@/lib/queryClient";
-import { ReactNode, useState, useMemo, useEffect, useCallback } from "react";
+import { ReactNode, useState, useMemo, useEffect } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { peopleHubState } from "@/lib/crm-destination-state";
 import { mobileDestinationFor } from "@/lib/mobile-destination";
@@ -14,6 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import Forbidden from "@/pages/Forbidden";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { CrmProtectionAlert } from "@/components/operator/CrmProtectionAlert";
 import { readLiveChatSessions, type LiveChatAttentionSession } from "@/lib/read-live-chat-sessions";
 import { countUnreadSessions } from "@/lib/chatNotifications";
 import logoBlue from "@/assets/logo-blue.png";
@@ -93,7 +97,6 @@ import {
   LineChart,
   ChevronDown,
   ChevronRight,
-  Wrench,
   Eye,
   EyeOff,
   Briefcase,
@@ -129,6 +132,9 @@ export interface DashboardLayoutProps {
 
 // Public export — wraps DashboardLayoutInner in TourProvider so that
 // the tour ? button (inside the header) can call useTour().
+/** False until the first page of this browser load is shown. The layout can remount on each route, so component state cannot hold it. */
+let workspaceOpened=false;
+
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   return (
     <TourProvider>
@@ -149,7 +155,6 @@ interface MenuItem {
   badgeKey?: string;
 }
 
-const DEV_MODE_KEY = "sidebar_dev_mode";
 
 // ─── DAILY WORK ────────────────────────────────────────────────────────────────
 const dailyWorkItems: MenuItem[] = [
@@ -179,7 +184,7 @@ const toolsItems: MenuItem[] = [];
 
 // ─── MERCHANT OPS ─────────────────────────────────────────────────────────────
 const merchantOpsItems: MenuItem[] = [
-  { icon: ShieldCheck,   label: "My Portal",        href: "/dashboard/merchant-portal",       roles: ["merchant"] },
+  { icon: ShieldCheck,   label: "Merchant portal",        href: "/dashboard/merchant-portal",       roles: ["merchant"] },
   { icon: Briefcase,     label: "Portfolio",         href: "/dashboard/portfolio",             roles: ["admin", "manager"] },
   { icon: ClipboardList, label: "Applications",      href: "/dashboard/merchant-applications", roles: ["admin", "manager"], badgeKey: "pendingApplications" },
   { icon: FileBarChart,  label: "Statement Reviews", href: "/dashboard/statement-review",      roles: ["admin", "manager"] },
@@ -299,28 +304,15 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
   const isUnconfigured = data.status === "unconfigured";
 
   return (
-    <div
-      data-testid="banner-ghl-alert"
-      className="flex items-start gap-3 px-4 py-3 text-sm bg-red-50 dark:bg-red-950 text-red-900 dark:text-red-100 border-b border-red-200 dark:border-red-800"
-      role="alert"
-    >
-      <Workflow className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
-      <span className="flex-1">
-        <strong>{isUnconfigured?"GHL is not connected.":"GHL sync needs attention."}</strong><span className="hidden sm:inline"> Messages and activity may be incomplete.</span>
+    <div data-testid="banner-ghl-alert" className="liberty-notice" role="status">
+      <Workflow className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <span className="liberty-notice-text">
+        {isUnconfigured?"GHL is not connected":"GHL sync needs attention"}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
       </span>
-      <Link
-        href="/dashboard/ghl-integration"
-        data-testid="link-ghl-banner-fix"
-        className="underline underline-offset-2 font-semibold text-red-800 dark:text-red-200 hover:opacity-80 whitespace-nowrap shrink-0"
-      >
-        GHL Settings
+      <Link href="/dashboard/ghl-integration" data-testid="link-ghl-banner-fix" aria-label="Open GHL settings">
+        <span className="liberty-notice-more">GHL settings</span><span className="liberty-notice-short">Fix</span>
       </Link>
-      <button
-        onClick={() => setDismissed(true)}
-        data-testid="button-ghl-banner-dismiss"
-        aria-label="Dismiss GHL alert until next page load"
-        className="ml-1 p-0.5 rounded hover:opacity-70 shrink-0"
-      >
+      <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Dismiss GHL alert until next page load">
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -339,38 +331,16 @@ function TwoFaBanner({ role }: { role: UserRole }) {
 
   if (dismissed) return null;
 
-  const isAdmin = role === "admin";
-
   return (
-    <div
-      data-testid="banner-2fa-enrollment"
-      className={
-        isAdmin
-          ? "flex items-center gap-3 px-4 py-3 text-sm font-medium bg-destructive text-destructive-foreground"
-          : "flex items-center gap-3 px-4 py-2.5 text-sm bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-200 dark:border-amber-800"
-      }
-    >
-      <ShieldOff className="w-4 h-4 shrink-0" />
-      <span className="flex-1">
-        Two-factor authentication is off<span className="hidden sm:inline">{isAdmin?" for this admin account":""}</span>.
+    <div data-testid="banner-2fa-enrollment" className="liberty-notice" role="status">
+      <ShieldOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <span className="liberty-notice-text">
+        <span className="liberty-notice-more">Two-factor authentication is off{role==="admin"?" for this admin account":""}</span><span className="liberty-notice-short">Two-factor is off</span>
       </span>
-      <Link
-        href="/dashboard/security"
-        data-testid="link-2fa-banner-setup"
-        className={
-          isAdmin
-            ? "underline underline-offset-2 font-semibold hover:opacity-80 whitespace-nowrap"
-            : "underline underline-offset-2 font-semibold text-amber-800 dark:text-amber-200 hover:opacity-80 whitespace-nowrap"
-        }
-      >
-        Set up 2FA
+      <Link href="/dashboard/security" data-testid="link-2fa-banner-setup" aria-label="Set up two-factor authentication">
+        Set up<span className="liberty-notice-more">&nbsp;2FA</span>
       </Link>
-      <button
-        onClick={handleDismiss}
-        data-testid="button-2fa-banner-dismiss"
-        aria-label="Dismiss 2FA banner"
-        className="ml-1 p-0.5 rounded hover:opacity-70 shrink-0"
-      >
+      <button type="button" onClick={handleDismiss} data-testid="button-2fa-banner-dismiss" aria-label="Dismiss 2FA banner">
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -417,20 +387,10 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // The shell title is the fallback page heading. Any mounted page or hub that renders its own level-1 heading
   // claims ownership (see PageTitle / PageHeader / CrmPageHeader), and the shell then shows plain text.
 
-  // Admin dev-mode toggle — persisted in localStorage; off by default
-  const [devMode, setDevMode] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem(DEV_MODE_KEY) === "true";
-  });
+  // Legacy entrances stay out of the menu for everyone until the developer tools setting is on (Settings, Integrations).
+  const [developerTools] = useDeveloperTools();
   const isPrivileged = role === "admin" || role === "manager";
-
-  const toggleDevMode = useCallback(() => {
-    setDevMode((prev) => {
-      const next = !prev;
-      localStorage.setItem(DEV_MODE_KEY, String(next));
-      return next;
-    });
-  }, []);
+  const compactNavigation = useCompactNavigation();
 
   // #348 — Online/offline status indicator
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
@@ -594,7 +554,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                       <span className="flex-1">{item.label}</span>
                       {badgeCount != null && badgeCount > 0 && (
                         <span
-                          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
+                          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-medium text-destructive-foreground"
                           data-testid={`badge-sidebar-${item.badgeKey}`}
                         >
                           {badgeCount > 99 ? "99+" : badgeCount}
@@ -724,7 +684,9 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     const main=document.getElementById("liberty-main");
     if(main && !document.querySelector('[role="dialog"]')){
       main.scrollTop=0;
-      main.focus({preventScroll:true});
+      // Moving between pages puts focus on the new page. A fresh load keeps the skip link as the first stop.
+      if(workspaceOpened)main.focus({preventScroll:true});
+      workspaceOpened=true;
     }
   },[location]);
   useWorkspaceViewport(isEmployeeCrm);
@@ -751,13 +713,13 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           <SidebarContent>
             {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount} inboxLoading={inboxAttention.isLoading} inboxHref={inboxAttention.data?.href??"/dashboard/comms-hub?channel=all&filter=unread"}/> : (
               <>
-                {renderGroup("MERCHANT OPS", merchantOpsItems)}
+                {renderGroup("Your account", merchantOpsItems)}
                 {renderResourcesGroup()}
               </>
             )}
 
-            {/* Legacy and advanced entrances stay reachable behind the Dev Mode toggle (nothing is deleted). */}
-            {isPrivileged && devMode && (
+            {/* Legacy and advanced entrances: shown only with the developer tools setting on. Their addresses always work. */}
+            {isPrivileged && developerTools && (
               <>
                 {renderGroup("LEGACY: DAILY WORK", dailyWorkItems)}
                 {renderGroup("LEGACY: MERCHANT OPS", merchantOpsItems)}
@@ -788,26 +750,6 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               </div>
             </div>
 
-            {/* Admin dev-mode toggle — reveals all legacy/technical pages in sidebar */}
-            {isPrivileged && (
-              <div className="px-2 mb-2">
-                <button
-                  onClick={toggleDevMode}
-                  data-testid="button-sidebar-dev-mode"
-                  title={devMode ? "Legacy links shown. Click to hide advanced items." : "Show legacy links and advanced tools."}
-                  className={`flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-xs transition-colors ${
-                    devMode
-                      ? "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900"
-                      : "text-muted-foreground hover:text-foreground hover:bg-accent"
-                  }`}
-                >
-                  <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  <span className="flex-1 text-left">{devMode ? "Hide legacy links" : "Legacy links"}</span>
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${devMode ? "bg-amber-500" : "bg-muted-foreground/40"}`} />
-                </button>
-              </div>
-            )}
-
             <SidebarMenu>
               {["admin", "manager", "agent"].includes(role) && (
                 <SidebarMenuItem>
@@ -827,6 +769,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </SidebarFooter>
         </Sidebar>
 
+        {isEmployeeRole && compactNavigation==="rail" && <MobileDock role={role}/>}
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -862,13 +805,13 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <Link
                   href="/dashboard/notifications"
                   className="relative inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring hover:bg-accent hover:text-accent-foreground h-9 w-9"
-                  aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, unread count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} unread)`}
+                  aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} need action)`}
                   data-testid="button-topbar-notifications"
                 >
                   <Bell className="w-4 h-4" />
                   {notificationsUnreadCount !== null && notificationsUnreadCount > 0 && (
                     <span
-                      className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
+                      className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-medium text-destructive-foreground"
                       data-testid="badge-topbar-notifications"
                     >
                       {notificationsUnreadCount > 99 ? "99+" : notificationsUnreadCount}
@@ -908,13 +851,14 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           <EmailComposer open={emailOpen} onClose={() => setEmailOpen(false)} />
           {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
           <div className="flex flex-1 overflow-hidden min-h-0">
-            <main tabIndex={-1} id="liberty-main" className={`flex-1 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
+            <main tabIndex={-1} id="liberty-main" data-page-width={isEmployeeCrm ? (isWidePage(location, layoutSearch) ? "wide" : "standard") : undefined} className={`flex-1 overflow-y-auto overflow-x-hidden${isEmployeeCrm ? "" : " max-w-[1600px]"} mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
           <div className="liberty-alerts" aria-label="Account notices">
           {user && !user.totpEnabled && (
             <TwoFaBanner role={role} />
           )}
           <GhlAlertBanner role={role} />
           </div>
+              {isEmployeeRole && <div className="mb-3 empty:hidden"><CrmProtectionAlert /></div>}
               <ErrorBoundary key={location}>
                 {children}
               </ErrorBoundary>
@@ -926,7 +870,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               />
             )}
           </div>
-          {isEmployeeRole && <MobileDock role={role}/>}
+          {isEmployeeRole && compactNavigation==="dock" && <MobileDock role={role}/>}
         </div>
       </div>
     </SidebarProvider>

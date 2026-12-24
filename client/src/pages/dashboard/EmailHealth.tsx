@@ -249,8 +249,8 @@ export default function EmailHealth() {
 
       {/* SMTP Card */}
       <Card data-testid="card-smtp-status">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-          <div className="flex items-center gap-2">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Server className="w-4 h-4 text-muted-foreground" />
             <CardTitle className="text-base">SMTP Configuration</CardTitle>
             {smtpStatus && (

@@ -108,7 +108,7 @@ const paidAt = at("<PaidProviderControlsPanel");
 ok(summaryAt < promotionAt && promotionAt < heartbeatAt && heartbeatAt < historicalAt && historicalAt < diagnosticsAt && diagnosticsAt < paidAt,
   "order: current summary, promotion gate, heartbeats, historical disclosure, diagnostics disclosure, provider controls");
 const historicalBody = panel.slice(historicalAt, diagnosticsAt);
-ok(historicalBody.includes("Legacy Master-Lead Staging Counts") && historicalBody.includes("Legacy Sunbiz Enrichment Throughput"), "legacy staging and Sunbiz throughput sit behind the historical disclosure");
+ok(historicalBody.includes("Older lead list counts") && historicalBody.includes("Older Sunbiz lookups, last 24 hours"), "legacy staging and Sunbiz throughput sit behind the historical disclosure");
 ok(historicalBody.includes("not the current South Florida population"), "the legacy staging card says it is not the current population");
 ok(historicalBody.includes("temporal") === false && panel.includes('temporal: "historical"'), "legacy figures are marked historical through their contract");
 const diagnosticsBody = panel.slice(diagnosticsAt, paidAt);
@@ -136,8 +136,8 @@ const inventoryAt = backlog.indexOf("<LaunchInventory key=\"launch-inventory\" i
 const funnelAt = backlog.indexOf("<Funnel data={data} />");
 const rawAt = backlog.indexOf('testId="disclosure-raw-receipts"');
 ok(glossaryAt > 0 && glossaryAt < inventoryAt && inventoryAt < funnelAt && funnelAt < rawAt, "backlog order: glossary, launch inventory, funnel, raw receipts disclosure");
-ok(backlog.slice(rawAt).includes("Original-row receipts") && backlog.slice(rawAt).includes("Provider operations"), "original-row receipts and provider operations sit inside the raw disclosure");
-ok(!backlog.slice(0, rawAt).includes("<h3 className=\"font-semibold\">Original-row receipts</h3>"), "original-row receipts are not shown inline above the disclosure");
+ok(backlog.slice(rawAt).includes(">Import rows<") && backlog.slice(rawAt).includes("Provider operations"), "original-row receipts and provider operations sit inside the raw disclosure");
+ok(!backlog.slice(0, rawAt).includes("<h3 className=\"font-semibold\">Import rows</h3>"), "original-row receipts are not shown inline above the disclosure");
 
 // ── People totals: desktop and mobile share the production default and say so ───────────────────────────────
 const mobile = read("client/src/pages/mobile/MobileHome.tsx");
@@ -155,8 +155,9 @@ const findTotal=(node:ts.Node)=>{
   ts.forEachChild(node,findTotal);
 };findTotal(peopleSource);
 eq(totalLabels.length,1,'one actual People total label expression');
-for(const [totalContacts,recordClassFilter,expected] of [[2,'production','2 contacts · production records'],[1,'all','1 contact · all record classes'],[0,'test','0 contacts · test records']] as const){
-  eq(runInNewContext(totalLabels[0].getText(peopleSource),{totalContacts,recordClassFilter,facetsResult:undefined},{timeout:1000}),expected,'People label retains count and exact record-class scope');
+const scopeText=runInNewContext(`(${/const scopeText: Record<string, string> = (\{[^}]*\});/.exec(contacts)![1]})`);
+for(const [totalContacts,recordClassFilter,expected] of [[2,'production','2 contacts, test records not counted'],[1,'all','1 contact, every record type'],[0,'test','0 contacts, test records']] as const){
+  eq(runInNewContext(totalLabels[0].getText(peopleSource),{totalContacts,recordClassFilter,scopeText},{timeout:1000}),expected,'People label retains count and exact record-class scope');
 }
 ok(read("scripts/test-stage3-c4-browser.ts").includes("/api/contacts/facets?recordClass=production"), "the browser suite reads the same scope the mobile tile displays");
 

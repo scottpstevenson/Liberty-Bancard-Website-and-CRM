@@ -93,7 +93,7 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
       await until("new URLSearchParams(location.search).get('companyQuery')==='Harbor View'");
     }else if(route==="related"){
       await b.navigate("/dashboard/pipeline?id="+dealId+"&won=30d");
-      await b.waitFor(/Opportunity identity and handoff/);
+      await b.waitFor(/Contact and company/);
       link='[role=dialog] a[href="'+target+'"]';
     }else if(route==="report"){
       await b.navigate("/dashboard?department=Executive");

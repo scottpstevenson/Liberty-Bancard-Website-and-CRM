@@ -30,13 +30,13 @@ export async function exerciseDraftTrashPanel(h:Awaited<ReturnType<typeof stage3
  const click=async(element:HTMLElement)=>{assert.ok(element);assert.equal((element as HTMLButtonElement).disabled,false);await act(async()=>element.click());await flush();};
  const change=async(element:HTMLInputElement|HTMLSelectElement,value:string)=>{await act(async()=>{const proto=element.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value')!.set!.call(element,value);element.dispatchEvent(new Event(element.tagName==='SELECT'?'change':'input',{bubbles:true}));});await flush();};
  const selects=()=>[...document.querySelectorAll('select')];
- const review=async(name:string)=>{await wait(()=>[...document.querySelectorAll('li')].some(li=>li.textContent?.includes(name)),name+' appears');const row=[...document.querySelectorAll('li')].find(li=>li.textContent?.includes(name))!;await click(row.querySelector('button')!);await change(document.querySelector('input:not([type="checkbox"])')!,'Reviewed exact synthetic UI Trash change');await click(button('Review exact impact'));await wait(()=>text().includes('Eligible for this local change.'),'eligible impact');};
+ const review=async(name:string)=>{await wait(()=>[...document.querySelectorAll('li')].some(li=>li.textContent?.includes(name)),name+' appears');const row=[...document.querySelectorAll('li')].find(li=>li.textContent?.includes(name))!;await click(row.querySelector('button')!);await change(document.querySelector('input:not([type="checkbox"])')!,'Reviewed exact synthetic UI Trash change');await click(button('Check what changes'));await wait(()=>text().includes('This draft can be changed.'),'eligible impact');};
  const acknowledge=async()=>{await click(document.querySelector('input[type="checkbox"]')!);};
  const pass=(label:string)=>{checks.push(label);console.log('PASS mounted UI '+label);};
  try{
   const campaign=(await h.pool.query("INSERT INTO campaigns(name,status,created_by,approved_revision) VALUES('UI isolated campaign','draft',$1,1) RETURNING id",[h.userId('admin')])).rows[0];
   const seq=(await h.pool.query("INSERT INTO follow_up_sequences(name,status,trigger_type,created_by) VALUES('UI isolated sequence','paused','manual',$1) RETURNING id",[h.userId('admin')])).rows[0];
-  await act(async()=>root.render(<QueryClientProvider client={queryClient}><DraftTrashPanel/></QueryClientProvider>));await wait(()=>!text().includes('Loading retained drafts'),'initial load');
+  await act(async()=>root.render(<QueryClientProvider client={queryClient}><DraftTrashPanel/></QueryClientProvider>));await wait(()=>!text().includes('Loading drafts'),'initial load');
   assert.equal(selects()[1].value,'trashed');pass('No-props mount defaults to Trash');
   await change(selects()[1],'available');await review('UI isolated campaign');
   assert.equal(button('Delete to Trash').disabled,true);captures.impact=text();await acknowledge();

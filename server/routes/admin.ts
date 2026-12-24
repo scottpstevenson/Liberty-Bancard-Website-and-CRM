@@ -8,6 +8,8 @@ import { orchestrateInboundRequest, setInboundRequestLifecycle } from "../servic
 import { describeAckReceiptState } from "../services/inbound-acknowledgement";
 import { publicUser } from "@shared/public-user";
 import { commandAccount, AccountCommandError } from "../services/account-lifecycle";
+import { deactivateLogin } from "../services/account-impact";
+import { bindWorkActor, WorkCommandError } from "../services/work-item-command";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { authStorage } from "../replit_integrations/auth/storage";
 import { storage } from "../storage";
@@ -32,6 +34,7 @@ import { getPilotRepIdsAsync, invalidatePilotCache } from "./field-territories";
 import { registerContactLinkCoverageRoutes } from "./contact-link-coverage";
 import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
+import { ownerEmailSql } from "../services/owner-email";
 
 export function registerAdminRoutes(app: Express) {
   registerAgentSplitApprovalRoutes(app);
@@ -416,13 +419,16 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/users/:id/lifecycle", requireRole("admin"), async (req, res) => {
     try {
-      const { action, expectedVersion } = z.object({ action: z.enum(["deactivate", "reactivate"]),
-        expectedVersion: z.number().int().positive() }).strict().parse(req.body);
-      res.json(await commandAccount({ actorId: String((req.user as any).id), userId: String(req.params.id),
-        action, expectedVersion }));
+      const { action, expectedVersion, leaveWork } = z.object({ action: z.enum(["deactivate", "reactivate"]),
+        expectedVersion: z.number().int().positive(), leaveWork: z.boolean().optional() }).strict().parse(req.body);
+      const userId = String(req.params.id);
+      // Turning a login off goes through the ownership check: owned work needs a new owner first.
+      res.json(action === "deactivate"
+        ? await deactivateLogin(bindWorkActor(req.user), { userId, expectedVersion, leaveWork })
+        : await commandAccount({ actorId: String((req.user as any).id), userId, action, expectedVersion }));
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
-      if (err instanceof AccountCommandError) return res.status(err.status).json({ message: err.message });
+      if (err instanceof AccountCommandError || err instanceof WorkCommandError) return res.status(err.status).json({ message: err.message });
       serverError(res, err);
     }
   });
@@ -445,7 +451,10 @@ export function registerAdminRoutes(app: Express) {
       const { agentQuotas, tasks: tasksTable, callLogs: callLogsTable, contacts: contactsTable } = await import("@shared/schema");
       const { lte: lteOp, isNotNull: isNotNullOp } = await import("drizzle-orm");
 
-      const report = await Promise.all(allAgents.map(async (agent) => {
+      // Setup only skips the per-contact call clearance, the slow part. The work below runs one agent and a few contacts at a
+      // time: all at once it took every database connection and stalled the rest of the CRM for ten seconds.
+      const setupOnly = req.query.view === "setup";
+      const readAgent = async (agent: typeof allAgents[number]) => {
         const reasons: string[] = [];
         // 1. Binding check
         let userRole: string | null = null;
@@ -475,18 +484,18 @@ export function registerAdminRoutes(app: Express) {
         // 4. Assignment count
         const [assignCount] = await db.select({ count: sql<number>`cast(count(*) as integer)` })
           .from(contactsTable)
-          .where(and(eq(contactsTable.assignedTo, agent.email), isNull(contactsTable.archivedAt)));
+          .where(and(ownerEmailSql(contactsTable.assignedTo, agent.email), isNull(contactsTable.archivedAt)));
         const assignmentCount = assignCount?.count ?? 0;
         // 5. CR-04 eligible count (manual_call channel)
         let cr04EligibleCount: number | null = null;
-        try {
+        if (!setupOnly) try {
           const { evaluateCr04ChannelQualification } = await import("../services/cr04-cohort-ready-authority");
           const assignedContacts = await db.select({ id: contactsTable.id })
             .from(contactsTable)
-            .where(and(eq(contactsTable.assignedTo, agent.email), isNull(contactsTable.archivedAt)))
+            .where(and(ownerEmailSql(contactsTable.assignedTo, agent.email), isNull(contactsTable.archivedAt)))
             .limit(200);
           let eligible = 0;
-          await Promise.all(assignedContacts.map(async (c) => {
+          for (let start = 0; start < assignedContacts.length; start += 4) await Promise.all(assignedContacts.slice(start, start + 4).map(async (c) => {
             try {
               const dec = await evaluateCr04ChannelQualification(c.id, { channel: "manual_call" });
               if (dec.decision === "qualified") eligible++;
@@ -498,7 +507,7 @@ export function registerAdminRoutes(app: Express) {
         const [overdueResult] = await db.select({ count: sql<number>`cast(count(*) as integer)` })
           .from(tasksTable)
           .where(and(
-            or(eq(tasksTable.assignedTo, agent.email), eq(tasksTable.assignedTo, `${agent.firstName} ${agent.lastName}`)),
+            or(ownerEmailSql(tasksTable.assignedTo, agent.email), eq(tasksTable.assignedTo, `${agent.firstName} ${agent.lastName}`)),
             lteOp(tasksTable.dueDate, today),
             or(eq(tasksTable.status, "pending"), eq(tasksTable.status, "in_progress")),
           ));
@@ -507,7 +516,7 @@ export function registerAdminRoutes(app: Express) {
         const [lastCallRow] = await db.select({ createdAt: callLogsTable.createdAt })
           .from(callLogsTable)
           .leftJoin(contactsTable, eq(callLogsTable.contactId, contactsTable.id))
-          .where(eq(contactsTable.assignedTo, agent.email))
+          .where(ownerEmailSql(contactsTable.assignedTo, agent.email))
           .orderBy(desc(callLogsTable.createdAt))
           .limit(1);
         const lastActivityAt = lastCallRow?.createdAt ?? null;
@@ -525,7 +534,9 @@ export function registerAdminRoutes(app: Express) {
           overdueTasksCount,
           lastActivityAt,
         };
-      }));
+      };
+      const report: Awaited<ReturnType<typeof readAgent>>[] = [];
+      for (const agent of allAgents) report.push(await readAgent(agent));
       res.json(report);
     } catch (err: any) { serverError(res, err); }
   });
@@ -599,7 +610,7 @@ export function registerAdminRoutes(app: Express) {
             .leftJoin(contactsTable, eq(callLogsTable.contactId, contactsTable.id))
             .where(
               and(
-                eq(contactsTable.assignedTo, agentEmail),
+                ownerEmailSql(contactsTable.assignedTo, agentEmail),
                 eq(callLogsTable.direction, "outbound"),
                 gteOp(callLogsTable.createdAt, from),
                 ltOp(callLogsTable.createdAt, to),
@@ -668,7 +679,7 @@ export function registerAdminRoutes(app: Express) {
             .from(tasksTable)
             .where(
               and(
-                or(eq(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
+                or(ownerEmailSql(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
                 eq(tasksTable.status, "completed"),
                 gteOp(tasksTable.completedAt, from),
                 ltOp(tasksTable.completedAt, to),
@@ -679,7 +690,7 @@ export function registerAdminRoutes(app: Express) {
             .from(tasksTable)
             .where(
               and(
-                or(eq(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
+                or(ownerEmailSql(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
                 or(eq(tasksTable.status, "pending"), eq(tasksTable.status, "in_progress")),
               )
             );
@@ -690,7 +701,7 @@ export function registerAdminRoutes(app: Express) {
             .from(tasksTable)
             .where(
               and(
-                or(eq(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
+                or(ownerEmailSql(tasksTable.assignedTo, agentEmail), eq(tasksTable.assignedTo, agentFullName)),
                 or(eq(tasksTable.status, "pending"), eq(tasksTable.status, "in_progress")),
                 ltOp(tasksTable.dueDate, todayStart),
               )
@@ -974,6 +985,10 @@ export function registerAdminRoutes(app: Express) {
       const existingAssignments = await storage.getAgentMerchantsByDeal(input.dealId);
       if (existingAssignments.length > 0) {
         return res.status(409).json({ message: "Merchant is already assigned to an agent. Unassign it first." });
+      }
+      if (!input.merchantName?.trim()) {
+        const deal = await storage.getDeal(input.dealId), contact = deal?.contactId ? await storage.getContact(deal.contactId) : null;
+        input.merchantName = contact ? contact.companyName || `${contact.firstName} ${contact.lastName}`.trim() || null : null;
       }
       const row = await storage.assignMerchantToAgent(input);
       // REV-05A: Mask MID in agent-merchant create response.
@@ -1617,58 +1632,16 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  // === GHL HEALTH CHECK (cached 30s) ===
-  let _ghlHealthCache: { data: any; at: number } | null = null;
-  const GHL_HEALTH_TTL_MS = 30_000;
-
+  // === GHL HEALTH CHECK (last answer served at once, checked again every 30s in the background) ===
   app.get("/api/admin/ghl-health", requireRole("admin", "manager"), async (_req, res) => {
     try {
-      const now = Date.now();
-      if (_ghlHealthCache && now - _ghlHealthCache.at < GHL_HEALTH_TTL_MS) {
-        return res.json({ ..._ghlHealthCache.data, cached: true });
+      const { ghlHealthSection } = await import("../services/ghl-live-reads");
+      const health = await ghlHealthSection.read(5_000);
+      if (!health.value) {
+        // Nothing has answered yet: report a slow probe, never a healthy one.
+        return res.json({ connected: false, latencyMs: 5_000, error: "health probe timed out", status: "slow", failureCount: null, lastSync: null, checkedAt: null, cached: false });
       }
-      const { checkGhlHealth } = await import("../services/ghl");
-      // Race GHL probe against a 5-second deadline. Under pool pressure the
-      // external API call can hang for 20 s × 3 retries = 60 s, blocking the
-      // response. If it doesn't answer within 5 s we return a "slow" status
-      // (the 30-s cache prevents hammering GHL on every poll).
-      const GHL_HEALTH_PROBE_TIMEOUT_MS = 5_000;
-      const timeoutResult = { connected: false, latencyMs: GHL_HEALTH_PROBE_TIMEOUT_MS, error: "health probe timed out" };
-      const result = await Promise.race([
-        checkGhlHealth(),
-        new Promise<typeof timeoutResult>(resolve =>
-          setTimeout(() => resolve(timeoutResult), GHL_HEALTH_PROBE_TIMEOUT_MS)
-        ),
-      ]);
-      const ghlStatus = result.connected ? "ok" : (
-        result.error?.toLowerCase().includes("not configured") ? "unconfigured" :
-        result.error?.includes("timed out") ? "slow" : "expired"
-      );
-
-      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-      // Single query: failure count (last 24h) + last success timestamp in one pass.
-      // Uses the (entity_type, entity_id) index; avoids 2 separate pool connections.
-      const auditRow = await pool.query<{ failure_count: string; last_success: Date | null }>(`
-        SELECT
-          COUNT(*) FILTER (WHERE created_at >= $1 AND action = 'ghl_sync_failed')           AS failure_count,
-          MAX(created_at) FILTER (WHERE action = 'ghl_sync_success')                         AS last_success
-        FROM audit_logs
-        WHERE entity_type = 'ghl_sync'
-      `, [since24h.toISOString()]);
-
-      const auditStats = auditRow.rows[0];
-
-      const payload = {
-        ...result,
-        status: ghlStatus,
-        failureCount: parseInt(auditStats?.failure_count ?? "0", 10),
-        lastSync: auditStats?.last_success ? new Date(auditStats.last_success).toISOString() : null,
-        checkedAt: new Date().toISOString(),
-        cached: false,
-      };
-      _ghlHealthCache = { data: payload, at: now };
-      res.json(payload);
+      res.json({ ...health.value, cached: health.status !== "current" });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -4993,17 +4966,18 @@ export function registerAdminRoutes(app: Express) {
 
   app.get("/api/admin/ghl/pipeline-stages", requireRole("admin", "manager"), async (_req, res) => {
     try {
-      const { freshGhlPipelinesReadOnly } = await import("../services/ghl-specialized-commands");
+      const { ghlPipelinesSection } = await import("../services/ghl-live-reads");
       const { pipelineStages } = await import("@shared/schema");
-      const [pipelines, localStages] = await Promise.all([
-        freshGhlPipelinesReadOnly(),
+      // The provider can take 15 seconds or fail; the CRM's own stages never wait for it.
+      const [remote, localStages] = await Promise.all([
+        ghlPipelinesSection.read(3_000),
         db.select({
           id: pipelineStages.id,
           pipeline: pipelineStages.pipeline,
           stageName: pipelineStages.stageName,
         }).from(pipelineStages),
       ]);
-      res.json({ pipelines, localStages, matchingPolicy: "explicit_ids_only" });
+      res.json({ pipelines: remote.value, pipelinesAsOf: remote.asOf, pipelinesStatus: remote.status, localStages, matchingPolicy: "explicit_ids_only" });
     } catch (err: any) {
       serverError(res, err);
     }

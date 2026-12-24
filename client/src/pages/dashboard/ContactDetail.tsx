@@ -1,8 +1,14 @@
+import { humanErrorMessage } from "@/lib/api-error";
+import { OriginalRequestCard } from "@/components/crm/OriginalRequestCard";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {RecordSectionNavigation} from "@/components/crm/RecordSectionNavigation";
 import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import {ContactFieldHistory} from "@/components/crm/ContactFieldHistory";
 import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import {useRecoveryReview} from "@/hooks/use-recovery-review";
+import {readSaveProblem} from "@/lib/record-save-error";
+import {readableCode,recordedEmail} from "@/lib/record-text";
+import {formatBusinessDate,formatBusinessDateTime,formatPhone} from "@shared/crm-format";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {companyOrigin} from "@/lib/company-return";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
@@ -49,7 +55,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  ArrowLeft, Edit2, Save, X, Plus, StickyNote, TrendingUp, CheckSquare,
+  Archive, ArrowLeft, Edit2, Save, X, Plus, StickyNote, TrendingUp, CheckSquare,
   Ticket, Mail, Phone, Building2,
   Activity, Link2, Trash2, Star, AlertTriangle,
   RefreshCw, CheckCircle2, AlertCircle, Linkedin, FolderOpen, Info,
@@ -204,7 +210,7 @@ function ConfirmationStatusSection({
                   </TooltipTrigger>
                   <TooltipContent side="bottom">
                     <div className="text-xs space-y-0.5">
-                      <p>{new Date(latest.timestamp).toLocaleString()}</p>
+                      <p>{formatBusinessDateTime(latest.timestamp)}</p>
                       {latest.safeReason && (
                         <p className="text-red-400">{latest.safeReason}</p>
                       )}
@@ -250,7 +256,7 @@ function ConfirmationStatusSection({
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
                       <div className="text-xs space-y-0.5">
-                        <p>{new Date(sub.timestamp).toLocaleString()}</p>
+                        <p>{formatBusinessDateTime(sub.timestamp)}</p>
                         {sub.safeReason && (
                           <p className="text-red-400">{sub.safeReason}</p>
                         )}
@@ -350,7 +356,7 @@ function ZeroBounceHistorySection({ contactId, currentEmail, legacyStatus }: { c
                   </TooltipTrigger>
                   <TooltipContent side="bottom">
                     <div className="text-xs space-y-0.5">
-                      <p>{new Date(latest.validatedAt).toLocaleString()}</p>
+                      <p>{formatBusinessDateTime(latest.validatedAt)}</p>
                       {latest.source && <p className="capitalize text-muted-foreground">via {latest.source}</p>}
                     </div>
                   </TooltipContent>
@@ -394,7 +400,7 @@ function ZeroBounceHistorySection({ contactId, currentEmail, legacyStatus }: { c
                     </TooltipTrigger>
                     <TooltipContent side="bottom">
                       <div className="text-xs space-y-0.5">
-                        <p>{new Date(entry.validatedAt).toLocaleString()}</p>
+                        <p>{formatBusinessDateTime(entry.validatedAt)}</p>
                         {entry.source && <p className="capitalize text-muted-foreground">via {entry.source}</p>}
                       </div>
                     </TooltipContent>
@@ -465,7 +471,7 @@ function SfpReadinessSection({ contactId }: { contactId: number }) {
           <p className="text-xs text-muted-foreground" role="status">Loading separate SFP readiness…</p>
         ) : readinessQuery.isError ? (
           <p className="text-xs text-destructive" role="alert">
-            SFP readiness is unavailable; CRM email-validation history is unchanged: {(readinessQuery.error as Error).message}
+            SFP readiness is unavailable; CRM email-validation history is unchanged: {humanErrorMessage(readinessQuery.error)}
           </p>
         ) : readinessQuery.data && decisions.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground" role="status">
@@ -473,7 +479,7 @@ function SfpReadinessSection({ contactId }: { contactId: number }) {
           </p>
         ) : readinessQuery.data ? (
           <div className="space-y-2">
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               CRM email status: <span className="font-medium text-foreground">{readinessQuery.data.crmEmailStatus || "Not recorded"}</span>
               {" · "}SFP decisions: {decisions.length}
             </p>
@@ -515,14 +521,14 @@ function SfpReadinessSection({ contactId }: { contactId: number }) {
                       </p>
                       <p>Freshness: <span className="font-medium">{decision.fresh ? "Fresh" : "Expired or not fresh"}</span></p>
                       <p>Employer link: <span className="font-medium">{decision.currentLink ? "Current" : "Not current"}</span></p>
-                      <p>SFP outcome timestamp: <span className="font-medium">{decision.validatedAt ? new Date(decision.validatedAt).toLocaleString() : "Not recorded"}</span></p>
-                      <p>Expires: <span className="font-medium">{decision.expiresAt ? new Date(decision.expiresAt).toLocaleString() : "No expiry returned"}</span></p>
+                      <p>SFP outcome timestamp: <span className="font-medium">{decision.validatedAt ? formatBusinessDateTime(decision.validatedAt) : "Not recorded"}</span></p>
+                      <p>Expires: <span className="font-medium">{decision.expiresAt ? formatBusinessDateTime(decision.expiresAt) : "No expiry returned"}</span></p>
                       <p>Intent: <span className="font-medium">{decision.intentState || "None recorded"}</span></p>
                       <p>Enrollment: <span className="font-medium">{decision.enrollmentStatus || "None recorded"}</span></p>
                       <p>Master lead: <span className="font-medium">{decision.masterLeadId ? "Associated" : "None recorded"}</span></p>
                     </div>
                     {decision.receiptStatus === "unresolved" && (
-                      <p className="text-[11px] text-muted-foreground" role="note">
+                      <p className="text-xs text-muted-foreground" role="note">
                         The retained validation receipt could not be resolved to this current employer decision. This record is not represented as validated or eligible.
                       </p>
                     )}
@@ -607,16 +613,13 @@ function LifecycleHistorySection({ contactId }: { contactId: number }) {
                     </span>
                   )}
                   {entry.actorType && (
-                    <span className="text-muted-foreground/60 ml-1 text-[10px]">
-                      via {entry.actorType}
+                    <span className="text-muted-foreground/60 ml-1 text-xs">
+                      by {entry.actorType}
                     </span>
                   )}
                 </div>
                 <span className="text-muted-foreground shrink-0">
-                  {new Date(entry.transitionedAt).toLocaleString("en-US", {
-                    month: "short", day: "numeric",
-                    hour: "numeric", minute: "2-digit",
-                  })}
+                  {formatBusinessDateTime(entry.transitionedAt)}
                 </span>
               </div>
             ))}
@@ -684,11 +687,11 @@ function NpsHistoryPanel({ contactId }: { contactId: number }) {
                   {r.dayTrigger === 1 ? "Go-Live Survey" : `Day-${r.dayTrigger} Check-in`}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Sent: {r.emailSentAt ? new Date(r.emailSentAt).toLocaleDateString() : r.emailSentAt === null ? "Email not sent" : "—"}
+                  Sent: {r.emailSentAt ? formatBusinessDate(r.emailSentAt) : r.emailSentAt === null ? "Email not sent" : "—"}
                 </p>
                 {r.submittedAt && (
                   <p className="text-xs text-muted-foreground">
-                    Submitted: {new Date(r.submittedAt).toLocaleDateString()}
+                    Submitted: {formatBusinessDate(r.submittedAt)}
                   </p>
                 )}
               </div>
@@ -853,7 +856,7 @@ function ChurnRiskPanel({ contactId, isManagerOrAdmin }: { contactId: number; is
     );
   }
 
-  if (isError) return <CrmDataState state="unavailable" message="Contact churn score unavailable; no unassessed/zero conclusion." onRetry={()=>void refetch()}/>;
+  if (isError) return <CrmDataState state="unavailable" message="The risk score could not be loaded." onRetry={()=>void refetch()}/>;
   if (!score) {
     return (
       <Card data-testid="churn-panel-empty">
@@ -915,7 +918,7 @@ function ChurnRiskPanel({ contactId, isManagerOrAdmin }: { contactId: number; is
                 </div>
                 {score.computedAt && (
                   <p className="text-xs text-muted-foreground mt-0.5" data-testid="text-computed-at">
-                    Last computed {new Date(score.computedAt).toLocaleDateString()} at {new Date(score.computedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    Last computed {formatBusinessDateTime(score.computedAt)}
                   </p>
                 )}
                 {score.overrideScore !== null && score.overrideNote && (
@@ -1119,7 +1122,7 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
     return (
       <div className="flex items-center gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert" data-testid="nba-load-error">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-        Next best action is unavailable: {(error as Error)?.message ?? "request failed"}
+        Next best action is unavailable: {humanErrorMessage(error)}
       </div>
     );
   }
@@ -1202,7 +1205,7 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
                   {dueSuffix}
                 </span>
               )}
-              <span className="text-[11px] text-muted-foreground/70 italic">
+              <span className="text-xs text-muted-foreground/70 italic">
                 {(nba.reasonCode ?? "Reason not provided").replace(/_/g, " ")}
               </span>
             </div>
@@ -1272,10 +1275,10 @@ function DocumentAccessHistory({ contactId }: { contactId: number }) {
         <div key={entry.id} className="flex items-center gap-2 text-xs py-1.5 border-b last:border-0">
           <span className="font-medium truncate max-w-[160px]">{entry.documentName}</span>
           <span className="text-muted-foreground shrink-0">accessed by</span>
-          <span className="font-mono text-[10px] truncate">{entry.userId}</span>
-          {entry.ip && <span className="text-muted-foreground font-mono text-[10px] shrink-0">{entry.ip}</span>}
+          <span className="font-mono text-xs truncate">{entry.userId}</span>
+          {entry.ip && <span className="text-muted-foreground font-mono text-xs shrink-0">{entry.ip}</span>}
           <span className="ml-auto text-muted-foreground shrink-0">
-            {new Date(entry.accessedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+            {formatBusinessDateTime(entry.accessedAt)}
           </span>
         </div>
       ))}
@@ -1316,7 +1319,9 @@ export default function ContactDetail() {
 
 function ContactDetailRecord() {
   const mobileHeader = useIsMobile();
-  const outbound=useOutboundPauseObservation();
+  const outboundRead=useOutboundPauseObservation();
+  // Some pauses were stored with a system note instead of a reason a person wrote.
+  const outbound={...outboundRead,reason:/fail-closed|default/i.test(outboundRead.reason)?"Sending is paused until an administrator turns it on.":outboundRead.reason};
   const employeeCrm = useEmployeeCrm();
   const params = useParams<{ id: string }>();
   const search = useSearch();
@@ -1360,7 +1365,8 @@ function ContactDetailRecord() {
   const [showLinkedinHistory, setShowLinkedinHistory] = useState(false);
 
   const [showDealDialog, setShowDealDialog] = useState(false);
-  const [dealForm, setDealForm] = useState({ pipeline: "sales", stage: "New Lead", offerPath: "", notes: "" });
+  const [dealSaving, setDealSaving] = useState(false), [dealError, setDealError] = useState<string | null>(null);
+  const [dealForm, setDealForm] = useState({ pipeline: "sales", stage: "New Lead", offerPath: "", totalVolume: "", notes: "" });
 
   // Retirement is not a configuration problem. Do not probe a retired
   // provider on record mount or suggest a key can restore this action.
@@ -1368,7 +1374,7 @@ function ContactDetailRecord() {
 
   const enrichLinkedInMutation = useMutation({
     mutationFn: async () => {
-      throw new Error("Direct LinkedIn enrichment is retired; CRO-03 provider transport is disabled.");
+      throw new Error("LinkedIn enrichment is retired. Outside data providers are off.");
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
@@ -1426,6 +1432,8 @@ function ContactDetailRecord() {
   });
   const detailAuthorized = Boolean(data?.contact && !data.contact.archivedAt && !error);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
+  const recordReview=useRecoveryReview("contact",()=>void refetch());
+  const {data:owner}=useQuery<{name:string|null}>({queryKey:["/api/contacts",contactId,"owner"],queryFn:async({signal})=>(await apiRequest("GET",`/api/contacts/${contactId}/owner`,undefined,undefined,signal)).json(),enabled:!!data?.contact?.assignedTo});
   const retentionStates=useRecoveryStates("contact",[contactId],isManagerOrAdmin&&!!data?.contact?.archivedAt);
   const coreKey = RetainedContactCore.key(protectedScope(user), contactId);
   // Only the projected core (contact + capability flags) is stored; section arrays, notes, deals, tickets and tasks never are.
@@ -1733,7 +1741,7 @@ function ContactDetailRecord() {
         <Button variant="ghost" onClick={() => setLocation("/dashboard/contacts")} data-testid="button-back-error">
           <ArrowLeft className="h-4 w-4 mr-2" /> Back to Contacts
         </Button>
-        <CrmDataState state="unavailable" message={error instanceof Error ? error.message : "Contact not found."} onRetry={() => void refetch()} />
+        <CrmDataState state="unavailable" message={error ? humanErrorMessage(error) : "Contact not found."} onRetry={() => void refetch()} />
       </div>
     );
   }
@@ -1769,7 +1777,7 @@ function ContactDetailRecord() {
     : undefined;
   const totalDealVolume = dealsLoaded ? (() => {
     const activeDeals = deals.filter(deal => !deal.archivedAt);
-    if (!activeDeals.length) return 0;
+    if (!activeDeals.length) return null;
     const volumes = activeDeals.map(deal => {
       const raw = deal.totalVolume ?? (deal as any).monthlyVolume;
       if (raw == null || String(raw).trim() === "") return null;
@@ -1813,21 +1821,21 @@ function ContactDetailRecord() {
     const currentTags = contact.tags ?? [];
     if (currentTags.includes(tag)) { setTagInput(""); return; }
     try {
-      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: [...currentTags, tag] });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, expectedValues:{tags:contact.tags??null}, tags: [...currentTags, tag] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
       setTagInput("");
-    } catch {
-      toast({ title: "Failed to add tag", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Tag not added", description: readSaveProblem(error, "contact").message, variant: "destructive" });
     }
   };
 
   const removeTag = async (tag: string) => {
     const currentTags = contact.tags ?? [];
     try {
-      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: currentTags.filter(t => t !== tag) });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, expectedValues:{tags:contact.tags??null}, tags: currentTags.filter(t => t !== tag) });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
-    } catch {
-      toast({ title: "Failed to remove tag", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Tag not removed", description: readSaveProblem(error, "contact").message, variant: "destructive" });
     }
   };
 
@@ -1849,24 +1857,28 @@ function ContactDetailRecord() {
   };
 
   const createDeal = async () => {
-    if (!dealForm.stage) {
-      toast({ title: "Stage required", description: "Select a pipeline stage before creating the deal.", variant: "destructive" });
-      return;
-    }
+    if (dealSaving) return;
+    const volume = dealForm.totalVolume.replace(/[$,\s]/g, "");
+    if (volume && !/^\d+(\.\d{1,2})?$/.test(volume)) { setDealError("Enter the monthly volume as a number, such as 25000."); return; }
+    setDealSaving(true);
+    setDealError(null);
     try {
       await apiRequest("POST", "/api/deals", {
         contactId,
         pipeline: dealForm.pipeline,
         stage: dealForm.stage,
+        totalVolume: volume || undefined,
         offerPath: dealForm.offerPath || undefined,
         notes: dealForm.notes || undefined,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
       setShowDealDialog(false);
-      setDealForm({ pipeline: "sales", stage: "New Lead", offerPath: "", notes: "" });
+      setDealForm({ pipeline: "sales", stage: "New Lead", offerPath: "", totalVolume: "", notes: "" });
       toast({ title: "Deal created" });
-    } catch {
-      toast({ title: "Failed to create deal", variant: "destructive" });
+    } catch (error) {
+      setDealError(readSaveProblem(error, "deal").message);
+    } finally {
+      setDealSaving(false);
     }
   };
 
@@ -1885,7 +1897,7 @@ function ContactDetailRecord() {
       setShowTicketDialog(false);
       setTicketForm({ subject: "", description: "", priority: "Normal", category: "Other" });
       toast({ title: result.command.reused?"Existing active ticket retained":"Local ticket creation confirmed",
-        description:"No native delivery was attempted." });
+        description:"Nothing was sent." });
     } catch(error:any) {
       toast({ title: "Ticket creation failed or unconfirmed",description:error?.message, variant: "destructive" });
     }finally{ticketBusy.current=false;setTicketSaving(false);}
@@ -2003,19 +2015,19 @@ function ContactDetailRecord() {
                       {" "}<span className={businessView.tone === "attention" ? "text-amber-800 dark:text-amber-300" : ""} data-testid="contact-business-relationship" data-relationship-state={data.relationshipFacts?.business?.state ?? "not_loaded"} title={businessView.relationshipTitle}>({businessView.relationshipLabel})</span>
                     </span>
                   </span>
-                  {contact.email && (
+                  {recordedEmail(contact.email) && (
                     <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-email">
                       <Mail className="h-4 w-4 shrink-0" />
-                        <span className="break-all">{contact.email}</span>
+                        <span className="break-all">{recordedEmail(contact.email)}</span>
                     </span>
                   )}
                   {contact.phone && (
                     <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-phone">
                       <Phone className="h-4 w-4 shrink-0" />
-                        <span className="break-all">{contact.phone}</span>
+                        <span>{formatPhone(contact.phone)}</span>
                     </span>
                   )}
-                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">Owner: {(contact as any).assignedTo || "Unassigned"}</span></span>
+                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">Owner: {contact.assignedTo ? owner?.name ?? (owner ? "Name not available" : "…") : "No owner"}</span></span>
                   {contact.vertical && <Badge variant="outline" data-testid="badge-vertical">{contact.vertical}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
@@ -2028,7 +2040,7 @@ function ContactDetailRecord() {
                   <Badge variant={statusColor(contact.status)} data-testid="badge-status">{contact.status}</Badge>
                   <Badge variant="outline" data-testid="badge-lifecycle-state">
                     Lifecycle: {(contact as any).lifecycleState
-                      ? String((contact as any).lifecycleState).replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())
+                      ? readableCode(String((contact as any).lifecycleState))
                       : "Not recorded"}
                   </Badge>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="contactability-status">
@@ -2036,7 +2048,7 @@ function ContactDetailRecord() {
                     <span>SMS consent: <strong className="font-medium text-foreground" data-testid="consent-sms-state" data-consent-state={smsConsent.state}>{sharedConsentNote ? sharedConsentNote.short : smsConsent.label}</strong></span>
                     {sharedConsentNote && <span data-testid="consent-not-recorded-note">{sharedConsentNote.note}</span>}
                     {(contact as any).doNotContact && <span className="font-medium text-destructive">Do not contact{(contact as any).dncReason ? ` · ${(contact as any).dncReason}` : ""}</span>}
-                    {(contact as any).emailStatus && <span>Email status: <strong className="font-medium text-foreground">{String((contact as any).emailStatus).replace(/_/g, " ")}</strong></span>}
+                    {(contact as any).emailStatus && <span>Email status: <strong className="font-medium text-foreground">{(contact as any).emailStatus === "unvalidated" ? "not checked" : String((contact as any).emailStatus).replace(/_/g, " ")}</strong></span>}
                   </span>
                   <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="outbound-pause-status" role="status">
                     <span className="font-medium">
@@ -2059,13 +2071,13 @@ function ContactDetailRecord() {
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
                 <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
-                  <Phone className="mr-1.5 h-4 w-4" /> Log Call
+                  <Phone className="mr-1.5 h-4 w-4" /> Log call
                 </Button>
                 <Button className="min-h-11" variant="outline" onClick={() => setActiveTab("notes")} data-testid="contact-secondary-add-note">
-                  <StickyNote className="mr-1.5 h-4 w-4" /> Add Note
+                  <StickyNote className="mr-1.5 h-4 w-4" /> Add note
                 </Button>
                 <Button ref={newTaskActionButtonRef} className="min-h-11" variant="outline" onClick={() => setShowTaskDialog(true)} data-testid="contact-secondary-new-task">
-                  <CheckSquare className="mr-1.5 h-4 w-4" /> New Task
+                  <CheckSquare className="mr-1.5 h-4 w-4" /> New task
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -2138,6 +2150,11 @@ function ContactDetailRecord() {
                     }} className="min-h-11" data-testid="menu-action-ai">
                       <Bot className="h-4 w-4" /> Ask AI advisor
                     </DropdownMenuItem>
+                    {isManagerOrAdmin && <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="min-h-11" onSelect={() => recordReview.review("archive", [contactId])} data-testid={`button-archive-contact-${contactId}`}><Archive className="h-4 w-4" /> Archive</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11 text-destructive" onSelect={() => recordReview.review("trash", [contactId])} data-testid={`button-trash-contact-${contactId}`}><Trash2 className="h-4 w-4" /> Delete to Trash</DropdownMenuItem>
+                    </>}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -2146,11 +2163,10 @@ function ContactDetailRecord() {
         )}
       </RecordHeader>
       {!mobileHeader && <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>}
-      {isManagerOrAdmin&&<section className="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Contact retention"><span>{contact.archivedAt?retentionLabel(retentionStates[contactId]):"Local record actions"}</span><RecoveryActions record kind="contact" ids={[contactId]} operations={contact.archivedAt?["restore"]:["archive","trash"]}/></section>}
-
+      {recordReview.dialog}
+      <OriginalRequestCard contactId={contact.id} />
 
       <ContactProfileEditor contact={contact} open={isEditing} onOpenChange={setIsEditing}/>
-      <ContactFieldHistory contactId={contactId}/>
       <EmailComposer
         open={emailComposerOpen}
         onClose={() => setEmailComposerOpen(false)}
@@ -2168,9 +2184,10 @@ function ContactDetailRecord() {
           className="min-h-11 cursor-pointer select-none px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
           data-testid="contact-context-details-toggle"
         >
-          Validation, readiness &amp; record diagnostics
+          Data checks and record details
         </summary>
         {diagnosticsOpen && <div className="space-y-4 border-t p-4" data-testid="contact-context-details-content">
+      <ContactFieldHistory contactId={contactId}/>
       {/* GHL Sync Status */}
         <GhlSyncStatus
           contact={contact}
@@ -2189,7 +2206,7 @@ function ContactDetailRecord() {
             data-testid="link-view-in-ghl"
           >
             <Link2 className="h-3 w-3" />
-            View in GHL
+            Open in GoHighLevel
           </a>
         </div>
       )}
@@ -2225,7 +2242,7 @@ function ContactDetailRecord() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-amber-700 dark:text-amber-400">
-                    <span>Submitted: {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : "—"}</span>
+                    <span>Submitted: {review.createdAt ? formatBusinessDate(review.createdAt) : "—"}</span>
                     {review.document && (
                       <span>Statement: <span className="font-medium" data-testid={`text-rate-review-doc-${review.id}`}>{review.document.fileName}</span></span>
                     )}
@@ -2369,7 +2386,7 @@ function ContactDetailRecord() {
       {requestedSection === "overview" && <Card data-testid="section-associated-companies">
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
           <CardTitle className="text-base flex items-center gap-2">
-            <Building2 className="h-4 w-4" /> Associated Companies
+            <Building2 className="h-4 w-4" /> Companies
           </CardTitle>
           <Button
             variant="outline"
@@ -2380,7 +2397,7 @@ function ContactDetailRecord() {
             }}
             data-testid="button-add-company"
           >
-            <Link2 className="h-4 w-4 mr-1" /> Link Company
+            <Link2 className="h-4 w-4 mr-1" /> Link a company
           </Button>
         </CardHeader>
         <CardContent>
@@ -2407,7 +2424,7 @@ function ContactDetailRecord() {
                         onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`, {state:companyOrigin()})}
                         data-testid={`link-company-detail-${cc.id}`}
                       >
-                        {company?.legalName || `Company #${cc.companyId}`}
+                        {company?.legalName || "Name not recorded"}
                       </button>
                       {company?.dba && (
                         <span className="text-sm text-muted-foreground" data-testid={`text-company-dba-${cc.id}`}>
@@ -2428,7 +2445,8 @@ function ContactDetailRecord() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="Remove company association"
+                      className="h-11 w-11"
+                      aria-label={`Unlink ${company?.legalName || "company"}`}
                       onClick={() => removeCompanyAssociation.mutate(cc.id)}
                       disabled={removeCompanyAssociation.isPending}
                       data-testid={`button-remove-company-${cc.id}`}
@@ -2459,8 +2477,8 @@ function ContactDetailRecord() {
             {(workspace.area ? contactAreaSections[workspace.area] : []).filter(section => workspace.permittedSections.includes(section)).map(section =>
               <TabsTrigger key={section} value={section} data-testid={`tab-${section}`}>
                 {sectionLabels[section]}
-                {section === "deals" ? ` (${dealsLoaded ? deals.length : "Unknown"})` : section === "tasks" ? ` (${tasksLoaded ? tasks.length : "Unknown"})` :
-                  section === "tickets" ? ` (${ticketsLoaded ? tickets.length : "Unknown"})` : section === "notes" ? ` (${notesLoaded ? sortedNotes.length : "Unknown"})` :
+                {section === "deals" ? (dealsLoaded ? ` (${deals.length})` : "") : section === "tasks" ? (tasksLoaded ? ` (${tasks.length})` : "") :
+                  section === "tickets" ? (ticketsLoaded ? ` (${tickets.length})` : "") : section === "notes" ? (notesLoaded ? ` (${sortedNotes.length})` : "") :
                   ""}
               </TabsTrigger>
             )}
@@ -2566,7 +2584,7 @@ function ContactDetailRecord() {
           <div className="space-y-3">
             <div className="flex justify-end">
               <Button size="sm" onClick={() => setLogCallOpen(true)} data-testid="button-log-call-in-tab">
-                <Phone className="h-3.5 w-3.5 mr-1.5" /> Log Call
+                <Phone className="h-3.5 w-3.5 mr-1.5" /> Log call
               </Button>
             </div>
             <CallLogsTab contactId={contactId} />
@@ -2664,6 +2682,8 @@ function ContactDetailRecord() {
           dealForm={dealForm}
           setDealForm={setDealForm}
           createDeal={createDeal}
+          dealSaving={dealSaving}
+          dealError={dealError}
           showTicketDialog={showTicketDialog}
           setShowTicketDialog={setShowTicketDialog}
           ticketForm={ticketForm}

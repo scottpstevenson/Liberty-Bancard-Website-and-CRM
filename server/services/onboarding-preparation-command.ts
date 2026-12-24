@@ -38,16 +38,16 @@ async function authorize(tx:Tx,actor:WorkActor,selectedId:number) {
   const source=selected.pipeline==="sales" ? selected :
     selected.pipeline==="onboarding" && selected.salesDealId ? await read(selected.salesDealId) : null;
   if(!source || source.pipeline!=="sales" || source.stage!=="Closed Won" || !source.contactId)
-    throw new WorkCommandError("Local preparation requires a Closed Won Sales deal or its explicitly linked Onboarding deal.",409);
+    throw new WorkCommandError("Onboarding can be prepared only from a deal that is Closed Won.",409);
   const [contact]=await tx.select().from(contacts).where(and(eq(contacts.id,source.contactId),
     eq(contacts.recordClass,"production"),isNull(contacts.archivedAt))).for("share");
   if(!contact || !canAccessOwner({role:principal.role ?? undefined,email:principal.email},contact.assignedTo,false) || selected.contactId!==contact.id)throw missing();
-  if(!source.owner?.trim())throw new WorkCommandError("Assign the winning deal before preparing onboarding.",409);
+  if(!source.owner?.trim())throw new WorkCommandError("This deal has no owner. Assign one on the deal, then prepare onboarding.",409);
   if(!source.companyId && !contact.businessId)
-    throw new WorkCommandError("Confirm the merchant business before preparing onboarding.",409);
+    throw new WorkCommandError("This deal has no linked company. Link one on the deal, then prepare onboarding.",409);
   if(source.companyId){
     const [business]=await tx.select({id:companies.id}).from(companies).where(and(eq(companies.id,source.companyId),eq(companies.recordClass,"production"))).for("share");
-    if(!business)throw new WorkCommandError("Review the linked company before preparing onboarding.",409);
+    if(!business)throw new WorkCommandError("The linked company is not available. Check the company on the deal, then prepare onboarding.",409);
   }
   if(!source.companyId&&contact.businessId){
     const [business]=await tx.select({id:businesses.id}).from(businesses).where(and(eq(businesses.id,contact.businessId),eq(businesses.recordClass,"production"))).for("share");

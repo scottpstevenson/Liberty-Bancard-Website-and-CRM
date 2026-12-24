@@ -24,6 +24,7 @@ import { dealReadPredicate } from "../services/revenue-read-authority";
 import { crmFactRevision } from "../services/crm-fact-freshness";
 import { crmDayWindow } from "@shared/crm-time-window";
 import { APP_TIMEZONE } from "../config";
+import { ownerEmailSql } from "../services/owner-email";
 
 function getTodayStr(): string {
   return new Date().toISOString().split("T")[0]; // YYYY-MM-DD
@@ -95,7 +96,7 @@ async function buildDailyBriefing(user: any, bypassCache = false, timezone=APP_T
           WHERE i.sla_due_at < ${taskAsOf.toISOString()}
             AND i.status NOT IN ('resolved', 'escalated')
             AND c.archived_at IS NULL AND c.record_class='production'
-            ${!isAdminOrManager ? sql`AND c.assigned_to = ${userEmail}` : sql``}
+            ${!isAdminOrManager ? sql`AND ${ownerEmailSql(sql`c.assigned_to`, userEmail)}` : sql``}
         `);
         overdueSlaCount = Number((slaRows.rows[0] as any)?.cnt || 0);
         sectionStatus.sla = "ok";
@@ -112,7 +113,7 @@ async function buildDailyBriefing(user: any, bypassCache = false, timezone=APP_T
             AND a.created_at >= ${todayRange.start.toISOString()}
             AND a.created_at <= ${taskAsOf.toISOString()}
             AND c.archived_at IS NULL AND c.record_class='production'
-            ${!isAdminOrManager ? sql`AND c.assigned_to = ${userEmail}` : sql``}
+            ${!isAdminOrManager ? sql`AND ${ownerEmailSql(sql`c.assigned_to`, userEmail)}` : sql``}
         `);
         inboundEventCount = Number((unreadRows.rows[0] as any)?.cnt || 0);
         sectionStatus.inbox = "ok";

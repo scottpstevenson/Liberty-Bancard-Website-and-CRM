@@ -1,3 +1,5 @@
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Clock } from "lucide-react";
@@ -35,7 +37,7 @@ function TaskActions({task}:{task:TaskType}) {
           <DialogHeader><DialogTitle>Edit task #{task.id}</DialogTitle></DialogHeader>
           <Input aria-label="Task title" value={title} onChange={event=>setTitle(event.currentTarget.value)}
             data-testid={`input-record-task-title-${task.id}`} maxLength={500}/>
-          {save.isError&&<p role="alert">{save.error.message} Save is not confirmed; reload or retry the unchanged intent.</p>}
+          {save.isError&&<p role="alert">{humanErrorMessage(save.error)} Save is not confirmed; reload or retry the unchanged intent.</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" data-testid={`button-cancel-record-task-${task.id}`} onClick={()=>setEditing(false)}>Cancel</Button>
             <Button disabled={save.isPending||!title.trim()} onClick={()=>save.mutate({record:displayed,fields:{title:title.trim()}})}
@@ -48,7 +50,7 @@ function TaskActions({task}:{task:TaskType}) {
         {save.isPending?"Saving…":"Complete task"}
       </Button>}
     </div>
-    {!editing&&save.isError&&<p role="alert">{save.error.message} Reload to read the current version; no completion is assumed.</p>}
+    {!editing&&save.isError&&<p role="alert">{humanErrorMessage(save.error)} Reload to read the current version; no completion is assumed.</p>}
   </div>;
 }
 
@@ -72,10 +74,10 @@ export function TasksTab({ tasks }: { tasks: TaskType[] }) {
                   <Badge variant={state === "completed" ? "default" : "secondary"} data-testid={`badge-task-status-${task.id}`}>
                     {state}
                   </Badge>
-                  <Badge variant="outline">Priority: {task.priority??"Unknown"}</Badge>
+                  <Badge variant="outline">Priority: {task.priority??"Not set"}</Badge>
                   {task.dueDate && (
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> Due {new Date(task.dueDate).toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                      <Clock className="h-3 w-3" /> Due {formatBusinessDateTime(task.dueDate)}
                     </span>
                   )}
                 </div>

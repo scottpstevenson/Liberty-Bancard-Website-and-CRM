@@ -1,11 +1,12 @@
 import type { Express } from "express";
+import { ghlHealthSection } from "../services/ghl-live-reads";
 import { isAuthenticated, isAdmin, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { contacts } from "@shared/schema";
 import { and } from "drizzle-orm";
 import { checkGhlHealth, getCalendarBookingUrl, getSalesBookingResolution, getGhlStatus, handleGhlWebhook, isGhlConfigured, sendGhlEmail, sendGhlSms, sendTemplatedMessage, validateGhlWebhookSignature, validateGhlWebhookSignatureEd25519 } from "../services/ghl";
 import { routeContact } from "../services/smart-router";
-import { fullSyncFromGhl, fullSyncToGhl, getGhlSyncStatus, getFullSyncDashboard, syncContactToGhl, syncDealToGhl, syncCompanyToGhl, syncTaskToGhl, syncTicketToGhl, syncNoteToGhl, syncTagsToGhl } from "../services/ghl-sync";
+import { fullSyncFromGhl, fullSyncToGhl, readGhlSyncStatus, getFullSyncDashboard, syncContactToGhl, syncDealToGhl, syncCompanyToGhl, syncTaskToGhl, syncTicketToGhl, syncNoteToGhl, syncTagsToGhl } from "../services/ghl-sync";
 import { getWorkflowStatus, GHL_WORKFLOW_REGISTRY, getPlatformEmailConfig, getWorkflowRegistryWithStatus, setWorkflowEnvValue } from "../services/ghl-workflows";
 import { buildSequenceList } from "../services/sequence-blueprints";
 import { requireInternalWebhookSecret } from "../middleware/internal-webhook-auth";
@@ -233,6 +234,8 @@ export function registerIntegrationsRoutes(app: Express) {
 
   app.get("/api/ghl/activity", isAuthenticated, async (req, res) => {
     const contactId = req.query.contactId ? (parseId(req.query.contactId as string) ?? undefined) : undefined;
+    // The log covers every contact, so a rep must name one of their own.
+    if ((req.user as any)?.role === "agent" && !await authorizeContactAccess(req, res, contactId ?? 0)) return;
     // The unfiltered log holds tens of thousands of rows; the Settings card only
     // shows recent activity, so cap the response (default 100, max 500).
     const requestedLimit = Number.parseInt(String(req.query.limit ?? ""), 10);
@@ -305,7 +308,7 @@ export function registerIntegrationsRoutes(app: Express) {
   // === GHL 2-WAY SYNC ===
   app.get("/api/ghl/sync-status", isAuthenticated, async (req, res) => {
     const [status, hotLeadSync, hotLeadEnrollment] = await Promise.all([
-      getGhlSyncStatus(),
+      readGhlSyncStatus(),
       storage.getSystemSetting("ghl_hot_lead_sync"),
       storage.getSystemSetting("hot_lead_enrollment"),
     ]);
@@ -493,6 +496,7 @@ export function registerIntegrationsRoutes(app: Express) {
     if (!['admin', 'manager'].includes((req.user as any)?.role)) return res.status(403).json({ message: "Admin/Manager only" });
     try {
       const health = await checkGhlHealth();
+      ghlHealthSection.invalidate();
       res.json(health);
     } catch (err: any) {
       serverError(res, err);

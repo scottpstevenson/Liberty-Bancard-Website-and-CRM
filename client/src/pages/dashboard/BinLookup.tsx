@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import { useState } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
@@ -115,7 +116,7 @@ export default function BinLookup() {
         <Card data-testid="card-bin-error">
           <CardContent className="p-4 flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-            <p className="text-sm text-destructive">{(error as Error)?.message || "Lookup failed"}</p>
+            <p className="text-sm text-destructive">{humanErrorMessage(error, "Lookup failed")}</p>
             <Button onClick={() => refetch()} disabled={capability.blocked}>Retry lookup</Button>
           </CardContent>
         </Card>

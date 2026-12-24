@@ -460,11 +460,10 @@ export default function ReviewQueue() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Counts: independent recorded Review Queue aggregate, all time. Records: selected status reader.
-        Source readers do not supply a shared snapshot clock, timezone or class-completeness receipt.
+        The totals cover all time. The list shows the status you pick.
       </p>
-      {aggregatesError&&<CrmDataState state="unavailable" message="Review aggregate unavailable; successful record/checklist reads are independent." onRetry={()=>void retryAggregates()}/>}
-      {checklistError&&<CrmDataState state="unavailable" message="Review checklist definition unavailable; record rows remain readable, but completion and editing are unavailable." onRetry={()=>void retryChecklist()}/>}
+      {aggregatesError&&<CrmDataState state="unavailable" message="The totals could not be loaded. The list below is still correct." onRetry={()=>void retryAggregates()}/>}
+      {checklistError&&<CrmDataState state="unavailable" message="The review checklist could not be loaded. You can read items, but you cannot complete or change them yet." onRetry={()=>void retryChecklist()}/>}
       <div className="flex items-center gap-4">
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as StatusTab)}>
           <TabsList data-testid="tabs-status-filter">
@@ -475,8 +474,8 @@ export default function ReviewQueue() {
         </Tabs>
       </div>
 
-      {viewState.issues.length ? <CrmDataState state="unavailable" message="Invalid/conflicting Review Queue view. Select Pending, Approved or All; no default collection was requested."/>
-      : itemsError ? <CrmDataState state={/^403:/.test(itemsReadError?.message||"")?"denied":"unavailable"} message="Review records unavailable; this is not an empty or caught-up queue." onRetry={()=>void retryItems()}/>
+      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Pending, Approved or All."/>
+      : itemsError ? <CrmDataState state={/^403:/.test(itemsReadError?.message||"")?"denied":"unavailable"} message="Review items could not be loaded. This does not mean you are caught up." onRetry={()=>void retryItems()}/>
       : displayLoading ? (
         <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
       ) : items.length === 0 ? (
@@ -486,7 +485,7 @@ export default function ReviewQueue() {
             <h3 className="font-semibold mb-2">No Items</h3>
             <p className="text-sm text-muted-foreground">
               {activeTab === "pending"
-                 ? "No pending items returned by this status reader; aggregate and checklist availability are independent."
+                 ? "Nothing is waiting for review."
                 : activeTab === "approved"
                 ? "No approved items yet."
                 : "No items in the queue yet. RFI and quiz submissions will appear here."}
@@ -570,9 +569,9 @@ export default function ReviewQueue() {
                 </SheetTitle>
               </div>
             </div>
-            <SheetDescription className="sr-only">Current authorized review record. Closing this view does not save or approve.</SheetDescription>
+            <SheetDescription className="sr-only">Closing this panel does not save or approve anything.</SheetDescription>
             {!displayItem&&<div className="p-6 space-y-4">
-              <CrmDataState state={itemError?(/^403:/.test(itemReadError?.message||"")?"denied":"unavailable"):"loading"} message="Selected review item has no current authorized read; no snapshot grants editing." onRetry={itemError?()=>void retryItem():undefined}/>
+              <CrmDataState state={itemError?(/^403:/.test(itemReadError?.message||"")?"denied":"unavailable"):"loading"} message={itemError ? "This review item could not be loaded, so it cannot be changed." : "Loading this review item…"} onRetry={itemError?()=>void retryItem():undefined}/>
               <Button variant="outline" onClick={()=>{setSelectedItem(null);setApproveDialogOpen(false);}} data-testid="button-cancel-review-read">Cancel selection</Button>
             </div>}
 
@@ -668,7 +667,7 @@ export default function ReviewQueue() {
             </p>
             <div className="space-y-2">
               <Label>GHL Workflow (optional)</Label>
-               {workflowsError&&<CrmDataState state="unavailable" message="Optional workflow registry unavailable; this is not a no-workflows result." onRetry={()=>void retryWorkflows()}/>}
+               {workflowsError&&<CrmDataState state="unavailable" message="GHL workflows could not be loaded. You can still approve without one." onRetry={()=>void retryWorkflows()}/>}
                <Select value={selectedGhlWorkflow} onValueChange={setSelectedGhlWorkflow} disabled={workflowsLoading||workflowsError}>
                 <SelectTrigger data-testid="select-ghl-workflow">
                   <SelectValue placeholder="Skip — no workflow" />

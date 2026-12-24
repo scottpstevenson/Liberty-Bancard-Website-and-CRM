@@ -619,7 +619,7 @@ function CtaSection() {
 function ComplianceMicroline() {
   return (
     <p
-      className="text-[10px] text-muted-foreground mt-8 leading-tight"
+      className="text-xs text-muted-foreground mt-8 leading-snug"
       data-testid="text-asset-compliance"
     >
       Eligibility, underwriting, card brand rules, and applicable laws apply. No savings claims without statement review.

@@ -1,3 +1,5 @@
+import { ownerEmailText } from "./owner-email";
+
 /**
  * Single source of truth for the Ready-for-Outreach read predicate. It deliberately
  * does not call contactability: queue membership and per-channel send permission
@@ -15,7 +17,7 @@ export function readyForOutreachPredicate(options: { alias?: string; ownerEmail?
   ];
   if (options.ownerEmail) {
     params.push(options.ownerEmail);
-    conditions.push(`${alias}assigned_to = $${params.length}`);
+    conditions.push(ownerEmailText(`${alias}assigned_to`, `$${params.length}`));
   }
   return { where: conditions.join(" AND "), params };
 }

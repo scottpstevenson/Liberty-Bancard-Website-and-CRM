@@ -320,6 +320,11 @@ function DetailRow({ row }: { row: UnifiedRow }) {
   );
 }
 
+/** A total is only known when every part is; a missing part must not read as zero. */
+function sumKnown(...parts: Array<number | null | undefined>): number | null {
+  return parts.some((part) => part == null) ? null : parts.reduce<number>((sum, part) => sum + part!, 0);
+}
+
 export default function LeadCommandCenter() {
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
@@ -401,13 +406,13 @@ export default function LeadCommandCenter() {
   const paginatedPipeline = useMemo(() => qualifiedRows.slice((safePipelinePage - 1) * PAGE_SIZE, safePipelinePage * PAGE_SIZE), [qualifiedRows, safePipelinePage]);
 
   const kpis = useMemo(() => {
-    const totalLeads = (outreachStatus?.entities?.total || 0) + (outreachStatus?.prospects?.total || 0) + (outreachStatus?.contacts?.total || 0);
-    const pendingEnrichment = stats?.pending || 0;
-    const enriched = (stats?.enriched || 0) + prospects.filter((p) => p.status === "enriched" || p.status === "qualified").length;
-    const hotLeads = (outreachStatus?.entities?.hot || 0) + (outreachStatus?.prospects?.hot || 0) + (outreachStatus?.contacts?.hot || 0);
-    const warmLeads = (outreachStatus?.entities?.warm || 0) + (outreachStatus?.prospects?.warm || 0) + (outreachStatus?.contacts?.warm || 0);
+    const totalLeads = sumKnown(outreachStatus?.entities?.total, outreachStatus?.prospects?.total, outreachStatus?.contacts?.total);
+    const pendingEnrichment = stats?.pending ?? null;
+    const enriched = stats?.enriched == null ? null : stats.enriched + prospects.filter((p) => p.status === "enriched" || p.status === "qualified").length;
+    const hotLeads = sumKnown(outreachStatus?.entities?.hot, outreachStatus?.prospects?.hot, outreachStatus?.contacts?.hot);
+    const warmLeads = sumKnown(outreachStatus?.entities?.warm, outreachStatus?.prospects?.warm, outreachStatus?.contacts?.warm);
     const converted = outreachStatus?.prospects?.converted ?? prospects.filter((p) => p.status === "converted").length;
-    const crmWithContactInfo = outreachStatus?.contacts?.withContactInfo ?? 0;
+    const crmWithContactInfo = outreachStatus?.contacts?.withContactInfo ?? null;
     return { totalLeads, pendingEnrichment, enriched, hotLeads, warmLeads, converted, crmWithContactInfo };
   }, [stats, prospects, outreachStatus]);
 
@@ -705,7 +710,7 @@ export default function LeadCommandCenter() {
           size="sm"
           variant="outline"
           disabled
-          title="Bulk enrichment is retired — CRO-03 provider transport is disabled."
+          title="Bulk enrichment is retired. Outside data providers are off."
           data-testid="button-enrich-selected"
         >
           <Sparkles className="h-4 w-4 mr-1.5" />
@@ -754,7 +759,7 @@ export default function LeadCommandCenter() {
                 size="sm"
                 variant="outline"
                 disabled
-                title="Direct sequence enrollment is retired on this legacy page — use the governed bulk-enrollment flow on Lead Ops or Sequences."
+                title="You can no longer enroll contacts from this page. Use Lead Ops or Sequences."
                 data-testid="button-enroll-sequence"
               >
                 <PlayCircle className="h-4 w-4 mr-1.5" />
@@ -827,9 +832,9 @@ export default function LeadCommandCenter() {
               label: "Total lead records",
               total: kpis.totalLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.total || 0 },
-                { label: "Prospects", value: outreachStatus?.prospects?.total || 0 },
-                { label: "CRM contacts", value: outreachStatus?.contacts?.total || 0 },
+                { label: "Sunbiz entities", value: outreachStatus?.entities?.total ?? null },
+                { label: "Prospects", value: outreachStatus?.prospects?.total ?? null },
+                { label: "CRM contacts", value: outreachStatus?.contacts?.total ?? null },
               ],
               overlapWarning: "Combined record count; sources may overlap.",
               loading: outreachStatusLoading,
@@ -843,7 +848,7 @@ export default function LeadCommandCenter() {
               label: "Pending Enrichment",
               total: kpis.pendingEnrichment,
               rows: [
-                { label: "Sunbiz entities", value: stats?.pending || 0 },
+                { label: "Sunbiz entities", value: stats?.pending ?? null },
               ],
               explanation: "Sunbiz entities queued and awaiting enrichment.",
               loading: stats === undefined,
@@ -857,7 +862,7 @@ export default function LeadCommandCenter() {
               label: "Enrichment Attempted",
               total: kpis.enriched,
               rows: [
-                { label: "Sunbiz entities enriched", value: stats?.enriched || 0 },
+                { label: "Sunbiz entities enriched", value: stats?.enriched ?? null },
                 { label: "Loaded prospects enriched/qualified", value: enrichedProspectCount },
               ],
               explanation: "Prospect count reflects records currently loaded in this view.",
@@ -873,7 +878,7 @@ export default function LeadCommandCenter() {
               label: "CRM records with contact info",
               total: kpis.crmWithContactInfo,
               rows: [
-                { label: "CRM contacts with info", value: outreachStatus?.contacts?.withContactInfo ?? 0 },
+                { label: "CRM contacts with info", value: outreachStatus?.contacts?.withContactInfo ?? null },
               ],
               explanation: "Counts active, non-DNC CRM records with a nonblank email or phone. This is not a canonical outreach-eligibility check.",
               loading: outreachStatusLoading,
@@ -887,9 +892,9 @@ export default function LeadCommandCenter() {
               label: "Hot Leads",
               total: kpis.hotLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.hot || 0 },
-                { label: "Prospects", value: outreachStatus?.prospects?.hot || 0 },
-                { label: "CRM contacts", value: outreachStatus?.contacts?.hot || 0 },
+                { label: "Sunbiz entities", value: outreachStatus?.entities?.hot ?? null },
+                { label: "Prospects", value: outreachStatus?.prospects?.hot ?? null },
+                { label: "CRM contacts", value: outreachStatus?.contacts?.hot ?? null },
               ],
               explanation: "Score tier: hot (≥70) across all pipeline stages.",
               overlapWarning: "A record promoted across stages may appear in more than one bucket.",
@@ -904,9 +909,9 @@ export default function LeadCommandCenter() {
               label: "Warm Leads",
               total: kpis.warmLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.warm || 0 },
-                { label: "Prospects", value: outreachStatus?.prospects?.warm || 0 },
-                { label: "CRM contacts", value: outreachStatus?.contacts?.warm || 0 },
+                { label: "Sunbiz entities", value: outreachStatus?.entities?.warm ?? null },
+                { label: "Prospects", value: outreachStatus?.prospects?.warm ?? null },
+                { label: "CRM contacts", value: outreachStatus?.contacts?.warm ?? null },
               ],
               explanation: "Score tier: warm (45–69) across all pipeline stages.",
               overlapWarning: "A record promoted across stages may appear in more than one bucket.",
@@ -936,7 +941,7 @@ export default function LeadCommandCenter() {
               <Card key={testId} className="hover-elevate">
                 <CardContent className="p-3 text-center">
                   <div className={`text-2xl font-bold${colorClass ? ` ${colorClass}` : ""}`} data-testid={testId}>
-                    {fmtN(config.total)}
+                    {config.total === null ? "—" : fmtN(config.total)}
                   </div>
                   <KpiBreakdownPopover {...config} />
                 </CardContent>
@@ -977,7 +982,7 @@ export default function LeadCommandCenter() {
 
       <div className="text-xs text-muted-foreground flex items-center gap-1.5 px-1">
         <Sparkles className="h-3.5 w-3.5" />
-        <span>Automated enrichment is currently retired — CRO-03 provider transport is disabled. Use CRO-03 staging review for enrichment instead.</span>
+        <span>Automated enrichment is retired. Use the enrichment review instead.</span>
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => { setActiveTab(v); setExpandedRows(new Set()); }} className="space-y-3">

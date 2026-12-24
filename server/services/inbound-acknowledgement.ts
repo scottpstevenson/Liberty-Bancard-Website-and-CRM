@@ -1,3 +1,4 @@
+import { crmChangesBlocked } from "./crm-protection";
 import {brandedIntakeEmail} from "./intake-email-layout";
 export {brandedIntakeEmail} from "./intake-email-layout";
 /**
@@ -740,6 +741,7 @@ export function startInboundAcknowledgementWorker(): void {
   if (workerStarted) return;
   workerStarted = true;
   const tick = async () => {
+    if (crmChangesBlocked()) return; // Held while the database protection check is failing.
     if (workerRunning) return;
     workerRunning = true;
     try {

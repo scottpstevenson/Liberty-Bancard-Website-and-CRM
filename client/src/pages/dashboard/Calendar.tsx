@@ -542,23 +542,19 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
       {(eventsError || appointmentsError || dealsError || contactLookupFailed || dealsPartial || appointmentPartial || appointmentRead?.configured === false) && (
         <Card className="border-amber-300 bg-amber-50/60 dark:bg-amber-950/20" role="status" data-testid="calendar-source-status">
           <CardContent className="space-y-2 p-4 text-sm">
-            <p className="font-medium">Calendar source coverage</p>
+            <p className="font-medium">Some calendar information is missing</p>
             {eventsError && <p className="flex flex-wrap items-center gap-2">Internal events could not be read.
               <Button size="sm" variant="outline" onClick={() => void retryEvents()}>Retry</Button></p>}
-            {appointmentsError && <p className="flex flex-wrap items-center gap-2">Appointment provider read failed; appointments are not assumed absent.
+            {appointmentsError && <p className="flex flex-wrap items-center gap-2">Appointments could not be loaded, so some may be missing here.
               <Button size="sm" variant="outline" onClick={() => void retryAppointments()}>Retry</Button></p>}
             {dealsError && <p className="flex flex-wrap items-center gap-2">Deal follow-up dates could not be read.
               <Button size="sm" variant="outline" onClick={() => void retryDeals()}>Retry</Button></p>}
-            {contactLookupFailed && <p className="flex flex-wrap items-center gap-2">Contact names are unavailable; IDs are retained.
+            {contactLookupFailed && <p className="flex flex-wrap items-center gap-2">Contact names could not be loaded.
               <Button size="sm" variant="outline" onClick={() => void retryContacts()}>Retry</Button></p>}
-            {dealsPartial && <p>Deal follow-ups are a partial window ({dealsRes?.data.length} of {dealsRes?.total} reported).</p>}
-            {appointmentRead?.configured === false && <p data-testid="text-calendar-not-configured">{appointmentPurpose === "account" ? "Account" : "Sales"} calendar is not configured; no appointments are assumed absent.</p>}
-            {appointmentPartial && <p>Appointment list is bounded or incomplete{appointmentRead?.queueLimit ? ` (queue limit ${appointmentRead.queueLimit})` : ""}; an empty result is not definitive.</p>}
-            {appointmentRead && <p className="text-xs text-muted-foreground">
-              {appointmentRead.source || appointmentRead.scope || "Appointment source"}
-              {appointmentRead.status ? ` · ${appointmentRead.status}` : ""}
-              {appointmentRead.asOf ? ` · read ${new Date(appointmentRead.asOf).toLocaleString()}` : ""}
-            </p>}
+            {dealsPartial && <p>Showing {dealsRes?.data.length} of {dealsRes?.total} deal follow-ups.</p>}
+            {appointmentRead?.configured === false && <p data-testid="text-calendar-not-configured">{appointmentPurpose === "account" ? "Account" : "Sales"} calendar is not connected, so its appointments are not shown.</p>}
+            {appointmentPartial && appointmentRead?.configured !== false && <p>{appointmentRead?.queueLimit ? `Only the first ${appointmentRead.queueLimit} appointments are shown.` : "The appointment list may be incomplete."}</p>}
+            {appointmentRead?.asOf && <p className="text-xs text-muted-foreground">Last checked {new Date(appointmentRead.asOf).toLocaleString()}</p>}
           </CardContent>
         </Card>
       )}

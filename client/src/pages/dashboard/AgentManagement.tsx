@@ -1,11 +1,13 @@
-import {AgentProfileDeactivation} from "@/components/crm/AgentProfileDeactivation";
+import {AgentStatusDialog} from "@/components/crm/AgentProfileDeactivation";
+import {StaffTable} from "@/components/crm/StaffTable";
+import {requestProblem} from "@/lib/request-problem";
+import {formatBusinessDate,plural} from "@shared/crm-format";
 import {AgentSplitApproval} from '@/components/crm/AgentSplitApproval';
-import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
-import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
+import {TaskPicker} from "@/components/work/TaskPicker";
+import {CrmActionMenu,CrmDetailDrawer,CrmPageHeader} from '@/components/crm/CrmPresentation';
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useCrmQuery} from "@/hooks/use-crm-query";
-import {DirectoryTableTools,useDirectoryState} from "@/components/crm/DirectoryTableTools";
-import {AgentImpact} from "@/components/crm/AgentImpact";
+import {DirectoryPager,DirectoryTableTools,directorySelectClass,useDirectoryState} from "@/components/crm/DirectoryTableTools";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -13,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -24,19 +26,17 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  UserPlus, Users, Award, DollarSign, Search, MoreHorizontal, Target, Download,
-  Calculator, BookOpen, Trash2, Plus, Eye, Info, AlertTriangle, Link2, BarChart3,
-  Phone, Calendar, CheckSquare
+  UserPlus, Users, Target, Download, Calculator, BookOpen, AlertTriangle, BarChart3, Phone, Info
 } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useOperationsScopeReset } from "@/hooks/use-operations-request";
 import { useToast } from "@/hooks/use-toast";
 import { exportToCSV } from "@/lib/export-csv";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { useAuth } from "@/hooks/use-auth";
-import type { Agent, AgentQuota, AgentMerchant, Deal } from "@shared/schema";
+import type { Agent, AgentQuota, AgentMerchant } from "@shared/schema";
 
 const agentFormSchema = z.object({
   firstName: z.string().min(1, "Required"),
@@ -87,12 +87,25 @@ function formatCurrency(value: string | number | null | undefined): string {
 
 function roleBadgeLabel(role: string): string {
   switch (role) {
-    case "sales_rep": return "Sales Rep";
+    case "sales_rep": case "agent": return "Sales rep";
     case "manager": return "Manager";
-    case "iso_agent": return "ISO Agent";
+    case "iso_agent": return "ISO agent";
     default: return role;
   }
 }
+
+/** A profile is active, waiting to start, or archived. Archived is stored as "inactive". */
+const statusLabel = (status: string | null | undefined) => status === "active" || !status ? "Active" : status === "pending" ? "Pending" : "Archived";
+const agentName = (agent: { firstName: string; lastName: string }) => `${agent.firstName} ${agent.lastName}`.trim();
+const LOGIN_ISSUES: Record<string, string> = {
+  unbound: "No login linked",
+  wrong_role: "Linked login isn’t a sales rep",
+  login_conflict: "Linked login needs review",
+  user_missing: "Linked login no longer exists",
+  no_quota: "No quota set",
+  no_territory: "No territory set",
+};
+const issueLabel = (reason: string) => LOGIN_ISSUES[reason] ?? reason.replaceAll("_", " ").replace(/^./, c => c.toUpperCase());
 
 function ProgressBar({ value, max, label }: { value: number; max: number; label: string }) {
   const pct = max > 0 ? Math.min(Math.round((value / max) * 100), 100) : 0;
@@ -167,9 +180,10 @@ export default function AgentManagement() {
   const directoryPage=useCrmQuery<{items:Agent[];total:number}>({queryKey:["/api/agents","directory",directory.params.toString(),profileView],queryFn:async({signal})=>(await apiRequest("GET","/api/operations/agents-directory?"+directory.params+"&view="+profileView,undefined,undefined,signal)).json()});
   const { data: agents, isLoading, isError, refetch } = useQuery<Agent[]>({ queryKey: ["/api/agents"] });
   const { data: quotas } = useQuery<AgentQuota[]>({ queryKey: ["/api/agent-quotas"] });
-  const { data: allDeals } = useQuery<{ data: Deal[] }>({ queryKey: ["/api/deals"] });
   const searchTerm=directory.search,setSearchTerm=directory.setSearch;
-  const [profileNotice,setProfileNotice]=useState(""),[profileProblem,setProfileProblem]=useState("");
+  const [profileProblem,setProfileProblem]=useState(""),[statusAgent,setStatusAgent]=useState<Agent|null>(null);
+  // An account switch closes the archive dialog. The reset lives here because it also runs once on mount.
+  useOperationsScopeReset(()=>setStatusAgent(null));
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isQuotaDialogOpen, setIsQuotaDialogOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
@@ -182,6 +196,7 @@ export default function AgentManagement() {
   });
   const [bindUserId, setBindUserId] = useState("");
   const [bindPreview, setBindPreview] = useState<Record<string, unknown> | null>(null);
+  const [binding, setBinding] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const isOwner = user?.role === 'admin';
@@ -190,35 +205,31 @@ export default function AgentManagement() {
   const [metricsFrom, setMetricsFrom] = useState("");
   const [metricsTo, setMetricsTo] = useState("");
 
-  const { data: readiness, isLoading: readinessLoading } = useQuery<AgentReadinessRow[]>({
-    queryKey: ["/api/agents/readiness"],
-    queryFn: async () => {
-      const res = await fetch("/api/agents/readiness", { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
+  const [tab, setTab] = useState("team");
+  // The list only needs to know what is missing; the slower workload figures load with the Activity tab.
+  const { data: setup } = useQuery<AgentReadinessRow[]>({ queryKey: ["/api/agents/readiness?view=setup"], staleTime: 60_000 });
+  const { data: readiness, isError: readinessError, refetch: retryReadiness } = useQuery<AgentReadinessRow[]>({ queryKey: ["/api/agents/readiness"], enabled: tab === "metrics", staleTime: 60_000 });
 
   const metricsParams = metricsRange === "custom" && metricsFrom && metricsTo
     ? `?range=custom&from=${metricsFrom}&to=${metricsTo}`
     : `?range=${metricsRange}`;
 
-  const { data: repMetrics, isLoading: repMetricsLoading } = useQuery<RepMetricsResponse>({
+  const { data: repMetrics, isError: repMetricsError, refetch: retryRepMetrics } = useQuery<RepMetricsResponse>({
     queryKey: ["/api/agents/rep-metrics", metricsRange, metricsFrom, metricsTo],
     queryFn: async () => {
       const res = await fetch(`/api/agents/rep-metrics${metricsParams}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load rep metrics");
       return res.json();
     },
+    enabled: tab === "metrics" && (metricsRange !== "custom" || !!(metricsFrom && metricsTo)),
     staleTime: 60_000,
   });
 
-  const { data: profileMerchants, isLoading: profileMerchantsLoading } = useQuery<AgentMerchant[]>({
+  const { data: profileMerchants, isError: profileMerchantsError, refetch: retryProfileMerchants } = useQuery<AgentMerchant[]>({
     queryKey: ["/api/agent-merchants", profileAgent?.id],
     queryFn: async () => {
-      if (!profileAgent) return [];
-      const res = await fetch(`/api/agent-merchants?agentId=${profileAgent.id}`, { credentials: "include" });
+      const res = await fetch(`/api/agent-merchants?agentId=${profileAgent!.id}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Merchants unavailable");
       return res.json();
     },
     enabled: !!profileAgent,
@@ -244,6 +255,8 @@ export default function AgentManagement() {
     },
   });
 
+  const { dirtyFields } = form.formState;
+
   const quotaForm = useForm<z.input<typeof quotaFormSchema>, unknown, QuotaFormData>({
     resolver: zodResolver(quotaFormSchema),
     defaultValues: { agentId: 0, period: "", periodStart: "", periodEnd: "", targetDeals: 0, targetRevenue: "0" },
@@ -261,15 +274,15 @@ export default function AgentManagement() {
 
   const createAgent = useMutation({
     mutationFn: async (data: AgentFormData) => (await apiRequest("POST", "/api/agents", data)).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile created.");toast({ title: "Agent created" }); closeDialog(true); },
-    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be created", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent added" }); closeDialog(true); },
+    onError: (err: Error) => setProfileProblem(requestProblem(err,"The agent was not added. Your entries are still here. Check them, then try again.")),
   });
 
   const updateAgent = useMutation({
     mutationFn: async ({ id, data }: { id: number; data: Partial<AgentFormData> }) =>
       (await apiRequest("PATCH", `/api/agents/${id}`, {...data,expectedUpdatedAt:editingAgent?.updatedAt??null})).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile saved.");toast({ title: "Agent updated" }); closeDialog(true); },
-    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be saved", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent saved" }); closeDialog(true); },
+    onError: (err: Error) => setProfileProblem(requestProblem(err,"The changes were not saved. Your entries are still here. Check them, then try again.")),
   });
 
   const createQuota = useMutation({
@@ -277,17 +290,12 @@ export default function AgentManagement() {
       ...data, periodStart: new Date(data.periodStart).toISOString(), periodEnd: new Date(data.periodEnd).toISOString(),
     })).json(),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agent-quotas"] }); toast({ title: "Quota created" }); setIsQuotaDialogOpen(false); quotaForm.reset({ agentId: 0, period: "", periodStart: "", periodEnd: "", targetDeals: 0, targetRevenue: "0" }); },
-    onError: (err: Error) => toast({ title: "Failed to create quota", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Quota not added", description: requestProblem(err,"Check the entries, then try again."), variant: "destructive" }),
   });
 
   const assignMerchant = useMutation({
     mutationFn: async (data: AssignMerchantData) => {
-      const selectedDeal = (allDeals?.data || []).find(d => d.id === data.dealId);
-      const payload = {
-        agentId: profileAgent!.id,
-        dealId: data.dealId,
-        merchantName: data.merchantName || selectedDeal?.notes || `Merchant #${data.dealId}`,
-      };
+      const payload = { agentId: profileAgent!.id, dealId: data.dealId, ...(data.merchantName?.trim() ? { merchantName: data.merchantName.trim() } : {}) };
       return (await apiRequest("POST", "/api/agent-merchants", payload)).json();
     },
     onSuccess: () => {
@@ -295,7 +303,7 @@ export default function AgentManagement() {
       toast({ title: "Merchant assigned" });
       assignForm.reset({ dealId: 0, merchantName: "" });
     },
-    onError: (err: Error) => toast({ title: "Failed to assign merchant", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Merchant not assigned", description: requestProblem(err,"Check your connection, then try again."), variant: "destructive" }),
   });
 
   const unassignMerchant = useMutation({
@@ -306,18 +314,33 @@ export default function AgentManagement() {
       queryClient.invalidateQueries({ queryKey: ["/api/agent-merchants", profileAgent?.id] });
       toast({ title: "Merchant unassigned" });
     },
-    onError: (err: Error) => toast({ title: "Failed to unassign", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Merchant not removed", description: requestProblem(err,"Check your connection, then try again."), variant: "destructive" }),
   });
 
   const runCalculator = useMutation({
     mutationFn: async (data: CalcFormData) =>
       (await apiRequest("POST", "/api/agents/residual-calculator", data)).json() as Promise<CalcResult>,
     onSuccess: (result) => setCalcResult(result),
-    onError: (err: Error) => toast({ title: "Calculation failed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Not calculated", description: requestProblem(err,"Check the entries, then try again."), variant: "destructive" }),
   });
 
+  async function bindLogin(previewOnly: boolean) {
+    if (!bindAgent || binding) return;
+    setBinding(true);
+    try {
+      const response = await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId, previewOnly, ...(previewOnly ? {} : { review: bindPreview?.review }) });
+      if (previewOnly) { setBindPreview(await response.json()); return; }
+      toast({ title: `Login linked to ${agentName(bindAgent)}` });
+      void queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/agents/readiness"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/agents/readiness?view=setup"] });
+      setBindAgent(null);
+    } catch (error) { setBindPreview({ valid: false, message: requestProblem(error, "The login was not linked. Check your connection, then try again.") }); }
+    finally { setBinding(false); }
+  }
+
   const closeDialog = (discard = false) => {
-    if (!discard && form.formState.isDirty && !window.confirm("Discard unsaved agent profile changes?")) return;
+    if (!discard && form.formState.isDirty && !window.confirm("Discard unsaved changes?")) return;
     setIsDialogOpen(false);
     setProfileProblem("");
     setEditingAgent(null);
@@ -335,6 +358,7 @@ export default function AgentManagement() {
       vestingMonths: agent.vestingMonths ?? 3,
       notes: agent.notes || "",
     });
+    setProfileProblem("");
     setIsDialogOpen(true);
   };
 
@@ -345,7 +369,12 @@ export default function AgentManagement() {
         ...rest,
         ...(hireDate ? { hireDate: new Date(hireDate).toISOString() } : {}),
       };
-      if (editingAgent) { await updateAgent.mutateAsync({ id: editingAgent.id, data: payload }); }
+      if (editingAgent) {
+        // Send only what was changed, so an older stored value in another field cannot block the save.
+        const changed = Object.fromEntries(Object.entries(payload).filter(([key]) => key in dirtyFields));
+        if (!Object.keys(changed).length) { closeDialog(true); return; }
+        await updateAgent.mutateAsync({ id: editingAgent.id, data: changed });
+      }
       else { await createAgent.mutateAsync({...payload,commissionSplitPercent}); }
     } catch { }
   };
@@ -358,11 +387,6 @@ export default function AgentManagement() {
   const totalRevenue = agents?.reduce((sum, a) => sum + parseFloat(a.totalRevenue || "0"), 0) || 0;
 
   const getAgentQuota = (agentId: number): AgentQuota | undefined => quotas?.find(q => q.agentId === agentId);
-  const getQuotaAttainment = (agentId: number): number | null => {
-    const quota = getAgentQuota(agentId);
-    if (!quota || !quota.targetDeals || quota.targetDeals === 0) return null;
-    return Math.round(((quota.actualDeals || 0) / quota.targetDeals) * 100);
-  };
 
   const exportAgentPayouts = (result: CalcResult) => {
     const rows = result.breakdown.map(b => ({
@@ -385,117 +409,80 @@ export default function AgentManagement() {
     ]);
   };
 
-  if (isError||directoryPage.isError) return <DashboardErrorState title="Failed to load agents" onRetry={() => {void refetch();void directoryPage.refetch();}} />;
+  if (isError||directoryPage.isError) return <DashboardErrorState title="The agent list could not be loaded" onRetry={() => {void refetch();void directoryPage.refetch();}} />;
 
   return (
-    <div className="space-y-6">
-      <Tabs defaultValue="team" className="w-full">
-        <TabsList className="mb-4 flex-wrap h-auto gap-1" data-testid="tabs-agent-management">
-          <TabsTrigger value="team" data-testid="tab-team"><Users className="w-4 h-4 mr-1" />Team Members</TabsTrigger>
-          <TabsTrigger value="metrics" data-testid="tab-metrics"><BarChart3 className="w-4 h-4 mr-1" />Rep Metrics</TabsTrigger>
-          <TabsTrigger value="calculator" data-testid="tab-calculator"><Calculator className="w-4 h-4 mr-1" />Residual Calculator</TabsTrigger>
-          {isOwner && <TabsTrigger value="comp-model" data-testid="tab-comp-model"><BookOpen className="w-4 h-4 mr-1" />Comp Model</TabsTrigger>}
-        </TabsList>
-
-        {/* ─── TEAM MEMBERS TAB ─── */}
-        <TabsContent value="team" className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card data-testid="kpi-active-agents">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Active Agents</CardTitle>
-                <Users className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                {isLoading ? <Skeleton className="h-8 w-16" /> : (
-                  <div className="text-2xl font-bold" data-testid="text-active-agents-count">{activeAgents.length}</div>
-                )}
-              </CardContent>
-            </Card>
-            <Card data-testid="kpi-total-deals">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Deals</CardTitle>
-                <Award className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                {isLoading ? <Skeleton className="h-8 w-16" /> : (
-                  <div className="text-2xl font-bold" data-testid="text-total-deals">{totalDeals}</div>
-                )}
-              </CardContent>
-            </Card>
-            <Card data-testid="kpi-avg-deals">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Avg Deals Per Agent</CardTitle>
-                <Award className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                {isLoading ? <Skeleton className="h-8 w-16" /> : (
-                  <div className="text-2xl font-bold" data-testid="text-avg-deals">{avgDeals}</div>
-                )}
-              </CardContent>
-            </Card>
-            <Card data-testid="kpi-total-revenue">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Revenue Managed</CardTitle>
-                <DollarSign className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                {isLoading ? <Skeleton className="h-8 w-16" /> : (
-                  <div className="text-2xl font-bold" data-testid="text-total-revenue">{formatCurrency(totalRevenue)}</div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="flex flex-col sm:flex-row justify-between gap-4">
-            <div className="relative w-full sm:w-96">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input
-                aria-label="Search agent profiles" placeholder="Search agents..."
-                className="pl-9"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                data-testid="input-search-agents"
-              />
-            </div>
-            <span role="status" aria-live="polite" data-testid="agent-profile-save-status">{profileNotice}</span><label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>{setProfileView(e.target.value);directory.setPage(1)}}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
-            <div className="flex gap-2 flex-wrap">
+    <div className="space-y-4">
+      <CrmPageHeader headingLevel={2} title="Agent management" primaryAction={<Button data-testid="button-add-agent" onClick={() => setIsDialogOpen(true)}><UserPlus className="mr-1 h-4 w-4" aria-hidden="true" />Add agent</Button>} secondaryActions={<>
               <Button
-                size="sm"
                 variant="outline"
-                onClick={() => {
-                  const exportData = (filteredAgents || []).map(a => ({
-                    name: `${a.firstName} ${a.lastName}`,
-                    email: a.email,
-                    role: roleBadgeLabel(a.role || ""),
-                    territory: a.territory || "",
-                    status: a.status || "",
-                    commissionPercent: a.commissionSplitPercent ?? "",
-                    totalDeals: a.totalDeals || 0,
-                    totalRevenue: a.totalRevenue || "0",
-                    notes: a.notes || "",
-                  }));
-                  exportToCSV(exportData, "agents", [
+                onClick={() => exportToCSV((filteredAgents || []).map(a => ({
+                    name: agentName(a), email: a.email, role: roleBadgeLabel(a.role || ""), territory: a.territory || "", status: statusLabel(a.status),
+                    commissionPercent: a.commissionSplitPercent ?? "", totalDeals: a.totalDeals || 0, totalRevenue: a.totalRevenue || "0", notes: a.notes || "",
+                  })), "agents", [
                     { key: "name", label: "Name" }, { key: "email", label: "Email" },
                     { key: "role", label: "Role" }, { key: "territory", label: "Territory" },
                     { key: "status", label: "Status" }, { key: "commissionPercent", label: "Commission %" },
-                    { key: "totalDeals", label: "Total Deals" }, { key: "totalRevenue", label: "Total Revenue" },
+                    { key: "totalDeals", label: "Opportunities" }, { key: "totalRevenue", label: "Revenue" },
                     { key: "notes", label: "Notes" },
-                  ]);
-                }}
+                  ])}
+                disabled={!filteredAgents?.length}
+                title="Exports the agents shown on this page"
                 data-testid="button-export-agents"
-              >
-                <Download className="w-4 h-4 mr-1" /> Export current agent page
-              </Button>
-              <Dialog open={isQuotaDialogOpen} onOpenChange={setIsQuotaDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="outline" className="gap-2" data-testid="button-add-quota">
-                    <Target className="w-4 h-4" /> Add Quota
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader><DialogTitle>Add Agent Quota</DialogTitle></DialogHeader>
-                  <Form {...quotaForm}>
-                    <form onSubmit={quotaForm.handleSubmit((data) => createQuota.mutate(data))} className="space-y-4">
+              ><Download className="mr-1 h-4 w-4" aria-hidden="true" />Export page</Button>
+              <Button variant="outline" onClick={() => setIsQuotaDialogOpen(true)} data-testid="button-add-quota"><Target className="mr-1 h-4 w-4" aria-hidden="true" />Add quota</Button>
+      </>} />
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
+        <TabsList className="mb-3 h-auto flex-wrap gap-1" data-testid="tabs-agent-management">
+          <TabsTrigger value="team" data-testid="tab-team"><Users className="w-4 h-4 mr-1" />Team</TabsTrigger>
+          <TabsTrigger value="metrics" data-testid="tab-metrics"><BarChart3 className="w-4 h-4 mr-1" />Activity</TabsTrigger>
+          <TabsTrigger value="calculator" data-testid="tab-calculator"><Calculator className="w-4 h-4 mr-1" />Residual calculator</TabsTrigger>
+          {isOwner && <TabsTrigger value="comp-model" data-testid="tab-comp-model"><BookOpen className="w-4 h-4 mr-1" />Compensation model</TabsTrigger>}
+        </TabsList>
+
+        {/* ─── TEAM MEMBERS TAB ─── */}
+        <TabsContent value="team" className="space-y-4">
+          <DirectoryTableTools state={directory} tableId="table-agents" searchLabel="Search agents" columns={["Agent","Role","Split","Territory","Status","Quota progress","Actions"]} sorts={["name","email","territory","joined"]}>
+            <select aria-label="Agent profile status" className={directorySelectClass} value={profileView} onChange={e=>{setProfileView(e.target.value);directory.setPage(1)}}><option value="active">Active agents</option><option value="test">Test agents</option><option value="archived">Archived and pending</option><option value="all">All agents</option></select>
+          </DirectoryTableTools>
+          <p className="text-sm text-muted-foreground" data-testid="kpi-agents">{isLoading ? "Loading totals…" : <><span data-testid="text-active-agents-count">{plural(activeAgents.length, "active agent")}</span> · <span data-testid="text-total-deals">{plural(totalDeals, "opportunity", "opportunities")}</span> · <span data-testid="text-avg-deals">{activeAgents.length ? avgDeals : "—"} per agent on average</span> · <span data-testid="text-total-revenue">{formatCurrency(totalRevenue)} revenue managed</span></>}</p>
+          <StaffTable singleAction data-testid="table-agents" aria-label="Agents">
+            <TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Role</TableHead><TableHead>Split</TableHead><TableHead>Territory</TableHead><TableHead>Status</TableHead><TableHead>Quota progress</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {directoryPage.isLoading || !filteredAgents ? Array.from({ length: 4 }, (_, i) => <TableRow key={i}><TableCell colSpan={7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
+                : !filteredAgents.length ? <TableRow><TableCell colSpan={7} className="space-y-3 py-8 text-center text-muted-foreground"><p role="status">{profileView === "active" && !directory.search && activeAgents.length ? "Every active agent profile is a test profile. Choose Test agents to see them." : profileView === "active" && !directory.search ? "No active agents yet. An agent profile holds the commission split and territory; the login is set up under Users." : "No agents match. Clear the search or choose another filter."}</p><Button type="button" variant="outline" onClick={() => setIsDialogOpen(true)}>Add agent</Button></TableCell></TableRow>
+                : filteredAgents.map(agent => {
+                  const quota = getAgentQuota(agent.id), archived = statusLabel(agent.status) === "Archived", name = agentName(agent);
+                  const issue = setup?.find(r => r.agentId === agent.id)?.reasons.find(r => ["unbound", "wrong_role", "login_conflict", "user_missing"].includes(r));
+                  return (
+                    <TableRow key={agent.id} data-testid={`row-agent-${agent.id}`}>
+                      <TableCell><div className="min-w-0 max-w-80">
+                        <div className="flex min-w-0 items-center gap-2"><button type="button" className="min-w-0 truncate text-left font-medium hover:underline md:!min-h-0" title={name} onClick={() => setProfileAgent(agent)} data-testid={`button-profile-${agent.id}`}>{name}</button>{issue && <Badge variant="outline" className="shrink-0 border-amber-600 text-amber-800 dark:text-amber-300" data-testid={`badge-login-${agent.id}`}>{issueLabel(issue)}</Badge>}</div>
+                        <p className="truncate text-xs text-muted-foreground" title={agent.email}>{agent.email}</p></div></TableCell>
+                      <TableCell data-testid={`badge-role-${agent.id}`}>{roleBadgeLabel(agent.role || "sales_rep")}</TableCell>
+                      <TableCell data-testid={`text-split-${agent.id}`}>{agent.commissionSplitPercent ?? 60}%</TableCell>
+                      <TableCell>{agent.territory || "Not recorded"}</TableCell>
+                      <TableCell><Badge variant={archived ? "secondary" : "outline"} data-testid={`badge-status-${agent.id}`}>{statusLabel(agent.status)}</Badge></TableCell>
+                      <TableCell className="w-48">{quota ? <ProgressBar value={quota.actualDeals || 0} max={quota.targetDeals || 1} label="Quota" /> : "No quota set"}</TableCell>
+                      <TableCell><CrmActionMenu label={`Actions for ${name}`} actions={[
+                        { label: "View profile", allowed: true, onSelect: () => setProfileAgent(agent) },
+                        { label: "Edit profile", allowed: true, onSelect: () => openEditDialog(agent) },
+                        { label: "Link a login", allowed: !archived, reason: "Restore the agent first.", onSelect: () => { setBindAgent(agent); setBindUserId(""); setBindPreview(null); setLoginQuery(""); } },
+                        { label: archived ? "Restore agent" : "Archive agent", allowed: true, destructive: !archived, onSelect: () => setStatusAgent(agent) },
+                      ]} /></TableCell>
+                    </TableRow>
+                  );
+                })}
+            </TableBody>
+          </StaffTable>
+          {directoryPage.data && <DirectoryPager state={directory} total={directoryPage.data.total} />}
+
+          {statusAgent && <AgentStatusDialog key={statusAgent.id} id={statusAgent.id} name={agentName(statusAgent)} status={statusAgent.status} expectedUpdatedAt={statusAgent.updatedAt ? new Date(statusAgent.updatedAt).toISOString() : null} onClose={() => setStatusAgent(null)} onDone={message => { setStatusAgent(null); toast({ title: message }); }} />}
+          <Dialog open={isQuotaDialogOpen} onOpenChange={setIsQuotaDialogOpen}>
+            <DialogContent>
+              <DialogHeader><DialogTitle>Add a quota</DialogTitle><DialogDescription>A target for one agent over a period.</DialogDescription></DialogHeader>
+              <Form {...quotaForm}>
+                    <form onSubmit={quotaForm.handleSubmit((data) => createQuota.mutate(data))} id="agent-quota-form" className="space-y-4">
                       <FormField control={quotaForm.control} name="agentId" render={({ field }) => (
                         <FormItem>
                           <FormLabel>Agent</FormLabel>
@@ -513,48 +500,41 @@ export default function AgentManagement() {
                       )} />
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={quotaForm.control} name="periodStart" render={({ field }) => (
-                          <FormItem><FormLabel>Period Start</FormLabel><FormControl><Input {...field} type="date" data-testid="input-quota-start" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Starts</FormLabel><FormControl><Input {...field} type="date" data-testid="input-quota-start" /></FormControl><FormMessage /></FormItem>
                         )} />
                         <FormField control={quotaForm.control} name="periodEnd" render={({ field }) => (
-                          <FormItem><FormLabel>Period End</FormLabel><FormControl><Input {...field} type="date" data-testid="input-quota-end" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Ends</FormLabel><FormControl><Input {...field} type="date" data-testid="input-quota-end" /></FormControl><FormMessage /></FormItem>
                         )} />
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={quotaForm.control} name="targetDeals" render={({ field }) => (
-                          <FormItem><FormLabel>Target Deals</FormLabel><FormControl><Input {...field} type="number" min={0} data-testid="input-quota-target-deals" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Target opportunities</FormLabel><FormControl><Input {...field} type="number" min={0} data-testid="input-quota-target-deals" /></FormControl><FormMessage /></FormItem>
                         )} />
                         <FormField control={quotaForm.control} name="targetRevenue" render={({ field }) => (
-                          <FormItem><FormLabel>Target Revenue</FormLabel><FormControl><Input {...field} placeholder="e.g. 50000" data-testid="input-quota-target-revenue" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Target revenue</FormLabel><FormControl><Input {...field} placeholder="e.g. 50000" data-testid="input-quota-target-revenue" /></FormControl><FormMessage /></FormItem>
                         )} />
-                      </div>
-                      <div className="flex justify-end pt-4">
-                        <Button type="submit" disabled={createQuota.isPending} data-testid="button-save-quota">
-                          {createQuota.isPending ? "Saving..." : "Create Quota"}
-                        </Button>
                       </div>
                     </form>
                   </Form>
-                </DialogContent>
-              </Dialog>
-              <>
-                  <Button className="gap-2" data-testid="button-add-agent" onClick={()=>setIsDialogOpen(true)}>
-                    <UserPlus className="w-4 h-4" /> Add Agent
-                  </Button>
-                <CrmDetailDrawer open={isDialogOpen} onOpenChange={open=>{if(!open)closeDialog(true);else setIsDialogOpen(true)}} dirty={form.formState.isDirty} saving={createAgent.isPending||updateAgent.isPending} title={editingAgent ? "Edit Agent" : "Add New Agent"} description="Commercial profile settings. A profile does not grant dashboard login access.">
-                  {profileProblem&&<><p role="alert">Profile could not be saved. Your draft is retained; review and retry.</p><TechnicalDetails text={profileProblem} testId="agent-profile-problem"/></>}
-                  <Form {...form}>
+              <DialogFooter className="crm-dialog-footer gap-2"><Button type="button" variant="outline" onClick={() => setIsQuotaDialogOpen(false)}>Cancel</Button><Button type="submit" form="agent-quota-form" disabled={createQuota.isPending} data-testid="button-save-quota">{createQuota.isPending ? "Saving…" : "Add quota"}</Button></DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <CrmDetailDrawer open={isDialogOpen} onOpenChange={open=>{if(!open)closeDialog(true);else setIsDialogOpen(true)}} dirty={form.formState.isDirty} saving={createAgent.isPending||updateAgent.isPending} title={editingAgent ? `Edit ${agentName(editingAgent)}` : "Add agent"} description="Commission, territory and contact details. This does not create a login."
+            footer={<><Button type="button" variant="outline" onClick={()=>closeDialog()}>Cancel</Button><Button type="submit" form="agent-profile-form" disabled={createAgent.isPending || updateAgent.isPending} data-testid="button-save-agent">{createAgent.isPending || updateAgent.isPending ? "Saving…" : editingAgent ? "Save" : "Add agent"}</Button></>}>
+            {profileProblem&&<p role="alert" className="mb-4 text-sm text-destructive" data-testid="agent-profile-problem">{profileProblem}</p>}
+            <Form {...form}>
                     {editingAgent&&<AgentSplitApproval key={editingAgent.id} agentId={editingAgent.id} currentPercent={editingAgent.commissionSplitPercent} updatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} actorId={String(user?.id??'')} isAdmin={user?.role==='admin'}/>}
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <form id="agent-profile-form" onSubmit={form.handleSubmit(onSubmit)} className="mt-4 space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={form.control} name="firstName" render={({ field }) => (
-                          <FormItem><FormLabel>First Name</FormLabel><FormControl><Input {...field} data-testid="input-first-name" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>First name</FormLabel><FormControl><Input {...field} data-testid="input-first-name" /></FormControl><FormMessage /></FormItem>
                         )} />
                         <FormField control={form.control} name="lastName" render={({ field }) => (
-                          <FormItem><FormLabel>Last Name</FormLabel><FormControl><Input {...field} data-testid="input-last-name" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Last name</FormLabel><FormControl><Input {...field} data-testid="input-last-name" /></FormControl><FormMessage /></FormItem>
                         )} />
                       </div>
                       <FormField control={form.control} name="email" render={({ field }) => (
-                        <FormItem><FormLabel>{editingAgent?.userId ? "Email · linked login" : "Email"}</FormLabel><FormControl><Input {...field} type="email" readOnly={!!editingAgent?.userId} data-testid="input-email" /></FormControl><FormMessage /></FormItem>
+                        <FormItem><FormLabel>{editingAgent?.userId ? "Email (set by the linked login)" : "Email"}</FormLabel><FormControl><Input {...field} type="email" readOnly={!!editingAgent?.userId} data-testid="input-email" /></FormControl><FormMessage /></FormItem>
                       )} />
                       <FormField control={form.control} name="phone" render={({ field }) => (
                         <FormItem><FormLabel>Phone</FormLabel><FormControl><Input {...field} data-testid="input-phone" /></FormControl><FormMessage /></FormItem>
@@ -566,9 +546,9 @@ export default function AgentManagement() {
                             <Select onValueChange={field.onChange} value={field.value}>
                               <FormControl><SelectTrigger data-testid="select-role"><SelectValue placeholder="Select role" /></SelectTrigger></FormControl>
                               <SelectContent>
-                                <SelectItem value="sales_rep">Sales Rep</SelectItem>
+                                <SelectItem value="sales_rep">Sales rep</SelectItem>
                                 <SelectItem value="manager">Manager</SelectItem>
-                                <SelectItem value="iso_agent">ISO Agent</SelectItem>
+                                <SelectItem value="iso_agent">ISO agent</SelectItem>
                               </SelectContent>
                             </Select>
                             <FormMessage />
@@ -576,7 +556,7 @@ export default function AgentManagement() {
                         )} />
                         <FormField control={form.control} name="commissionSplitPercent" render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Split % (Rep receives)</FormLabel>
+                            <FormLabel>Split % (rep receives)</FormLabel>
                             <FormControl><Input {...field} type="number" min={0} max={100} disabled={!!editingAgent} data-testid="input-commission" /></FormControl>
                             <FormMessage />
                           </FormItem>
@@ -586,162 +566,44 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="territory" render={({ field }) => (
                           <FormItem><FormLabel>Territory</FormLabel><FormControl><Input {...field} data-testid="input-territory" /></FormControl><FormMessage /></FormItem>
                         )} />
-                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager</FormLabel><FormControl><select className="w-full min-h-11 rounded border bg-background" value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}><option value="">No manager</option>{agents?.filter(a=>a.role==="manager"&&a.status==="active"&&a.id!==editingAgent?.id).map(a=><option key={a.id} value={a.id}>{a.firstName} {a.lastName}</option>)}</select></FormControl><FormMessage/></FormItem>}/>
-                        <FormField control={form.control} name="status" render={({ field }) => (
+                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager</FormLabel><FormControl><select className={directorySelectClass+" w-full"} value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}><option value="">No manager</option>{agents?.filter(a=>a.role==="manager"&&a.status==="active"&&a.id!==editingAgent?.id).map(a=><option key={a.id} value={a.id}>{a.firstName} {a.lastName}</option>)}</select></FormControl><FormMessage/></FormItem>}/>
+                        {(!editingAgent || statusLabel(editingAgent.status) !== "Archived") && <FormField control={form.control} name="status" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Status</FormLabel>
                             <Select onValueChange={field.onChange} value={field.value}>
                               <FormControl><SelectTrigger data-testid="select-status"><SelectValue placeholder="Select status" /></SelectTrigger></FormControl>
                               <SelectContent>
                                 <SelectItem value="active">Active</SelectItem>
-                                <SelectItem value="inactive">Inactive</SelectItem>
                                 <SelectItem value="pending">Pending</SelectItem>
                               </SelectContent>
                             </Select>
                             <FormMessage />
                           </FormItem>
-                        )} />
+                        )} />}
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={form.control} name="hireDate" render={({ field }) => (
-                          <FormItem><FormLabel>Start Date</FormLabel><FormControl><Input {...field} type="date" data-testid="input-hire-date" /></FormControl><FormMessage /></FormItem>
+                          <FormItem><FormLabel>Start date</FormLabel><FormControl><Input {...field} type="date" data-testid="input-hire-date" /></FormControl><FormMessage /></FormItem>
                         )} />
                         <FormField control={form.control} name="vestingMonths" render={({ field }) => (
                           <FormItem><FormLabel>Vesting (months)</FormLabel><FormControl><Input {...field} type="number" min={0} max={120} placeholder="3" data-testid="input-vesting-months" /></FormControl><FormMessage /></FormItem>
                         )} />
                       </div>
                       <FormField control={form.control} name="notes" render={({ field }) => (
-                        <FormItem><FormLabel>Notes / Clawback Terms</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="Clawback terms, special conditions..." data-testid="textarea-notes" /></FormControl><FormMessage /></FormItem>
+                        <FormItem><FormLabel>Notes and clawback terms</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="Clawback terms, special conditions..." data-testid="textarea-notes" /></FormControl><FormMessage /></FormItem>
                       )} />
-                      {editingAgent&&<AgentProfileDeactivation id={editingAgent.id} name={`${editingAgent.firstName} ${editingAgent.lastName}`} status={editingAgent.status} expectedUpdatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} onDone={()=>closeDialog(true)}/>}
-                      <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={()=>closeDialog()}>Cancel</Button>
-                        <Button type="submit" disabled={createAgent.isPending || updateAgent.isPending} data-testid="button-save-agent">
-                          {createAgent.isPending || updateAgent.isPending ? "Saving..." : editingAgent ? "Update Agent" : "Create Agent"}
-                        </Button>
-                      </div>
                     </form>
                   </Form>
-                </CrmDetailDrawer>
-              </>
-            </div>
-          </div>
-
-          <Card>
-            <CardContent className="p-0 overflow-x-auto">
-              <DirectoryTableTools state={directory} total={directoryPage.data?.total??0} tableId="table-agents" columns={["Agent","Role","Split %","Territory","Status","Quota","Actions"]} sorts={["name","email","territory","joined"]}/><Table data-testid="table-agents">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Agent</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Split %</TableHead>
-                    <TableHead>Territory</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Quota Progress</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {directoryPage.isLoading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <TableRow key={i}><TableCell colSpan={7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
-                    ))
-                  ) : (filteredAgents || []).length === 0 ? (
-                    <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8"><p role="status">No agent profiles match this view. A commercial agent profile and a dashboard login are separate.</p><Button type="button" variant="outline" onClick={()=>setIsDialogOpen(true)}>Add agent</Button></TableCell></TableRow>
-                  ) : (
-                    (filteredAgents || []).map((agent) => {
-                      const quota = getAgentQuota(agent.id);
-                      const attainment = getQuotaAttainment(agent.id);
-                      const agentReadiness = readiness?.find(r => r.agentId === agent.id);
-                      const isUnbound = agentReadiness?.reasons?.includes("unbound");
-                      const isWrongRole = agentReadiness?.reasons?.includes("wrong_role");
-                      return (
-                        <TableRow key={agent.id} data-testid={`row-agent-${agent.id}`}>
-                          <TableCell>
-                            <div>
-                              <div className="font-medium flex items-center gap-1.5" data-testid={`text-agent-name-${agent.id}`}>
-                                {agent.firstName} {agent.lastName}
-                                {isUnbound && (
-                                  <TooltipProvider>
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <Badge variant="destructive" className="text-xs h-4 px-1" data-testid={`badge-unbound-${agent.id}`}>Unbound</Badge>
-                                      </TooltipTrigger>
-                                      <TooltipContent>No dashboard user linked to this agent</TooltipContent>
-                                    </Tooltip>
-                                  </TooltipProvider>
-                                )}
-                                {agentReadiness?.reasons.some(r=>r==="login_conflict"||r==="user_missing") && <Badge variant="destructive">Review login</Badge>}
-                                {!isUnbound && isWrongRole && (
-                                  <TooltipProvider>
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <Badge className="text-xs h-4 px-1 bg-amber-500 hover:bg-amber-500" data-testid={`badge-wrong-role-${agent.id}`}>Wrong Role</Badge>
-                                      </TooltipTrigger>
-                                      <TooltipContent>Linked user does not have the 'agent' role</TooltipContent>
-                                    </Tooltip>
-                                  </TooltipProvider>
-                                )}
-                              </div>
-                              <div className="text-xs text-muted-foreground">{agent.email}</div><AgentImpact id={agent.id}/>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="secondary" data-testid={`badge-role-${agent.id}`}>{roleBadgeLabel(agent.role || "sales_rep")}</Badge>
-                          </TableCell>
-                          <TableCell>
-                            <span className="font-semibold text-primary" data-testid={`text-split-${agent.id}`}>{agent.commissionSplitPercent ?? 60}%</span>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">{agent.territory || "—"}</TableCell>
-                          <TableCell>
-                            <Badge variant={agent.status === "active" ? "default" : "outline"} data-testid={`badge-status-${agent.id}`}>
-                              {agent.status || "active"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="w-48">
-                            {quota ? (
-                              <ProgressBar value={quota.actualDeals || 0} max={quota.targetDeals || 1} label="Quota" />
-                            ) : (
-                              <span className="text-xs text-muted-foreground">No quota set</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex flex-wrap justify-end gap-1">
-                              <Button size="sm" variant="outline" aria-label={`Edit agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`edit-agent-${agent.id}`} onClick={()=>openEditDialog(agent)}>Edit</Button>
-                              <Button size="sm" variant="ghost" onClick={() => setProfileAgent(agent)} aria-label={`View agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`button-profile-${agent.id}`}>
-                                <Eye className="w-4 h-4" />
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button size="sm" variant="ghost" aria-label={`Actions for agent ${agent.firstName} ${agent.lastName}`} data-testid={`button-menu-${agent.id}`}>Actions <MoreHorizontal className="w-4 h-4" /></Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onClick={() => openEditDialog(agent)} data-testid={`menu-edit-${agent.id}`}>Edit Agent</DropdownMenuItem>
-                                  <DropdownMenuItem onClick={() => { setProfileAgent(agent); }} data-testid={`menu-profile-${agent.id}`}>View Profile</DropdownMenuItem>
-                                  <DropdownMenuItem onClick={() => { setBindAgent(agent); setBindUserId(""); setBindPreview(null); }} data-testid={`menu-bind-user-${agent.id}`}>
-                                    <Link2 className="w-4 h-4 mr-2" />Bind User
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          </CrmDetailDrawer>
         </TabsContent>
 
         {/* ─── RESIDUAL CALCULATOR TAB ─── */}
         <TabsContent value="calculator" className="space-y-6">
           <Card data-testid="card-residual-calculator">
             <CardHeader>
-              <CardTitle>Monthly Residual Calculator</CardTitle>
+              <CardTitle>Monthly residual calculator</CardTitle>
               <CardDescription>
-                Enter the total residual received from the processor for an agent's book. The system will split it by the agent's configured percentage and show the owner override.
+                Enter the residual the processor paid for one agent’s merchants. It is split by that agent’s percentage.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -753,7 +615,7 @@ export default function AgentManagement() {
                       <Select onValueChange={field.onChange} value={String(field.value || "")}>
                         <FormControl><SelectTrigger data-testid="select-calc-agent"><SelectValue placeholder="Select agent" /></SelectTrigger></FormControl>
                         <SelectContent>
-                          {(agents || []).map(a => (
+                          {activeAgents.map(a => (
                             <SelectItem key={a.id} value={String(a.id)} data-testid={`option-calc-agent-${a.id}`}>
                               {a.firstName} {a.lastName} ({a.commissionSplitPercent ?? 60}% split)
                             </SelectItem>
@@ -765,7 +627,7 @@ export default function AgentManagement() {
                   )} />
                   <FormField control={calcForm.control} name="totalResidual" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Total Residual Received ($)</FormLabel>
+                      <FormLabel>Residual received ($)</FormLabel>
                       <FormControl><Input {...field} type="number" step="0.01" min={0} placeholder="e.g. 2500.00" data-testid="input-calc-total" /></FormControl>
                       <FormMessage />
                     </FormItem>
@@ -778,7 +640,7 @@ export default function AgentManagement() {
                     </FormItem>
                   )} />
                   <Button type="submit" disabled={runCalculator.isPending} data-testid="button-run-calculator">
-                    {runCalculator.isPending ? "Calculating..." : "Calculate Splits"}
+                    {runCalculator.isPending ? "Calculating…" : "Calculate split"}
                   </Button>
                 </form>
               </Form>
@@ -794,19 +656,19 @@ export default function AgentManagement() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <Card className="bg-muted/40">
                       <CardContent className="pt-6">
-                        <div className="text-sm text-muted-foreground">Total Residual</div>
+                        <div className="text-sm text-muted-foreground">Total residual</div>
                         <div className="text-2xl font-bold" data-testid="text-calc-total">{formatCurrency(calcResult.totalResidual)}</div>
                       </CardContent>
                     </Card>
                     <Card className="border-primary/30 bg-primary/5">
                       <CardContent className="pt-6">
-                        <div className="text-sm text-muted-foreground">Rep Payout ({calcResult.splitPercent}%)</div>
+                        <div className="text-sm text-muted-foreground">Rep payout ({calcResult.splitPercent}%)</div>
                         <div className="text-2xl font-bold text-primary" data-testid="text-calc-rep-payout">{formatCurrency(calcResult.repPayout)}</div>
                       </CardContent>
                     </Card>
                     <Card className="border-green-500/30 bg-green-500/5">
                       <CardContent className="pt-6">
-                        <div className="text-sm text-muted-foreground">Owner Override ({100 - calcResult.splitPercent}%)</div>
+                        <div className="text-sm text-muted-foreground">Owner share ({100 - calcResult.splitPercent}%)</div>
                         <div className="text-2xl font-bold text-green-700 dark:text-green-400" data-testid="text-calc-owner-override">{formatCurrency(calcResult.ownerOverride)}</div>
                       </CardContent>
                     </Card>
@@ -814,14 +676,14 @@ export default function AgentManagement() {
 
                   {calcResult.breakdown.length > 0 && (
                     <div>
-                      <h4 className="font-medium mb-2">Merchant Breakdown</h4>
+                      <h4 className="font-medium mb-2">By merchant</h4>
                       <Table data-testid="table-calc-breakdown">
                         <TableHeader>
                           <TableRow>
                             <TableHead>Merchant</TableHead>
-                            <TableHead className="text-right">Total Share</TableHead>
-                            <TableHead className="text-right">Rep Payout</TableHead>
-                            <TableHead className="text-right">Owner Override</TableHead>
+                            <TableHead className="text-right">Total share</TableHead>
+                            <TableHead className="text-right">Rep payout</TableHead>
+                            <TableHead className="text-right">Owner share</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -834,7 +696,7 @@ export default function AgentManagement() {
                             </TableRow>
                           ))}
                           <TableRow className="border-t-2 font-semibold bg-muted/30">
-                            <TableCell>TOTAL</TableCell>
+                            <TableCell>Total</TableCell>
                             <TableCell className="text-right">{formatCurrency(calcResult.totalResidual)}</TableCell>
                             <TableCell className="text-right text-primary">{formatCurrency(calcResult.repPayout)}</TableCell>
                             <TableCell className="text-right text-green-700 dark:text-green-400">{formatCurrency(calcResult.ownerOverride)}</TableCell>
@@ -858,7 +720,7 @@ export default function AgentManagement() {
         {isOwner && <TabsContent value="comp-model" className="space-y-4">
           <Card data-testid="card-comp-model">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><BookOpen className="w-5 h-5" />Compensation Model Reference</CardTitle>
+              <CardTitle className="flex items-center gap-2"><BookOpen className="w-5 h-5" />Compensation model</CardTitle>
               <CardDescription>Owner-only view — full compensation structure, vesting, and override schedule</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -968,7 +830,7 @@ export default function AgentManagement() {
             <CardHeader>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2"><Phone className="w-5 h-5" />Call &amp; Appointment Activity</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><Phone className="w-5 h-5" />Calls and appointments</CardTitle>
                   <CardDescription>Calls attempted, conversations, appointments, and task completions by rep.</CardDescription>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -977,25 +839,25 @@ export default function AgentManagement() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="week">This Week</SelectItem>
-                      <SelectItem value="month">This Month</SelectItem>
-                      <SelectItem value="custom">Custom</SelectItem>
+                      <SelectItem value="week">This week</SelectItem>
+                      <SelectItem value="month">This month</SelectItem>
+                      <SelectItem value="custom">Custom dates</SelectItem>
                     </SelectContent>
                   </Select>
                   {metricsRange === "custom" && (
                     <>
-                      <Input type="date" className="w-36" value={metricsFrom} onChange={e => setMetricsFrom(e.target.value)} placeholder="From" />
-                      <Input type="date" className="w-36" value={metricsTo} onChange={e => setMetricsTo(e.target.value)} placeholder="To" />
+                      <Input type="date" className="w-36" value={metricsFrom} onChange={e => setMetricsFrom(e.target.value)} aria-label="From date" />
+                      <Input type="date" className="w-36" value={metricsTo} onChange={e => setMetricsTo(e.target.value)} aria-label="To date" />
                     </>
                   )}
                 </div>
               </div>
             </CardHeader>
             <CardContent>
-              {repMetricsLoading ? (
+              {metricsRange === "custom" && !(metricsFrom && metricsTo) ? <p className="py-4 text-center text-sm text-muted-foreground">Choose both dates.</p> : repMetricsError ? <p role="alert" className="py-4 text-center text-sm">The figures could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryRepMetrics()}>Try again</Button></p> : !repMetrics ? (
                 <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-              ) : !repMetrics || repMetrics.agents.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4 text-center">No rep metrics data available.</p>
+              ) : repMetrics.agents.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">No activity for this period yet.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <Table>
@@ -1003,28 +865,28 @@ export default function AgentManagement() {
                       <TableRow>
                         <TableHead>Rep</TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Total Calls</TooltipTrigger><TooltipContent>Outbound call log entries in the selected period</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Calls made</TooltipTrigger><TooltipContent>Outgoing calls logged in this period</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Conversations</TooltipTrigger><TooltipContent>Calls with outcome "connected" or "answered"</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Conversations</TooltipTrigger><TooltipContent>Calls where someone answered</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">VM / No Answer</TooltipTrigger><TooltipContent>Calls resulting in voicemail or no answer</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">No answer</TooltipTrigger><TooltipContent>Voicemail or no answer</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Appts Scheduled</TooltipTrigger><TooltipContent>Calendar events in "scheduled" status</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Booked</TooltipTrigger><TooltipContent>Appointments booked for this period</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Held</TooltipTrigger><TooltipContent>Appointments with status "completed" or "held"</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Held</TooltipTrigger><TooltipContent>Appointments that took place</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">No-Show</TooltipTrigger><TooltipContent>Appointments with status "no_show" or "cancelled"</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Missed</TooltipTrigger><TooltipContent>Appointments cancelled or not attended</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Tasks Done</TooltipTrigger><TooltipContent>Tasks completed in the selected period</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Tasks done</TooltipTrigger><TooltipContent>Tasks completed in the selected period</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                         <TableHead className="text-right">
-                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Tasks Overdue</TooltipTrigger><TooltipContent>Open tasks past their due date (all-time)</TooltipContent></Tooltip></TooltipProvider>
+                          <TooltipProvider><Tooltip><TooltipTrigger className="cursor-default underline decoration-dotted">Tasks overdue</TooltipTrigger><TooltipContent>Every open task past its due date</TooltipContent></Tooltip></TooltipProvider>
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1042,7 +904,7 @@ export default function AgentManagement() {
                                   <TooltipTrigger asChild>
                                     <span className="text-xs text-muted-foreground cursor-default">—</span>
                                   </TooltipTrigger>
-                                  <TooltipContent>Data unavailable</TooltipContent>
+                                  <TooltipContent>This could not be loaded</TooltipContent>
                                 </Tooltip>
                               </TooltipProvider>
                             );
@@ -1086,14 +948,14 @@ export default function AgentManagement() {
           {/* ── Section 2: Readiness & Assignment (existing) ── */}
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><BarChart3 className="w-5 h-5" />Rep Readiness &amp; Assignment</CardTitle>
-              <CardDescription>Per-agent binding status, assignment counts, and CR-04 eligible contacts.</CardDescription>
+              <CardTitle className="flex items-center gap-2"><BarChart3 className="w-5 h-5" />Setup and workload</CardTitle>
+              <CardDescription>What each agent still needs before they can take leads, and what they hold now.</CardDescription>
             </CardHeader>
             <CardContent>
-              {readinessLoading ? (
+              {readinessError ? <p role="alert" className="py-4 text-center text-sm">The list could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryReadiness()}>Try again</Button></p> : !readiness ? (
                 <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-              ) : !readiness || readiness.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4 text-center">No agent readiness data available.</p>
+              ) : readiness.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">No agents yet.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <Table>
@@ -1101,11 +963,11 @@ export default function AgentManagement() {
                       <TableRow>
                         <TableHead>Rep</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Binding</TableHead>
-                        <TableHead className="text-right">Assigned Contacts</TableHead>
-                        <TableHead className="text-right">CR-04 Eligible</TableHead>
-                        <TableHead className="text-right">Overdue Tasks</TableHead>
-                        <TableHead>Last Activity</TableHead>
+                        <TableHead>Setup</TableHead>
+                        <TableHead className="text-right">Contacts</TableHead>
+                        <TableHead className="text-right">Cleared to call</TableHead>
+                        <TableHead className="text-right">Tasks overdue</TableHead>
+                        <TableHead>Last call</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1116,30 +978,16 @@ export default function AgentManagement() {
                             <div className="text-xs text-muted-foreground">{row.email}</div>
                           </TableCell>
                           <TableCell>
-                            <Badge variant={row.status === "active" ? "default" : "outline"}>{row.status ?? "—"}</Badge>
+                            <Badge variant="outline">{statusLabel(row.status)}</Badge>
                           </TableCell>
                           <TableCell>
-                            {row.ready ? (
-                              <Badge variant="default" className="bg-green-600 hover:bg-green-600" data-testid={`badge-ready-${row.agentId}`}>Ready</Badge>
-                            ) : row.reasons.includes("unbound") ? (
-                              <Badge variant="destructive" data-testid={`badge-unbound-metrics-${row.agentId}`}>Unbound</Badge>
-                            ) : row.reasons.includes("wrong_role") ? (
-                              <Badge className="bg-amber-500 hover:bg-amber-500" data-testid={`badge-wrong-role-metrics-${row.agentId}`}>Wrong Role</Badge>
-                            ) : (
-                              <TooltipProvider>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Badge variant="outline" className="text-orange-600 border-orange-600" data-testid={`badge-issues-${row.agentId}`}><AlertTriangle className="w-3 h-3 mr-1" />Issues</Badge>
-                                  </TooltipTrigger>
-                                  <TooltipContent>{row.reasons.join(", ")}</TooltipContent>
-                                </Tooltip>
-                              </TooltipProvider>
-                            )}
+                            {row.ready ? <Badge variant="outline" className="border-green-700 text-green-800 dark:text-green-300" data-testid={`badge-ready-${row.agentId}`}>Ready</Badge>
+                              : <span className="text-sm" data-testid={`badge-issues-${row.agentId}`}>{row.reasons.map(issueLabel).join(", ") || "Not ready"}</span>}
                           </TableCell>
                           <TableCell className="text-right font-medium">{row.assignmentCount}</TableCell>
                           <TableCell className="text-right">
                             {row.cr04EligibleCount === null ? (
-                              <span className="text-xs text-muted-foreground" title="Data unavailable">—</span>
+                              <span className="text-xs text-muted-foreground" title="This could not be loaded">—</span>
                             ) : row.cr04EligibleCount}
                           </TableCell>
                           <TableCell className="text-right">
@@ -1148,7 +996,7 @@ export default function AgentManagement() {
                             ) : row.overdueTasksCount}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
-                            {row.lastActivityAt ? new Date(row.lastActivityAt).toLocaleDateString() : "Never"}
+                            {row.lastActivityAt ? formatBusinessDate(row.lastActivityAt) : "No calls logged"}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1164,14 +1012,14 @@ export default function AgentManagement() {
       {/* ─── BIND USER MODAL ─── */}
       <Dialog open={!!bindAgent} onOpenChange={(open) => { if (!open) { setBindAgent(null); setBindPreview(null); setBindUserId(""); } }}>
         <DialogContent data-testid="dialog-bind-user">
-          <DialogHeader><DialogTitle>Link dashboard login to {bindAgent?.firstName} {bindAgent?.lastName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Link a login to {bindAgent && agentName(bindAgent)}</DialogTitle><DialogDescription>The login decides which records this agent sees.</DialogDescription></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium">Find an active rep login
+              <label className="block text-sm font-medium">Search active sales rep logins
                 <Input value={loginQuery} maxLength={100} onChange={e=>{setLoginQuery(e.target.value);setBindPreview(null);setBindUserId("")}}
                   placeholder="Search by name or email" className="mt-1"/>
               </label>
-              <label className="mt-3 grid gap-1 text-sm">Dashboard login
+              <label className="mt-3 grid gap-1 text-sm">Login
                 <select data-testid="input-bind-user-id" className="min-w-0 h-11 rounded-md border px-2 bg-card" value={bindUserId}
                   onChange={e=>{setBindUserId(e.target.value);setBindPreview(null)}}>
                   <option value="">{loginOptions.isLoading?"Loading…":"Select a rep"}</option>
@@ -1186,55 +1034,23 @@ export default function AgentManagement() {
               <div className="rounded-lg border p-3 text-sm space-y-1 bg-muted/30" data-testid="bind-preview-result">
                 {(bindPreview as any).valid ? (
                   <>
-                    <div className="font-medium text-green-700 dark:text-green-400">Preview looks good</div>
-                    <div>Binding <strong>{(bindPreview as any).userEmail}</strong> to <strong>{(bindPreview as any).agentName}</strong></div>
+                    <div><strong>{(bindPreview as any).userEmail}</strong> can be linked to <strong>{(bindPreview as any).agentName}</strong>.</div>
                     {(bindPreview as any).currentUserId && (
-                      <div className="text-muted-foreground text-xs">This replaces the current dashboard login.</div>
+                      <div className="text-muted-foreground text-xs">This replaces the login linked now.</div>
                     )}
                   </>
                 ) : (
-                  <div className="text-destructive">{(bindPreview as any).message ?? "Preview failed"}</div>
+                  <div className="text-destructive">{(bindPreview as any).message}</div>
                 )}
               </div>
             )}
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1"
-                disabled={!bindUserId.trim()}
-                data-testid="button-preview-bind"
-                onClick={async () => {
-                  if (!bindAgent) return;
-                  try {
-                    const res = await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: true });
-                    const data = await res.json();
-                    setBindPreview(data);
-                  } catch (err: any) {
-                    setBindPreview({ valid: false, message: err.message ?? "Preview failed" });
-                  }
-                }}
-              >Preview</Button>
-              <Button
-                className="flex-1"
-                disabled={!bindPreview?.valid || bindPreview?.userId!==bindUserId || bindPreview?.agentId!==bindAgent?.id}
-                data-testid="button-confirm-bind"
-                onClick={async () => {
-                  if (!bindAgent) return;
-                  try {
-                    await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: false, review:bindPreview?.review });
-                    toast({ title: "User bound successfully" });
-                    queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
-                    queryClient.invalidateQueries({ queryKey: ["/api/agents/readiness"] });
-                    setBindAgent(null);
-                    setBindPreview(null);
-                    setBindUserId("");
-                  } catch (err: any) {
-                    toast({ title: "Failed to bind user", description: err.message, variant: "destructive" });
-                  }
-                }}
-              >Confirm link</Button>
-            </div>
           </div>
+          <DialogFooter className="crm-dialog-footer gap-2">
+            <Button type="button" variant="outline" onClick={() => setBindAgent(null)}>Cancel</Button>
+            {bindPreview?.valid && bindPreview.userId === bindUserId && bindPreview.agentId === bindAgent?.id
+              ? <Button disabled={binding} data-testid="button-confirm-bind" onClick={() => void bindLogin(false)}>{binding ? "Linking…" : "Link login"}</Button>
+              : <Button disabled={!bindUserId || binding} data-testid="button-preview-bind" onClick={() => void bindLogin(true)}>{binding ? "Checking…" : "Check"}</Button>}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -1247,19 +1063,19 @@ export default function AgentManagement() {
                 <SheetTitle data-testid="text-profile-name">{profileAgent.firstName} {profileAgent.lastName}</SheetTitle>
                 <div className="flex flex-wrap gap-2 items-center">
                   <Badge variant="secondary">{roleBadgeLabel(profileAgent.role || "sales_rep")}</Badge>
-                  <Badge variant={profileAgent.status === "active" ? "default" : "outline"}>{profileAgent.status || "active"}</Badge>
+                  <Badge variant="outline">{statusLabel(profileAgent.status)}</Badge>
                   <span className="text-sm text-muted-foreground">{profileAgent.email}</span>
                 </div>
               </SheetHeader>
 
               <div className="grid grid-cols-2 gap-4 text-sm">
-                <div><div className="text-muted-foreground">Split %</div><div className="font-semibold text-primary text-lg" data-testid="text-profile-split">{profileAgent.commissionSplitPercent ?? 60}%</div></div>
-                <div><div className="text-muted-foreground">Owner Override</div><div className="font-semibold text-green-700 dark:text-green-400 text-lg" data-testid="text-profile-override">{100 - (profileAgent.commissionSplitPercent ?? 60)}%</div></div>
-                <div><div className="text-muted-foreground">Territory</div><div className="font-medium">{profileAgent.territory || "—"}</div></div>
-                <div><div className="text-muted-foreground">Total Deals</div><div className="font-medium">{profileAgent.totalDeals || 0}</div></div>
-                <div><div className="text-muted-foreground">Revenue Managed</div><div className="font-medium">{formatCurrency(profileAgent.totalRevenue)}</div></div>
-                <div><div className="text-muted-foreground">Vesting Period</div><div className="font-medium">{profileAgent.vestingMonths ?? 3} months</div></div>
-                {profileAgent.hireDate && <div><div className="text-muted-foreground">Start Date</div><div className="font-medium">{new Date(profileAgent.hireDate).toLocaleDateString()}</div></div>}
+                <div><div className="text-muted-foreground">Commission split</div><div className="font-semibold text-primary text-lg" data-testid="text-profile-split">{profileAgent.commissionSplitPercent ?? 60}%</div></div>
+                <div><div className="text-muted-foreground">Owner share</div><div className="font-semibold text-green-700 dark:text-green-400 text-lg" data-testid="text-profile-override">{100 - (profileAgent.commissionSplitPercent ?? 60)}%</div></div>
+                <div><div className="text-muted-foreground">Territory</div><div className="font-medium">{profileAgent.territory || "Not recorded"}</div></div>
+                <div><div className="text-muted-foreground">Opportunities</div><div className="font-medium">{profileAgent.totalDeals || 0}</div></div>
+                <div><div className="text-muted-foreground">Revenue managed</div><div className="font-medium">{formatCurrency(profileAgent.totalRevenue)}</div></div>
+                <div><div className="text-muted-foreground">Vesting period</div><div className="font-medium">{profileAgent.vestingMonths ?? 3} months</div></div>
+                {profileAgent.hireDate && <div><div className="text-muted-foreground">Start date</div><div className="font-medium">{/* A calendar day stored at midnight UTC; read it at noon so no time zone moves it. */formatBusinessDate(`${new Date(profileAgent.hireDate).toISOString().slice(0, 10)}T12:00:00Z`)}</div></div>}
                 {profileAgent.phone && <div><div className="text-muted-foreground">Phone</div><div className="font-medium">{profileAgent.phone}</div></div>}
               </div>
 
@@ -1270,20 +1086,20 @@ export default function AgentManagement() {
                 const ownerOverride = totalMonthlyNet - totalCommission;
                 return (
                   <div className="rounded-lg border p-3 space-y-2 bg-muted/30" data-testid="profile-residual-summary">
-                    <div className="text-sm font-medium">Monthly Residual Summary</div>
+                    <div className="text-sm font-medium">Monthly residuals</div>
                     <div className="grid grid-cols-3 gap-2 text-xs">
-                      <div><div className="text-muted-foreground">Net Revenue</div><div className="font-semibold">{formatCurrency(totalMonthlyNet)}</div></div>
-                      <div><div className="text-muted-foreground">Rep Payout</div><div className="font-semibold text-primary">{formatCurrency(totalCommission)}</div></div>
-                      <div><div className="text-muted-foreground">Owner Override</div><div className="font-semibold text-green-700 dark:text-green-400">{formatCurrency(ownerOverride)}</div></div>
+                      <div><div className="text-muted-foreground">Net revenue</div><div className="font-semibold">{formatCurrency(totalMonthlyNet)}</div></div>
+                      <div><div className="text-muted-foreground">Rep payout</div><div className="font-semibold text-primary">{formatCurrency(totalCommission)}</div></div>
+                      <div><div className="text-muted-foreground">Owner share</div><div className="font-semibold text-green-700 dark:text-green-400">{formatCurrency(ownerOverride)}</div></div>
                     </div>
-                    <div className="text-xs text-muted-foreground">{profileResiduals.length} merchant{profileResiduals.length !== 1 ? "s" : ""} · Based on residual data on file</div>
+                    <div className="text-xs text-muted-foreground">{plural(profileResiduals.length, "merchant")} · Based on residual data on file</div>
                   </div>
                 );
               })()}
 
               {profileAgent.notes && (
                 <div>
-                  <div className="text-sm text-muted-foreground mb-1">Notes / Vesting / Clawback</div>
+                  <div className="text-sm text-muted-foreground mb-1">Notes, vesting and clawback</div>
                   <div className="text-sm p-3 rounded-lg bg-muted/40 whitespace-pre-wrap" data-testid="text-profile-notes">{profileAgent.notes}</div>
                 </div>
               )}
@@ -1292,59 +1108,36 @@ export default function AgentManagement() {
 
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-semibold">Assigned Merchants</h3>
-                  <span className="text-sm text-muted-foreground" data-testid="text-merchant-count">{(profileMerchants || []).length} merchant{(profileMerchants || []).length !== 1 ? "s" : ""}</span>
+                  <h3 className="font-semibold">Assigned merchants</h3>
+                  <span className="text-sm text-muted-foreground" data-testid="text-merchant-count">{profileMerchants ? plural(profileMerchants.length, "merchant") : ""}</span>
                 </div>
 
-                <Form {...assignForm}>
-                  <form onSubmit={assignForm.handleSubmit((d) => assignMerchant.mutate(d))} className="flex gap-2 mb-4">
-                    <FormField control={assignForm.control} name="dealId" render={({ field }) => (
-                      <FormItem className="flex-1">
-                        <Select onValueChange={field.onChange} value={String(field.value || "")}>
-                          <FormControl><SelectTrigger data-testid="select-assign-merchant"><SelectValue placeholder="Select deal/merchant..." /></SelectTrigger></FormControl>
-                          <SelectContent>
-                            {(allDeals?.data || []).map(d => (
-                              <SelectItem key={d.id} value={String(d.id)} data-testid={`option-deal-${d.id}`}>
-                                Deal #{d.id}{d.stage ? ` · ${d.stage}` : ""}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )} />
-                    <FormField control={assignForm.control} name="merchantName" render={({ field }) => (
-                      <FormItem className="flex-1">
-                        <FormControl><Input {...field} placeholder="Merchant name (optional)" data-testid="input-merchant-name" /></FormControl>
-                      </FormItem>
-                    )} />
-                    <Button type="submit" size="sm" disabled={assignMerchant.isPending} data-testid="button-assign-merchant">
-                      <Plus className="w-4 h-4" />
-                    </Button>
-                  </form>
-                </Form>
+                <form onSubmit={assignForm.handleSubmit(d => assignMerchant.mutate(d))} className="mb-4 space-y-3 rounded-md border p-3">
+                  <TaskPicker label="Assign a merchant" kind="deal" value={assignForm.watch("dealId") ? String(assignForm.watch("dealId")) : ""} choose={id => assignForm.setValue("dealId", id ? Number(id) : 0)} />
+                  <label className="block space-y-1 text-sm font-medium">Merchant name (optional)<Input {...assignForm.register("merchantName")} data-testid="input-merchant-name" /></label>
+                  <Button type="submit" variant="outline" disabled={assignMerchant.isPending || !assignForm.watch("dealId")} data-testid="button-assign-merchant">{assignMerchant.isPending ? "Assigning…" : "Assign merchant"}</Button>
+                </form>
 
-                {profileMerchantsLoading ? (
+                {profileMerchantsError ? <p role="alert" className="text-sm">The merchant list could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryProfileMerchants()}>Try again</Button></p> : !profileMerchants ? (
                   <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
-                ) : (profileMerchants || []).length === 0 ? (
+                ) : profileMerchants.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-merchants">No merchants assigned yet.</p>
                 ) : (
                   <div className="space-y-2" data-testid="list-assigned-merchants">
-                    {(profileMerchants || []).map((m) => (
+                    {profileMerchants.map((m) => (
                       <div key={m.id} className="flex items-center justify-between p-3 rounded-lg border bg-card" data-testid={`item-merchant-${m.id}`}>
                         <div>
-                          <div className="font-medium text-sm">{m.merchantName || `Merchant #${m.dealId}`}</div>
-                          <div className="text-xs text-muted-foreground">Deal #{m.dealId} · Assigned {m.assignedAt ? new Date(m.assignedAt).toLocaleDateString() : "—"}</div>
+                          <div className="font-medium text-sm">{m.merchantName || "Merchant name not recorded"}</div>
+                          <div className="text-xs text-muted-foreground">Assigned {formatBusinessDate(m.assignedAt)}</div>
                         </div>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="text-destructive hover:text-destructive"
                           onClick={() => unassignMerchant.mutate(m.id)}
                           disabled={unassignMerchant.isPending}
                           data-testid={`button-unassign-${m.id}`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          Remove
                         </Button>
                       </div>
                     ))}

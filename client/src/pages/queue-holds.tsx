@@ -9,6 +9,7 @@
  * cannot crash the hold ledger section.
  */
 
+import { humanErrorMessage } from "@/lib/api-error";
 import React, { useEffect, useRef, useCallback, Component } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -210,7 +211,7 @@ function BacklogPreviewCard() {
           </div>
         ) : !data && backlogError ? (
           <div className="space-y-2 text-sm text-destructive" role="alert" data-testid="backlog-unavailable">
-            <p>Backlog preview request failed: {backlogError instanceof Error ? backlogError.message : "unknown error"}. This is not an empty backlog.</p>
+            <p>Backlog preview request failed: {humanErrorMessage(backlogError)}.</p>
             <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
           </div>
         ) : !data ? (
@@ -485,7 +486,7 @@ function HoldLedgerSection() {
           <div className="space-y-2 text-sm text-destructive" role="alert" data-testid="hold-ledger-unavailable">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" />
-              Hold ledger unavailable: {error instanceof Error ? error.message : "request failed"}.
+              Hold ledger unavailable: {humanErrorMessage(error)}.
             </div>
             <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
           </div>

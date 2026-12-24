@@ -1,3 +1,6 @@
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import {SearchRecordSelection} from "@/components/crm/SearchRecordSelection";
 /**
  * MI-08: Full-screen Business Detail Page
@@ -166,7 +169,7 @@ export function BusinessDetailPage() {
     queryKey: [`/api/lead-ops/businesses/${businessId}`],
     queryFn: async () => {
       const r = await fetch(`/api/lead-ops/businesses/${businessId}`, { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     enabled: !!businessId,
@@ -176,7 +179,7 @@ export function BusinessDetailPage() {
     queryKey: [`/api/lead-ops/businesses/${businessId}/routing-preview`],
     queryFn: async () => {
       const r = await fetch(`/api/lead-ops/businesses/${businessId}/routing-preview`, { credentials: "include" });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     enabled: !!businessId,
@@ -190,7 +193,7 @@ export function BusinessDetailPage() {
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/businesses/${businessId}`] });
     },
     onError: (e: any) => {
-      toast({ variant: "destructive", title: "Enrichment failed", description: e.message });
+      toast({ variant: "destructive", title: "Enrichment failed", description: humanErrorMessage(e) });
     },
   });
 
@@ -202,7 +205,7 @@ export function BusinessDetailPage() {
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/businesses/${businessId}`] });
     },
     onError: (e: any) => {
-      toast({ variant: "destructive", title: "Approval failed", description: e.message });
+      toast({ variant: "destructive", title: "Approval failed", description: humanErrorMessage(e) });
     },
   });
 
@@ -250,10 +253,10 @@ export function BusinessDetailPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <PageTitle className="text-base font-semibold truncate">{b?.canonical_name ?? `Business #${businessId}`}</PageTitle>
               {b?.vertical && (
-                <Badge variant="outline" className="text-[11px] shrink-0">{b.vertical}</Badge>
+                <Badge variant="outline" className="text-xs shrink-0">{b.vertical}</Badge>
               )}
               {b?.fit_tier && (
-                <Badge variant="outline" className={`text-[11px] font-bold shrink-0 ${
+                <Badge variant="outline" className={`text-xs font-bold shrink-0 ${
                   b.fit_tier === "A" ? "bg-emerald-100 text-emerald-800" :
                   b.fit_tier === "B" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-700"
                 }`}>Tier {b.fit_tier}</Badge>
@@ -303,7 +306,7 @@ export function BusinessDetailPage() {
           <div className="flex flex-col items-center justify-center py-20 gap-2 text-destructive">
             <XCircle className="h-8 w-8" />
             <p className="font-medium">Failed to load business detail</p>
-            <p className="text-sm text-muted-foreground">{(detailQuery.error as Error)?.message}</p>
+            <p className="text-sm text-muted-foreground">{humanErrorMessage(detailQuery.error)}</p>
           </div>
         )}
 
@@ -323,12 +326,12 @@ export function BusinessDetailPage() {
                   <div className="space-y-3">
                     {d.sourceLinks.map((sl, i) => (
                       <div key={i} className="rounded-lg border bg-muted/20 p-3 text-sm space-y-1">
-                        <Row label="Source system" value={<span className="font-mono">{sl.source_system}</span>} />
-                        <Row label="Source type" value={sl.adapter_source_type ?? sl.source_type} />
-                        <Row label="Stable key" value={<span className="font-mono text-xs break-all">{sl.stable_key}</span>} />
+                        <Row label="Source" value={plainLabel(sl.source_system)} />
+                        <Row label="Source type" value={plainLabel(sl.adapter_source_type ?? sl.source_type)} />
+                        <Row label="Source reference" value={<span className="font-mono text-xs break-all">{sl.stable_key}</span>} />
                         {sl.registry_id && <Row label="Registry ID" value={<span className="font-mono text-xs">{sl.registry_id}</span>} />}
-                        <Row label="Last confirmed" value={sl.last_confirmed_at ? new Date(sl.last_confirmed_at).toLocaleDateString() : null} />
-                        <Row label="Import status" value={sl.last_import_status} />
+                        <Row label="Last confirmed" value={sl.last_confirmed_at ? formatBusinessDate(sl.last_confirmed_at) : null} />
+                        <Row label="Import status" value={plainLabel(sl.last_import_status)} />
                       </div>
                     ))}
                   </div>
@@ -381,12 +384,12 @@ export function BusinessDetailPage() {
                       return (
                         <div key={i} className="rounded border bg-muted/10 px-3 py-2 text-xs space-y-1">
                           <div className="flex items-center gap-2">
-                            <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 bg-green-50 text-green-700 border-green-200">
+                            <Badge variant="outline" className="text-xs px-1 py-0 h-4 bg-green-50 text-green-700 border-green-200">
                               {obs.source_system}
                             </Badge>
                             <span className="text-muted-foreground">{obs.subject_type}</span>
                           </div>
-                          <Row label="Observed" value={new Date(obs.source_observed_at).toLocaleDateString()} />
+                          <Row label="Observed" value={formatBusinessDate(obs.source_observed_at)} />
                           <Row label="Entity status" value={pick("entityStatus", "entity_status", "status")} />
                           <Row label="Actor" value={obs.observed_by_actor_type} />
                         </div>
@@ -406,13 +409,13 @@ export function BusinessDetailPage() {
                 <SectionHeader icon={Database} title="4 · Evidence & Enrichment" />
               </CardHeader>
               <CardContent className="px-4 pb-4 space-y-0">
-                <Row label="Free enrich status" value={b.free_enrichment_status} />
+                <Row label="Free lookup" value={plainLabel(b.free_enrichment_status)} />
                 <Row label="Attempts" value={b.free_enrichment_attempt_count} />
                 {b.free_enrichment_last_error_code && (
-                  <Row label="Last error" value={<span className="text-red-600">{b.free_enrichment_last_error_code}</span>} />
+                  <Row label="Last problem" value={plainLabel(b.free_enrichment_last_error_code)} />
                 )}
                 <Row label="Processor signals" value={d.processorSignals.length} />
-                <Row label="Email (masked)" value={d.winnerSelection?.masked_value} />
+                <Row label="Email, partly hidden" value={d.winnerSelection?.masked_value} />
                 <Row label="Main phone" value={b.main_phone} />
                 {d.processorSignals.length > 0 && (
                   <div className="mt-3 pt-3 border-t space-y-1">
@@ -421,7 +424,7 @@ export function BusinessDetailPage() {
                       <div key={i} className="flex items-center justify-between text-xs border-b border-muted/30 py-1.5 last:border-0">
                         <span className="font-medium">{s.vendor_name}</span>
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="text-[10px] px-1.5 h-4">{s.signal_type}</Badge>
+                          <Badge variant="outline" className="text-xs px-1.5 h-4">{plainLabel(s.signal_type)}</Badge>
                           <span className="text-muted-foreground">{Math.round(s.confidence_score * 100)}%</span>
                         </div>
                       </div>
@@ -446,7 +449,7 @@ export function BusinessDetailPage() {
                     <div className="font-medium">No provider required</div>
                     <p className="text-xs mt-1 text-green-700">
                       Existing evidence is sufficient.{" "}
-                      {routingQuery.data.routePlan.stopReasons.join(", ")}
+                      {routingQuery.data.routePlan.stopReasons.map((code) => plainLabel(code)).join(", ")}
                     </p>
                   </div>
                 ) : (
@@ -465,12 +468,12 @@ export function BusinessDetailPage() {
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {r.requiresPaidEligibility && (
-                            <Badge variant="outline" className="text-[10px] px-1.5 h-5 text-amber-600 border-amber-300">
+                            <Badge variant="outline" className="text-xs px-1.5 h-5 text-amber-600 border-amber-300">
                               paid
                             </Badge>
                           )}
                           {!r.requiresPaidEligibility && (
-                            <Badge variant="outline" className="text-[10px] px-1.5 h-5">diagnostic only</Badge>
+                            <Badge variant="outline" className="text-xs px-1.5 h-5">diagnostic only</Badge>
                           )}
                         </div>
                       </div>
@@ -489,7 +492,7 @@ export function BusinessDetailPage() {
                     </div>
                     {(routingQuery.data?.routePlan.stopReasons?.length ?? 0) > 0 && (
                       <p className="text-xs text-muted-foreground pt-1">
-                        Stop reason: {routingQuery.data?.routePlan.stopReasons.join(", ")}
+                        Stop reason: {routingQuery.data?.routePlan.stopReasons.map((code) => plainLabel(code)).join(", ")}
                       </p>
                     )}
                   </div>
@@ -570,9 +573,9 @@ export function BusinessDetailPage() {
                     <Row label="Email valid" value={d.masterLead.email_valid == null ? null : d.masterLead.email_valid ? "Yes" : "No"} />
                     <Row label="Suppression reason" value={d.masterLead.suppression_reason} />
                     {d.masterLead.promoted_at && (
-                      <Row label="Promoted at" value={new Date(d.masterLead.promoted_at).toLocaleString()} />
+                      <Row label="Promoted at" value={formatBusinessDateTime(d.masterLead.promoted_at)} />
                     )}
-                    <Row label="Staged" value={new Date(d.masterLead.created_at).toLocaleDateString()} />
+                    <Row label="Staged" value={formatBusinessDate(d.masterLead.created_at)} />
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">Not in master leads staging pipeline</p>
@@ -639,17 +642,17 @@ export function BusinessDetailPage() {
                   <>
                     <Row label="Disposition" value={dispositionBadge(d.qualificationDecision.disposition)} />
                     <Row label="Score" value={d.qualificationDecision.score} />
-                    <Row label="Reason codes" value={
+                    <Row label="Reasons" value={
                       Array.isArray(d.qualificationDecision.reason_codes)
-                        ? (d.qualificationDecision.reason_codes as string[]).join(", ") || "—"
+                        ? (d.qualificationDecision.reason_codes as string[]).map((code) => plainLabel(code)).join(", ") || "—"
                         : "—"
                     } />
                     <Row label="Missing fields" value={
                       Array.isArray(d.qualificationDecision.missing_field_classes)
-                        ? (d.qualificationDecision.missing_field_classes as string[]).join(", ") || "None"
+                        ? (d.qualificationDecision.missing_field_classes as string[]).map((code) => plainLabel(code)).join(", ") || "None"
                         : "—"
                     } />
-                    <Row label="Decided" value={new Date(d.qualificationDecision.created_at).toLocaleDateString()} />
+                    <Row label="Decided" value={formatBusinessDate(d.qualificationDecision.created_at)} />
                   </>
                 ) : (
                   <>
@@ -670,11 +673,11 @@ export function BusinessDetailPage() {
                 <Row label="Discovery status" value={emailStatusBadge(d.emailDiscoveryStatus)} />
                 <Row label="Validation updated" value={
                   d.emailValidationUpdatedAt
-                    ? new Date(d.emailValidationUpdatedAt).toLocaleDateString()
+                    ? formatBusinessDate(d.emailValidationUpdatedAt)
                     : null
                 } />
                 {b.email_outreach_catch_all_approved_at && (
-                  <Row label="Catch-all approved" value={new Date(b.email_outreach_catch_all_approved_at).toLocaleDateString()} />
+                  <Row label="Catch-all approved" value={formatBusinessDate(b.email_outreach_catch_all_approved_at)} />
                 )}
                 {d.isStale && (
                   <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2">
@@ -702,12 +705,12 @@ export function BusinessDetailPage() {
                     <div className="flex items-center gap-2 text-sm text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2 mb-3">
                       <Navigation className="h-3.5 w-3.5 shrink-0" /> Active field claim
                     </div>
-                    <Row label="Claimed at" value={d.fieldClaim.claimedAt ? new Date(d.fieldClaim.claimedAt).toLocaleString() : null} />
+                    <Row label="Claimed at" value={d.fieldClaim.claimedAt ? formatBusinessDateTime(d.fieldClaim.claimedAt) : null} />
                     {d.fieldClaim.claimedByEmail && (
                       <Row label="Claimed by" value={d.fieldClaim.claimedByEmail} />
                     )}
                     <p className="text-xs text-muted-foreground mt-2">
-                      Promotion eligibility is enforced server-side regardless of field claim status.
+                      A field claim does not make a business ready to promote. The usual checks still apply.
                     </p>
                   </>
                 ) : (

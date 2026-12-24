@@ -324,8 +324,8 @@ try {
   await until(async () => (await count('[data-testid="event-contact-picker-search"]')) === 1, "picker under failure");
   await settle(900);
   await b.set('[data-testid="event-contact-picker-search"]', "Quill");
-  await until(async () => /Contact search unavailable/.test(await bodyText()), "picker failure copy");
-  check(!/No authorized contacts match/.test(await bodyText()), "negative control: a failed contact search is unavailable, not 'no match'");
+  await until(async () => /Contacts could not be searched/.test(await bodyText()), "picker failure copy");
+  check(!/No contact you can open matches/.test(await bodyText()), "negative control: a failed contact search is unavailable, not 'no match'");
   b.failRead(null);
 
   // ── 4. Run history: server-paged and searchable ──
@@ -360,7 +360,7 @@ try {
   await until(async () => (await count('[data-testid="tab-runs"]')) === 1, "runs tab");
   await b.click('[data-testid="tab-runs"]');
   await until(async () => (await count('[data-testid="run-history-unavailable"]')) === 1, "run history failure");
-  check((await count('[data-testid="run-history-empty"]')) === 0 && /not an empty history/.test(await text('[data-testid="run-history-unavailable"]')),
+  check((await count('[data-testid="run-history-empty"]')) === 0 && /Run history could not be loaded\./.test(await text('[data-testid="run-history-unavailable"]')),
     "negative control: a failed run-history read is unavailable with Retry, never an empty history");
   b.failRead(null);
 

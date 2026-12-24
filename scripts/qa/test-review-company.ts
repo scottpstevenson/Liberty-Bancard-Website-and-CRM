@@ -32,7 +32,7 @@ try {
  const reviewed=fixture.requests.find((r:any)=>r.reviewId);
  for (const [facet,kind,id] of [['accounts','account',fixture.midId],['service','ticket',fixture.ticketId]]) {
   await browser.navigate(pathOnly(reviewed.reviewUrl));
-  await browser.waitFor(/Analyst Notes/);
+  await browser.waitFor(/Analyst notes/);
   await dismissTour();
   const selector='[data-testid=statement-company-'+facet+']';
   await wait(`!!document.querySelector('${selector}')`);

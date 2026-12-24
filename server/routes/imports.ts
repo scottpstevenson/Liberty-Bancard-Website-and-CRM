@@ -1,6 +1,5 @@
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {scoreSelectedContacts,selectedScoreRequest} from "../services/selected-contact-scoring";
-import {readSnapshot} from '../services/read-snapshot';
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -13,10 +12,9 @@ import { contacts, users } from "@shared/schema";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { INDUSTRY_SLUGS } from "@shared/blog-slugs";
 import { getArticlesByCategory, helpCategories } from "../../client/src/lib/help-center-data";
-import { getSerperUsage, isSerperConfigured } from "../services/serper";
 import { calculateQuizBonusFn, calculateRevenuePotentialFn, calculateSwitchabilityFn, calculateUnderwritingConfidenceFn, scoreContact } from "../services/lead-scoring";
 import { importCordataEnrichment, importFullCorevt, isWorkerRunning, startDailyOutreachInBackground, stopDailyOutreachWorker } from "../services/daily-outreach";
-import { getGhlSyncStatus } from "../services/ghl-sync";
+import { readOutreachStatus } from "../services/outreach-status";
 import { runBulkFastClassification } from "../services/sunbiz-enrichment";
 import { ingestBusiness } from "../services/sdr/dedupe";
 import { updateContactLocalFirst, createContactLocalFirst, writeContact } from "../services/contact-writer";
@@ -163,87 +161,8 @@ export function registerImportsRoutes(app: Express) {
 
   // Aggregate counts are not actor-scoped. Dashboard roles only; merchants and partners are denied before any query.
   app.get("/api/outreach/status", isAuthenticated, requireRole("admin", "manager", "agent"), async (req, res) => {
-    const snapshot=await readSnapshot('outreach-status:v2',10000,async()=>{
-    let commEventsUnavailable = false;
-    const [entityStats, verticalBreakdown, prospectStats, contactStats, dealStats, importProgress, cordataProgress, enrichmentProgress, lastOutreachRun, workerStatus, sourceBreakdown, commEventRows] = await Promise.all([
-      storage.getSunbizAggregateStats(),
-      storage.getSunbizVerticalBreakdown(),
-      storage.getProspectAggregateStats(),
-      storage.getContactAggregateStats(),
-      storage.getDealAggregateStats(),
-      storage.getSystemSetting("corevt_import_progress"),
-      storage.getSystemSetting("cordata_import_progress"),
-      storage.getSystemSetting("enrichment_progress"),
-      storage.getSystemSetting("daily_outreach_last_run"),
-      storage.getSystemSetting("outreach_worker_status"),
-      storage.getContactSourceBreakdown(),
-      // Per-source communication event breakdown (#1444 step 6)
-      pool.query<{ source: string; channel: string; cnt: string }>(`
-        SELECT
-          COALESCE(sent_by, 'automation') AS source,
-          channel,
-          COUNT(*)::text                  AS cnt
-        FROM communication_events
-        WHERE direction = 'outbound'
-          AND created_at >= NOW() - INTERVAL '90 days'
-        GROUP BY COALESCE(sent_by, 'automation'), channel
-        ORDER BY source, channel
-      `).catch((error) => {
-        // A failed query is unavailable, never zero events.
-        console.error("[outreach/status] communication event breakdown failed:", error?.code ?? "", error?.message ?? error);
-        commEventsUnavailable = true;
-        return { rows: [] as Array<{ source: string; channel: string; cnt: string }> };
-      }),
-    ]);
-
-    const [campaignCount,ghlStatus]=await Promise.all([pool.query("SELECT count(*)::int total FROM campaigns WHERE status='active'"),getGhlSyncStatus(contactStats)]);
-    const activeCampaigns=campaignCount.rows[0].total;
-
-    const serperUsage = await getSerperUsage();
-
-    // Aggregate commEventRows into per-source breakdown
-    const commEventMap: Record<string, { emailCount: number; smsCount: number; callCount: number; total: number }> = {};
-    for (const row of commEventRows.rows) {
-      const src = row.source;
-      const cnt = parseInt(row.cnt, 10);
-      if (!commEventMap[src]) commEventMap[src] = { emailCount: 0, smsCount: 0, callCount: 0, total: 0 };
-      if (row.channel === "email") commEventMap[src].emailCount += cnt;
-      else if (row.channel === "sms") commEventMap[src].smsCount += cnt;
-      else if (row.channel === "call") commEventMap[src].callCount += cnt;
-      commEventMap[src].total += cnt;
-    }
-    const commEventSourceBreakdown = Object.entries(commEventMap)
-      .map(([source, counts]) => ({ source, ...counts }))
-      .sort((a, b) => b.total - a.total);
-
-    return {
-      entities: entityStats,
-      prospects: prospectStats,
-      contacts: contactStats,
-      // States the exact population behind contacts.* so no client has to guess: archived rows are excluded; record class and owner are not filtered.
-      contactsScope: { key: "all_unarchived_contacts_all_record_classes_all_owners", label: "All unarchived contacts (all record classes, all owners)" },
-      deals: dealStats,
-      activeCampaigns,
-      verticalBreakdown,
-      sourceBreakdown,
-      commEventSourceBreakdown,
-      commEventsUnavailable,
-      asOf: new Date().toISOString(),
-      ghlSync: ghlStatus,
-      importProgress: importProgress || { status: "idle" },
-      cordataProgress: cordataProgress || { status: "idle" },
-      enrichmentProgress: enrichmentProgress || { status: "idle" },
-      lastOutreachRun,
-      workerRunning: isWorkerRunning(),
-      workerStatus,
-      openAiConfigured: !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-      serper: {
-        configured: isSerperConfigured(),
-        usage: serperUsage,
-      },
-    };
-    },value=>!value.commEventsUnavailable);
-    res.set('Cache-Control','private, no-store').json({...snapshot,snapshotMaxAgeMs:10000});
+    // Last good counts with their read time; each group refreshes in the background on its own.
+    res.set("Cache-Control", "private, no-store").json(await readOutreachStatus());
   });
 
   app.get("/api/blog/generated", isAuthenticated, async (req, res) => {

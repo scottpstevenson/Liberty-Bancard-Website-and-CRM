@@ -11,6 +11,7 @@ import {
   type FunnelQuery,
   csvCell,
 } from "../../shared/conversion-funnel";
+import { formatBusinessDateTime } from "../../shared/crm-format";
 const stages = FUNNEL_STAGES;
 const pivots = stages
   .map(
@@ -100,6 +101,20 @@ export async function readConversionFunnel(q: FunnelQuery) {
         [...args, selectedStage, q.cursor ?? null, q.limit + 1],
       )
     ).rows;
+    // Names for the people reading the list; a deal or company that has since gone keeps its row without one.
+    const names = new Map<string, { deal: string | null; business: string | null }>(
+      (
+        await c.query(
+          `SELECT k.key,NULLIF(btrim(d.name),'') AS deal,COALESCE(NULLIF(btrim(b.dba),''),b.legal_name) AS business
+           FROM unnest($1::text[],$2::int[]) k(key,business_id)
+           LEFT JOIN deals d ON 'deal:'||d.id=k.key LEFT JOIN companies b ON b.id=k.business_id`,
+          [items.map((r) => r.journey_key), items.map((r) => r.business_id)],
+        )
+      ).rows.map((r) => [r.key, { deal: r.deal, business: r.business }]),
+    );
+    const historyStart = (
+      await c.query("SELECT min(ingested_at) AS at FROM conversion_journey_evidence WHERE ingested_at<=$1", [asOf])
+    ).rows[0].at as Date | null;
     const coverage = (
       await c.query(
         `SELECT count(*)::int AS observations,
@@ -155,6 +170,7 @@ export async function readConversionFunnel(q: FunnelQuery) {
             ? "complete"
             : "partial",
         coverage,
+        historyStart: historyStart ? historyStart.toISOString() : null,
         sources: sources.map(source => reconciliation
           && ['inbound_request','statement_request','statement_upload'].includes(source.source_type)
           && source.reason.includes('historical reconciliation not run')
@@ -164,11 +180,11 @@ export async function readConversionFunnel(q: FunnelQuery) {
         financialRevenue: "not_a_revenue_report",
         limitations: [
           reconciliation
-            ? `Last exact-link reconciliation: ${new Date(reconciliation.observed_at).toISOString()}. ${reconciliation.reason}`
-            : "No exact-link reconciliation is recorded for this snapshot.",
-          "Unlinked facts remain visible in coverage and do not become guessed journeys.",
-          "Qualified replies require verified human qualification.",
-          "Stage rates use the same entered journeys and ordered milestone evidence.",
+            ? `Older forms and uploads were last matched to deals on ${formatBusinessDateTime(reconciliation.observed_at)}.`
+            : "Older forms and uploads have not been matched to deals yet.",
+          "A form or upload that is not linked to a deal is not counted as a lead here.",
+          "A reply counts as Engaged only after a person marks it as a real reply.",
+          "A deal must pass each step in order. A step that was skipped or recorded late is not counted.",
         ],
       },
       stages: stages.map((s, i) => ({
@@ -191,7 +207,7 @@ export async function readConversionFunnel(q: FunnelQuery) {
       },
       drilldown: {
         stage: q.stage ?? "lead",
-        items,
+        items: items.map((r) => ({ ...r, deal_name: names.get(r.journey_key)?.deal ?? null, business_name: names.get(r.journey_key)?.business ?? null })),
         hasMore,
         nextCursor: hasMore ? items.at(-1)?.journey_key : null,
         total: counts[q.stage ?? "lead"],
@@ -215,19 +231,19 @@ export async function* exportConversionFunnel(q: FunnelQuery) {
     await c.query("SET LOCAL statement_timeout='5000'");
     const selectedStage = q.stage ? stages.indexOf(q.stage) + 1 : 1;
     await c.query(
-      `DECLARE phase7_export NO SCROLL CURSOR FOR ${FUNNEL_COHORT_SQL} SELECT journey_key,business_id,entry_at,dimensions,progress,${stages.join(",")} FROM journeys WHERE progress >= $9 ORDER BY journey_key`,
+      `DECLARE phase7_export NO SCROLL CURSOR FOR ${FUNNEL_COHORT_SQL} SELECT journey_key,business_id,entry_at,dimensions,progress,${stages.join(",")},(SELECT NULLIF(btrim(d.name),'') FROM deals d WHERE 'deal:'||d.id=journey_key) AS deal_name,(SELECT COALESCE(NULLIF(btrim(b.dba),''),b.legal_name) FROM companies b WHERE b.id=business_id) AS business_name FROM journeys WHERE progress >= $9 ORDER BY journey_key`,
       [...values(q, asOf), selectedStage],
     );
     yield (
       [
-        "journey",
-        "business_id",
-        "entry_at",
-        "vertical",
-        "rep",
-        "source",
-        "campaign",
-        ...stages,
+        "Deal",
+        "Business",
+        "Became a lead (Eastern)",
+        "Industry",
+        "Rep",
+        "Source",
+        "Campaign",
+        ...stages.map((s) => `${FUNNEL_LABELS[s]} (Eastern)`),
       ]
         .map(csvCell)
         .join(",") + "\r\n"
@@ -240,14 +256,14 @@ export async function* exportConversionFunnel(q: FunnelQuery) {
       for (const r of rows)
         yield (
           [
-            r.journey_key,
-            r.business_id,
-            new Date(r.entry_at).toISOString(),
+            r.deal_name ?? r.journey_key,
+            r.business_name ?? r.business_id,
+            formatBusinessDateTime(r.entry_at),
             r.dimensions.vertical,
             r.dimensions.rep,
             r.dimensions.source,
             r.dimensions.campaign,
-            ...stages.map((s) => (r[s] ? new Date(r[s]).toISOString() : "")),
+            ...stages.map((s) => (r[s] ? formatBusinessDateTime(r[s]) : "")),
           ]
             .map(csvCell)
             .join(",") + "\r\n"

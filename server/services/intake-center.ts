@@ -47,6 +47,7 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 }
 
 /** A bounded triage view with the same role and source boundaries as the record drawer. */
+import {STAFF_ALERT_TARGET_SECONDS} from "@shared/staff-alert";
 import {staffTestSql} from "@shared/staff-test-label";
 import {formDepartmentSql,type Department} from "@shared/intake-departments";
 export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
@@ -71,7 +72,8 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
     (coalesce(lower(t.priority) IN ('high','urgent','critical'),false) OR coalesce(lower(request.attribution_refs->>'urgency')='urgent',false)) AS urgent,
-    ack.state AS receipt_state, a.state AS staff_alert_state,t.id AS task_id,
+    ack.state AS receipt_state, a.state AS staff_alert_state,
+    (a.state IN ('pending','attempting') AND a.created_at < now() - interval '${STAFF_ALERT_TARGET_SECONDS} seconds') AS staff_alert_waiting,t.id AS task_id,
     acc.response_due_at,acc.responded_at,acc.paused_at,acc.closed_at,acc.trashed_at,
     (COALESCE(contact.record_class IN ('test','demo','synthetic'),false)
       OR EXISTS(SELECT 1 FROM staff_test_records cm WHERE cm.source_kind='contacts' AND cm.source_id=contact.id::text)
@@ -106,7 +108,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
       (owner IS NULL AND (deadline_open OR status IN ('review_required','pending_review','needs_info','submitted','pending'))) AS unassigned,
       (deadline_open AND due_at::timestamptz < now()) AS overdue,
       (deadline_open AND (due_at::timestamptz AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date AND due_at::timestamptz>=now()) AS due_today,
-      (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain')) AS delivery
+      (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain') OR coalesce(staff_alert_waiting,false)) AS delivery
     FROM triage
   )
   SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}

@@ -173,7 +173,7 @@ export default function KnowledgeAdmin() {
     <CrmPage className="space-y-6" data-testid="knowledge-admin-page">
       <ResourcesNav current="/dashboard/knowledge-admin" />
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <CrmPageHeader title="Knowledge Base Admin" icon={<BookOpen className="w-6 h-6" />}
           description="Manage the Liberty Bancard knowledge sources that ground the AI assistant." />
         <div className="flex gap-2">
@@ -245,7 +245,7 @@ export default function KnowledgeAdmin() {
           <p className="text-xs text-muted-foreground">Statistics above cover the whole library. This list shows all sources.</p>
           {sourcesState === "unavailable" ? (
             <div role="alert" className="py-6 space-y-3">
-              <p>Knowledge sources are unavailable. This is not an empty library.</p>
+              <p>Knowledge sources could not be loaded. This does not mean there are none.</p>
               <Button variant="outline" onClick={() => void retrySources()}>Retry sources</Button>
             </div>
           ) : sourcesState === "loading" ? (
@@ -357,7 +357,7 @@ export default function KnowledgeAdmin() {
           {unansweredState === "loading" ? (
             <CrmDataState state="loading" message="Loading unanswered questions…" />
           ) : unansweredState === "unavailable" ? (
-            <CrmDataState state="unavailable" message="Unanswered questions are unavailable. This is not an empty review queue." onRetry={() => void unansweredQuery.refetch()} />
+            <CrmDataState state="unavailable" message="Unanswered questions could not be loaded." onRetry={() => void unansweredQuery.refetch()} />
           ) : unanswered.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <HelpCircle className="w-8 h-8 mx-auto mb-3 opacity-30" />
@@ -419,7 +419,7 @@ export default function KnowledgeAdmin() {
           {feedbackState === "loading" ? (
             <CrmDataState state="loading" message="Loading feedback…" />
           ) : feedbackState === "unavailable" ? (
-            <CrmDataState state="unavailable" message="Feedback is unavailable. This is not an empty feedback list." onRetry={() => void feedbackQuery.refetch()} />
+            <CrmDataState state="unavailable" message="Feedback could not be loaded." onRetry={() => void feedbackQuery.refetch()} />
           ) : feedback.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground text-sm">No feedback yet.</div>
           ) : (

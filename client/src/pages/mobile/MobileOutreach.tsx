@@ -40,7 +40,7 @@ function StatCard({ icon: Icon, label, value, sub, color = "blue" }: {
         {typeof value === "number" ? value.toLocaleString() : value}
       </div>
       <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{label}</div>
-      {sub && <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">{sub}</div>}
+      {sub && <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{sub}</div>}
     </div>
   );
 }
@@ -48,7 +48,7 @@ function StatCard({ icon: Icon, label, value, sub, color = "blue" }: {
 export default function MobileOutreach() {
   const [refreshing, setRefreshing] = useState(false);
 
-  const { data, isLoading } = useQuery<OutreachData>({
+  const { data, isLoading, isError } = useQuery<OutreachData>({
     queryKey: ["/api/outreach/status"],
     staleTime: 1000 * 60 * 5,
   });
@@ -59,7 +59,9 @@ export default function MobileOutreach() {
     setTimeout(() => setRefreshing(false), 1000);
   }
 
-  const ghlOk = !data?.ghlSync?.circuitOpen && (data?.ghlSync?.consecutiveFailures ?? 0) < 3;
+  /** With no reading, the sync state is unknown, not connected. */
+  const ghlKnown = !!data?.ghlSync;
+  const ghlOk = ghlKnown && !data?.ghlSync?.circuitOpen && (data?.ghlSync?.consecutiveFailures ?? 0) < 3;
 
   function getLastRun(): string {
     const raw = data?.lastOutreachRun;
@@ -90,8 +92,9 @@ export default function MobileOutreach() {
           </div>
           <button
             onClick={refresh}
+            aria-label="Refresh"
             disabled={refreshing || isLoading}
-            className="w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800 active:scale-90 transition-transform"
+            className="w-11 h-11 flex items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800 active:scale-90 transition-transform"
           >
             <RefreshCw className={`w-4 h-4 text-gray-500 ${refreshing ? "animate-spin" : ""}`} />
           </button>
@@ -108,17 +111,17 @@ export default function MobileOutreach() {
 
             {/* GHL Sync Status */}
             <div className={`flex items-center gap-3 p-3 rounded-xl border ${
-              ghlOk
+              !ghlKnown ? "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700" : ghlOk
                 ? "bg-green-50 dark:bg-green-950/20 border-green-100 dark:border-green-900/40"
                 : "bg-red-50 dark:bg-red-950/20 border-red-100 dark:border-red-900/40"
             }`}>
               {ghlOk
                 ? <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
-                : <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />
+                : <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${ghlKnown ? "text-red-500" : "text-gray-500"}`} />
               }
               <div>
-                <div className={`text-sm font-medium ${ghlOk ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
-                  GHL Sync: {ghlOk ? "Connected" : data?.ghlSync?.circuitOpen ? "Circuit open" : "Degraded"}
+                <div className={`text-sm font-medium ${!ghlKnown ? "text-gray-700 dark:text-gray-300" : ghlOk ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
+                  GHL sync: {!ghlKnown ? isError ? "Could not be loaded" : "Not known yet" : ghlOk ? "Connected" : data?.ghlSync?.circuitOpen ? "Paused after repeated errors" : "Having problems"}
                 </div>
                 {data?.ghlSync?.lastSyncAt && (
                   <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
@@ -143,14 +146,14 @@ export default function MobileOutreach() {
             <div className="grid grid-cols-2 gap-3">
               <StatCard
                 icon={Users}
-                label="Total Contacts (all unarchived, all record classes)"
+                label="Contacts (all unarchived)"
                 value={data?.contacts?.total ?? "—"}
                 sub={data?.contacts?.reachable != null ? `${data.contacts.reachable.toLocaleString()} reachable` : undefined}
                 color="blue"
               />
               <StatCard
                 icon={Briefcase}
-                label="Active Deals"
+                label="Open deals"
                 value={data?.deals?.open ?? data?.deals?.total ?? "—"}
                 sub={data?.deals?.won != null ? `${data.deals.won} won` : undefined}
                 color="green"
@@ -164,7 +167,7 @@ export default function MobileOutreach() {
               />
               <StatCard
                 icon={Zap}
-                label="Active Campaigns"
+                label="Active campaigns"
                 value={data?.activeCampaigns ?? "—"}
                 color="orange"
               />

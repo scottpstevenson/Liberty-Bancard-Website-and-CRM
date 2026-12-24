@@ -1,537 +1,89 @@
-import { PageTitle } from "@/components/ui/page-header";
-import { useState } from "react";
-import type { SequenceRuntimeStatus } from "@shared/sequence-runtime-status";
-import { SequenceRuntimeFacts } from "@/components/dashboard/SequenceRuntimeFacts";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { Helmet } from "react-helmet-async";
-import {
-  Card, CardContent, CardHeader, CardTitle, CardDescription,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { useToast } from "@/hooks/use-toast";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { SequenceRuntimeStatus } from "@shared/sequence-runtime-status";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { apiRequest } from "@/lib/queryClient";
-import {
-  Mail, MessageSquare, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight,
-  Send, Zap, RefreshCw, BarChart3, Users, ShieldAlert, Activity, Inbox,
-} from "lucide-react";
+import { plainError } from "@/lib/report-error";
+import { useToast } from "@/hooks/use-toast";
+import { PageTitle } from "@/components/ui/page-header";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { RefreshCw } from "lucide-react";
 
-interface SequenceRow {
-  id: number;
-  name: string;
-  status: string;
-  trigger_type: string;
-  sequence_family: string | null;
-  description: string | null;
-  eligible_consent_tiers: string[] | null;
-  channels_allowed: string[] | null;
-  lifecycle_stages_allowed: string[] | null;
-  step_count: number;
-  email_steps: number;
-  sms_steps: number;
-  ghl_steps: number;
-  task_steps: number;
-  max_delay_days: string | null;
-  active_enrollments: number;
-  completed_enrollments: number;
-}
-
-interface SendingIdentity {
-  id: number;
-  label: string;
-  domain: string;
-  email_address: string;
-  mailbox_type: string;
-  provider: string | null;
-  is_active: boolean;
-  warmup_status: string;
-  daily_limit: number;
-  sent_today: number;
-  bounces_today: number;
-  complaints_today: number;
-  health_score: number;
-  vertical_assignment: string | null;
-  last_used_at: string | null;
-}
-
+interface SequenceRow { id: number; name: string; status: string; trigger_type: string; sequence_family: string | null; eligible_consent_tiers: string[] | null; step_count: number; email_steps: number; sms_steps: number; max_delay_days: string | null; active_enrollments: number; completed_enrollments: number }
+interface SendingIdentity { id: number; label: string; email_address: string; is_active: boolean; warmup_status: string; daily_limit: number; sent_today: number; bounces_today: number; complaints_today: number; health_score: number; vertical_assignment: string | null; last_used_at: string | null }
 interface ReportData {
-  runtime: SequenceRuntimeStatus;
-  generatedAt: string;
-  summary: {
-    total: number;
-    active: number;
-    paused: number;
-    totalEmailSteps: number;
-    totalSmsSteps: number;
-    dailyCap: number;
-    stallCount: number;
-    activeIdentities: number;
-  };
-  sendingIdentities: SendingIdentity[];
-  activeSequences: SequenceRow[];
-  stalledEnrollments: SequenceRow[];
-  enrollmentTotals: Record<string, number>;
-  pausedByFamily: Record<string, SequenceRow[]>;
-  sequences: SequenceRow[];
+  runtime: SequenceRuntimeStatus; generatedAt: string;
+  summary: { total: number; active: number; paused: number; totalEmailSteps: number; totalSmsSteps: number; dailyCap: number; stallCount: number; activeIdentities: number };
+  sendingIdentities: SendingIdentity[]; activeSequences: SequenceRow[]; stalledEnrollments: SequenceRow[]; enrollmentTotals: Record<string, number>; pausedByFamily: Record<string, SequenceRow[]>; sequences: SequenceRow[];
 }
+const words = (value: string) => value.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+const TRIGGER: Record<string, string> = { manual: "Added by hand", form_submission: "Website form", form_submitted: "Website form", inbound_classification: "Reply or enquiry", contact_created: "New contact", call_outcome: "Call result", deal_stage_changed: "Deal stage change" };
+const ENROLLMENT: Record<string, string> = { active: "In progress", completed: "Finished", paused: "On hold", cancelled: "Removed", canceled: "Removed", stopped: "Stopped", replied: "Stopped after a reply", unsubscribed: "Unsubscribed" };
+const steps = (s: SequenceRow) => [s.email_steps ? plural(Number(s.email_steps), "email") : "", s.sms_steps ? plural(Number(s.sms_steps), "text") : ""].filter(Boolean).join(", ") || "No messages";
+const length = (s: SequenceRow) => s.max_delay_days ? `over ${plural(Number(s.max_delay_days), "day")}` : "";
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "active") return <Badge className="bg-green-100 text-green-800 border-green-200 border text-xs">active</Badge>;
-  if (status === "paused") return <Badge className="bg-amber-100 text-amber-800 border-amber-200 border text-xs">paused</Badge>;
-  return <Badge variant="outline" className="text-xs">{status}</Badge>;
-}
-
-function WarmupBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    warm: "bg-green-100 text-green-800 border-green-200",
-    warming: "bg-blue-100 text-blue-800 border-blue-200",
-    cold: "bg-gray-100 text-gray-700 border-gray-200",
-    paused: "bg-amber-100 text-amber-800 border-amber-200",
-  };
-  const cls = map[status] ?? "bg-gray-100 text-gray-600 border-gray-200";
-  return <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${cls}`}>{status}</span>;
-}
-
-function CadencePill({ email, sms, days }: { email: number; sms: number; days: string | null }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      {email > 0 && <span className="inline-flex items-center gap-0.5"><Mail className="h-3 w-3 text-blue-500" />{email}</span>}
-      {sms > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare className="h-3 w-3 text-purple-500" />{sms}</span>}
-      {days && <span className="text-gray-400">/ {days}d</span>}
-    </span>
-  );
-}
-
-function TriggerChip({ type }: { type: string }) {
-  const labels: Record<string, string> = {
-    manual: "Manual",
-    form_submission: "Form",
-    form_submitted: "Form",
-    inbound_classification: "Inbound Intent",
-    contact_created: "Contact Created",
-    call_outcome: "Call Outcome",
-    deal_stage_changed: "Deal Stage",
-  };
-  return <span className="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{labels[type] ?? type}</span>;
-}
-
-function KpiCard({ label, value, sub, icon: Icon, warn }: { label: string; value: string | number; sub?: string; icon: any; warn?: boolean }) {
-  return (
-    <Card className={warn ? "border-amber-300 bg-amber-50" : ""}>
-      <CardContent className="pt-5 pb-4">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{label}</p>
-            <p className={`text-3xl font-bold mt-1 ${warn ? "text-amber-700" : ""}`}>{value}</p>
-            {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-          </div>
-          <Icon className={`h-5 w-5 mt-0.5 ${warn ? "text-amber-500" : "text-muted-foreground"}`} />
-        </div>
-      </CardContent>
-    </Card>
-  );
+function Row({ s, extra }: { s: SequenceRow; extra?: ReactNode }) {
+  return <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm" data-testid={`row-sequence-${s.id}`}>
+    <div className="min-w-0 flex-1 basis-56"><p className="truncate font-medium" title={s.name}>{s.name}</p><p className="text-xs text-muted-foreground">Starts from: {TRIGGER[s.trigger_type] ?? words(s.trigger_type)} · {steps(s)} {length(s)}</p></div>{extra}</li>;
 }
 
 function AnalysisPanel({ data }: { data: ReportData }) {
   const { toast } = useToast();
-  const [analysis, setAnalysis] = useState<string | null>(null);
-  const [analysisTime, setAnalysisTime] = useState<string | null>(null);
-
   const analyze = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/sequence-report/analyze", {
-      summary: data.summary,
-      activeSequences: data.activeSequences,
-      stalledEnrollments: data.stalledEnrollments,
-      sendingIdentities: data.sendingIdentities,
-      enrollmentTotals: data.enrollmentTotals,
-      pausedByFamily: Object.fromEntries(
-        Object.entries(data.pausedByFamily).map(([k, v]) => [k, v.map(s => s.name)])
-      ),
-    }),
-    onSuccess: (res: any) => {
-      setAnalysis(res.analysis);
-      setAnalysisTime(res.generatedAt);
-      toast({ title: "Analysis complete", description: "AI audit report generated." });
-    },
-    onError: () => {
-      toast({ title: "Analysis failed", description: "Could not generate AI analysis.", variant: "destructive" });
-    },
+    mutationFn: async (): Promise<{ analysis: string; generatedAt: string }> => (await apiRequest("POST", "/api/sequence-report/analyze", {
+      summary: data.summary, activeSequences: data.activeSequences, stalledEnrollments: data.stalledEnrollments, sendingIdentities: data.sendingIdentities, enrollmentTotals: data.enrollmentTotals,
+      pausedByFamily: Object.fromEntries(Object.entries(data.pausedByFamily).map(([k, v]) => [k, v.map(s => s.name)])),
+    })).json(),
+    onError: (error) => toast({ title: "The review was not written", description: plainError(error, "The writing assistant did not answer. Try again later."), variant: "destructive" }),
   });
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Zap className="h-4 w-4 text-yellow-500" />
-              AI Business Alignment Audit
-            </CardTitle>
-            <CardDescription>GPT-4o analysis of sequences vs. Liberty Bancard business model</CardDescription>
-          </div>
-          <Button
-            onClick={() => analyze.mutate()}
-            disabled={analyze.isPending}
-            data-testid="button-run-analysis"
-            size="sm"
-          >
-            {analyze.isPending ? (
-              <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />Analyzing…</>
-            ) : (
-              <><Zap className="h-3.5 w-3.5 mr-1.5" />Run Analysis</>
-            )}
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {!analysis && !analyze.isPending && (
-          <p className="text-sm text-muted-foreground text-center py-8">
-            Click "Run Analysis" to generate a business-aligned audit of your sequences, sending infrastructure, and coverage gaps.
-          </p>
-        )}
-        {analyze.isPending && (
-          <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground text-sm">
-            <RefreshCw className="h-4 w-4 animate-spin" />
-            Running audit… this takes 15–20 seconds
-          </div>
-        )}
-        {analysis && (
-          <div className="space-y-1">
-            {analysisTime && (
-              <p className="text-xs text-muted-foreground mb-3">Generated {new Date(analysisTime).toLocaleString()}</p>
-            )}
-            <div className="prose prose-sm max-w-none text-sm leading-relaxed whitespace-pre-wrap font-mono bg-slate-50 rounded-md p-4 border text-slate-800 overflow-auto max-h-[600px]">
-              {analysis}
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function PausedFamilyGroup({ family, sequences }: { family: string; sequences: SequenceRow[] }) {
-  const [open, setOpen] = useState(false);
-  const totalE = sequences.reduce((a, s) => a + s.email_steps, 0);
-  const totalS = sequences.reduce((a, s) => a + s.sms_steps, 0);
-  const hasStalled = sequences.some(s => s.active_enrollments > 0);
-
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="w-full">
-        <div className="flex items-center justify-between px-4 py-3 hover:bg-muted/40 rounded-lg border cursor-pointer transition-colors">
-          <div className="flex items-center gap-2 text-left">
-            {open ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
-            <span className="text-sm font-medium">{family}</span>
-            {hasStalled && <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />}
-          </div>
-          <div className="flex items-center gap-3">
-            <CadencePill email={totalE} sms={totalS} days={null} />
-            <span className="text-xs text-muted-foreground">{sequences.length} seq</span>
-          </div>
-        </div>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="mt-1 ml-6 space-y-1 pb-2">
-          {sequences.map(s => (
-            <div key={s.id} className="flex items-center justify-between px-3 py-2 rounded bg-muted/20 text-sm">
-              <div className="flex items-center gap-2 min-w-0">
-                <TriggerChip type={s.trigger_type} />
-                <span className="truncate text-sm">{s.name}</span>
-                {s.active_enrollments > 0 && (
-                  <span className="text-xs text-amber-600 font-medium">⚠ {s.active_enrollments} stalled</span>
-                )}
-              </div>
-              <CadencePill email={s.email_steps} sms={s.sms_steps} days={s.max_delay_days} />
-            </div>
-          ))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
+  return <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3"><CardTitle className="text-base">Written review</CardTitle><Button variant="outline" className="min-h-11" onClick={() => analyze.mutate()} disabled={analyze.isPending} data-testid="button-run-analysis">{analyze.isPending ? "Writing, up to 20 seconds…" : analyze.data ? "Write again" : "Write review"}</Button></CardHeader>
+    <CardContent className="text-sm">{analyze.data ? <><p className="mb-2 text-xs text-muted-foreground">Written by AI on {formatBusinessDateTime(analyze.data.generatedAt)}. Not saved. Check it against the figures above.</p><div className="max-w-prose whitespace-pre-wrap leading-relaxed">{analyze.data.analysis}</div></> : <p className="text-muted-foreground">AI reads the figures on this page and lists risks and gaps. It changes nothing.</p>}</CardContent></Card>;
 }
 
 export default function SequenceReport() {
-  const { data, isLoading, refetch, dataUpdatedAt } = useQuery<ReportData>({
-    queryKey: ["/api/sequence-report"],
-  });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-muted-foreground text-sm gap-2">
-        <RefreshCw className="h-4 w-4 animate-spin" /> Building report…
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="p-6 text-center text-sm text-muted-foreground">
-        Failed to load sequence report. Check API.
-      </div>
-    );
-  }
-
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<ReportData>({ queryKey: ["/api/sequence-report"] });
+  const title = <Helmet><title>Sequence report | Liberty Bancard</title></Helmet>;
+  if (isLoading) return <>{title}<CrmDataState state="loading" message="Loading the sequence report…" /></>;
+  if (isError || !data) return <>{title}<CrmDataState state="unavailable" message="The sequence report could not be loaded." onRetry={() => void refetch()} /></>;
   const { summary, sendingIdentities, activeSequences, stalledEnrollments, enrollmentTotals, pausedByFamily } = data;
-  const activeEnroll = enrollmentTotals["active"] ?? 0;
-  const completedEnroll = enrollmentTotals["completed"] ?? 0;
-
+  const paused = data.runtime.globalPause.state;
   return (
-    <>
-      <Helmet>
-        <title>Sequence Report | Liberty Bancard</title>
-      </Helmet>
-
-      <div className="p-6 space-y-6 max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <PageTitle className="text-2xl font-bold">Sequence & Sending Report</PageTitle>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Full audit of all sequences, sending infrastructure, and enrollment status.
-              {dataUpdatedAt ? ` Last loaded ${new Date(dataUpdatedAt).toLocaleTimeString()}.` : ""}
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="button-refresh-report">
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Refresh
-          </Button>
-        </div>
-
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          <KpiCard label="Total Sequences" value={summary.total} icon={BarChart3} />
-          <KpiCard label="Active" value={summary.active} sub="sequence state; not delivery proof" icon={CheckCircle2} />
-          <KpiCard label="Paused" value={summary.paused} sub="sequence state; reason not recorded" icon={Activity} />
-          <KpiCard label="Sending Identities" value={summary.activeIdentities} sub={`${summary.dailyCap} emails/day cap`} icon={Inbox} />
-          <KpiCard label="Active Enrollments" value={activeEnroll} sub={`${completedEnroll} completed`} icon={Users} />
-          <KpiCard label="Held Memberships" value={summary.stallCount} sub="active members in paused sequences" icon={ShieldAlert} warn={summary.stallCount > 0} />
-        </div>
-
-        {/* Stalled Enrollments Warning */}
-        {stalledEnrollments.length > 0 && (
-          <Card className="border-amber-300 bg-amber-50">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-amber-800 flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4" />
-                {summary.stallCount} Active Memberships Held in Paused Sequences
-              </CardTitle>
-              <CardDescription className="text-amber-700 text-xs">
-                Memberships are held by sequence state. These are not unique-contact counts or delivery evidence; activation alone does not authorize sending.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {stalledEnrollments.map(s => (
-                  <div key={s.id} className="flex items-center justify-between text-sm bg-white/60 rounded px-3 py-2 border border-amber-200">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                      <span className="font-medium text-amber-900">{s.name}</span>
-                      <TriggerChip type={s.trigger_type} />
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-amber-700 font-semibold">{s.active_enrollments} contacts</span>
-                      <CadencePill email={s.email_steps} sms={s.sms_steps} days={s.max_delay_days} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-amber-700 mt-3 font-medium">
-                Review sequence state and membership status in Campaigns. Changing sequence state does not by itself authorize sending or releasing held work.
-              </p>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Sending Infrastructure */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Send className="h-4 w-4" />
-              Sending Infrastructure
-            </CardTitle>
-            <CardDescription>Email sending identities, warmup status, and capacity</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {sendingIdentities.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No sending identities configured.</p>
-            ) : (
-              <div className="space-y-3">
-                {sendingIdentities.map(si => (
-                  <div key={si.id} className="border rounded-lg p-4">
-                    <div className="flex items-start justify-between flex-wrap gap-2">
-                      <div>
-                        <p className="font-semibold text-sm">{si.label}</p>
-                        <p className="text-xs text-muted-foreground">{si.email_address}</p>
-                        <p className="text-xs text-muted-foreground">{si.domain} · {si.mailbox_type}</p>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <WarmupBadge status={si.warmup_status} />
-                        {si.is_active
-                          ? <span className="text-xs text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded">active</span>
-                          : <span className="text-xs text-gray-600 bg-gray-50 border border-gray-200 px-2 py-0.5 rounded">inactive</span>}
-                      </div>
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
-                      <div className="bg-muted/30 rounded p-2">
-                        <p className="text-muted-foreground">Daily Cap</p>
-                        <p className="font-semibold text-sm mt-0.5">{si.daily_limit}</p>
-                      </div>
-                      <div className="bg-muted/30 rounded p-2">
-                        <p className="text-muted-foreground">Sent Today</p>
-                        <p className="font-semibold text-sm mt-0.5">{si.sent_today}</p>
-                      </div>
-                      <div className="bg-muted/30 rounded p-2">
-                        <p className="text-muted-foreground">Bounces</p>
-                        <p className={`font-semibold text-sm mt-0.5 ${si.bounces_today > 0 ? "text-red-600" : ""}`}>{si.bounces_today}</p>
-                      </div>
-                      <div className="bg-muted/30 rounded p-2">
-                        <p className="text-muted-foreground">Complaints</p>
-                        <p className={`font-semibold text-sm mt-0.5 ${si.complaints_today > 0 ? "text-red-600" : ""}`}>{si.complaints_today}</p>
-                      </div>
-                      <div className="bg-muted/30 rounded p-2">
-                        <p className="text-muted-foreground">Health Score</p>
-                        <p className={`font-semibold text-sm mt-0.5 ${si.health_score >= 80 ? "text-green-600" : si.health_score >= 60 ? "text-amber-600" : "text-red-600"}`}>
-                          {si.health_score}
-                        </p>
-                      </div>
-                    </div>
-                    {si.vertical_assignment && (
-                      <p className="text-xs text-muted-foreground mt-2">Vertical assignment: {si.vertical_assignment}</p>
-                    )}
-                    {si.last_used_at && (
-                      <p className="text-xs text-muted-foreground mt-1">Last used: {new Date(si.last_used_at).toLocaleDateString()}</p>
-                    )}
-                  </div>
-                ))}
-                <div className="bg-slate-50 rounded-lg p-3 border text-xs text-slate-600 space-y-1">
-                  <p className="font-medium text-slate-700">Capacity Summary</p>
-                  <p>• <strong>{summary.activeIdentities}</strong> active sending {summary.activeIdentities === 1 ? "identity" : "identities"} · combined daily cap: <strong>{summary.dailyCap} emails/day</strong></p>
-                  <p>• Total email steps across all sequences: <strong>{summary.totalEmailSteps}</strong> · SMS steps: <strong>{summary.totalSmsSteps}</strong></p>
-                  {summary.dailyCap < 100 && (
-                    <p className="text-amber-700 font-medium mt-1">Configured identity limit: {summary.dailyCap} emails/day. This is not verified transport throughput or send permission.</p>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="mt-3 bg-slate-50 rounded-lg p-3 border text-xs text-slate-600 space-y-1">
-              <SequenceRuntimeFacts runtime={data?.runtime} />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Active Sequences */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-green-500" />
-              Active Sequences ({activeSequences.length})
-            </CardTitle>
-            <CardDescription>Active sequence state is not send permission. Pause, consent, readiness and execution authority still apply.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {activeSequences.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No active sequences. All sequences are paused.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th className="text-left pb-2 pr-4 font-medium">Sequence</th>
-                      <th className="text-left pb-2 pr-4 font-medium">Trigger</th>
-                      <th className="text-left pb-2 pr-4 font-medium">Cadence</th>
-                      <th className="text-left pb-2 pr-4 font-medium">Consent Tiers</th>
-                      <th className="text-right pb-2 font-medium">Enrolled</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {activeSequences.map(s => (
-                      <tr key={s.id} className="hover:bg-muted/30 transition-colors" data-testid={`row-sequence-${s.id}`}>
-                        <td className="py-2.5 pr-4">
-                          <p className="font-medium leading-tight">{s.name}</p>
-                          {s.sequence_family && <p className="text-xs text-muted-foreground mt-0.5">{s.sequence_family}</p>}
-                        </td>
-                        <td className="py-2.5 pr-4">
-                          <TriggerChip type={s.trigger_type} />
-                        </td>
-                        <td className="py-2.5 pr-4">
-                          <CadencePill email={s.email_steps} sms={s.sms_steps} days={s.max_delay_days} />
-                        </td>
-                        <td className="py-2.5 pr-4">
-                          {s.eligible_consent_tiers && s.eligible_consent_tiers.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {s.eligible_consent_tiers.map(t => (
-                                <span key={t} className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">{t.replace(/_/g, " ")}</span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground italic">all tiers</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <span className={`text-sm font-semibold ${s.active_enrollments > 0 ? "text-green-700" : "text-muted-foreground"}`}>
-                            {s.active_enrollments}
-                          </span>
-                          {s.completed_enrollments > 0 && (
-                            <span className="text-xs text-muted-foreground ml-1">/ {s.completed_enrollments} done</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* AI Analysis */}
-        <AnalysisPanel data={data} />
-
-        {/* Paused Sequences by Family */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Activity className="h-4 w-4 text-amber-500" />
-              Paused Sequences by Family ({summary.paused})
-            </CardTitle>
-            <CardDescription>All paused sequences grouped by category. Click a group to expand.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {Object.keys(pausedByFamily).length === 0 ? (
-              <p className="text-sm text-muted-foreground">No paused sequences.</p>
-            ) : (
-              Object.entries(pausedByFamily)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([family, sequences]) => (
-                  <PausedFamilyGroup key={family} family={family} sequences={sequences} />
-                ))
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Enrollment Summary */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Users className="h-4 w-4" />
-              Enrollment Summary
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-3 gap-4">
-              {Object.entries(enrollmentTotals).map(([status, count]) => (
-                <div key={status} className="bg-muted/30 rounded-lg p-4 text-center">
-                  <p className="text-2xl font-bold">{count}</p>
-                  <p className="text-xs text-muted-foreground mt-1 capitalize">{status}</p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+    <div className="space-y-5">{title}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><PageTitle className="text-2xl font-bold">Sequence report</PageTitle><p className="text-sm text-muted-foreground">Read {formatBusinessDateTime(data.generatedAt)}</p></div>
+        <Button variant="outline" className="min-h-11" disabled={isFetching} onClick={() => void refetch()} data-testid="button-refresh-report"><RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />{isFetching ? "Refreshing…" : "Refresh"}</Button>
       </div>
-    </>
+      <p className="rounded-lg border bg-card p-3 text-sm" role="status">{paused === "paused" ? "Outreach is paused for the whole CRM. No sequence sends anything until it is turned back on." : paused === "unpaused" ? "Outreach is on. Each message still needs consent and passes the sending checks." : "The CRM could not confirm whether outreach is paused."}</p>
+      <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-4 md:grid-cols-4">
+        {([["Sequences", summary.total, `${summary.active} active, ${summary.paused} paused`], ["People in progress", enrollmentTotals.active ?? 0, `${enrollmentTotals.completed ?? 0} finished`], ["Waiting in paused sequences", summary.stallCount, "Nothing is sent to them"], ["Sending addresses in use", summary.activeIdentities, `Limit ${summary.dailyCap.toLocaleString("en-US")} emails a day`]] as const).map(([label, value, note]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-2xl font-semibold tabular-nums">{value.toLocaleString("en-US")}</dd><dd className="text-xs text-muted-foreground">{note}</dd></div>)}
+      </dl>
+
+      {stalledEnrollments.length > 0 && <Card><CardHeader className="pb-3"><CardTitle className="text-base">Waiting in paused sequences ({summary.stallCount})</CardTitle></CardHeader><CardContent><ul className="divide-y">{stalledEnrollments.map(s => <Row key={s.id} s={s} extra={<span className="tabular-nums">{Number(s.active_enrollments).toLocaleString("en-US")} waiting</span>} />)}</ul></CardContent></Card>}
+
+      <Card><CardHeader className="pb-3"><CardTitle className="text-base">Active sequences ({activeSequences.length})</CardTitle></CardHeader><CardContent>
+        {activeSequences.length === 0 ? <p className="text-sm text-muted-foreground">No sequence is active.</p> : <ul className="divide-y">{activeSequences.map(s => <Row key={s.id} s={s} extra={<span className="text-right"><span className="tabular-nums">{Number(s.active_enrollments).toLocaleString("en-US")} in progress</span><span className="block text-xs text-muted-foreground">{s.eligible_consent_tiers?.length ? `Only: ${s.eligible_consent_tiers.map(t => words(t).toLowerCase()).join(", ")}` : "No consent limit set"}</span></span>} />)}</ul>}
+      </CardContent></Card>
+
+      <Card><CardHeader className="pb-3"><CardTitle className="text-base">Sending addresses</CardTitle></CardHeader><CardContent>
+        {sendingIdentities.length === 0 ? <p className="text-sm text-muted-foreground">No sending address is set up, so no email can go out.</p> : <ul className="divide-y">{sendingIdentities.map(si => (
+          <li key={si.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
+            <div className="min-w-0 flex-1 basis-56"><p className="truncate font-medium">{si.label}</p><p className="truncate text-xs text-muted-foreground" title={si.email_address}>{si.email_address}{si.vertical_assignment ? ` · for ${words(si.vertical_assignment).toLowerCase()}` : ""}{si.last_used_at ? ` · last used ${formatBusinessDate(si.last_used_at)}` : " · never used"}</p></div>
+            <span className="text-xs text-muted-foreground">{si.sent_today} of {si.daily_limit} sent today · {plural(si.bounces_today, "bounce")} · {plural(si.complaints_today, "complaint")} · health {si.health_score} of 100</span>
+            <Badge variant={si.is_active ? "default" : "secondary"}>{si.is_active ? words(si.warmup_status) : "Off"}</Badge>
+          </li>))}</ul>}
+      </CardContent></Card>
+
+      <Card><CardHeader className="pb-3"><CardTitle className="text-base">Paused sequences ({summary.paused})</CardTitle></CardHeader><CardContent className="space-y-2">
+        {Object.keys(pausedByFamily).length === 0 ? <p className="text-sm text-muted-foreground">No sequence is paused.</p> : Object.entries(pausedByFamily).sort(([a], [b]) => a.localeCompare(b)).map(([family, rows]) => <details key={family} className="rounded-md border"><summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 text-sm font-medium"><span>{words(family)}</span><span className="text-muted-foreground">{rows.length}</span></summary><ul className="divide-y px-3">{rows.map(s => <Row key={s.id} s={s} extra={Number(s.active_enrollments) > 0 ? <span className="tabular-nums">{s.active_enrollments} waiting</span> : undefined} />)}</ul></details>)}
+      </CardContent></Card>
+
+      {Object.keys(enrollmentTotals).length > 0 && <Card><CardHeader className="pb-3"><CardTitle className="text-base">People in sequences, by status</CardTitle></CardHeader><CardContent><dl className="flex flex-wrap gap-x-8 gap-y-3">{Object.entries(enrollmentTotals).map(([status, n]) => <div key={status}><dt className="text-sm text-muted-foreground">{ENROLLMENT[status] ?? words(status)}</dt><dd className="text-lg font-semibold tabular-nums">{n.toLocaleString("en-US")}</dd></div>)}</dl></CardContent></Card>}
+
+      <AnalysisPanel data={data} />
+    </div>
   );
 }

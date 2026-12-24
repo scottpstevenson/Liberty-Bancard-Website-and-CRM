@@ -1,3 +1,4 @@
+import { DocumentViewButton } from "@/components/crm/DocumentViewer";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState,useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -221,7 +222,7 @@ export default function DocumentVault() {
             )}
             {selectedIds.size>0&&<RecordChangeActions kind="document" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>}
             <div className="text-sm text-muted-foreground" data-testid="text-doc-count">
-              {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} returned document${docs.length!==1?"s":""} in category/status scope`}
+              {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} document${docs.length!==1?"s":""}`}
             </div>
           </div>
         }
@@ -280,12 +281,12 @@ export default function DocumentVault() {
       </div>
 
       <ProvenanceNote testId="document-vault-provenance"
-        summary="Counts and search cover the document records returned for the selected category and status. Contact names are optional matches, not complete relationship coverage.">
-        <p>Contact names come from the loaded contact directory only.</p>
-        <p>No shared snapshot clock or contact-class completeness receipt is supplied, so counts are not guaranteed to share one point in time.</p>
+        summary="Counts and search cover the category and status you chose. Contact names are matched where possible, so this is not complete relationship coverage.">
+        <p>A document without a matching contact shows no name.</p>
+        <p>Counts are read one after another, so they can differ slightly while files are being added.</p>
       </ProvenanceNote>
-      {contactsError&&<CrmDataState state="unavailable" message="Contact-name directory unavailable; document records remain independently readable." onRetry={()=>void retryContactNames()}/>}
-      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Production identities only. Unreviewed, unlinked, test and archived contact documents are excluded.':'All authorized document history, including unreviewed and test identities.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
+      {contactsError&&<CrmDataState state="unavailable" message="Contact names could not be loaded. The documents below are complete." onRetry={()=>void retryContactNames()}/>}
+      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Real customers only. Documents from test, archived or unreviewed contacts are hidden.':'All documents, including those from test and unreviewed contacts.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[200px]">
@@ -335,7 +336,7 @@ export default function DocumentVault() {
       </div>
 
       {/* Documents Table */}
-      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message="Document records unavailable; this is not an empty vault." onRetry={()=>void retryDocuments()}/>
+      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message="Documents could not be loaded. This does not mean there are none." onRetry={()=>void retryDocuments()}/>
       : docsLoading ? (
         <div className="space-y-3">
           {[1,2,3,4,5].map(i => <Skeleton key={i} className="h-16" />)}
@@ -468,6 +469,7 @@ export default function DocumentVault() {
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Button>
                       )}
+                      <DocumentViewButton id={doc.id} fileName={doc.fileName}/>
                       <Button
                         variant="ghost"
                         size="icon"

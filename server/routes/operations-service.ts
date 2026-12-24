@@ -10,6 +10,7 @@ import {operationsPrincipal,type OperationsTx} from "../services/operations-auth
 import {storage} from "../storage";
 import {auditChange} from "../services/audit-change";
 import {operationsFailure} from "./department-report";
+import { ownerEmailSql } from "../services/owner-email";
 const id=z.coerce.number().int().positive().max(2147483647);
 async function portalCase(tx:OperationsTx,user:any,ticketId:number){
  const [t]=await tx.select().from(tickets).where(eq(tickets.id,ticketId)).for("update");
@@ -20,7 +21,7 @@ async function portalCase(tx:OperationsTx,user:any,ticketId:number){
   const p=profiles.rows[0];
   if(profiles.rows.length!==1||!p.contact_id||p.contact_id!==t.contactId||!t.issueKey?.startsWith(`portal:${p.id}:${p.contact_id}:`))throw new WorkCommandError("Support conversation unavailable.",404);
  }else if(user.role==="agent"){
-  const contact=await tx.execute(sql`SELECT id FROM contacts WHERE id=${t.contactId} AND assigned_to=${user.email} AND archived_at IS NULL AND record_class='production' FOR SHARE`);
+  const contact=await tx.execute(sql`SELECT id FROM contacts WHERE id=${t.contactId} AND ${ownerEmailSql(sql`assigned_to`,user.email)} AND archived_at IS NULL AND record_class='production' FOR SHARE`);
   if(!contact.rows.length)throw new WorkCommandError("Support conversation unavailable.",404);
  }
  return t;

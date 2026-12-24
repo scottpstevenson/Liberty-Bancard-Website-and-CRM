@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
 
 const endpoint = "/api/admin/crm-directory";
@@ -34,7 +35,7 @@ export function DirectoryPanel(){
   if(!d) return <p>{query.isError?"Could not load directory.":"Loading directory…"}</p>;
   return <div className="space-y-3 pt-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span>{d.saved?"Saved "+new Date(d.saved).toLocaleString():"No saved inventory yet"}</span>
+      <span>{d.saved?"Saved "+formatBusinessDateTime(d.saved):"Nothing saved yet"}</span>
       <Button variant="outline" disabled={refresh.isPending} onClick={()=>refresh.mutate()}>
         {refresh.isPending?"Refreshing…":d.saved?"Refresh inventory":"Build inventory"}
       </Button>
@@ -60,13 +61,12 @@ export function DirectoryPanel(){
       <div className="overflow-auto max-h-96"><table className="w-full text-left"><thead><tr>
         {["Source","Score","Match","Review status","Group representative"].map(title=><th className="p-2" key={title}>{title}</th>)}
       </tr></thead><tbody>{d.items.slice(0,25).map(x=><tr className="border-t" key={x.kind+x.source_id}>
-        <td className="p-2">{x.label}<div className="text-xs">{x.kind} #{x.source_id} · {x.record_class}</div></td>
+        <td className="p-2">{x.label}<div className="text-xs first-letter:uppercase">{String(x.kind).replace(/_/g," ")}{x.record_class==="production"?"":", "+(x.record_class==="unknown"?"not classified yet":"test record")}</div></td>
         <td className="p-2">{x.score}<div className="text-xs">{[x.leadership&&"Title",x.name_match&&"Name",x.domain_match&&"Domain"].filter(Boolean).join(" · ")}</div></td>
         <td className="p-2">{x.decision} {x.company_id?"#"+x.company_id:x.suggested_id?"Possible #"+x.suggested_id:""}
           {x.affiliation_scope && <div className="mt-1 text-xs">
             {x.affiliation_scope === "branch" ? (
-              <>Branch · {x.parent_name} · Business #{x.branch_business_id}
-                {x.branch_location_id != null && <> · Location #{x.branch_location_id}</>}</>
+              <>Branch of {x.parent_name}</>
             ) : x.affiliation_scope === "parent" ? (
               <>Parent company · {x.parent_name} · Branch unconfirmed</>
             ) : "Affiliation unconfirmed"}

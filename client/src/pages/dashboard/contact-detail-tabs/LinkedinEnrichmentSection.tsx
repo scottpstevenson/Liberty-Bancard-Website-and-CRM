@@ -1,3 +1,4 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -108,7 +109,7 @@ export function LinkedinEnrichmentSection({
             variant="outline"
             size="sm"
             disabled
-            title="LinkedIn enrichment is retired — CRO-03 provider transport is disabled."
+            title="LinkedIn enrichment is retired. Outside data providers are off."
             data-testid="button-enrich-linkedin"
           >
             <RefreshCw className="h-3.5 w-3.5 mr-1" />
@@ -148,9 +149,9 @@ export function LinkedinEnrichmentSection({
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="font-medium text-foreground" data-testid={`text-linkedin-history-date-${idx}`}>
-                        {new Date(entry.enrichedAt).toLocaleString()}
+                        {formatBusinessDateTime(entry.enrichedAt)}
                       </span>
-                      <Badge variant="outline" className="text-[10px] py-0 h-4" data-testid={`badge-linkedin-history-provider-${idx}`}>
+                      <Badge variant="outline" className="text-xs py-0 h-4" data-testid={`badge-linkedin-history-provider-${idx}`}>
                         {entry.provider}
                       </Badge>
                     </div>

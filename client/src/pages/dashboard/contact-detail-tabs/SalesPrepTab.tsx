@@ -1,3 +1,4 @@
+import { formatBusinessDate } from "@shared/crm-format";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -149,7 +150,7 @@ function ActiveEnrollmentsCard({ contactId }: { contactId: number }) {
                 {/* #540 — next step date */}
                 {enrollment.nextActionAt && enrollment.status === "active" && (
                   <span className="text-xs text-muted-foreground" data-testid={`text-next-action-${enrollment.id}`}>
-                    · Next: {new Date(enrollment.nextActionAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    · Next: {formatBusinessDate(enrollment.nextActionAt)}
                   </span>
                 )}
               </div>
@@ -231,7 +232,7 @@ function ActiveEnrollmentsCard({ contactId }: { contactId: number }) {
                       <p className="text-xs text-muted-foreground truncate">
                         {seqId > 0 ? (sequenceMap[seqId] ?? `Sequence #${seqId}`) : "Unknown sequence"}
                         {entries.length > 1 && (
-                          <span className="ml-1 text-[10px] text-muted-foreground/60" data-testid={`text-reenrollment-count-${seqId}`}>×{entries.length}</span>
+                          <span className="ml-1 text-xs text-muted-foreground/60" data-testid={`text-reenrollment-count-${seqId}`}>×{entries.length}</span>
                         )}
                       </p>
                     </div>
@@ -589,7 +590,7 @@ export function SalesPrepTab({ contactId }: SalesPrepTabProps) {
           <h3 className="text-sm font-semibold" data-testid="text-sales-prep-heading">AI Sales Prep</h3>
           {generatedAt && (
             <Badge variant="secondary" className="text-xs" data-testid="badge-generated-at">
-              {new Date(generatedAt).toLocaleDateString()}
+              {formatBusinessDate(generatedAt)}
             </Badge>
           )}
           {model && model !== "test-fixture" && (

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
@@ -21,6 +21,8 @@ import { decodeJsonResponse, isRecord } from "@/lib/decode-json-response";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { integrationsViews } from "@/lib/crm-destination-state";
 import { Link } from "wouter";
+import { Switch } from "@/components/ui/switch";
+import { useDeveloperTools } from "@/hooks/use-developer-tools";
 import { IntegrationLaneGuide } from "@/components/dashboard/IntegrationLaneGuide";
 import { CheckCircle2, XCircle, Plus, Trash2, Settings, Workflow, Mail, Edit2, Save, X, Loader2, ShieldCheck, Linkedin, Info, Cpu, RefreshCw, AlertTriangle, Activity, ChevronDown, ChevronRight, ExternalLink, Copy, Tag, Clock, MessageSquare, Lock, Server, ArrowRight, ShieldX } from "lucide-react";
 
@@ -215,7 +217,8 @@ function AddIdentityDialog({ onCreated }: { onCreated: () => void }) {
       </DialogTrigger>
       <DialogContent data-testid="dialog-add-identity">
         <DialogHeader>
-          <DialogTitle>Add Sending Identity</DialogTitle>
+          <DialogTitle>Add a sending address</DialogTitle>
+          <DialogDescription>Adding an address does not start any sending.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-2">
           <div>
@@ -264,10 +267,13 @@ function AddIdentityDialog({ onCreated }: { onCreated: () => void }) {
             <Label className="text-sm">Vertical Assignment (optional)</Label>
             <Input placeholder="e.g. restaurant, retail" value={vertical} onChange={(e) => setVertical(e.target.value)} data-testid="input-identity-vertical" />
           </div>
-          <Button className="w-full" disabled={createMutation.isPending} onClick={handleSubmit} data-testid="button-submit-add-identity">
-            {createMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Adding...</> : "Add Sending Identity"}
-          </Button>
         </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button disabled={createMutation.isPending} onClick={handleSubmit} data-testid="button-submit-add-identity">
+            {createMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Adding…</> : "Add address"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -360,7 +366,7 @@ function SendingIdentitiesAdminTab() {
       {scottExists && (
         <div className="flex items-center gap-2 p-3 rounded-md bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-sm text-green-800 dark:text-green-200" data-testid="banner-scott-exists">
           <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-          <span><strong>Scott@mail.libertybancard.com</strong> is the configured primary sender reference; consult receipts for observed operation.</span>
+          <span><strong>Scott@mail.libertybancard.com</strong> is set as the main sender. Check Sent email to see what it has actually sent.</span>
         </div>
       )}
 
@@ -450,7 +456,7 @@ function GhlWorkflowSetupGuide() {
             That is no longer how requests are confirmed, so this page no longer provides its build steps or message copy.
           </p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Submitted requests get one receipt, sent by Replit with the reviewed wording and controlled under <Link href="/dashboard/ghl-integration?tab=settings" className="underline">GHL Integration → Settings → Request receipts</Link>.</li>
+            <li>Submitted requests get one receipt, sent by the CRM with the reviewed wording and controlled under <Link href="/dashboard/ghl-integration?tab=settings" className="underline">GHL Integration → Settings → Request receipts</Link>.</li>
             <li>Do not publish a second confirmation workflow in GHL while request receipts are on. It would send the same person two confirmations.</li>
             <li>A GHL workflow ID saved on this page is a record of the workflow. It does not start enrollment, authorize a message or bypass the outbound pause, approvals or consent checks.</li>
             <li>Customer-facing wording, response times and savings claims come from the reviewed message wording and the approved claims process, not from this page.</li>
@@ -497,26 +503,26 @@ function GhlWorkflowEnvTab() {
         <div className="flex items-center gap-2">
           <Server className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
           <p className="text-sm font-semibold text-blue-900 dark:text-blue-200">
-            Architecture: Replit owns orchestration — GHL is the transport and webhook layer
+            The CRM decides who is contacted and when. GHL delivers messages and reports back.
           </p>
         </div>
         <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-          Replit controls all sequence cadences, enrollment, suppression, sender-policy gating, and attribution.
+          The CRM controls all sequence timing, enrollment, suppression, sender-policy gating, and attribution.
           GHL is used only for email/SMS delivery, the conversation inbox, contact sync, and inbound webhook events.
           Outbound sequence logic is <strong>never</strong> delegated to GHL native workflows.
         </p>
         <div className="flex flex-wrap items-center gap-1 text-[11px] text-blue-700 dark:text-blue-300 font-medium">
-          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">Replit CRM</span>
+          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">CRM records</span>
           <ArrowRight className="w-3 h-3 shrink-0" />
-          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">Replit Sequence Engine</span>
+          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">CRM sequences</span>
           <ArrowRight className="w-3 h-3 shrink-0" />
-          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">Replit Send Gate</span>
+          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">CRM send checks</span>
           <ArrowRight className="w-3 h-3 shrink-0" />
           <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">GHL Transport</span>
           <ArrowRight className="w-3 h-3 shrink-0" />
           <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">GHL Reply/Bounce Webhook</span>
           <ArrowRight className="w-3 h-3 shrink-0" />
-          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">Replit CRM/Audit</span>
+          <span className="bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 rounded">CRM history</span>
         </div>
       </div>
 
@@ -528,7 +534,7 @@ function GhlWorkflowEnvTab() {
             <Info className="w-4 h-4 text-slate-500 shrink-0" />
             <p className="text-xs font-semibold text-foreground">Inbound handoff slots</p>
           </div>
-          <p className="text-xs text-muted-foreground">Handoff slots for incoming requests. A saved ID is a reference only; the request receipt, website follow-up and the outbound pause each decide on their own. An empty slot holds that handoff visibly and nothing is reported as sent.</p>
+          <p className="text-xs text-muted-foreground">Handoff slots for incoming requests. Saving an ID here does not turn anything on: confirmation emails, website follow-up and the outreach pause have their own controls. While a slot is empty, that handoff waits and nothing is sent.</p>
           <p className="text-xs font-medium">{requiredConfigured} of {requiredEntries.length} IDs saved</p>
         </div>
         {/* Optional */}
@@ -537,16 +543,16 @@ function GhlWorkflowEnvTab() {
             <Info className="w-4 h-4 text-slate-500 shrink-0" />
             <p className="text-xs font-semibold text-foreground">Optional Handoffs</p>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300">Scheduling and support workflows that Replit can optionally hand off to GHL. A saved ID does not enable messaging.</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">Scheduling and support workflows that the CRM can optionally hand off to GHL. A saved ID does not enable messaging.</p>
           <p className="text-xs font-medium text-foreground">{optionalConfigured}/{optionalEntries.length} configured</p>
         </div>
         {/* Replit-Owned */}
         <div className="rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/10 p-3 space-y-1">
           <div className="flex items-center gap-1.5">
             <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-            <p className="text-xs font-semibold text-foreground">Replit-Owned</p>
+            <p className="text-xs font-semibold text-foreground">Run by the CRM</p>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300">All outbound sequence slots. Replit's sequence engine handles enrollment, timing, and suppression — GHL is not involved.</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">All outbound sequences. The CRM handles enrollment, timing and suppression. GHL is not involved.</p>
           <p className="text-xs font-medium text-slate-600 dark:text-slate-300">{replitOwnedEntries.length} slots intentionally unused</p>
         </div>
       </div>
@@ -632,16 +638,16 @@ function GhlWorkflowEnvTab() {
                   {replitOwnedOpen ? <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" /> : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
                   <Lock className="w-4 h-4 text-slate-400 shrink-0" />
                   <span className="text-sm font-medium text-muted-foreground flex-1">
-                    Intentionally Disabled — Replit-Owned Outbound Slots ({replitOwnedEntries.length})
+                    Not used by GHL: sequences run by the CRM ({replitOwnedEntries.length})
                   </span>
-                  <span className="text-xs text-muted-foreground italic">Not used — Replit schedules locally</span>
+                  <span className="text-xs text-muted-foreground italic">The CRM schedules these</span>
                 </button>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="mt-2 p-3 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/30 dark:bg-slate-900/5">
                   <p className="text-xs text-muted-foreground mb-3 flex items-center gap-1.5">
                     <Lock className="w-3 h-3 shrink-0" />
-                    These slots are shown for reference only. Replit's sequence engine owns all enrollment, timing, and suppression for these categories — no GHL native workflow ID is needed or used.
+                    These slots are shown for reference only. The CRM handles enrollment, timing and suppression for these, so no GHL workflow ID is needed.
                   </p>
                   <div className="space-y-1.5">
                     {replitOwnedEntries.map((entry) => (
@@ -652,7 +658,7 @@ function GhlWorkflowEnvTab() {
                           <span className="text-xs text-muted-foreground font-mono ml-2">{entry.envKey}</span>
                         </div>
                         <Badge variant="outline" className="text-xs text-muted-foreground border-slate-300 dark:border-slate-600 shrink-0">
-                          Not used — Replit controls this
+                          Not used. The CRM controls this
                         </Badge>
                       </div>
                     ))}
@@ -934,7 +940,7 @@ function ZeroBounceSafetyTab() {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">ZeroBounce safety controls</h3>
-            <p className="text-xs text-muted-foreground">MI-09 automatic validation is off by default and does not enable legacy bulk validation.</p>
+            <p className="text-xs text-muted-foreground">Automatic validation is off by default and does not turn on bulk validation.</p>
           </div>
           <Badge variant={safetyQuery.data?.enabled && safetyQuery.data?.circuitState === "closed" ? "default" : "destructive"}>
             {safetyQuery.data?.enabled ? "enabled" : "disabled"} · {safetyQuery.data?.circuitState ?? "unavailable"}
@@ -942,7 +948,7 @@ function ZeroBounceSafetyTab() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
           <div className="rounded border p-2"><div className="text-muted-foreground">Validations today</div><div className="font-mono">{isLoading ? "…" : (usage?.usedToday ?? 0).toLocaleString()}</div></div>
-          <div className="rounded border p-2"><div className="text-muted-foreground">MI-09 auto-run</div><div className="font-mono">{safetyQuery.data?.autoRunEnabled === true ? "ON" : safetyQuery.data?.autoRunEnabled === false ? "OFF" : "Unavailable"}</div></div>
+          <div className="rounded border p-2"><div className="text-muted-foreground">Automatic validation</div><div className="font-mono">{safetyQuery.data?.autoRunEnabled === true ? "ON" : safetyQuery.data?.autoRunEnabled === false ? "OFF" : "Unavailable"}</div></div>
           <div className="rounded border p-2"><div className="text-muted-foreground">Next scheduled</div><div className="font-mono">{safetyQuery.data?.nextAutomaticRunAt ? new Date(safetyQuery.data.nextAutomaticRunAt).toLocaleString() : safetyQuery.data?.autoRunState === "disabled" ? "Not scheduled (auto-run off)" : safetyQuery.data?.autoRunState === "schedule_unresolved" ? `Custom schedule ${safetyQuery.data.autoRunSchedule ?? ""}` : "Unavailable"}</div></div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -953,7 +959,7 @@ function ZeroBounceSafetyTab() {
             onClick={() => autoRunMutation.mutate(!safetyQuery.data?.autoRunEnabled)}
             data-testid="button-toggle-zerobounce-auto-run"
           >
-            {safetyQuery.data?.autoRunEnabled ? "Disable MI-09 auto-run" : "Enable MI-09 auto-run"}
+            {safetyQuery.data?.autoRunEnabled ? "Turn off automatic validation" : "Turn on automatic validation"}
           </Button>
           {!canToggleAutoRun && <span className="self-center text-xs text-muted-foreground">{ADMIN_ONLY_REASON}</span>}
         </div>
@@ -966,6 +972,20 @@ function ZeroBounceSafetyTab() {
   );
 }
 
+/** Per browser and off by default. It only changes the menu: every page still checks its own role. */
+function DeveloperToolsSetting() {
+  const [on, setOn] = useDeveloperTools();
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4" aria-label="Developer tools">
+      <div className="min-w-0">
+        <Label htmlFor="developer-tools" className="font-semibold">Developer tools</Label>
+        <p className="mt-1 text-sm text-muted-foreground">Adds the older page links and the release pages to the menu, on this browser only.</p>
+      </div>
+      <Switch id="developer-tools" checked={on} onCheckedChange={setOn} data-testid="switch-developer-tools" />
+    </section>
+  );
+}
+
 export default function SettingsIntegrations() {
   const {user}=useAuth();
   const pathname = typeof window !== "undefined" ? window.location.pathname : "";
@@ -973,14 +993,11 @@ export default function SettingsIntegrations() {
   const selectorPath = pathname.startsWith("/dashboard/settings/integrations") ? "/dashboard/settings/integrations" : "/dashboard/admin-hub";
   const view = useC4RetainedSelection(selectorPath, "integrationsView", integrationsViews, "ghl-workflows");
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto" data-testid="page-settings-integrations">
+    <div className="space-y-4" data-testid="page-settings-integrations">
       <div>
-        <h2 className="text-2xl font-bold flex items-center gap-2">
-          <Settings className="w-6 h-6" />
-          Settings — Integrations
-        </h2>
+        <h2 className="text-lg font-semibold">Integrations</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Manage reference GHL workflow IDs, SDR sending identities, and API integrations.
+          The outside services this CRM is connected to, and the addresses it sends from.
         </p>
       </div>
 
@@ -1018,7 +1035,7 @@ export default function SettingsIntegrations() {
                 GHL Transport &amp; Webhook Handoffs
               </CardTitle>
               <CardDescription>
-                Replit controls all sequence cadences, routing, enrollment, suppression, sender policy, and attribution.
+                The CRM controls all sequence timing, routing, enrollment, suppression, sender policy, and attribution.
                 GHL is used as the transport layer (email/SMS delivery), conversation inbox, contact sync, and inbound webhook events only.
                 Only the inbound and scheduling/support handoff slots below are used — outbound sequence slots are intentionally unused. Saving an ID never turns a lane on.
               </CardDescription>
@@ -1095,6 +1112,7 @@ export default function SettingsIntegrations() {
           </Card>
         </TabsContent>
       </Tabs>
+      {(user?.role === "admin" || user?.role === "manager") && <DeveloperToolsSetting />}
     </div>
   );
 }

@@ -329,20 +329,20 @@ export default function MobileHome() {
 
       {appointmentsError || appointmentsData?.status === "provider_failed" ? (
         <div className="mx-4 mt-4 rounded-2xl border p-4" role="alert">
-          Native appointments are unavailable. This is not an empty calendar.
+          Appointments could not be loaded. This does not mean your calendar is empty.
           <button className="min-h-11 ml-2 underline" onClick={() => void retryAppointments()}>Retry</button>
         </div>
-      ) : appointmentsLoading ? <p className="px-4 mt-4 text-sm" role="status">Loading native appointments…</p> :
+      ) : appointmentsLoading ? <p className="px-4 mt-4 text-sm" role="status">Loading appointments…</p> :
       appointmentsData?.status === "not_configured" ? (
-        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">Native GHL appointments are not configured. Local events are separate.</p>
+        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">GHL appointments are not set up yet.</p>
       ) : appointments.length === 0 ? (
-        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">No native appointments returned in this bounded reader window; not a whole-calendar total.</p>
+        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">No upcoming GHL appointments.</p>
       ) : (
         <div className="px-4 mt-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold text-gray-900 dark:text-white text-sm">Upcoming Appointments</h2>
           </div>
-          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{appointments.length} shown from the bounded native GHL queue; local events are separate. {businessZoneNote()}</p>
+          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{appointments.length} from GHL. Events added in the CRM are in Calendar. {businessZoneNote()}</p>
           <div className="space-y-2" data-testid="card-appointments">
             {appointments.map((appt: any) => (
               <div key={appt.id} className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 flex items-center gap-3">

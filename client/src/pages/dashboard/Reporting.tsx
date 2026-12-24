@@ -2,6 +2,10 @@ import {ClosedOutcomeReview} from '@/components/crm/ClosedOutcomeReview';
 import {formatBusinessDateTime} from "@shared/business-time";
 import type {MetricContract} from "@shared/metric-contract";
 import {MetricDefinition} from "@/components/crm/MetricDefinition";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { winRateDisplay } from "@shared/win-rate";
+import { formatDurationMinutes, plural } from "@shared/crm-format";
+import { SALES_STAGES } from "@shared/schema";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { buildPipelineStageHref, reportDrilldowns } from "@/lib/crm-destination-state";
@@ -101,16 +105,21 @@ function LoadingSkeleton() {
   );
 }
 
+const sentence = (value: string) => value.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+const PRIORITY = ["urgent", "critical", "high", "medium", "normal", "low"];
+const byPriority = (counts: Record<string, number>) => Object.entries(counts).sort(([a], [b]) => PRIORITY.indexOf(a.toLowerCase()) - PRIORITY.indexOf(b.toLowerCase()));
+const stageOrder = (stage: string) => { const i = (SALES_STAGES as readonly string[]).indexOf(stage); return i < 0 ? 999 : i; };
+
 export default function Reporting() {
-  const { data: pipeline, isLoading: pipelineLoading, isError: pipelineError } = useQuery<PipelineData>({
+  const { data: pipeline, isLoading: pipelineLoading, isError: pipelineError, refetch: refetchPipeline } = useQuery<PipelineData>({
     queryKey: ["/api/analytics/pipeline"],
   });
 
-  const { data: support, isLoading: supportLoading, isError: supportError } = useQuery<SupportData>({
+  const { data: support, isLoading: supportLoading, isError: supportError, refetch: refetchSupport } = useQuery<SupportData>({
     queryKey: ["/api/analytics/support"],
   });
 
-  const { data: tasks, isLoading: tasksLoading, isError: tasksError } = useQuery<TaskData>({
+  const { data: tasks, isLoading: tasksLoading, isError: tasksError, refetch: refetchTasks } = useQuery<TaskData>({
     queryKey: ["/api/analytics/tasks"],
   });
 
@@ -122,14 +131,15 @@ export default function Reporting() {
 
   if (pipelineError || supportError || tasksError || !pipeline?.sales || !pipeline.onboarding || !support || !tasks || !support.meta?.exact || !tasks.meta?.exact) {
     return (
-      <div className="py-8 text-center text-destructive" data-testid="reporting-unavailable">
-        Reporting data is unavailable. Please retry after the reporting services recover.
+      <div data-testid="reporting-unavailable">
+        <CrmDataState state="unavailable" message="The figures could not all be confirmed, so none are shown." onRetry={() => { void refetchPipeline(); void refetchSupport(); void refetchTasks(); }} />
       </div>
     );
   }
 
   const sales = pipeline.sales;
   const onboarding = pipeline.onboarding;
+  const winRate = winRateDisplay(sales.closedWon, sales.closedWon + sales.closedLost);
   const stageMax = sales.stageDistribution
     ? Math.max(...Object.values(sales.stageDistribution), 1)
     : 1;
@@ -139,40 +149,18 @@ export default function Reporting() {
   const taskTotal = tasks.pending + tasks.inProgress + tasks.completed;
 
   return (
-    <div className="space-y-8" data-testid="reporting-page">
-      <section aria-label="Report scope" className="space-y-2" data-testid="reporting-scope">
-        <p className="text-sm text-muted-foreground" data-testid="text-reporting-scope">Scope: authorized production sales, service and task records. Each card uses its own population.</p>
-        <details className="rounded-md border bg-card text-sm" data-testid="details-report-caveats">
-          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">What these figures include and leave out</summary>
-        <p className="px-3 pb-3 text-sm text-muted-foreground" data-testid="reporting-read-times">
-          Scope: active production sales deals, service tickets linked to active production contacts plus unlinked staff tickets, and tasks you are authorized to see. Tickets read {formatBusinessDateTime(support.meta.asOf)}; tasks read {formatBusinessDateTime(tasks.meta.asOf)}; pipeline read {pipeline.contract?.asOf?formatBusinessDateTime(pipeline.contract.asOf):"unavailable"}.
-        </p>
-          <ul className="list-disc space-y-1 px-8 pb-3 text-muted-foreground">
-            <li>Each card answers its own question with its own population. They are not added together or divided into one another.</li>
-            <li>Win rate counts only deals already won or lost. With no decided deals it says so instead of showing a percentage.</li>
-            <li>Active pipeline counts open sales stages; nurture and unrecognized stages are listed separately when present.</li>
-            <li>Ticket and task totals cover the whole population. The lists they open load up to 500 tickets and the tasks you can see, and say when that is fewer than the total.</li>
-            <li>This page does not estimate a conversion funnel or attribute revenue to sources. Revenue attribution has its own tab and says when it is unavailable.</li>
-          </ul>
-        <div className="space-y-2 px-3 pb-3"><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/></div></details>
-      </section>
+    <div className="space-y-5" data-testid="reporting-page">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <Card data-testid="card-kpi-winrate">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Win rate</CardTitle>
             <TrendingUp className="w-4 h-4 text-green-600" />
           </CardHeader>
           <CardContent>
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold" data-testid="text-win-rate">
-                 {sales.winRate == null ? "Not enough outcomes" : `${sales.winRate}%`}
-              </span>
-
+              <span className="text-2xl font-bold" data-testid="text-win-rate">{winRate.value}</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-1" data-testid="text-win-rate-basis">
-               {sales.closedWon} won of {sales.closedWon + sales.closedLost} decided deals
-               {sales.winRate == null ? " (no deal has been won or lost yet)" : ""}
-            </p>
+            <p className="text-xs text-muted-foreground mt-1" data-testid="text-win-rate-basis">{winRate.note}</p>
             <ClosedOutcomeReview/>
           </CardContent>
         </Card>
@@ -181,7 +169,7 @@ export default function Reporting() {
         <Link href={reportDrilldowns.pipeline} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Pipeline for active deals" data-testid="link-card-kpi-active-pipeline">
         <Card data-testid="card-kpi-active-pipeline">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Active Pipeline</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Active pipeline</CardTitle>
             <BarChart3 className="w-4 h-4 text-primary" />
           </CardHeader>
           <CardContent>
@@ -191,7 +179,7 @@ export default function Reporting() {
             <p className="text-xs text-muted-foreground mt-1">
                open sales opportunities · {sales.total} total sales deals
                {(sales.nurture ?? 0) > 0 ? ` · ${sales.nurture} nurture` : ""}
-               {(sales.unclassifiedStage ?? 0) > 0 ? ` · ${sales.unclassifiedStage} in an unrecognized stage` : ""}
+               {(sales.unclassifiedStage ?? 0) > 0 ? ` · ${sales.unclassifiedStage} in a stage the CRM does not recognize` : ""}
             </p>
           </CardContent>
         </Card>
@@ -200,7 +188,7 @@ export default function Reporting() {
         <Link href={reportDrilldowns.openTickets} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of open tickets" data-testid="link-card-kpi-open-tickets">
         <Card data-testid="card-kpi-open-tickets">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Open Tickets</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Open tickets</CardTitle>
             <Ticket className="w-4 h-4 text-orange-500" />
           </CardHeader>
           <CardContent>
@@ -217,7 +205,7 @@ export default function Reporting() {
         <Link href={reportDrilldowns.overdueTasks} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of overdue tasks" data-testid="link-card-kpi-overdue-tasks">
         <Card data-testid="card-kpi-overdue-tasks">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Overdue Tasks</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Overdue tasks</CardTitle>
              <ClipboardList className={`w-4 h-4 ${tasks.overdue > 0 ? "text-destructive" : "text-muted-foreground"}`} />
           </CardHeader>
           <CardContent>
@@ -239,14 +227,14 @@ export default function Reporting() {
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-primary" />
-            Pipeline Performance
+            Sales pipeline
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-3" data-testid="pipeline-stage-distribution">
-            <p className="text-sm font-medium text-muted-foreground">Stage Distribution</p>
+            <p className="text-sm font-medium text-muted-foreground">Deals by stage</p>
              {Object.keys(sales.stageDistribution).length > 0 ? (
-              Object.entries(sales.stageDistribution).map(([stage, count]) => (
+              Object.entries(sales.stageDistribution).sort(([a], [b]) => stageOrder(a) - stageOrder(b)).map(([stage, count]) => (
                 <div key={stage} className="space-y-1" data-testid={`stage-row-${stage.toLowerCase().replace(/\s+/g, "-")}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm">{stage}</span>
@@ -260,7 +248,7 @@ export default function Reporting() {
                 </div>
               ))
             ) : (
-              <p className="text-sm text-muted-foreground">No stage data available</p>
+              <p className="text-sm text-muted-foreground">No sales deals yet</p>
             )}
           </div>
 
@@ -269,27 +257,27 @@ export default function Reporting() {
               <TrendingUp className="w-4 h-4 text-primary shrink-0" />
               <div>
                  <p className="text-sm font-medium" data-testid="text-new-deals-30d">{sales.newLast30Days}</p>
-                <p className="text-xs text-muted-foreground">New deals (30d)</p>
+                <p className="text-xs text-muted-foreground">New deals, last 30 days</p>
               </div>
             </div>
             <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
               <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
               <div>
                  <p className="text-sm font-medium" data-testid="text-won-deals-30d">{sales.wonLast30Days}</p>
-                <p className="text-xs text-muted-foreground">Won deals (30d)</p>
+                <p className="text-xs text-muted-foreground">Deals won, last 30 days</p>
               </div>
             </div>
             <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
               <div>
                  <p className="text-sm font-medium" data-testid="text-stalling-deals">{sales.stallingDeals}</p>
-                <p className="text-xs text-muted-foreground">Stalling deals</p>
+                <p className="text-xs text-muted-foreground">Open deals not updated lately</p>
               </div>
             </div>
           </div>
 
           <div data-testid="pipeline-onboarding-summary">
-            <p className="text-sm font-medium text-muted-foreground mb-2">Onboarding Summary</p>
+            <p className="text-sm font-medium text-muted-foreground mb-2">Onboarding</p>
             <div className="flex flex-wrap gap-2">
               <Badge variant="secondary" data-testid="badge-onboarding-active">
                  Active: {onboarding.active}
@@ -307,17 +295,17 @@ export default function Reporting() {
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Ticket className="w-4 h-4 text-orange-500" />
-              Support Performance
+              Support
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="space-y-3" data-testid="support-category-breakdown">
-              <p className="text-sm font-medium text-muted-foreground">Category Breakdown</p>
+              <p className="text-sm font-medium text-muted-foreground">Tickets by category</p>
                {Object.keys(support.categoryBreakdown).length > 0 ? (
                 Object.entries(support.categoryBreakdown).map(([category, count]) => (
                   <div key={category} className="space-y-1" data-testid={`category-row-${category.toLowerCase().replace(/[\s\/&]+/g, "-")}`}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm">{category}</span>
+                      <span className="text-sm">{sentence(category)}</span>
                       <span className="text-sm font-medium text-muted-foreground">{count}</span>
                     </div>
                     <Progress
@@ -327,20 +315,20 @@ export default function Reporting() {
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">No category data available</p>
+                <p className="text-sm text-muted-foreground">No tickets yet</p>
               )}
             </div>
 
             <div data-testid="support-priority-breakdown">
-              <p className="text-sm font-medium text-muted-foreground mb-2">Priority Breakdown</p>
+              <p className="text-sm font-medium text-muted-foreground mb-2">Tickets by priority</p>
               <div className="flex flex-wrap gap-2">
-                 {Object.entries(support.priorityBreakdown).map(([priority, count]) => (
+                 {byPriority(support.priorityBreakdown).map(([priority, count]) => (
                   <Badge
                     key={priority}
-                    variant={priority === "Urgent" ? "destructive" : "secondary"}
+                    variant={priority.toLowerCase() === "urgent" ? "destructive" : "secondary"}
                     data-testid={`badge-priority-${priority.toLowerCase()}`}
                   >
-                    {priority}: {count}
+                    {sentence(priority)}: {count}
                   </Badge>
                 ))}
               </div>
@@ -350,19 +338,19 @@ export default function Reporting() {
               <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
                 <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                 <div>
-                  <p className="text-sm font-medium" data-testid="text-avg-resolution">{support.avgResolutionHours == null ? "—" : `${support.avgResolutionHours}h`}</p><p className="text-xs text-muted-foreground">Resolution sample n={support.avgResolutionBasis?.sampleSize??"Unavailable"}</p>
-                  <p className="text-xs text-muted-foreground">Avg resolution</p>
+                  <p className="text-sm font-medium" data-testid="text-avg-resolution">{support.avgResolutionHours == null ? "—" : formatDurationMinutes(Math.round(support.avgResolutionHours * 60))}</p>
+                  <p className="text-xs text-muted-foreground">Average time to resolve{support.avgResolutionBasis?.sampleSize ? `, from ${plural(support.avgResolutionBasis.sampleSize, "ticket")}` : ""}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
                 <AlertTriangle className={`w-4 h-4 shrink-0 ${support.slaBreaches > 0 ? "text-destructive" : "text-green-600"}`} />
                 <div>
-                  <Link href={reportDrilldowns.slaBreaches} className="inline-flex min-h-11 items-center" aria-label={`Open the list of ${support.slaBreaches} open tickets past their SLA deadline`} data-testid="link-sla-breaches">
+                  <Link href={reportDrilldowns.slaBreaches} className="inline-flex min-h-11 items-center" aria-label={`Open the list of ${support.slaBreaches} open tickets past their deadline`} data-testid="link-sla-breaches">
                     <Badge
                       variant={support.slaBreaches > 0 ? "destructive" : "secondary"}
                       data-testid="badge-sla-breaches"
                     >
-                      {support.slaBreaches} SLA breaches
+                      {support.slaBreaches} past their deadline
                     </Badge>
                   </Link>
                 </div>
@@ -375,12 +363,12 @@ export default function Reporting() {
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-primary" />
-              Task Performance
+              Tasks
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
             <div data-testid="task-status-breakdown">
-              <p className="text-sm font-medium text-muted-foreground mb-3">Status Breakdown</p>
+              <p className="text-sm font-medium text-muted-foreground mb-3">Tasks by status</p>
               {taskTotal > 0 ? (
                 <>
                   <div className="flex rounded-full overflow-hidden h-4 bg-muted" data-testid="task-status-bar">
@@ -392,7 +380,7 @@ export default function Reporting() {
                     <div
                       className="bg-blue-500 transition-all"
                       style={{ width: `${(tasks!.inProgress / taskTotal) * 100}%` }}
-                      title={`In Progress: ${tasks!.inProgress}`}
+                      title={`In progress: ${tasks!.inProgress}`}
                     />
                     <div
                       className="bg-green-600 transition-all"
@@ -407,7 +395,7 @@ export default function Reporting() {
                     </div>
                     <div className="flex items-center gap-1">
                       <div className="w-2 h-2 rounded-full bg-blue-500" />
-                      <span data-testid="text-task-in-progress">In Progress: {tasks!.inProgress}</span>
+                      <span data-testid="text-task-in-progress">In progress: {tasks!.inProgress}</span>
                     </div>
                     <div className="flex items-center gap-1">
                       <div className="w-2 h-2 rounded-full bg-green-600" />
@@ -416,7 +404,7 @@ export default function Reporting() {
                   </div>
                 </>
               ) : (
-                <p className="text-sm text-muted-foreground">No task data available</p>
+                <p className="text-sm text-muted-foreground">No tasks yet</p>
               )}
             </div>
 
@@ -425,7 +413,7 @@ export default function Reporting() {
                 <>
                   <AlertTriangle className="w-4 h-4 text-destructive shrink-0" />
                   <Link href={reportDrilldowns.overdueTasks} className="inline-flex min-h-11 items-center text-sm text-destructive font-medium underline underline-offset-2" data-testid="text-task-overdue-count">
-                    {tasks!.overdue} overdue tasks require attention
+                    {plural(tasks!.overdue, "overdue task")}
                   </Link>
                 </>
               ) : (
@@ -439,15 +427,15 @@ export default function Reporting() {
             </div>
 
             <div data-testid="task-priority-breakdown">
-              <p className="text-sm font-medium text-muted-foreground mb-2">Priority Breakdown</p>
+              <p className="text-sm font-medium text-muted-foreground mb-2">Tasks by priority</p>
               <div className="flex flex-wrap gap-2">
-                 {Object.entries(tasks.priorityBreakdown).map(([priority, count]) => (
+                 {byPriority(tasks.priorityBreakdown).map(([priority, count]) => (
                   <Badge
                     key={priority}
                     variant={priority === "urgent" ? "destructive" : "secondary"}
                     data-testid={`badge-task-priority-${priority.toLowerCase()}`}
                   >
-                    {priority.charAt(0).toUpperCase() + priority.slice(1)}: {count}
+                    {sentence(priority)}: {count}
                   </Badge>
                 ))}
               </div>
@@ -455,6 +443,20 @@ export default function Reporting() {
           </CardContent>
         </Card>
       </div>
+      <section aria-label="Report scope" data-testid="reporting-scope">
+        <p className="mb-2 text-sm text-muted-foreground" data-testid="text-reporting-scope">Read {formatBusinessDateTime(support.meta.asOf)}.</p>
+        <details className="rounded-md border bg-card text-sm" data-testid="details-report-caveats">
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">What these figures include and leave out</summary>
+        <p className="px-3 pb-3 text-sm text-muted-foreground" data-testid="reporting-read-times">
+          Active sales deals, tickets and tasks you can see. Archived and test records are left out.
+        </p>
+          <ul className="list-disc space-y-1 px-8 pb-3 text-muted-foreground">
+            <li>Win rate counts only deals already won or lost, and shows a percentage once enough have closed.</li>
+            <li>Active pipeline counts open sales stages. Nurture deals are listed separately.</li>
+            <li>This page does not estimate a conversion funnel or tie revenue to sources; each has its own report.</li>
+          </ul>
+        <div className="space-y-2 px-3 pb-3"><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/></div></details>
+      </section>
     </div>
   );
 }

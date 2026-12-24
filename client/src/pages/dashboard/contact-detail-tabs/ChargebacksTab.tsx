@@ -1,3 +1,5 @@
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatBusinessDate } from "@shared/crm-format";
 import { useState, useRef, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -76,7 +78,7 @@ export function ContactChargebacksTab({ contactId }: { contactId: number }) {
       if(!mounted.current || context?.boundary!==intents.current)return;
       setSubmitResult(prev => ({
         ...prev,
-        [variables.id]: { success: false, message: err?.message || "Submission failed" },
+        [variables.id]: { success: false, message: humanErrorMessage(err, "The response was not submitted.") },
       }));
     },
   });
@@ -93,7 +95,7 @@ export function ContactChargebacksTab({ contactId }: { contactId: number }) {
   if (isLoading) {
     return <div className="py-8 text-center text-muted-foreground">Loading chargebacks...</div>;
   }
-  if (isError) return <CrmDataState state="unavailable" message="Chargebacks could not be read. This is not an empty case list." onRetry={()=>void refetch()}/>;
+  if (isError) return <CrmDataState state="unavailable" message="Chargebacks could not be loaded. This does not mean there are none." onRetry={()=>void refetch()}/>;
 
   const renderChargebackCard = (cb: Chargeback) => {
     const isOverdue = !["Won", "Lost", "Responded"].includes(cb.status) && cb.responseDeadline && new Date(cb.responseDeadline) < now;
@@ -119,13 +121,13 @@ export function ContactChargebacksTab({ contactId }: { contactId: number }) {
                 <p className="text-xs text-muted-foreground">{cb.reasonCode}</p>
                 {cb.responseDeadline && (
                   <p className={`text-xs ${isOverdue ? "text-red-500" : "text-muted-foreground"}`}>
-                    Deadline: {new Date(cb.responseDeadline).toLocaleDateString()}
+                    Deadline: {formatBusinessDate(cb.responseDeadline)}
                   </p>
                 )}
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">
-                  {cb.transactionDate ? new Date(cb.transactionDate).toLocaleDateString() : "—"}
+                  {cb.transactionDate ? formatBusinessDate(cb.transactionDate) : "—"}
                 </span>
                 {isOpen && (
                   <Button

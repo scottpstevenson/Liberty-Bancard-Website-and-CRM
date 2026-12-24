@@ -122,7 +122,7 @@ async function main() {
 
   // 7. Local-link wording and contact-page DTO.
   const integ = src("server/routes/integrations.ts");
-  assert.match(integ, /linked ID recorded locally; current native existence unverified/);
+  assert.match(integ, /saved here, not checked in GHL/);
   assert.match(integ, /nativeExistence: "unverified"/);
   assert.match(integ, /outgoingControl/);
   assert.match(src("server/routes/lead-ops.ts"), /crosswalkOnlyExcluded: crosswalkOnlyExcluded \?\? null/);

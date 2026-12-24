@@ -1,10 +1,23 @@
-import {useState} from 'react';import {Link} from 'wouter';
+import {useState} from 'react';
 import {apiRequest,queryClient} from '@/lib/queryClient';
-import {useOperationsScopeReset} from '@/hooks/use-operations-request';
-import {Button} from '@/components/ui/button';
-export function AgentProfileDeactivation({id,name,status,expectedUpdatedAt,onDone}:{id:number;name:string;status:string|null;expectedUpdatedAt:string|null;onDone?:()=>void}){
- const [review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useOperationsScopeReset(()=>{setReview(false);setBusy(false);setError('')});
- async function deactivate(){setBusy(true);setError('');try{await apiRequest('PATCH',`/api/agents/${id}`,{status:'inactive',expectedUpdatedAt});await queryClient.invalidateQueries({queryKey:['/api/agents']});setReview(false);onDone?.()}catch{setError('Profile deactivation was not confirmed. Reload the profile and review before retrying.')}finally{setBusy(false)}}
- return <div className="space-y-2 rounded border p-3"><Button type="button" variant="outline" disabled={status==='inactive'||busy} onClick={()=>setReview(true)}>Deactivate rep profile</Button>{review&&<><p>Deactivate {name}? The rep profile and financial history stay retained. This does not deactivate a linked login.</p><Link className="underline" href="/dashboard/user-management">Review login deactivation and work handoff</Link><div className="flex gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>setReview(false)}>Keep profile active</Button><Button type="button" variant="destructive" disabled={busy} onClick={()=>void deactivate()}>Confirm profile deactivation</Button></div></>}{error&&<p role="alert">{error}</p>}</div>;
+import {requestProblem} from '@/lib/request-problem';
+import {ConfirmDialog} from './ConfirmDialog';
+import {AgentImpact} from './AgentImpact';
+/** Archive or restore an agent profile, the same pair every other record has. Nothing is deleted, and the version the
+ *  person looked at is sent so a stale screen is refused. */
+export function AgentStatusDialog({id,name,status,expectedUpdatedAt,onClose,onDone}:{id:number;name:string;status:string|null;expectedUpdatedAt:string|null;onClose:()=>void;onDone:(message:string)=>void}){
+ const [busy,setBusy]=useState(false),[problem,setProblem]=useState(''),archive=status!=='inactive';
+ async function save(){
+  setBusy(true);setProblem('');
+  try{
+   await apiRequest('PATCH',`/api/agents/${id}`,{status:archive?'inactive':'active',expectedUpdatedAt});
+   await queryClient.invalidateQueries({predicate:q=>/^\/api\/(agents|operations\/agents)/.test(String(q.queryKey[0]))});
+   onDone(archive?`${name} was archived`:`${name} was restored`);
+  }catch(error){setProblem(requestProblem(error,`${name} was not ${archive?'archived':'restored'}. Reload the page, then try again.`))}finally{setBusy(false)}
+ }
+ return <ConfirmDialog open title={`${archive?'Archive':'Restore'} ${name}?`} testId="dialog-agent-status"
+  description={archive?'New leads stop going to this agent. Their commission, payout and activity history is kept, and you can restore them at any time.':'New leads can go to this agent again. Their commission split and territory are as they were.'}
+  confirmLabel={archive?'Archive agent':'Restore agent'} destructive={archive} busy={busy} problem={problem} onClose={onClose} onConfirm={()=>void save()}>
+  {archive&&<div className="space-y-3 text-sm"><AgentImpact id={id}/><p>Archiving does not turn off their login or move their work. An administrator does both under Users, with “Turn off login”.</p></div>}
+ </ConfirmDialog>;
 }

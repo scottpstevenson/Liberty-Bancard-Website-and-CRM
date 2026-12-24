@@ -1,3 +1,4 @@
+import { plural } from "@shared/crm-format";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -322,7 +323,7 @@ export function RelationshipsTab({ contactId }: { contactId: number }) {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
       queryClient.invalidateQueries({ queryKey: ["/api/relationships/graph/contact", contactId] });
-      toast({ title: "Scan complete", description: `Found ${data.count} relationship(s)` });
+      toast({ title: "Scan complete", description: `${plural(data.count, "relationship")} found` });
     },
     onError: (err: Error) => toast({ title: "Scan failed", description: err.message, variant: "destructive" }),
   });
@@ -337,7 +338,7 @@ export function RelationshipsTab({ contactId }: { contactId: number }) {
       if (data.hasRisk) {
         toast({
           title: "Risk detected",
-          description: `${data.relationships.length} risk relationship(s) found`,
+          description: `${plural(data.relationships.length, "risk relationship")} found`,
           variant: "destructive",
         });
       } else {
@@ -444,7 +445,7 @@ export function RelationshipsTab({ contactId }: { contactId: number }) {
 
       {relationshipsError ? (
         <div role="alert" className="py-6 space-y-2">
-          <p>Relationships unavailable. This is not a successful empty result.</p>
+          <p>Relationships could not be loaded. This does not mean there are none.</p>
           <Button variant="outline" onClick={() => void refetch()}>Retry relationships</Button>
         </div>
       ) : isLoading ? (

@@ -12,7 +12,7 @@ export const inboxSourceItemSchema = z.object({
   preview: z.string().nullable().optional(),
   body: z.string().nullable().optional(),
   isRead: z.boolean().nullable(),
-  detailAccess: z.enum(["authorized_read", "unlinked_email_read", "unlinked_chat_read", "unmapped_contact"]).optional(),
+  detailAccess: z.enum(["authorized_read", "unlinked_email_read", "unlinked_chat_read", "unlinked_message_read", "unmapped_contact"]).optional(),
   receivedAt: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),
   updatedAt: z.string().nullable().optional(),
@@ -25,10 +25,13 @@ const inboxSourcePageSchema = z.object({
   hasMoreKnown: z.boolean(),
   sourceStatus: z.array(z.object({
     source: z.string().min(1),
-    status: z.enum(["ok", "failed", "not_configured"]),
+    status: z.enum(["ok", "incomplete", "failed", "not_configured"]),
     fetched: z.number().int().nonnegative(),
     truncated: z.boolean(),
     errorCode: z.string().optional(),
+    history: z.object({ state: z.enum(["not_started", "loading", "done"]), percent: z.number().min(0).max(100).nullable() }).passthrough().optional(),
+    newestMessageAt: z.string().nullable().optional(),
+    lastSyncAt: z.string().nullable().optional(),
   })),
   nextCursor: z.string().min(1).nullable(),
 }).passthrough();

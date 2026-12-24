@@ -1,26 +1,56 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {useAuth} from '@/hooks/use-auth';import {useCrmActorIdentity} from '@/hooks/use-crm-query';
 import {apiRequest,queryClient} from '@/lib/queryClient';
-import {contactProfileFields,contactProfileDraft,contactProfilePatch,type EditableContactProfile} from '@shared/contact-profile-fields';
-import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';import {Textarea} from '@/components/ui/textarea';
-import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-/** One profile editor across People, contact detail, Pipeline and mobile. It
- * captures the displayed version once; a background read never rebases a draft. */
+import {readSaveProblem,type SaveProblem} from '@/lib/record-save-error';
+import {contactProfileFields,contactProfileDraft,contactProfilePatch,type ContactProfileKey,type EditableContactProfile} from '@shared/contact-profile-fields';
+import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';import {Label} from '@/components/ui/label';import {Textarea} from '@/components/ui/textarea';
+import {FieldConflictChoice,RecordEditDrawer,SaveProblemNotice} from './RecordEditDrawer';
+const labelOf=(key:string)=>contactProfileFields.find(field=>field.key===key)?.label??key;
+/** The list shows a tidied industry; a save is compared with the industry actually stored. */
+const stored=(contact:EditableContactProfile&{rawVertical?:unknown},key:ContactProfileKey)=>(key==='vertical'&&'rawVertical' in contact?contact.rawVertical:contact[key])??null;
+/** One profile editor across Contacts, contact detail, Pipeline and mobile. It keeps the values it opened with, so a background
+ * read never changes a draft and a save is refused only when someone changed a field that is being edited. */
 export function ContactProfileEditor({contact,open,onOpenChange,onSaved}:{contact:EditableContactProfile;open:boolean;onOpenChange:(open:boolean)=>void;onSaved?:()=>void}){
- const {user}=useAuth(),actor=useCrmActorIdentity(),id=useId(),generation=useRef(0),opener=useRef<HTMLElement|null>(null);
- const [base,setBase]=useState<EditableContactProfile>(contact),[draft,setDraft]=useState(()=>contactProfileDraft(contact)),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const previouslyOpen=useRef(false);if(open&&!previouslyOpen.current)opener.current=document.activeElement as HTMLElement;previouslyOpen.current=open;
- const changed=Object.keys(contactProfilePatch(base,draft)).length>0;
- useEffect(()=>{generation.current++;if(open){setBase(contact);setDraft(contactProfileDraft(contact));setError('');setBusy(false)}},[open,contact.id,actor]);
- const draftActor=useRef(actor);useEffect(()=>{if(draftActor.current!==actor){draftActor.current=actor;generation.current++;onOpenChange(false);setError('');setBusy(false)}},[actor]);
- useEffect(()=>{if(!open||!changed)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[open,changed]);
- const close=()=>{if(!busy&&(!changed||window.confirm('Discard the unsaved contact changes?')))onOpenChange(false)};
+ const {user}=useAuth(),actor=useCrmActorIdentity(),id=useId(),generation=useRef(0);
+ const [base,setBase]=useState<EditableContactProfile>(contact),[draft,setDraft]=useState(()=>contactProfileDraft(contact)),[busy,setBusy]=useState(false);
+ const [problem,setProblem]=useState<SaveProblem|null>(null),[choices,setChoices]=useState<Record<string,'mine'|'saved'>>({});
+ const patch=contactProfilePatch(base,draft),changed=Object.keys(patch).length>0;
+ const load=(next:EditableContactProfile)=>{setBase(next);setDraft(contactProfileDraft(next));setProblem(null);setChoices({})};
+ useEffect(()=>{generation.current++;if(open){load(contact);setBusy(false)}},[open,contact.id,actor]);
+ const draftActor=useRef(actor);useEffect(()=>{if(draftActor.current!==actor){draftActor.current=actor;generation.current++;onOpenChange(false);setProblem(null);setBusy(false)}},[actor]);
+ const conflicts=(problem?.conflicts??[]).filter(conflict=>conflict.field in patch).map(conflict=>({key:conflict.field,label:labelOf(conflict.field),mine:draft[conflict.field as ContactProfileKey],saved:String(conflict.current??'')}));
+ const undecided=conflicts.some(conflict=>!choices[conflict.key]);
  async function save(){
-  if(!user||busy||!Number.isInteger(base.editVersion))return;const version=generation.current;setBusy(true);setError('');
-  try{const result=await(await apiRequest('PUT',`/api/contacts/${base.id}`,{...contactProfilePatch(base,draft),expectedVersion:base.editVersion,expectedActorId:user.id,expectedAccountVersion:user.accountVersion})).json();if(version!==generation.current)return;if(result?.id!==base.id)throw Error('Confirmation unavailable');onOpenChange(false);onSaved?.();await queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith('/api/contacts')||String(q.queryKey[0]).startsWith('/api/search')})}
-  catch(e){if(version===generation.current)setError(String(e).includes('409')?'This contact changed. Your draft is retained. Reload the latest contact, then review and enter the changes again.':'Save was not confirmed. Your draft is retained. Check the latest contact before retrying.')}
+  if(!user||busy||!Number.isInteger(base.editVersion))return;const version=generation.current;
+  // Choosing the saved value drops that field from the save; keeping mine saves over the value that was just shown.
+  const sent=Object.fromEntries(Object.entries(patch).filter(([key])=>choices[key]!=='saved'));
+  const latest=Object.fromEntries((problem?.conflicts??[]).map(conflict=>[conflict.field,conflict.current]));
+  if(!Object.keys(sent).length){onOpenChange(false);onSaved?.();void refresh();return}
+  setBusy(true);
+  try{
+   const result=await(await apiRequest('PUT',`/api/contacts/${base.id}`,{...sent,expectedVersion:problem?.currentVersion??base.editVersion,
+    expectedValues:Object.fromEntries(Object.keys(sent).map(key=>[key,key in latest?latest[key]:stored(base,key as ContactProfileKey)])),
+    expectedActorId:user.id,expectedAccountVersion:user.accountVersion})).json();
+   if(version!==generation.current)return;if(result?.id!==base.id)throw Error('Confirmation unavailable');
+   onOpenChange(false);onSaved?.();await refresh();
+  }catch(error){if(version===generation.current){setProblem(readSaveProblem(error,'contact'));setChoices({})}}
   finally{if(version===generation.current)setBusy(false)}
  }
- async function reload(){if(busy||changed&&!window.confirm('Discard this draft and load the latest saved contact?'))return;const version=generation.current;setBusy(true);try{const latest=await(await apiRequest('GET',`/api/contacts/${contact.id}`)).json();if(version===generation.current&&latest.id===contact.id){setBase(latest);setDraft(contactProfileDraft(latest));setError('')}}catch{setError('The latest contact could not be loaded. Your draft remains unchanged.')}finally{if(version===generation.current)setBusy(false)}}
- return <Dialog open={open} onOpenChange={v=>{if(!v)close()}}><DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-2xl" onCloseAutoFocus={e=>{if(opener.current?.isConnected){e.preventDefault();opener.current.focus()}}}><DialogHeader><DialogTitle>Edit contact profile</DialogTitle><DialogDescription>Profile fields save together. Assignment, company relationships, lifecycle, consent and opportunity changes use their separate review controls. Additional industries remain in the contact's tag controls.</DialogDescription></DialogHeader><form onSubmit={e=>{e.preventDefault();void save()}} className="space-y-3"><div className="grid gap-3 sm:grid-cols-2">{contactProfileFields.map(f=><label key={f.key} htmlFor={id+'-'+f.key} className={f.type==='textarea'?'sm:col-span-2 space-y-1':'space-y-1'}>{f.label}{f.type==='textarea'?<Textarea id={id+'-'+f.key} maxLength={f.max} disabled={busy} value={draft[f.key]} onChange={e=>setDraft(p=>({...p,[f.key]:e.target.value}))}/>:<Input data-testid={'input-edit-'+f.key.toLowerCase()} id={id+'-'+f.key} type={f.type} maxLength={f.max} disabled={busy} value={draft[f.key]} onChange={e=>setDraft(p=>({...p,[f.key]:e.target.value}))}/>}</label>)}</div>{(!Number.isInteger(base.editVersion)||base.archivedAt)&&<p role="alert">Restore the contact and load its current version before editing.</p>}{error&&<div role="alert"><p>{error}</p><Button type="button" variant="outline" disabled={busy} onClick={()=>void reload()}>Reload latest contact</Button></div>}<div className="flex flex-wrap justify-end gap-2"><Button data-testid="button-cancel-edit" type="button" variant="outline" disabled={busy} onClick={close}>Cancel contact changes</Button><Button data-testid="button-save-edit" type="submit" disabled={busy||!changed||!Number.isInteger(base.editVersion)||!!base.archivedAt}>{busy?'Saving contact…':'Save contact profile'}</Button></div></form></DialogContent></Dialog>;
+ const refresh=()=>queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith('/api/contacts')||String(q.queryKey[0]).startsWith('/api/search')});
+ async function reload(){
+  if(busy||changed&&!window.confirm('Discard your changes and load the saved contact?'))return;const version=generation.current;setBusy(true);
+  try{const latest=await(await apiRequest('GET',`/api/contacts/${contact.id}`)).json();if(version===generation.current&&latest.id===contact.id)load(latest)}
+  catch(error){if(version===generation.current)setProblem(readSaveProblem(error,'contact'))}
+  finally{if(version===generation.current)setBusy(false)}
+ }
+ const locked=!Number.isInteger(base.editVersion)||!!base.archivedAt;
+ return <RecordEditDrawer open={open} onOpenChange={onOpenChange} wide title="Edit contact" description="Owner, companies, consent and deals are changed from their own sections of the contact page."
+  dirty={changed} saving={busy} onSubmit={()=>void save()} submitLabel="Save" submitDisabled={!changed||locked||undecided} submitTestId="button-save-edit" cancelTestId="button-cancel-edit">
+  {locked&&<p role="alert" className="text-sm">Restore this contact before editing it.</p>}
+  <FieldConflictChoice conflicts={conflicts} choices={choices} onChoose={(key,choice)=>setChoices(current=>({...current,[key]:choice}))}/>
+  {!conflicts.length&&<SaveProblemNotice problem={problem}>{problem?.status===409&&<><p>Your changes are still here.</p><Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void reload()}>Load saved contact</Button></>}</SaveProblemNotice>}
+  <div className="grid gap-4 sm:grid-cols-2">{contactProfileFields.map(field=>{const inputId=`${id}-${field.key}`,shared={id:inputId,maxLength:field.max,disabled:busy,value:draft[field.key],onChange:(event:{target:{value:string}})=>setDraft(current=>({...current,[field.key]:event.target.value}))};
+   return <div key={field.key} className={field.type==='textarea'?'space-y-1.5 sm:col-span-2':'space-y-1.5'}><Label htmlFor={inputId}>{field.label}</Label>
+    {field.type==='textarea'?<Textarea {...shared} rows={4}/>:<Input {...shared} data-testid={'input-edit-'+field.key.toLowerCase()} type={field.type} inputMode={field.type==='tel'?'tel':field.type==='email'?'email':undefined}/>}</div>})}</div>
+ </RecordEditDrawer>;
 }

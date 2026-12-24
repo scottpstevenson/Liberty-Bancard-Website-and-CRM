@@ -2232,6 +2232,7 @@ export const DOCUMENT_CATEGORIES = [
   "Rate Review Statement",
   "KYC",
   "Other",
+  "Needs type",
 ] as const;
 
 export const DOCUMENT_STATUSES = ["pending", "approved", "rejected", "archived"] as const;
@@ -2922,7 +2923,11 @@ export const ghlActivityLog = pgTable("ghl_activity_log", {
   ghlMessageId: text("ghl_message_id"),
   metadata: jsonb("metadata"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => [
+  // Migration 0469. Declared here too so the managed Publish diff can see them.
+  index("ghl_activity_log_created_at_idx").on(table.createdAt.desc(), table.id.desc()),
+  index("ghl_activity_log_contact_created_at_idx").on(table.contactId, table.createdAt.desc()).where(sql`contact_id IS NOT NULL`),
+]);
 
 export const insertGhlActivityLogSchema = createInsertSchema(ghlActivityLog).omit({
   id: true,
@@ -4012,6 +4017,7 @@ export const sunbizEntities = pgTable("sunbiz_entities", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [
+  index("sunbiz_entities_priority_order_idx").on(sql`(CASE score WHEN 'hot' THEN 1 WHEN 'warm' THEN 2 WHEN 'cold' THEN 3 ELSE 4 END)`, table.enrichedAt.desc().nullsLast(), table.createdAt.desc(), table.id.desc()),
   uniqueIndex("sunbiz_entities_source_fn_unique").on(table.source, table.filingNumber).where(sql`source IS NOT NULL AND filing_number IS NOT NULL`),
   index("sunbiz_entities_entity_name_idx").on(table.entityName),
   index("sunbiz_entities_retained_prospect_idx").on(table.prospectId).where(sql`prospect_id IS NOT NULL`),
@@ -5578,6 +5584,7 @@ export const businesses = pgTable("businesses", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [
+  index("businesses_canonical_recent_idx").on(table.createdAt.desc(), table.id.desc()).where(sql`record_class = 'canonical'`),
   index("businesses_normalized_name_city_state_idx").on(table.normalizedName, table.city, table.state),
   index("businesses_coverage_name_key_idx").on(sql`(${table.coverageKeys}[1])`),
   index("businesses_coverage_normalized_name_key_idx").on(sql`(${table.coverageKeys}[2])`),

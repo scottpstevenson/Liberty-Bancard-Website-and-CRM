@@ -11,6 +11,9 @@ import { sql } from "drizzle-orm";
 import { deals, agents, dailyFunnelMetrics, executiveGoals } from "@shared/schema";
 import { recordAggregateLineage } from "./commercial-classification-authority";
 import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
+import { businessWeekStartDay, shiftDay } from "@shared/business-periods";
+import { easternDayStart } from "@shared/conversion-funnel";
+import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
 
 
 export interface RepBreakdown {
@@ -68,20 +71,16 @@ export interface ExecutiveSnapshot {
   goalsVsActuals: GoalVsActual[];
   // Context for AI
   goals: Record<string, number>;
+  /** How many records each figure could not include. The screen says "Not recorded" from this instead of showing zero. */
+  basis: { wonDeals: number; wonVolumeMissing: number; wonGrossMissing: number; wonNetMissing: number; prevWonDeals: number; prevWonVolumeMissing: number; prevWonGrossMissing: number; openDeals: number; openValueMissing: number; activityDays: number };
   lineageMetadata: { policyVersion: number; sourceRowCount: number; productionCount: number; excludedCount: number; unknownCount: number; lineageHwm: Date };
-}
-
-function getMonday(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 function toEstDateString(date: Date): string {
   return date.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
+
+const missing = (rows: any[], amount: (row: any) => string | null | undefined): number => rows.filter(row => !/\d/.test(amount(row) ?? "")).length;
 
 function parseMoney(v: string | null | undefined): number {
   if (!v) return 0;
@@ -115,9 +114,11 @@ export async function buildExecutiveSnapshot(
   forDate: Date = new Date()
 ): Promise<ExecutiveSnapshot> {
   // CRO-02 observation runs via the CRO02_OBSERVATION BullMQ job, not inline here.
-  const weekStart = getMonday(forDate);
-  const prevWeekStart = new Date(weekStart.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const weekEnd = new Date(weekStart.getTime() + 6 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000 + 59 * 60 * 1000);
+  // Monday to Sunday, midnight to midnight Eastern, whatever zone the server runs in.
+  const weekStartDay = businessWeekStartDay(forDate);
+  const weekStart = easternDayStart(weekStartDay);
+  const prevWeekStart = easternDayStart(shiftDay(weekStartDay, -7));
+  const weekEnd = new Date(easternDayStart(shiftDay(weekStartDay, 7)).getTime() - 1);
   const prevWeekEnd = new Date(weekStart.getTime() - 1);
 
   const weekStartStr = toEstDateString(weekStart);
@@ -159,20 +160,22 @@ export async function buildExecutiveSnapshot(
     pool.query<any>(`
       SELECT stage,
              COUNT(*) AS deal_count,
+             COUNT(*) FILTER (WHERE est_monthly_revenue ~ '^[0-9.]+$') AS valued,
              SUM(CASE WHEN est_monthly_revenue ~ '^[0-9.]+$'
                  THEN est_monthly_revenue::numeric ELSE 0 END) AS pipeline_value
        FROM deals d
        LEFT JOIN contacts linked_contact ON linked_contact.id = d.contact_id
-       WHERE d.stage NOT IN ('Closed Won', 'Closed Lost')
+       WHERE d.pipeline = 'sales' AND d.stage = ANY($1::text[])
          AND d.archived_at IS NULL
          AND d.record_class = 'production'
          AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
       GROUP BY stage
       ORDER BY deal_count DESC
-    `),
+    `, [OPEN_SALES_LEAD_STAGES]),
 
     pool.query<any>(`
       SELECT
+        COUNT(*)                  AS days,
         SUM(proposals_sent)       AS proposals_sent,
         SUM(statements_received)  AS statements_received,
         SUM(meetings_booked)      AS meetings_booked,
@@ -256,7 +259,7 @@ export async function buildExecutiveSnapshot(
   const goalsVsActuals: GoalVsActual[] = [
     {
       key: "weekly_revenue",
-      label: "Weekly Revenue",
+      label: "Monthly volume won",
       goal: goalsMap["weekly_revenue"] || 0,
       actual: closedWonRevenue,
       pct: goalsMap["weekly_revenue"] ? Math.round((closedWonRevenue / goalsMap["weekly_revenue"]) * 100) : 0,
@@ -264,7 +267,7 @@ export async function buildExecutiveSnapshot(
     },
     {
       key: "weekly_deals",
-      label: "Deals Closed",
+      label: "Deals won",
       goal: goalsMap["weekly_deals"] || 0,
       actual: currDeals.length,
       pct: goalsMap["weekly_deals"] ? Math.round((currDeals.length / goalsMap["weekly_deals"]) * 100) : 0,
@@ -272,7 +275,7 @@ export async function buildExecutiveSnapshot(
     },
     {
       key: "weekly_proposals",
-      label: "Proposals Sent",
+      label: "Proposals sent",
       goal: goalsMap["weekly_proposals"] || 0,
       actual: parseInt(funnel.proposals_sent || 0),
       pct: goalsMap["weekly_proposals"] ? Math.round((parseInt(funnel.proposals_sent || 0) / goalsMap["weekly_proposals"]) * 100) : 0,
@@ -280,7 +283,7 @@ export async function buildExecutiveSnapshot(
     },
     {
       key: "weekly_statements",
-      label: "Statements Received",
+      label: "Statements received",
       goal: goalsMap["weekly_statements"] || 0,
       actual: parseInt(funnel.statements_received || 0),
       pct: goalsMap["weekly_statements"] ? Math.round((parseInt(funnel.statements_received || 0) / goalsMap["weekly_statements"]) * 100) : 0,
@@ -288,7 +291,7 @@ export async function buildExecutiveSnapshot(
     },
     {
       key: "gross_margin_pct",
-      label: "Gross Margin %",
+      label: "Gross margin",
       goal: goalsMap["gross_margin_pct"] || 0,
       actual: Math.round(grossMarginPct * 10) / 10,
       pct: goalsMap["gross_margin_pct"] ? Math.round((grossMarginPct / goalsMap["gross_margin_pct"]) * 100) : 0,
@@ -306,13 +309,13 @@ export async function buildExecutiveSnapshot(
   };
   await recordAggregateLineage({
     aggregateType: "executive_kpi",
-    aggregateKey: weekStart.toISOString().split("T")[0],
+    aggregateKey: weekStartDay,
     ...lineageMetadata,
   });
 
   return {
-    weekStart: weekStart.toISOString().split("T")[0],
-    weekEnd: weekEnd.toISOString().split("T")[0],
+    weekStart: weekStartDay,
+    weekEnd: shiftDay(weekStartDay, 6),
     closedWonRevenue,
     prevClosedWonRevenue,
     revenueDelta: closedWonRevenue - prevClosedWonRevenue,
@@ -334,6 +337,18 @@ export async function buildExecutiveSnapshot(
     perRepBreakdown,
     goalsVsActuals,
     goals: goalsMap,
+    basis: {
+      wonDeals: currDeals.length,
+      wonVolumeMissing: missing(currDeals, d => d.total_volume || d.est_monthly_revenue),
+      wonGrossMissing: missing(currDeals, d => d.estimated_gross_profit_monthly),
+      wonNetMissing: missing(currDeals, d => d.estimated_net_profit_monthly),
+      prevWonDeals: prevDeals.length,
+      prevWonVolumeMissing: missing(prevDeals, d => d.total_volume || d.est_monthly_revenue),
+      prevWonGrossMissing: missing(prevDeals, d => d.estimated_gross_profit_monthly),
+      openDeals: pipelineByStageSummary.reduce((s: number, r: any) => s + r.count, 0),
+      openValueMissing: pipelineResult.rows.reduce((s: number, r: any) => s + parseInt(r.deal_count) - parseInt(r.valued), 0),
+      activityDays: parseInt(funnel.days || 0),
+    },
     lineageMetadata,
   };
 }

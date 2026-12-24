@@ -50,7 +50,7 @@ export function WebsiteRequestsSummary() {
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
         ) : isError || !data ? (
           <div className="flex items-center gap-3 flex-wrap" role="alert" data-testid="text-website-requests-error">
-            <p className="text-sm text-destructive">Website request counts are unavailable. This is not an all-clear.</p>
+            <p className="text-sm text-destructive">Website request counts could not be loaded. There may be requests waiting.</p>
             <Button variant="outline" className="min-h-11" onClick={() => refetch()} disabled={isFetching} data-testid="button-website-requests-retry">Retry</Button>
           </div>
         ) : (

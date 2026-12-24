@@ -9,7 +9,7 @@ const pending={id:'request',oldPercent:50,proposedPercent:34,requestedBy:'first-
 const mocks:Record<string,string>={
  '@/hooks/use-crm-query':`export const useCrmQuery=()=>({data:globalThis.__splitRequests,refetch(){}});`,
  '@tanstack/react-query':`export const useMutation=()=>({mutate(){},isPending:false});`,
- '@/lib/queryClient':`export const apiRequest=()=>{throw Error('No writes in render fixture')};export const queryClient={invalidateQueries(){}};`,
+ '@/lib/queryClient':`export const apiRequest=()=>{throw Error('No writes in render fixture')};export const queryClient={invalidateQueries(){}};export const parseApiRequestError=()=>({reason:undefined});`,
 };
 const result=await build({entryPoints:['client/src/components/crm/AgentSplitApproval.tsx'],bundle:true,write:false,packages:'external',platform:'node',format:'cjs',jsx:'automatic',logLevel:'error',plugins:[{name:'split-fixture',setup(b){b.onResolve({filter:/.*/},a=>mocks[a.path]?{path:a.path,namespace:'fixture'}:undefined);b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:mocks[a.path],loader:'js'}));}}]});
 const module={exports:{}};new Function('require','module','exports',result.outputFiles[0].text)(require,module,module.exports);

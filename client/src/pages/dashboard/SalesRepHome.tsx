@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import QRCode from "qrcode";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import { BUSINESS_TIMEZONE_QUERY } from "@shared/business-time";
+import { BUSINESS_TIMEZONE, BUSINESS_TIMEZONE_QUERY, formatBusinessDateTime } from "@shared/business-time";
 import { taskSelectionHref } from "@/lib/crm-destination-state";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,7 +81,7 @@ function UpcomingMeetingsWidget() {
     const ms = typeof ts === "number" ? ts : Date.parse(ts);
     const d = new Date(ms);
     if (isNaN(d.getTime())) return String(ts);
-    return d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString("en-US", { timeZone: BUSINESS_TIMEZONE, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   }
 
   return (
@@ -153,11 +153,8 @@ function UpcomingMeetingsWidget() {
             ))}
           </div>
         )}
-        {data && <p className="pt-2 text-[10px] text-muted-foreground" data-testid="text-appointments-source">
-          {data.source || data.scope || "Appointment source"}
-          {data.status ? ` · ${data.status}` : ""}
-          {data.asOf ? ` · read ${new Date(data.asOf).toLocaleString()}` : ""}
-          {partial ? " · bounded/incomplete" : ""}
+        {data && (data.asOf || partial) && <p className="pt-2 text-xs text-muted-foreground" data-testid="text-appointments-source">
+          {[data.asOf ? `Last checked ${formatBusinessDateTime(data.asOf)}` : "", partial ? "This list may be incomplete" : ""].filter(Boolean).join(". ")}
         </p>}
       </CardContent>
     </Card>
@@ -811,7 +808,7 @@ export default function SalesRepHome() {
   });
   const openSaveCases = saveCasesRes?.cases ?? [];
 
-  const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const today = new Date().toLocaleDateString("en-US", { timeZone: BUSINESS_TIMEZONE, weekday: "long", month: "long", day: "numeric" });
   const agentName = data?.agent
     ? `${data.agent.firstName} ${data.agent.lastName}`
     : `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim();
@@ -869,7 +866,7 @@ export default function SalesRepHome() {
           <>
             <Button variant="outline" size="sm" onClick={() => setOnePagerOpen(true)} data-testid="button-generate-link">
               <Link2 className="w-4 h-4 mr-2" />
-              Share One-Pager
+              Share one-pager
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link href="/assets" data-testid="link-collateral">
@@ -882,7 +879,7 @@ export default function SalesRepHome() {
       /></div>
 
       {/* Quick Stats */}
-      <ScopedMetricStrip className="md:grid-cols-4 xl:grid-cols-4" scopeId="owned-my-day" sourceLabel="Owned daily view. Contact and deal figures describe loaded records, not whole-population totals.">
+      <ScopedMetricStrip className="md:grid-cols-4 xl:grid-cols-4" scopeId="owned-my-day" sourceLabel="Your records only. Contacts and deals count what is loaded on this page.">
         <Card data-testid="stat-contacts-today">
           <CardContent className="pt-4 pb-3">
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
@@ -908,7 +905,7 @@ export default function SalesRepHome() {
             <div className="text-xs text-muted-foreground">Due and overdue work</div>
             <div className="text-2xl font-semibold tabular-nums" data-testid="text-tasks-count">{data?.taskQueue?.total ?? "—"}</div>
             <p className="text-xs text-muted-foreground">
-              {tasksToday.length} queued · {overdueTasks.length} overdue in queue · {data?.taskQueue?.timezone ?? "timezone unavailable"}
+              {overdueTasks.length} overdue of {tasksToday.length} shown below
             </p>
           </CardContent>
         </Card>
@@ -952,7 +949,7 @@ export default function SalesRepHome() {
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Contact Rate
+                  Contact rate
                 </div>
                 <div className="text-2xl font-bold" data-testid="text-contact-rate">{rate}%</div>
                 <div className="text-xs text-muted-foreground">{contactedCount}/{totalAssignedContacts} reached</div>
@@ -971,7 +968,7 @@ export default function SalesRepHome() {
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                   <FileText className="w-3.5 h-3.5 text-purple-500" />
-                  Proposals Pending
+                  Proposals pending
                 </div>
                 <div className="text-2xl font-bold text-purple-600" data-testid="text-pending-proposal-count">
                   {awaitingProposals.length}
@@ -991,7 +988,7 @@ export default function SalesRepHome() {
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                   <Activity className="w-3.5 h-3.5 text-blue-500" />
-                  In Underwriting
+                  In underwriting
                 </div>
                 <div className="text-2xl font-bold text-blue-600" data-testid="text-underwriting-count">
                   {underwritingCount}
@@ -1006,7 +1003,7 @@ export default function SalesRepHome() {
             <div>
               <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                 <CalendarDays className="w-3.5 h-3.5 text-violet-500" />
-                Closing This Month
+                Closing this month
               </div>
               <div className="text-2xl font-bold text-violet-600" data-testid="text-closing-count">
                 {closingThisMonth.count}
@@ -1327,7 +1324,7 @@ export default function SalesRepHome() {
             <Card className="border-orange-200 dark:border-orange-800" data-testid="card-at-risk-deals">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <span className="text-orange-500">⚠️</span>
+                  <AlertTriangle className="h-4 w-4 text-orange-500" aria-hidden="true" />
                   At-Risk Deals ({atRisk.length})
                 </CardTitle>
                 <p className="text-xs text-muted-foreground">No follow-up scheduled, idle 10+ days</p>
@@ -1459,7 +1456,7 @@ export default function SalesRepHome() {
                           </Link>
                           {task.dueDate && (
                             <div className={`text-xs mt-0.5 ${isOverdue ? "text-destructive" : "text-muted-foreground"}`} data-testid={`text-task-due-${task.id}`}>
-                              {isOverdue ? "⚠ Overdue · " : ""}
+                              {isOverdue ? "Overdue · " : ""}
                               {formatRelative(task.dueDate)}
                             </div>
                           )}

@@ -32,7 +32,7 @@ export function EmailLaneStates({ states, testId }: { states: readonly LaneState
           <div key={state.key} className="grid gap-1 py-2 sm:grid-cols-[11rem_1fr]" data-testid={`${testId}-${state.key}`} data-tone={state.tone}>
             <dt className="flex items-center gap-2 text-xs font-medium">
               {state.label}
-              <Badge variant="outline" className={`px-1.5 py-0 text-[10px] ${TONE_CLASS[state.tone]}`}>{TONE_WORD[state.tone]}</Badge>
+              <Badge variant="outline" className={`px-1.5 py-0 text-xs ${TONE_CLASS[state.tone]}`}>{TONE_WORD[state.tone]}</Badge>
             </dt>
             <dd className="text-xs">
               <span className="font-medium">{state.summary}</span>

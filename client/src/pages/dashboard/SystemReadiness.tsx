@@ -1,3 +1,4 @@
+import { humanErrorMessage } from "@/lib/api-error";
 import {WorkerRuntimeSummary} from "@/components/WorkerRuntimeSummary";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -293,7 +294,7 @@ export default function SystemReadiness() {
                 {data.overallHealthy
                   ? "Readiness checks passed. Review worker observations and outbound permission separately."
                   : data.criticalIssues > 0
-                  ? `${data.criticalIssues} critical readiness issue${data.criticalIssues > 1 ? "s" : ""}. Review configuration and runtime observations below.`
+                  ? `${data.criticalIssues} critical issue${data.criticalIssues > 1 ? "s" : ""}. See the details below.`
                   : `${data.actions.length} action item${data.actions.length > 1 ? "s" : ""} — system is partially configured.`}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Auto-refreshes every 30 seconds</p>
@@ -585,7 +586,7 @@ export default function SystemReadiness() {
               {testEmailsMutation.isError && (
                 <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 dark:bg-red-950/20 rounded-md px-3 py-2">
                   <XCircle className="w-4 h-4 shrink-0" />
-                  <span>{(testEmailsMutation.error as Error)?.message ?? "Send failed"}</span>
+                  <span>{humanErrorMessage(testEmailsMutation.error, "The test emails were not sent.")}</span>
                 </div>
               )}
 
@@ -677,7 +678,7 @@ export default function SystemReadiness() {
               {flowAuditMutation.isError && (
                 <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 dark:bg-red-950/20 rounded-md px-3 py-2">
                   <XCircle className="w-4 h-4 shrink-0" />
-                  <span>{(flowAuditMutation.error as Error)?.message ?? "Audit failed"}</span>
+                  <span>{humanErrorMessage(flowAuditMutation.error, "The audit did not run.")}</span>
                 </div>
               )}
 
