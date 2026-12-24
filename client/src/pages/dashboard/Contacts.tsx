@@ -1,4 +1,5 @@
 import { Link as DashboardLink } from "wouter";
+import {ContactSearchInput} from "@/components/crm/ContactSearchInput";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
@@ -408,37 +409,6 @@ function DuplicateFinderDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 /** Visible, accessible name for a contact link; records without a person name fall back to company, email, then id. */
 function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?: string | null; companyName?: string | null; email?: string | null }): string {
   return [c.firstName, c.lastName].map(v => (v ?? "").trim()).filter(Boolean).join(" ") || (c.companyName ?? "").trim() || (c.email ?? "").trim() || `Contact #${c.id}`;
-}
-
-// Keep the draft local so each keystroke does not render the contact table and
-// every row action. The URL remains authoritative once the debounce commits.
-function ContactSearchInput({searchTerm, peoplePath, search}: {
-  searchTerm: string;
-  peoplePath: string;
-  search: string;
-}) {
-  const [, setLocation] = useLocation();
-  const [searchDraft, setSearchTerm] = useState(searchTerm);
-  const latestSearch = useRef(search);
-  latestSearch.current = search;
-  useEffect(() => { setSearchTerm(searchTerm); }, [searchTerm]);
-  useEffect(() => {
-    if (searchDraft === searchTerm) return;
-    const timeout = setTimeout(() => {
-      const next = new URLSearchParams(latestSearch.current);
-      if (searchDraft) next.set("search", searchDraft); else next.delete("search");
-      next.delete("offset");
-      setLocation(destinationUrl(peoplePath, next, window.location.hash), { replace: true });
-    }, 250);
-    return () => clearTimeout(timeout);
-  }, [searchDraft, searchTerm, peoplePath, setLocation]);
-  return <Input
-    aria-label="Search contacts" placeholder="Search contacts…"
-    className="pl-9"
-    value={searchDraft}
-    onChange={event => setSearchTerm(event.target.value)}
-    data-testid="input-search-contacts"
-  />;
 }
 
 export default function Contacts() {
