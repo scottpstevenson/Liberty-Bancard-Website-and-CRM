@@ -1,3 +1,4 @@
+import { createAffiliations } from "./crm-affiliations";
 import { createMerchants } from "./merchant-opportunities";
 // Versioned, additive migration. Only an explicit admin action builds this snapshot.
 export const createDirectory = String.raw`
@@ -177,6 +178,12 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
       await client.query(createDirectory);
       await client.query("CREATE UNIQUE INDEX crm_directory_v2_source ON public.crm_directory_v2(kind,source_id)");
     }
+    if ((await client.query("select to_regclass('public.crm_affiliations_v1') saved")).rows[0].saved) {
+      await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.crm_affiliations_v1");
+    } else {
+      await client.query(createAffiliations);
+      await client.query("CREATE UNIQUE INDEX crm_affiliations_v1_contact ON public.crm_affiliations_v1(contact_id)");
+    }
     if (state.merchants) {
       await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.merchant_opportunities_v2");
     } else {
@@ -187,6 +194,7 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
     }
     const { rows: [check] } = await client.query(`
       SELECT count(*) filter(where kind='contact')=(select count(*) from public.contacts)
+        and count(*) filter(where kind='contact')=(select count(*) from public.crm_affiliations_v1)
         and count(*) filter(where kind='business')=(select count(*) from public.businesses)
         and count(*)=(select count(*) from public.merchant_opportunities_v2 where score between 0 and 100
           and (not pick or (queue='reviewable' and included and host is not null)))
@@ -235,15 +243,17 @@ export const directoryFilters = {
   excluded: "live is not true",
 } as const;
 
-export function directoryPage(view: keyof typeof directoryFilters) {
+export function directoryPage(view: keyof typeof directoryFilters, includeAffiliations = true) {
   const filter = directoryFilters[view];
   return `
         select summary.*, (select coalesce(json_agg(item),'[]') from (
           select d.kind,d.source_id,d.representative_id,d.company_id,d.suggested_id,d.decision,d.reason,
             d.score,d.leadership,d.name_match,d.domain_match,d.primary_contact,d.record_class,d.shared_email_group,
+            ${includeAffiliations ? "a.scope as affiliation_scope, a.parent_name, a.branch_business_id, a.branch_location_id, a.evidence as affiliation_evidence," : ""}
             case when d.kind='business' then b.canonical_name else concat_ws(' ',c.first_name,c.last_name,c.company_name) end label
           from (select * from public.crm_directory_v2 where ${filter}
             order by score desc,kind,source_id limit 26 offset $1) d
+          ${includeAffiliations ? "left join public.crm_affiliations_v1 a on d.kind='contact' and a.contact_id=d.source_id" : ""}
           left join public.contacts c on d.kind='contact' and c.id=d.source_id
           left join public.businesses b on d.kind='business' and b.id=d.source_id
           order by d.score desc,d.kind,d.source_id

@@ -34,7 +34,13 @@ export function registerDirectory(app: Express) {
       return res.status(400).json({ message: "Invalid directory query" });
     }
     try {
-      const {rows:[data]} = await pool.query(directoryPage(view as keyof typeof directoryFilters), [Number(page)*25]);
+      // A directory may predate the first successful affiliation refresh.
+      const load = (withAffiliations: boolean) =>
+        pool.query(directoryPage(view as keyof typeof directoryFilters, withAffiliations), [Number(page)*25]);
+      const {rows:[data]} = await load(true).catch(error => {
+        if (error.code === "42P01" && error.message.includes("crm_affiliations_v1")) return load(false);
+        throw error;
+      });
       res.json(data);
     } catch (error: any) {
       if (error.code === "42P01" && error.message.includes("crm_directory_v2")) return res.json({saved:null,items:[]});

@@ -1,3 +1,4 @@
+import {directoryFixture} from "./crm-directory-fixture";
 import {merchantPage,merchantQueues,merchantSummary} from "../../server/services/merchant-opportunities";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -7,36 +8,7 @@ const host = process.argv[2];
 assert.match(host,/^\/tmp\/ldir\.[a-zA-Z0-9]+$/);
 const pool = new pg.Pool({host,port:55452,database:"postgres",user:process.env.USER});
 try {
-  await pool.query(String.raw`-- Disposable PostgreSQL fixture only. Never load into an existing database.
-create table contacts(id int primary key, business_id int, website text, company_name text, email text, title text, state text, vertical text, first_name text, last_name text, existing_merchant_customer bool, status text, do_not_contact bool, do_not_auto_contact bool, opted_out_email bool, suppression_reason text, bounced_at timestamp, bounce_date timestamp, contact_bounced_at timestamp, bounce_status text,email_status text,opt_out_status text,unsubscribe_status text,complaint_status text, archived_at timestamp,record_class text default 'production',address text,city text);
-create table businesses(id int primary key, record_class text default 'canonical',website_domain text,canonical_name text,state text,street_address text,city text,google_place_id text,main_phone text);
-create table deals(contact_id int,stage text);
-create table consent_subjects(id int,normalized_email text);
-create table consent_subject_global_suppressions(subject_id int,is_suppressed bool);
-create table consent_subject_channel_states(id int,subject_id int,channel text,permission_state text);
-insert into businesses(id,website_domain,canonical_name,state,street_address,city) values
-(1,'mock.test','Shop','FL','11 Main','Miami'),(2,'mock.test','Shop','FL','12 Main','Miami'),(3,'mock.test','Shop','FL','11 Main','Miami'),(4,null,'Solo',null,null,null);
-insert into contacts(id,business_id,website,company_name,email,title,state,first_name,last_name,address,city) values
-(1,null,'https://www.mock.test/','Shop','amy@mock.test','Owner','FL','Amy','Smith','11 Main','Miami'),
-(2,null,'mock.test','Shop','Lee@mock.test','CEO','FL','Lee','Jones','12 Main','Miami'),
-(3,2,'mock.test','Shop','lee@mock.test','CEO','FL','Lee','Jones','12 Main','Miami'),
-(4,null,'mock.test','Shop','sam@mock.test','CEO','FL','Sam','Hall',null,'Miami'),
-(5,null,null,null,null,null,null,null,null,null,null),
-(6,2,'mock.test','Shop','sue@mock.test','Owner','FL','Sue','Hall','11 Main','Miami');
-update contacts set opted_out_email=true where id=3;
-update contacts set archived_at=now() where id=5;
-create table staff_test_records(source_kind text,source_id text);
-alter table contacts add phone text, add phone_type text, add management_type text, add is_decision_maker boolean, add monthly_volume text, add estimated_processing_volume text, add volume_confidence text, add email_validation_updated_at timestamp, add last_contacted_at timestamp, add updated_at timestamp;
-alter table businesses add vertical text, add industry_primary text, add free_enrichment_completed_at timestamp, add free_enrichment_evidence jsonb, add do_not_visit boolean, add updated_at timestamp;
-update contacts set vertical='Auto Repair',monthly_volume='$100,000',phone_type='direct',phone='3051234567',management_type='independent',email_status='valid',email_validation_updated_at=now() where id=1;
-update businesses set free_enrichment_completed_at=now(), free_enrichment_evidence='{"contactPageEmailCount":1}' where id=1;
-alter table contacts add last_contact_channel text, add call_attempts integer;
-alter table businesses add effective_vertical_status text,add effective_vertical_id text,add industry_secondary text,add sub_vertical text;
-alter table contacts add effective_vertical_status text,add effective_vertical_id text;
-create table sunbiz_entities(id integer primary key,entity_name text,principal_city text,principal_state text,principal_address text,vertical text);
-create table sunbiz_bootstrap_claims(business_id int,sunbiz_entity_id int,status text);
-create table contact_business_link_dispositions(contact_id int,outcome text);
-`);
+  await pool.query(directoryFixture);
   assert(await saveDirectory(pool));
   const read=async()=> (await pool.query(directorySummary)).rows[0];
   const first=await read();
@@ -131,5 +103,51 @@ create table contact_business_link_dispositions(contact_id int,outcome text);
   for(const id of [23,24,25])assert.equal(row('contact',id).company_id,null);
   assert.equal(row('contact',24).decision,'review');
   assert.equal(row('contact',25).pick,false);
+  await pool.query(`
+    insert into businesses(id,canonical_name,website_domain,city,state,street_address) values
+      (60,'Orbit Parts','orbitparts.com','Miami','FL','1 Main St'),
+      (61,'Rival','rival.com','Miami','FL',null);
+    insert into business_locations values(67,60,'53 Pine St','Orlando','FL','4075551100','place-67');
+    insert into contacts(id,company_name,website,email,first_name,last_name,address,city,state,phone)
+    select i,'Orbit Parts','orbitparts.com',lower(n)||'@orbitparts.com',n,'Smith',a,t,'FL',p from
+      (values (60,'Alison','1 Main St','Tampa',null),(61,'Robert','53 Pine St','Orlando',null),
+       (62,'Robin',null,'Orlando','4075551100'),(63,'Doris',null,'Naples',null),
+       (64,'Chris',null,'Tampa',null),(65,'Mike',null,'Tampa',null)) x(i,n,a,t,p);
+    insert into contact_business_link_candidates values(63,61);
+    insert into contact_business_link_decisions values(64,null,'rejected',null);
+    insert into contact_business_link_dispositions values(65,'awaiting_review')`);
+  await saveDirectory(pool);
+  const affiliations=async()=> (await pool.query("select contact_id,parent_key,branch_location_id from crm_affiliations_v1 where contact_id>=60 order by 1")).rows;
+  await pool.query("insert into contacts(id,company_name,website,email,first_name,last_name,address,city,state) values(59,'Orbit Parts','orbitparts.com','randy@orbitparts.com','Randy','Smith','1 Main St','Miami','FL')");
+  await saveDirectory(pool);
+  assert.equal((await pool.query("select branch_business_id from crm_affiliations_v1 where contact_id=59")).rows[0].branch_business_id,60);
+  const people = async (withAffiliations = true) => {
+    const rows = [];
+    for (let offset = 0; ; offset += 25) {
+      const page = (await pool.query(directoryPage("people", withAffiliations), [offset])).rows[0].items;
+      rows.push(...page.slice(0, 25));
+      if (page.length <= 25) return rows;
+    }
+  };
+  const displayed = await people();
+  const legacy = await people(false);
+  assert.deepEqual(displayed.map(x=>[x.source_id,x.company_id,x.score]), legacy.map(x=>[x.source_id,x.company_id,x.score]));
+  const parent = displayed.find(x=>x.source_id===60);
+  assert.equal(parent.affiliation_scope, "parent");
+  assert.ok(parent.parent_name && parent.affiliation_evidence);
+  assert.equal(parent.branch_business_id, null);
+  assert.equal(displayed.find(x=>x.source_id===61).branch_location_id, 67);
+  assert.equal(displayed.find(x=>x.source_id===63).affiliation_scope, "held");
+  const sample=await affiliations();
+  assert.equal(sample.length,6);
+  assert.deepEqual(sample.map(x=>Boolean(x.parent_key)),[true,true,true,false,false,false]);
+  assert.deepEqual(sample.map(x=>x.branch_location_id),[null,67,67,null,null,null]);
+  assert.equal((await pool.query("select count(*) from contacts where id>=60 and business_id is not null")).rows[0].count,'0');
+  await pool.query("insert into business_locations values(68,60,'53 Pine St','Orlando','FL','4075551100','different-place')");
+  await saveDirectory(pool);
+  assert((await affiliations()).every(x=>x.branch_location_id===null));
+  await pool.query("update contacts set email='alison@rival.com' where id=60");
+  await saveDirectory(pool);
+  assert.equal((await affiliations())[0].parent_key,null);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

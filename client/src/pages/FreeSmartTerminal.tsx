@@ -1,3 +1,4 @@
+import { MerchantOfferHero } from "@/components/public/MerchantOfferHero";
 import { TerminalInquiryForm } from "@/components/intake/TerminalInquiryForm";
 import { SEO, getServiceSchema, getFAQSchema } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
@@ -41,7 +42,6 @@ import {
   FST_HERO,
   FST_OFFER,
   FST_STATEMENT_REVIEW_PATH,
-  FST_PLACEMENT_CLAIM,
   FST_EQUIPMENT_TERMS_DISCLOSURE,
   FST_TRUST_STRIP,
   FST_FEATURES_HEADING,
@@ -59,6 +59,16 @@ import {
 const trustIcons = [ShieldCheck, BadgeCheck, Clock, DollarSign];
 const featureIcons = [Wifi, CreditCard, Zap, Monitor];
 
+
+function jumpToInquiry(event: React.MouseEvent<HTMLAnchorElement>, ctaLocation: string) {
+  const target = document.getElementById("equipment-inquiry");
+  if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  // Fragment URLs are deliberately excluded from conversion tracking.
+  event.preventDefault();
+  trackFreeTerminalEligibilityClick({ page: "/free-smart-terminal", ctaLabel: FST_HERO.primaryCta, ctaLocation, offer: "free-terminal" });
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start" });
+}
 
 export default function FreeSmartTerminal() {
   const containerRef = useScrollReveal();
@@ -79,55 +89,9 @@ export default function FreeSmartTerminal() {
       <Navbar />
 
       <main className="marketing-surface flex-grow public-main-offset" ref={containerRef}>
-        {/* Hero */}
-        <section className="marketing-surface relative overflow-hidden bg-background border-b border-border" data-testid="section-terminal-hero">
-          <div className="public-container relative py-10 lg:py-20">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-              <div className="accent-rule pt-5">
-                <div className="inline-flex items-center gap-2 border border-border bg-card text-muted-foreground text-sm font-semibold px-3 py-1.5 rounded-md mb-6 shadow-sm" data-testid="badge-terminal-hero">
-                  <Monitor className="w-4 h-4 text-accent" />
-                  {FST_HERO.badge}
-                </div>
-                <h1 className="public-h1 font-display font-bold text-foreground mb-6" data-testid="text-terminal-hero-heading">
-                  {FST_HERO.heading}
-                </h1>
-                <p className="text-lg text-muted-foreground mb-4 leading-relaxed" data-testid="text-terminal-hero-sub">
-                  {FST_HERO.sub}
-                </p>
-                {FST_PLACEMENT_CLAIM ? (
-                  <p className="text-sm text-muted-foreground mb-4 leading-relaxed" data-testid="text-terminal-placement-claim">
-                    {FST_PLACEMENT_CLAIM} {FST_EQUIPMENT_TERMS_DISCLOSURE}
-                  </p>
-                ) : null}
-                <div className="flex flex-col sm:flex-row gap-4 flex-wrap mb-3">
-                  <Button size="lg" className="public-cta h-auto max-w-full gap-2 whitespace-normal py-2 text-center leading-snug" asChild>
-                    <a href="#equipment-inquiry" data-testid="link-terminal-primary-cta" onClick={() => trackFreeTerminalEligibilityClick({ page: "/free-smart-terminal", ctaLabel: FST_HERO.primaryCta, offer: "free-terminal" })}>
-                      <Monitor className="w-4 h-4" />
-                      {FST_HERO.primaryCta}
-                    </a>
-                  </Button>
-                  <Button size="lg" variant="outline" className="public-cta h-auto max-w-full gap-2 whitespace-normal py-2 text-center leading-snug" asChild>
-                    <a href={CALENDAR_URL} target="_blank" rel="noopener noreferrer" data-testid="link-terminal-book-cta" onClick={() => trackBookingCtaClick({ page: "/free-smart-terminal", ctaLabel: "Book a review call" })}>
-                      <Calendar className="w-4 h-4" />
-                      Book a review call
-                    </a>
-                  </Button>
-                </div>
-                <p className="text-sm text-foreground/80 mb-2 max-w-lg" data-testid="text-terminal-offer-note">
-                  {FST_HERO.offerNote}
-                </p>
-                <p className="text-xs text-muted-foreground mt-2 max-w-lg" data-testid="text-terminal-hero-disclaimer">
-                  {FST_HERO.disclaimer}
-                </p>
-              </div>
-              <div id="equipment-inquiry" tabIndex={-1} className="scroll-mt-28 min-w-0 space-y-3" aria-labelledby="equipment-inquiry-heading">
-                <h2 id="equipment-inquiry-heading" className="public-h3 font-display text-foreground">Tell us about your checkout</h2>
-                <p className="public-body text-muted-foreground">No statement needed. A Liberty specialist will review your setup and follow up about terminal options.</p>
-                <TerminalInquiryForm offer="free-terminal" />
-              </div>
-            </div>
-          </div>
-        </section>
+        <MerchantOfferHero terminal heading={FST_HERO.heading} intro={FST_HERO.sub}>
+          <TerminalInquiryForm offer="free-terminal" landing />
+        </MerchantOfferHero>
 
         {/* Offer explanation: the equipment and the processing together, with the approved terms adjacent */}
         <section className="bg-background py-10 border-b border-border" data-testid="section-terminal-offer">
@@ -231,7 +195,7 @@ export default function FreeSmartTerminal() {
                   </p>
                 </div>
                 <Button className="h-auto min-h-9 max-w-full gap-2 whitespace-normal py-2 text-left leading-snug" asChild>
-                  <a href="#equipment-inquiry" data-testid="link-eligibility-upload" onClick={() => trackFreeTerminalEligibilityClick({ page: "/free-smart-terminal", ctaLabel: FST_HERO.primaryCta, ctaLocation: "eligibility", offer: "free-terminal" })}>
+                  <a href="#equipment-inquiry" data-testid="link-eligibility-upload" onClick={event => jumpToInquiry(event, "eligibility")}>
                     <Monitor className="w-4 h-4" />
                     {FST_HERO.primaryCta}
                     <ArrowRight className="w-4 h-4" />
@@ -250,7 +214,7 @@ export default function FreeSmartTerminal() {
                     </p>
                     <div className="flex flex-col gap-3">
                       <Button className="w-full gap-2 h-auto max-w-full whitespace-normal py-2 text-center leading-snug" asChild>
-                        <a href="#equipment-inquiry" data-testid="link-cta-card-upload" onClick={() => trackFreeTerminalEligibilityClick({ page: "/free-smart-terminal", ctaLabel: FST_HERO.primaryCta, ctaLocation: "card", offer: "free-terminal" })}>
+                        <a href="#equipment-inquiry" data-testid="link-cta-card-upload" onClick={event => jumpToInquiry(event, "card")}>
                           <Monitor className="w-4 h-4" />
                           {FST_HERO.primaryCta}
                         </a>
@@ -334,7 +298,7 @@ export default function FreeSmartTerminal() {
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center flex-wrap">
               <Button size="lg" className="public-cta gap-2 bg-accent hover:bg-accent border-accent text-white h-auto max-w-full whitespace-normal py-2 text-center leading-snug" asChild>
-                <a href="#equipment-inquiry" data-testid="link-final-upload" onClick={() => trackFreeTerminalEligibilityClick({ page: "/free-smart-terminal", ctaLabel: FST_HERO.primaryCta, ctaLocation: "final_cta", offer: "free-terminal" })}>
+                <a href="#equipment-inquiry" data-testid="link-final-upload" onClick={event => jumpToInquiry(event, "final_cta")}>
                   <Monitor className="w-4 h-4" />
                   {FST_HERO.primaryCta}
                 </a>

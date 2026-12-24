@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 
 const origin = "https://libertybancard.com";
-const paths = new Set(["/payment-processing", "/restaurant-payment-review", "/offers/auto-repair", "/offers/restaurants"]);
+const paths = new Set(["/payment-processing", "/free-smart-terminal", "/restaurant-payment-review", "/offers/auto-repair", "/offers/restaurants"]);
 function token() {
   return process.env.META_CAPI_ENABLED === "true" && process.env.VITE_FB_PIXEL_ID === "1569730127713593"
     ? process.env.META_CAPI_ACCESS_TOKEN?.trim() : undefined;
