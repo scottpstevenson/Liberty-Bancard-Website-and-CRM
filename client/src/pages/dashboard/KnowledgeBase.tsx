@@ -225,7 +225,13 @@ export default function KnowledgeBase() {
       </div>
 
       <ReaderStatus state={articlesState === "stale" ? "stale" : "ready"} subject="Knowledge base articles" onRetry={() => void articlesQuery.refetch()} />
-      <div className="flex flex-wrap gap-2" data-testid="category-filters">
+      <label className="flex items-center gap-3 text-sm font-medium sm:hidden">Category
+        <select className="min-w-0 flex-1 rounded-lg border bg-card px-3" value={selectedCategory}
+          onChange={e=>setSelectedCategory(e.target.value)}>
+          {ALL_CATEGORIES.map(cat=><option key={cat}>{cat}</option>)}
+        </select>
+      </label>
+      <div className="hidden sm:flex flex-wrap gap-2" data-testid="category-filters">
         {ALL_CATEGORIES.map((cat) => (
           <Button
             key={cat}

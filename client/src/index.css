@@ -3,6 +3,7 @@
 @import "./styles/tailwind-legacy-preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./styles/crm-theme.css";
+@import "./styles/liberty-mobile.css";
 @import "./styles/public-contract.css";
 @config "../../tailwind.config.ts";
 @custom-variant hover (&:hover);

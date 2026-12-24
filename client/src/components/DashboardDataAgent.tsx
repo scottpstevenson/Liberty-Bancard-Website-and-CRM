@@ -7,6 +7,8 @@
  * surfaced as a compact floating bubble (not the full sidebar panel) so
  * it's always accessible without displacing the main content area.
  */
+import { MobilePanel } from "@/components/crm/MobileWorkspace";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useState, useRef, useEffect, useCallback } from "react";
 import {
   Bot,
@@ -60,6 +62,8 @@ async function apiPost(path: string, body: unknown) {
 export function DashboardDataAgent() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const mobile = useIsMobile(1024);
   const [minimized, setMinimized] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -71,7 +75,10 @@ export function DashboardDataAgent() {
   const nextId = useRef(1);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+    requestAnimationFrame(() => {
+      const list = bottomRef.current?.closest("[data-radix-scroll-area-viewport]");
+      if (list) list.scrollTop = list.scrollHeight;
+    });
   }, []);
 
   // Initialise session when first opened
@@ -100,8 +107,10 @@ export function DashboardDataAgent() {
 
   // Focus input when opened/un-minimised
   useEffect(() => {
-    if (open && !minimized) setTimeout(() => inputRef.current?.focus(), 150);
-  }, [open, minimized]);
+    if (mobile || !open || minimized) return;
+    const timer = setTimeout(() => inputRef.current?.focus({preventScroll:true}), 150);
+    return () => clearTimeout(timer);
+  }, [open, minimized, mobile]);
 
   const sendMessage = useCallback(async () => {
     const text = input.trim();
@@ -168,8 +177,9 @@ export function DashboardDataAgent() {
       data-testid="dashboard-data-agent"
     >
       {/* Chat panel */}
-      {open && (
-        <div
+      {open && !(mobile && minimized) && (
+        <MobilePanel trigger={trigger} title="Data & Reporting Assistant" close={() => setOpen(false)}>
+        <div data-assistant-panel=""
           className={cn(
             "bg-background border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200",
             "fixed top-16 right-2 sm:right-5",
@@ -210,8 +220,8 @@ export function DashboardDataAgent() {
                 <div className="p-3 flex flex-col gap-3">
                   {messages.length === 0 && (
                     <div className="flex flex-col gap-3 pt-2">
-                      <p className="text-xs text-muted-foreground text-center leading-relaxed">
-                        Ask me about pipeline data, reporting metrics, company historicals, or platform best-practices.
+                      <p className="text-sm font-medium text-muted-foreground leading-relaxed">
+                        Ask a question or choose a starting point.
                       </p>
                       <div className="grid grid-cols-1 gap-1.5">
                         {DATA_SUGGESTIONS.map((s) => (
@@ -219,7 +229,7 @@ export function DashboardDataAgent() {
                             key={s}
                             onClick={() => {
                               setInput(s);
-                              setTimeout(() => inputRef.current?.focus(), 50);
+                              inputRef.current?.focus({ preventScroll:true });
                             }}
                             className="text-left text-xs px-3 py-2 rounded-lg border border-border hover:bg-muted transition-colors text-foreground/80"
                           >
@@ -273,7 +283,7 @@ export function DashboardDataAgent() {
               {status === "unavailable" && (
                 <div className="px-3 py-1.5 bg-yellow-50 dark:bg-yellow-900/20 border-t border-yellow-200 dark:border-yellow-800">
                   <p className="text-[11px] text-yellow-700 dark:text-yellow-300 text-center">
-                    AI assistant unavailable — check OpenAI credentials
+                    The assistant is unavailable right now.
                   </p>
                 </div>
               )}
@@ -285,7 +295,7 @@ export function DashboardDataAgent() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKey}
-                  placeholder="Ask about data, metrics, or reporting…"
+                  aria-label="Ask about data, metrics, or reporting" placeholder="Ask about your data…"
                   className="resize-none text-sm min-h-[38px] max-h-28 flex-1"
                   rows={1}
                   data-testid="input-data-agent"
@@ -322,24 +332,26 @@ export function DashboardDataAgent() {
             </>
           )}
         </div>
+        </MobilePanel>
       )}
 
       {/* Floating trigger button */}
       <button
         onClick={() => {
-          setOpen((o) => !o);
+          setOpen((o) => minimized || !o);
           setMinimized(false);
         }}
         className={cn(
-          "w-10 h-10 rounded-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
-          open
+          "w-10 h-10 rounded-md flex items-center justify-center transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
+          open && !minimized
             ? "bg-primary text-primary-foreground"
             : "text-foreground hover:bg-muted"
         )}
-        aria-label={open ? "Close data assistant" : "Open data & reporting assistant"}
+        ref={trigger} aria-expanded={open && !minimized} data-resume={minimized}
+        aria-label={minimized ? "Resume data assistant" : open ? "Close data assistant" : "Open data & reporting assistant"}
         data-testid="button-data-agent-fab"
       >
-        {open ? (
+        {open && !minimized ? (
           <ChevronDown className="w-6 h-6" />
         ) : (
           <BarChart2 className="w-6 h-6" />

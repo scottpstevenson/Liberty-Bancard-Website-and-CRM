@@ -639,7 +639,7 @@
   .liberty-top>div:nth-child(2){display:grid;grid-template-columns:auto minmax(0,1fr);width:100%;row-gap:4px}
   .liberty-top .liberty-search{grid-column:1/-1;grid-row:1;width:100%}
   .liberty-top>div:nth-child(2)>div:last-child{grid-column-end:-1;flex-wrap:wrap;justify-content:flex-end;gap:2px}
-  .liberty-top [data-testid="dashboard-data-agent"]>div{top:12rem;max-height:calc(100dvh - 13rem)}
+
 }
 
 /* Keep the workspace and actions reachable while the notices scroll with the content. */

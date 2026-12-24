@@ -46,14 +46,20 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
     queryFn: async ({ signal }) => (await apiRequest("GET", `${path}?view=${view}`, undefined, undefined, signal)).json(),
   });
   return (
-    <section className="min-w-0 overflow-hidden rounded-xl border bg-card" aria-labelledby={`intake-triage-${kind}`}>
-      <div className="bg-primary px-4 py-4 text-primary-foreground sm:px-5">
+    <section className="liberty-triage min-w-0 overflow-hidden rounded-xl border bg-card" aria-labelledby={`intake-triage-${kind}`}>
+      <div className="border-b bg-muted/40 px-4 py-3 text-foreground sm:px-5">
         <h3 id={`intake-triage-${kind}`} className="font-semibold tracking-tight">
           {kind === "merchant_referrals" ? "Merchant referral follow-up" : "Follow-up queue"}
         </h3>
       </div>
       <div className="p-4 sm:p-5">
-      <div className="flex flex-wrap gap-1 rounded-lg bg-muted/40 p-1" role="group" aria-label="Filter follow-up">
+      <label className="flex items-center gap-3 text-sm font-medium sm:hidden">View
+        <select className="min-w-0 flex-1 rounded-lg border bg-card px-3" value={view} onChange={e=>{
+          const next = views.find(item=>item.key===e.target.value);
+          if (next) setView(next.key);
+        }}>{views.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select>
+      </label>
+      <div className="hidden sm:flex flex-wrap gap-1 rounded-lg bg-muted/40 p-1" role="group" aria-label="Filter follow-up">
         {views.map(item => <Button key={item.key} size="sm" variant={view === item.key ? "default" : "ghost"}
           aria-pressed={view === item.key} className="min-h-11" onClick={() => setView(item.key)}>{item.label}</Button>)}
       </div>
@@ -79,10 +85,11 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                   {row.response_overdue&&<Badge variant="destructive">Response overdue</Badge>}
                   {missed && <Badge variant="destructive" className="mt-1">SLA missed</Badge>}
                 </div>
-                <div className="text-muted-foreground">
+                <details className="text-muted-foreground">
+                  <summary className="cursor-pointer py-2 font-medium">Email status</summary>
                   <p>Receipt · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "No attempt recorded"}</p>
                   <p>Staff alert · {row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "No attempt recorded"}</p>
-                </div>
+                </details>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-col xl:items-end">
                   <IntakeRecordActions kind={kind} id={row.id} />
                   {row.task_id && <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"

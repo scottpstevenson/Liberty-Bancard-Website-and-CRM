@@ -717,6 +717,12 @@ export default function CommsHub() {
   const requested = params.get("view");
   const crmSelected = requested === "inbox" || ["thread","channel","filter","search","tab"].some(key => params.has(key));
   const view = requested === "gmail" && showGmail ? "gmail" : requested === "sales" && showSales ? "sales" : requested === "sent" && showSent ? "sent" : crmSelected ? "inbox" : "queue";
+  const mailboxTabs = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const rail = mailboxTabs.current;
+    const active = rail?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (rail && active) rail.scrollLeft += active.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth-active.offsetWidth)/2;
+  }, [view]);
   const tabs = [
     { view: "queue", label: "All conversations", icon: Inbox, href: "/dashboard/comms-hub" },
     { view: "inbox", label: "CRM inbox", icon: Inbox, href: "/dashboard/comms-hub?view=inbox" },
@@ -727,7 +733,7 @@ export default function CommsHub() {
 
   return (
     <>
-      <nav aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
+      <nav ref={mailboxTabs} aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
           {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.href} aria-current={tab.view === view ? "page" : undefined}
             className={cn("inline-flex shrink-0 min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             <tab.icon className="size-4" aria-hidden="true" /> {tab.label}

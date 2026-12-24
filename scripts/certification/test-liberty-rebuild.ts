@@ -863,9 +863,19 @@ try{
         assert.ok(!await b.evaluate('!!document.querySelector(\'[data-testid="button-open-desktop-layout"]\')'));
         await b.waitFor(/RFIs/);
         await b.screenshot("narrow");
-        await b.click('[data-testid="button-sidebar-toggle"]');
+        await b.click('[data-testid="button-advanced-search"]');
+        await b.waitFor(/Advanced Search/);
+        assert.ok(await b.evaluate(`(() => {
+          const panel=document.querySelector('[data-testid="panel-advanced-search"]');
+          const dates=Array.from(panel.querySelectorAll('input[type=date]'),el=>el.getBoundingClientRect());
+          return dates.length===2 && dates[0].bottom<=dates[1].top &&
+            dates.every(r=>r.left>=0 && r.right<=innerWidth) && panel.scrollWidth<=panel.clientWidth;
+        })()`),"phone date fields must fit without overlap");
+        await b.click('[data-testid="button-close-advanced"]');
+        await b.click('.liberty-dock button[aria-label="More workspaces"]');
         await b.waitFor(/Relationships/i);
         await new Promise(resolve=>setTimeout(resolve,500));
+        assert.ok(await b.evaluate('!document.activeElement.matches("input, textarea")'),"opening navigation must not summon the keyboard");
         await b.screenshot("narrow-navigation");
         await b.click('[data-testid="link-sidebar-work"]');
         await b.waitFor(/Appointments/);

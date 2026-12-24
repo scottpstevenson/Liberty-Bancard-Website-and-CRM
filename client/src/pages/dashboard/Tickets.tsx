@@ -696,7 +696,7 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
       />
 
       {/* #511 — Status filter; #551 — Search */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="liberty-ticket-filters flex items-center gap-3 flex-wrap">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
@@ -733,7 +733,7 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
         </button>
       </div>
 
-      <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
+      <nav data-single-page={effectivePage===1 && !ticketsResult?.next} aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
        <Button size="sm" variant="outline" disabled={effectivePage<=1} onClick={()=>setPageParam(effectivePage-1)}>Previous</Button>
        <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total===1?"ticket":"tickets"}` : isError ? "Count unavailable" : "Loading…"} · Sort applies to all matches</span>
        <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPageParam(ticketsResult.next)}>Next</Button>

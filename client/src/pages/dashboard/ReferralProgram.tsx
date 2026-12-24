@@ -71,7 +71,7 @@ function KpiCard({ icon: Icon, label, value, testId }: { icon: typeof Users; lab
   return (
     <Card>
       <CardContent className="p-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:flex-wrap">
           <div className="flex items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
               <Icon className="h-4 w-4 text-primary" />
@@ -633,7 +633,7 @@ export default function ReferralProgram() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="liberty-partner-stats grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <KpiCard icon={Users} label="Total Partners" value={loadingPartners ? "..." : totalPartners} testId="kpi-total-partners" />
         <KpiCard icon={Link2} label="Affiliates" value={loadingPartners ? "..." : affiliatePartners.length} testId="kpi-affiliates" />
         <KpiCard icon={Eye} label="Link Clicks" value={loadingPartners ? "..." : totalClicks} testId="kpi-total-clicks" />

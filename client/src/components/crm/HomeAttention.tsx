@@ -10,8 +10,12 @@ export function HomeAttention({department}:{department:string}){
  const queues=[...(read.data?.queues??[])].sort((a,b)=>Number(b.key===first)-Number(a.key===first));
  return <section data-testid="home-attention"><header><h2>Needs attention</h2></header>
  {read.isError?<Button variant="outline" onClick={()=>void read.refetch()}>Priority queues unavailable · Retry</Button>:read.isLoading?<p role="status">Loading priority queues…</p>:<>
- <p className="px-4 text-xs text-muted-foreground">{read.data?.scope}</p>
- {queues.map(q=><div key={q.key}><Link href={q.href} className="liberty-step"><span className="font-semibold tabular-nums">{q.count}</span><span>{q.label}</span></Link><div className="px-4 pb-3"><MetricDefinition contract={q.contract}/></div></div>)}
+ {queues.map(q=><div key={q.key}><Link href={q.href} className="liberty-step"><span className="font-semibold tabular-nums">{q.count}</span><span>{q.label}</span></Link></div>)}
+ <details className="px-4 py-2 text-sm text-muted-foreground">
+   <summary className="cursor-pointer py-3">How counts are calculated</summary>
+   <p className="mb-3">{read.data?.scope}</p>
+   {queues.map(q=><MetricDefinition key={q.key} contract={q.contract}/>)}
+ </details>
  </>}
  </section>;
 }
