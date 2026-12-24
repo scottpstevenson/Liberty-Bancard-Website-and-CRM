@@ -1128,12 +1128,12 @@ export default function Sequences() {
               <Button className="mt-3" variant="outline" onClick={() => editingSeq && hydrateEditSteps(editingSeq)} data-testid="button-retry-hydration">Reload steps</Button>
             </div>
           )}
-          {!isEditMode && createIntent && !partialCreate && (
+          {!isEditMode && !createMutation.isPending && createIntent && !partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-create-unconfirmed">
               A previous create of "{createIntent.fields.name}" was not confirmed. The sequence fields are locked; Create Sequence replays the same request, so it is created once.
             </div>
           )}
-          {!isEditMode && partialCreate && (
+          {!isEditMode && !createMutation.isPending && partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-partial-create">
               Sequence "{partialCreate.name}" (ID {partialCreate.id}) was created paused, but some steps were not confirmed saved.
               Create Sequence will read its steps back and save only the missing ones; it will not create a second sequence.

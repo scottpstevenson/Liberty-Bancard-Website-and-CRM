@@ -218,7 +218,7 @@ try{
     check((await h.pool.query(`SELECT count(*)::int n FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].n===1,"only the first step was stored before the failure");
     await fb.set('[data-testid="input-step-subject-0"]',"Edited after save");
     await fb.click('[data-testid="button-save-sequence"]');
-    await settle(1500);
+    await until(async()=>await fb.evaluate(`document.body.innerText.includes("Step 1 was already saved and differs from the editor")`),"retry names the conflicting step");
     check((await h.pool.query(`SELECT count(*)::int n FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].n===1,"a differing saved step blocked further writes");
     check((await h.pool.query(`SELECT subject FROM sequence_steps WHERE sequence_id=$1`,[partialId])).rows[0].subject==="First saved","the saved step was not overwritten by the retry");
     await fb.set('[data-testid="input-step-subject-0"]',"First saved");
