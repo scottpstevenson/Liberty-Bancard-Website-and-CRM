@@ -15,7 +15,9 @@ export async function runC4HealthReadCase(
   await b.navigate("/dashboard/merchant-risk?tab=health&healthView=churn-risk");
   await b.waitFor(/Stored Churn Observation/);await b.waitFor(/No custom score weights are saved/);
   const count=()=>b.evaluate('document.querySelector("[data-testid=text-churn-risk-count]").innerText');
-  assert.equal(await count(),"1");
+  // The count and the list are separate reads and can finish in either order.
+  const settles=async(expected:string)=>{for(let i=0;i<80&&await count()!==expected;i++)await new Promise(done=>setTimeout(done,100));assert.equal(await count(),expected);};
+  await settles("1");
   assert.match(await b.evaluate('document.querySelector("[data-testid=churn-record-provenance]").innerText'),/Scores saved (Sep 30|Oct 1), 2026/);
   assert.equal(Number((await h.pool.query("SELECT count(*) FROM churn_score_weights")).rows[0].count),0);
   b.failRead("/api/churn-scores/summary",{exact:true});await b.call("Page.reload");
@@ -27,7 +29,7 @@ export async function runC4HealthReadCase(
   assert.equal(await count(),"—");
   await b.click('[data-testid="card-churn-tier-low"]');await b.waitFor(/Stored Churn Observation/);
   b.failRead(null);b.failRead("/api/churn-scores",{exact:true});await b.call("Page.reload");
-  await b.waitFor(/Saved risk scores could not be loaded/);assert.equal(await count(),"1");
+  await b.waitFor(/Saved risk scores could not be loaded/);await settles("1");
   b.failRead(null);b.failRead("/api/churn-score-weights",{exact:true});await b.call("Page.reload");
   await b.waitFor(/The score weights could not be loaded/);await b.waitFor(/Stored Churn Observation/);
   await b.screenshot("health-independent-score-config-fault");b.failRead(null);

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
+import pg from "pg";
 import { assertDisposableTestInfrastructure } from "./test-infrastructure-guard";
 import { applyCertificationProviderDenyBoundary, getBlockedCertificationNetworkAttemptCount } from "./certification-provider-deny";
 import { WORKER_CAPABILITY_GROUPS, getQueuesForCapabilityGroups, getSelectiveGroups, isQueueSelectedByBackgroundProfile } from "../server/services/background-profile";
@@ -39,7 +40,8 @@ console.log("PASS both profiles add exactly three local queues and no sending or
 // 2. Each handler, run for real.
 await assertDisposableTestInfrastructure({ operation: "Local job group effects" });
 applyCertificationProviderDenyBoundary({ fatal: true });
-const database = new URL(process.env.DATABASE_URL!), port = Number(database.port || 5432);
+// The driver decides the port: it can sit in the address, or beside a socket folder as ?host=…&port=….
+const port = new pg.Client({ connectionString: process.env.DATABASE_URL }).port;
 const connections: string[] = [], connect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (this: net.Socket, ...args: any[]) {
   const target = (Array.isArray(args[0]) ? args[0][0] : args[0]) ?? {}, path = typeof target === "string" ? target : target.path, socket = typeof path === "string", name = socket ? path : `${target.host ?? args[1] ?? ""}:${target.port ?? target}`;

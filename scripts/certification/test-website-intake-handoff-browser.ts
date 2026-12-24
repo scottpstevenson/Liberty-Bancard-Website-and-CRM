@@ -117,7 +117,8 @@ const seed = async (business: string, bytes: Buffer, type: string, name: string)
   const form = new FormData();
   form.append("statementFile", new Blob([bytes], { type }), name);
   form.append("businessName", business);
-  form.append("contactName", "Browser Fixture");
+  // A name that reads like a staff test ("fixture", "demo") is listed behind every other request, so it could fall off page one.
+  form.append("contactName", "Browser Merchant");
   form.append("email", `wib-${tag}-${randomUUID().slice(0, 6)}@example.com`);
   form.append("mobile", phoneFor());
   const response = await fetch(`${h.base}/api/public/statement-upload`, { method: "POST", body: form, headers: { "idempotency-key": randomUUID() } });
