@@ -6,7 +6,9 @@
  * description, or a name/email/time match, is never used and never authorizes anything. Every destination this
  * evidence points at (website request, statement review, contact) still authorizes its own record when it is opened.
  */
+import type { SubmittedAnswer } from "./intake-safe-summary";
 import type { AnalysisState } from "./statement-chain-state";
+import type { SubmittedRequestIdentity } from "./submitted-request";
 
 export const TASK_EVIDENCE_STATES = ["none_recorded", "linked", "ambiguous", "mismatch", "restricted"] as const;
 export type TaskEvidenceState = typeof TASK_EVIDENCE_STATES[number];
@@ -23,6 +25,9 @@ export interface TaskEvidenceRequest {
   contactId: number | null;
   sourceKind?: string;
   sourceId?: string;
+  /** Who asked and what they wrote, from the saved submission. Only sent to the roles that already manage requests. */
+  person?: SubmittedRequestIdentity;
+  answers?: SubmittedAnswer[];
 }
 
 export interface TaskEvidenceFile {
@@ -67,6 +72,8 @@ export function parseTaskEvidence(raw: unknown, expectedTaskId: number): TaskEvi
     if(request.shortRef!==request.requestReceipt.replaceAll('-','').slice(0,request.shortRef.length).toUpperCase())return null;
     if(typeof request.sourceType!=='string'||typeof request.lifecycleState!=='string'||typeof request.createdAt!=='string'||!Number.isFinite(Date.parse(request.createdAt)))return null;
     if(request.contactId!==null&&!isId(request.contactId))return null;
+    if(request.answers!==undefined&&(!Array.isArray(request.answers)||!request.answers.every(a=>typeof a?.label==='string'&&typeof a?.value==='string')))return null;
+    if(request.person!==undefined&&(!request.person||typeof request.person!=='object'||Object.values(request.person).some(v=>v!==null&&typeof v!=='string')))return null;
   } else if (request !== null) {
     return null;
   }
@@ -131,13 +138,13 @@ export function taskRequestHref(request: TaskEvidenceRequest): string {
 export function taskEvidenceActions(evidence: TaskEvidence, workReturn: string | null): TaskEvidenceAction[] {
   if (evidence.state !== "linked" || !evidence.request) return [];
   const actions: TaskEvidenceAction[] = [{
-    kind: "request", label: `Open ${taskSourceLabel(evidence.request.sourceType)} ${evidence.request.shortRef}`,
+    kind: "request", label: `Open the ${taskSourceLabel(evidence.request.sourceType)}`,
     href: withWorkReturn(taskRequestHref(evidence.request), workReturn),
   }];
   const review = evidence.file?.review;
   if (evidence.file?.state === "retained" && evidence.file.documentId && review?.state === "present") {
     actions.push({
-      kind: "review", label: `Open statement review for file #${evidence.file.documentId}`,
+      kind: "review", label: "Open the statement review",
       href: withWorkReturn(`/dashboard/statement-review?documentId=${evidence.file.documentId}`, workReturn),
     });
   }
@@ -155,11 +162,11 @@ export function taskEvidenceNotice(evidence: TaskEvidence): string | null {
   }
   const file = evidence.file;
   if (!file) return null;
-  if (file.state === "unavailable") return "The retained file details could not be read. Retry, or open the request.";
-  if (file.state === "missing") return "A retained file is recorded for this request, but its record is missing.";
-  if (file.state === "none_recorded") return "No retained file is recorded for this request.";
-  if (file.review.state === "none") return "The file is retained and no analyst review exists for it yet.";
-  if (file.review.state === "ambiguous") return "More than one analyst review exists for this file, so none is opened automatically.";
-  if (file.review.state === "unavailable") return "The analyst review lookup could not be read. Retry.";
+  if (file.state === "unavailable") return "The file details could not be loaded. Try again, or open the request.";
+  if (file.state === "missing") return "This request came with a file, but its record is missing.";
+  if (file.state === "none_recorded") return "No file came with this request.";
+  if (file.review.state === "none") return "The statement is saved. Nobody has reviewed it yet.";
+  if (file.review.state === "ambiguous") return "This statement has more than one review. Open the request to choose one.";
+  if (file.review.state === "unavailable") return "The statement review could not be loaded. Try again.";
   return null;
 }

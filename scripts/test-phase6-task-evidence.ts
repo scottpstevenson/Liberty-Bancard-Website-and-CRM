@@ -60,12 +60,12 @@ eq(parseTaskEvidence({ taskId: 7072, state: "none_recorded", request: linked.req
 eq(parseTaskEvidence(null, 7072), null, "null is refused");
 const actions = taskEvidenceActions(linked, WORK);
 eq(actions.map(a => a.kind), ["request", "review"], "a linked request with a retained file and one review offers both actions");
-eq(actions[0].label, "Open statement request 269B66AF", "the request action names the reference");
+eq(actions[0].label, "Open the statement request", "the request action says what it opens");
 ok(actions[0].href.startsWith(`/dashboard/intake?tab=forms&ref=269B66AF&reviewKind=forms&reviewId=${receipt}&from=`), "the request action opens the exact reference with a safe return");
 ok(actions[1].href.startsWith("/dashboard/statement-review?documentId=1077&from="), "the review action opens the exact retained document");
 eq(taskEvidenceActions({ ...linked, file: { ...linked.file!, review: { state: "none", reviewId: null, status: null } } }, null).map(a => a.kind), ["request"], "no review means no review link");
-eq(taskEvidenceNotice({ ...linked, file: { ...linked.file!, review: { state: "none", reviewId: null, status: null } } }), "The file is retained and no analyst review exists for it yet.", "no-review state is explained");
-eq(taskEvidenceNotice({ ...linked, file: { ...linked.file!, review: { state: "ambiguous", reviewId: null, status: null } } }), "More than one analyst review exists for this file, so none is opened automatically.", "ambiguous review is explained");
+eq(taskEvidenceNotice({ ...linked, file: { ...linked.file!, review: { state: "none", reviewId: null, status: null } } }), "The statement is saved. Nobody has reviewed it yet.", "no-review state is explained");
+eq(taskEvidenceNotice({ ...linked, file: { ...linked.file!, review: { state: "ambiguous", reviewId: null, status: null } } }), "This statement has more than one review. Open the request to choose one.", "ambiguous review is explained");
 for (const state of ["none_recorded", "ambiguous", "mismatch", "restricted"] as const) {
   const evidence: TaskEvidence = { taskId: 1, state, request: null, file: null, reason: state };
   eq(taskEvidenceActions(evidence, WORK), [], `${state} offers no link`);

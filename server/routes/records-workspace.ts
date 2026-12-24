@@ -15,6 +15,8 @@ import {z} from 'zod';
 import {isDashboardUser} from '../replit_integrations/auth';
 import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
 import {serverError} from '../utils/server-error';
+import {ONBOARDING_STAGES,SALES_STAGES} from '../../shared/schema';
+import {companySortFields,lastContactChoices,nextStepChoices,readColumnSort,type LastContactChoice,type NextStepChoice} from '../../shared/crm-list-filters';
 import {localId,reviewReason,ownershipReview,accountabilityCommand} from '../../shared/crm-records-contracts';
 import {readCompanyDirectory,changeCompanyOwner,readCompanyIdentity,searchCompanyInventory,proposeCompanyIdentity,decideCompanyIdentity,archiveCompanyIdentity} from '../services/records-company-workspace';
 import {readWorkspaceTeamGrants,shareWorkspaceTeamView,readWorkspaceViews,createWorkspaceView,savedViewCreate,duplicateWorkspaceView,readWorkspaceViewGrants,editWorkspaceView,savedViewEdit,shareWorkspaceView} from '../services/records-saved-views';
@@ -59,8 +61,10 @@ export function registerRecordsWorkspaceRoutes(app:Express){
  app.post('/api/records/opportunities/:id/type',isDashboardUser,wrap(r=>classifyOpportunity(actor(r),id(r.params.id),z.object({expectedUpdatedAt:z.string().datetime(),type:z.enum(['merchant','partner_recruitment']),reason:reviewReason,commandId:z.string().uuid()}).strict().parse(r.body))));
  app.get('/api/records/master-retention',isDashboardUser,wrap(r=>{const b=z.object({kind:z.enum(['company','location']),state:z.enum(['archived','trashed']).default('archived'),q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0)}).parse(r.query);return readMasterArchive(actor(r),b.kind,b.q,b.after,b.state);}));
  app.get('/api/records/companies',isDashboardUser,wrap(r=>{
-  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0),state:z.enum(['active','archived','all']).default('active'),includeTest:z.enum(['true','false']).default('false'),owner:z.enum(['mine','none']).optional()}).parse(r.query);
-  return readCompanyDirectory(actor(r),q.q,q.after,q.state,{includeTest:q.includeTest==='true',owner:q.owner});
+  const q=z.object({q:z.string().max(100).default(''),after:z.coerce.number().int().nonnegative().default(0),state:z.enum(['active','archived','all']).default('active'),includeTest:z.enum(['true','false']).default('false'),owner:z.string().trim().min(1).max(200).optional(),
+   sort:z.string().max(40).refine(value=>!!readColumnSort(value,companySortFields),'Unsupported company sort').optional(),offset:z.coerce.number().int().nonnegative().max(1000000).default(0),
+   stage:z.enum(['none',...SALES_STAGES,...ONBOARDING_STAGES]).optional(),nextStep:z.enum(Object.keys(nextStepChoices) as [NextStepChoice,...NextStepChoice[]]).optional(),lastContact:z.enum(Object.keys(lastContactChoices) as [LastContactChoice,...LastContactChoice[]]).optional()}).parse(r.query);
+  return readCompanyDirectory(actor(r),q.q,q.after,q.state,{includeTest:q.includeTest==='true',owner:q.owner,sort:readColumnSort(q.sort,companySortFields),offset:q.offset,stage:q.stage,nextStep:q.nextStep,lastContact:q.lastContact});
  }));
  app.post('/api/records/companies/:id/owner',isDashboardUser,wrap(r=>{const b=z.object({...intentActor,ownerId:z.string().min(1).max(200),expectedVersion:localId,commandId:z.string().uuid()}).strict().parse(r.body);return changeCompanyOwner(bound(r,b),id(r.params.id),b);}));
  app.post('/api/records/company-migration/preview',isDashboardUser,wrap(r=>{const b=migrationPlan.extend(intentActor).parse(r.body);return previewCompanyMigration(bound(r,b),b);}));

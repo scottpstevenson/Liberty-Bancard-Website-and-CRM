@@ -24,6 +24,7 @@ import { SALES_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import {useRetainedLocalIntent} from "@/hooks/use-retained-local-intent";
 import { useToast } from "@/hooks/use-toast";
+import { stopped } from "@/components/crm/ReachLinks";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 
 const CACHE_KEY = "mobile_deals_cache";
@@ -220,7 +221,7 @@ const recordDraft = (deal: DealRow): RecordDraft => ({
 const sameValue = (key: keyof RecordDraft, a: RecordDraft, b: RecordDraft) => key === "company" ? a.company?.id === b.company?.id : a[key] === b[key];
 
 function DealSheet({ deal, onClose, onSaved }: { deal: DealRow; onClose: () => void; onSaved: (deal: DealRow) => void }) {
-  const outbound = useOutboundPauseObservation();
+  const outbound = useOutboundPauseObservation(), may = stopped(deal.contactReach ?? {}, outbound);
   const { user } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -356,15 +357,16 @@ function DealSheet({ deal, onClose, onSaved }: { deal: DealRow; onClose: () => v
             {deal.contactId ? <p className="text-sm">{deal.contactName || "Name not recorded"}
               {(deal.contactPhone || deal.contactEmail) && <span className="block break-words text-muted-foreground">{[deal.contactPhone && formatPhone(deal.contactPhone), deal.contactEmail].filter(Boolean).join(", ")}</span>}
             </p> : <p className="text-sm text-muted-foreground">No contact is linked</p>}
+            {may.reasons.length > 0 && <p className="text-sm font-medium text-destructive" data-testid="deal-contact-stops">{may.reasons.join(". ")}</p>}
             <div className="flex flex-wrap gap-2">
               {deal.contactPhone && (
-                <Button asChild variant="outline"><a href={outbound.blocked ? undefined : `tel:${deal.contactPhone}`} aria-disabled={outbound.blocked} title={outbound.reason} className={`min-h-11 ${outbound.blocked ? "opacity-60" : ""}`}
-                  onClick={(event) => { if (outbound.blocked) { event.preventDefault(); return; } trackPhoneCallClick({ contactId: deal.contactId ?? undefined, dealId: deal.id, sourcePage: "/mobile/pipeline" }); }}>
+                <Button asChild variant="outline"><a href={may.call.blocked ? undefined : `tel:${deal.contactPhone}`} aria-disabled={may.call.blocked} title={may.call.reason} className={`min-h-11 ${may.call.blocked ? "opacity-60" : ""}`}
+                  onClick={(event) => { if (may.call.blocked) { event.preventDefault(); return; } trackPhoneCallClick({ contactId: deal.contactId ?? undefined, dealId: deal.id, sourcePage: "/mobile/pipeline" }); }}>
                   <Phone className="h-4 w-4" aria-hidden="true" />Call</a></Button>
               )}
               {deal.contactEmail && (
-                <Button asChild variant="outline"><a href={outbound.blocked ? undefined : `mailto:${deal.contactEmail}`} aria-disabled={outbound.blocked} title={outbound.reason} className={`min-h-11 ${outbound.blocked ? "opacity-60" : ""}`}
-                  onClick={(event) => { if (outbound.blocked) event.preventDefault(); }}>
+                <Button asChild variant="outline"><a href={may.email.blocked ? undefined : `mailto:${deal.contactEmail}`} aria-disabled={may.email.blocked} title={may.email.reason} className={`min-h-11 ${may.email.blocked ? "opacity-60" : ""}`}
+                  onClick={(event) => { if (may.email.blocked) event.preventDefault(); }}>
                   <Mail className="h-4 w-4" aria-hidden="true" />Email</a></Button>
               )}
               {deal.contactId && <Button type="button" variant="outline" data-testid="button-open-contact" onClick={() => { onClose(); setLocation(`/mobile/contacts/${deal.contactId}`); }}><ArrowUpRight className="h-4 w-4" aria-hidden="true" />Open contact</Button>}

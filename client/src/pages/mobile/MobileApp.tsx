@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { protectedContextToken } from "@/lib/queryClient";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { Loader2, Home, Users, LayoutList, Zap, MoreHorizontal, WifiOff } from "lucide-react";
+import { CheckSquare, Loader2, Home, Users, LayoutList, Zap, MoreHorizontal, WifiOff } from "lucide-react";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
 import MobileLogin from "./MobileLogin";
 import MobileHome from "./MobileHome";
@@ -67,8 +67,13 @@ const TABS = [
   { path: "/mobile/more", label: "More", icon: MoreHorizontal },
 ];
 
+const TASKS_TAB = { path: "/mobile/tasks", label: "Tasks", icon: CheckSquare };
+
 function BottomNav() {
   const [location, setLocation] = useLocation();
+  const { user } = useAuth();
+  // Only managers and administrators may open email series, so a rep gets their tasks in that place instead of a refusal.
+  const tabs = user?.role === "admin" || user?.role === "manager" ? TABS : TABS.map(tab => tab.path === "/mobile/sequences" ? TASKS_TAB : tab);
 
   function isActive(path: string) {
     if (path === "/mobile") return location === "/mobile" || location === "/mobile/";
@@ -80,7 +85,7 @@ function BottomNav() {
       className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 flex z-50"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      {TABS.map(({ path, label, icon: Icon }) => (
+      {tabs.map(({ path, label, icon: Icon }) => (
         <button
           key={path}
           data-testid={`nav-${label.toLowerCase()}`}

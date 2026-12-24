@@ -1,5 +1,6 @@
 import { useWorkspaceViewport } from "@/components/crm/MobileWorkspace";
 import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
+import {useTouchLayout} from "@/hooks/use-touch-layout";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
@@ -24,7 +25,7 @@ import logoBlue from "@/assets/logo-blue.png";
 import logoWhite from "@/assets/logo-white.png";
 import UniversalSearch from "@/components/UniversalSearch";
 import { InternalSidebarChat } from "@/components/InternalSidebarChat";
-import { DashboardDataAgent } from "@/components/DashboardDataAgent";
+import { DashboardDataAgent, OPEN_DATA_AGENT } from "@/components/DashboardDataAgent";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { TourProvider } from "@/components/tour/TourProvider";
@@ -53,6 +54,7 @@ import {
   Upload,
   Send,
   Mail,
+  ChartColumn,
   PieChart,
   GitBranch,
   Repeat,
@@ -87,7 +89,6 @@ import {
   Inbox,
   FolderOpen,
   X,
-  ShieldOff,
   FileText,
   Code2,
   Monitor,
@@ -285,7 +286,6 @@ function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {
   return items.filter((item) => !item.roles || item.roles.includes(role));
 }
 
-const TWO_FA_BANNER_KEY = "2fa_banner_dismissed";
 
 function GhlAlertBanner({ role }: { role: UserRole }) {
   const isPrivileged = role === "admin" || role === "manager";
@@ -313,34 +313,6 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
         <span className="liberty-notice-more">GHL settings</span><span className="liberty-notice-short">Fix</span>
       </Link>
       <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Dismiss GHL alert until next page load">
-        <X className="w-4 h-4" />
-      </button>
-    </div>
-  );
-}
-
-function TwoFaBanner({ role }: { role: UserRole }) {
-  const [dismissed, setDismissed] = useState(() =>
-    typeof window !== "undefined" && localStorage.getItem(TWO_FA_BANNER_KEY) === "true"
-  );
-
-  const handleDismiss = () => {
-    localStorage.setItem(TWO_FA_BANNER_KEY, "true");
-    setDismissed(true);
-  };
-
-  if (dismissed) return null;
-
-  return (
-    <div data-testid="banner-2fa-enrollment" className="liberty-notice" role="status">
-      <ShieldOff className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span className="liberty-notice-text">
-        <span className="liberty-notice-more">Two-factor authentication is off{role==="admin"?" for this admin account":""}</span><span className="liberty-notice-short">Two-factor is off</span>
-      </span>
-      <Link href="/dashboard/security" data-testid="link-2fa-banner-setup" aria-label="Set up two-factor authentication">
-        Set up<span className="liberty-notice-more">&nbsp;2FA</span>
-      </Link>
-      <button type="button" onClick={handleDismiss} data-testid="button-2fa-banner-dismiss" aria-label="Dismiss 2FA banner">
         <X className="w-4 h-4" />
       </button>
     </div>
@@ -690,6 +662,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     }
   },[location]);
   useWorkspaceViewport(isEmployeeCrm);
+  useTouchLayout(isEmployeeCrm);
   if (mobileDestination?.kind === "choose") {
     return <MobileDestinationNotice destination={mobileDestination} onOpenDesktop={() => {
       localStorage.setItem("prefer_desktop", "true");
@@ -819,6 +792,9 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                   )}
                 </Link>
                 <HeaderUtilities compact={compactHeader} persistent={isEmployeeRole?<DashboardDataAgent/>:null}>
+                {isEmployeeRole && <Button size="icon" variant="ghost" className="liberty-menu-only" onClick={() => window.dispatchEvent(new Event(OPEN_DATA_AGENT))} aria-label="Ask about your data" data-testid="button-menu-data-agent">
+                  <ChartColumn className="w-4 h-4" />
+                </Button>}
                 <ThemeToggle />
                 {["admin", "manager", "agent"].includes(role) && (
                   <WorkflowHelp role={role} openTour={openTour}/>
@@ -830,8 +806,12 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                   <Button
                     size="icon"
                     variant={aiChatOpen ? "default" : "ghost"}
-                    onClick={() => setAiChatOpen(o => !o)}
-                    aria-label="Toggle AI Assistant"
+                    onClick={(event) => { setAiChatOpen(o => !o); if (!compactHeader) return;
+                      // The menu closes, so focus moves to the panel instead of being lost with the hidden button.
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus());
+                    }}
+                    aria-label={aiChatOpen ? "Close AI assistant" : "Open AI assistant"}
                     data-testid="button-ai-assistant-toggle"
                   >
                     <Bot className="w-4 h-4" />
@@ -850,14 +830,9 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </header>
           <EmailComposer open={emailOpen} onClose={() => setEmailOpen(false)} />
           {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
-          <div className="flex flex-1 overflow-hidden min-h-0">
+          <div className="relative flex flex-1 overflow-hidden min-h-0">
             <main tabIndex={-1} id="liberty-main" data-page-width={isEmployeeCrm ? (isWidePage(location, layoutSearch) ? "wide" : "standard") : undefined} className={`flex-1 overflow-y-auto overflow-x-hidden${isEmployeeCrm ? "" : " max-w-[1600px]"} mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
-          <div className="liberty-alerts" aria-label="Account notices">
-          {user && !user.totpEnabled && (
-            <TwoFaBanner role={role} />
-          )}
-          <GhlAlertBanner role={role} />
-          </div>
+          <div className="liberty-alerts" aria-label="Account notices"><GhlAlertBanner role={role} /></div>
               {isEmployeeRole && <div className="mb-3 empty:hidden"><CrmProtectionAlert /></div>}
               <ErrorBoundary key={location}>
                 {children}
@@ -866,7 +841,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             {aiChatOpen && (
               <InternalSidebarChat
                 collapsed={false}
-                onToggle={() => setAiChatOpen(false)}
+                onToggle={() => { setAiChatOpen(false); if (compactHeader) document.querySelector<HTMLElement>(".liberty-utilities summary")?.focus(); }}
               />
             )}
           </div>

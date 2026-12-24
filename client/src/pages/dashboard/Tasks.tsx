@@ -6,7 +6,7 @@ import {sortSavedRows} from "@shared/saved-view-presentation";
 import {HandoffInbox} from "@/components/crm/RecordHandoffs";
 import {OwnershipQueue} from "@/components/work/OwnershipQueue";
 import {OwnershipReviewDialog} from "@/components/work/OwnershipReviewRequest";
-import { useState, useEffect, useRef, Fragment, type MouseEvent, type ReactNode } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, Fragment, type MouseEvent, type ReactNode } from "react";
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
 import { taskActionVerb, taskEmptyState, taskRelatedLinks } from "@/lib/task-presentation";
@@ -36,7 +36,7 @@ import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, ArrowRight, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, MoreHorizontal, Pencil, SlidersHorizontal } from "lucide-react";
+import { Plus, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, MoreHorizontal, Pencil, SlidersHorizontal } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 import Comments from "@/components/Comments";
@@ -61,6 +61,15 @@ function TasksHeader({ embedded, title, count, actions, testId }: {
     <h2 className="text-lg font-semibold">{title} <span className="ml-1 text-sm font-normal text-muted-foreground" data-testid="text-tasks-count">{count}</span></h2>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>;
+}
+
+type TaskSort = { field: string; direction: "asc" | "desc" };
+const DEFAULT_TASK_SORT: TaskSort = { field: "dueDate", direction: "asc" };
+
+/** The element that scrolls the page: the dashboard scrolls inside its own frame, not the window. */
+function scrollFrame(from: Element | null): Element | null {
+  for (let el = from?.parentElement ?? null; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  return document.scrollingElement;
 }
 
 function isValidDate(value: unknown): value is Date {
@@ -135,7 +144,13 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const cohort = taskCohortState(cohortSearch);
   // Exact selected task (`taskId`): read through the actor-scoped single-task authority, independent of the list filters.
   const selectedTask = useAuthorizedSelectedRecord<Task>("/api/tasks", cohortSearch, "taskId");
-  const clearSelectedTask = () => navigateCohort(buildTaskSelectionHref(window.location.href, null), { replace: true });
+  // Opened from this list, "Back to tasks" is the browser's own Back, so pressing Back afterwards does not land here twice.
+  const openedFromList = useRef<number | null>(null);
+  useEffect(() => { if (selectedTask.id !== null && selectedTask.id !== openedFromList.current) openedFromList.current = null; }, [selectedTask.id]);
+  const clearSelectedTask = () => {
+    if (selectedTask.id !== null && selectedTask.id === openedFromList.current) window.history.back();
+    else navigateCohort(buildTaskSelectionHref(window.location.href, null), { replace: true });
+  };
   const filterStatus: string = cohort.status;
   const filterDue = cohort.due;
   const filterOwner = cohort.owner;
@@ -215,7 +230,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const requestedOwnershipQueue = new URLSearchParams(cohortSearch).get("ownershipQueue");
   useEffect(() => { if (requestedOwnershipQueue) setShowOwnership(true); }, [requestedOwnershipQueue]);
   const listKey = JSON.stringify([filterStatus, filterDue, filterOwner, filterSource, cohort.requestTasks]);
-  useEffect(() => setVisibleRows(TASKS_PER_PAGE), [listKey]);
+  // Another list, however it was reached (a filter, or the browser's Back button), starts with nothing ticked.
+  useEffect(() => { setVisibleRows(TASKS_PER_PAGE); setSelectedTaskIds(new Set()); setSelectAll(false); setBulkDeleteConfirmOpen(false); }, [listKey]);
   const { data: tasks, isLoading, isError, refetch } = useQuery<Task[]>({
     queryKey: ["/api/tasks", filterSource],
     queryFn: async ({signal}) => {
@@ -462,6 +478,16 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   };
 
   const savedTaskLayout=useSavedViewLayout("task");
+  // A clicked column heading wins, then a saved view's own order, then whatever is due first.
+  const [columnSort, setColumnSort] = useState<TaskSort | null>(null);
+  const taskSorts = columnSort ? [columnSort] : savedTaskLayout.sorts.length ? savedTaskLayout.sorts : [DEFAULT_TASK_SORT];
+  const sortHead = (field: string, label: string) => {
+    const on = taskSorts[0]?.field === field ? taskSorts[0].direction : null;
+    const Icon = on === "asc" ? ArrowUp : on === "desc" ? ArrowDown : ArrowUpDown;
+    return <button type="button" className="-mx-1 inline-flex min-h-9 items-center gap-1 rounded px-1 font-medium hover:text-foreground focus-visible:outline focus-visible:outline-2" data-testid={`sort-tasks-${field}`}
+      onClick={() => setColumnSort({ field, direction: on === "asc" ? "desc" : "asc" })}>{label}<Icon className={`h-3.5 w-3.5 ${on ? "" : "opacity-40"}`} aria-hidden="true" /></button>;
+  };
+  const ariaSort = (field: string) => taskSorts[0]?.field === field ? (taskSorts[0].direction === "asc" ? "ascending" as const : "descending" as const) : "none" as const;
   const unsortedTasks = tasks?.filter((t) => {
     if (filterStatus === "open" ? (t.status !== "pending" && t.status !== "in_progress") : (filterStatus !== "all" && t.status !== filterStatus)) return false;
     if (filterDue === "overdue" && !isOverdueTask(t, new Date())) return false;
@@ -470,7 +496,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (cohort.requestTasks !== "all" && !(requestCohortIds?.has(t.id))) return false;
     return true;
   }) || [];
-  const filteredTasks=sortSavedRows("task",unsortedTasks,savedTaskLayout);
+  const filteredTasks=sortSavedRows("task",unsortedTasks,{...savedTaskLayout,sorts:taskSorts as typeof savedTaskLayout.sorts},{owner:t=>workOwner(t)?staffName(workOwner(t)!):null});
   const requestCohortMissing = requestCohortIds ? [...requestCohortIds].filter((id) => !tasks?.some((t) => t.id === id)).length : 0;
   const shownTasks = filteredTasks.slice(0, visibleRows);
   const openTasks = (tasks ?? []).filter(t => t.status === "pending" || t.status === "in_progress");
@@ -484,9 +510,29 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     handleSourceFilterChange("all");
   };
 
+  // One task fills the page; the list keeps its filters, sort and place underneath and comes back exactly as it was.
+  const taskOpen = selectedTask.invalid || selectedTask.id !== null;
+  const listTop = useRef(0), pageRef = useRef<HTMLDivElement>(null), wasOpen = useRef(taskOpen), lastOpen = useRef<number | null>(null);
+  const keepPlace = () => { listTop.current = scrollFrame(pageRef.current)?.scrollTop ?? 0; };
+  useLayoutEffect(() => {
+    if (wasOpen.current && !taskOpen) {
+      if (listTop.current) scrollFrame(pageRef.current)?.scrollTo({ top: listTop.current });
+      const row = document.querySelector<HTMLElement>(`[data-testid="text-task-title-${lastOpen.current}"]`);
+      (row ?? pageRef.current)?.focus({ preventScroll: true });
+    }
+    if (selectedTask.id !== null) lastOpen.current = selectedTask.id;
+    wasOpen.current = taskOpen;
+  }, [taskOpen, selectedTask.id]);
+  const startFollowUp = (task: Task) => {
+    setNewTask({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: user?.email ?? "", dueDate: "", priority: "normal",
+      dealId: task.dealId ? String(task.dealId) : "", contactId: task.contactId ? String(task.contactId) : "", ticketId: "" });
+    setCreateOpen(true);
+  };
+
   // The row opens the task; its own links, checkbox and menu keep their own actions.
   const openRow = (event: MouseEvent<HTMLElement>, id: number) => {
     if ((event.target as HTMLElement).closest("a, button, input, label, [role=menu], [role=dialog]") || window.getSelection()?.toString()) return;
+    openedFromList.current = id;
     navigateCohort(buildTaskSelectionHref(window.location.href, id));
   };
   const extraFilters = (filterSource !== "all" ? 1 : 0);
@@ -528,7 +574,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     </div>
   );
 
-  if (isLoading || isError) {
+  if ((isLoading || isError) && !taskOpen) {
     return (
       <DataState
         query={{ isLoading, isError, error: undefined, refetch }}
@@ -542,8 +588,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   }
 
   return (
-    <div className="space-y-3" data-testid="tasks-page" data-filter-panel={showFilters?"open":"closed"}>
-      <TasksHeader
+    <div ref={pageRef} tabIndex={-1} className="space-y-3 outline-none" data-testid="tasks-page" data-filter-panel={showFilters?"open":"closed"}>
+      {/* Hidden, not removed, while a task is open: New task and follow-ups share its dialog. */}
+      <div className={taskOpen ? "hidden" : undefined}><TasksHeader
         embedded={embedded}
         title="Tasks"
         testId="text-tasks-title"
@@ -674,9 +721,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
           </Dialog>
           </>
         }
-      />
+      /></div>
 
-      {selectedTaskIds.size > 0 && (
+      {!taskOpen && selectedTaskIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="tasks-bulk-bar">
           <RecordChangeActions kind="task" ids={Array.from(selectedTaskIds)} onChanged={()=>setSelectedTaskIds(new Set())}/>
           <span className="text-sm text-muted-foreground" data-testid="text-tasks-selected-count">
@@ -734,6 +781,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             <p className="text-sm text-muted-foreground">
               {selectedTaskIds.size === 1 ? "It leaves" : "They leave"} the active lists and can be restored from Trash. Status, linked records and history are kept, and nothing linked is deleted.
             </p>
+            <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm" data-testid="bulk-delete-names">{(tasks ?? []).filter(t => selectedTaskIds.has(t.id)).map(t => <li key={t.id} className="break-words">{t.title || "Untitled task"}</li>)}</ul>
           </div>
           <DialogFooter>
               <Button
@@ -856,16 +904,19 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         </DialogContent>
       </Dialog>
 
-      <SelectedTaskPanel
+      {taskOpen ? <SelectedTaskPanel
         selection={selectedTask}
         statusLabel={getStatusLabel}
         priorityLabel={getPriorityLabel}
         onClear={clearSelectedTask}
         onEdit={openEditTask}
         onAdvance={handleAdvanceStatus}
-        busy={updateTaskMutation.isPending}
-      />
-
+        onClaim={canClaim ? task => claimTaskMutation.mutate(task) : undefined}
+        onFollowUp={startFollowUp}
+        otherTasks={openTasks}
+        taskHref={id => buildTaskSelectionHref(window.location.href, id)}
+        busy={updateTaskMutation.isPending || claimTaskMutation.isPending}
+      /> : <>
       <div id="work-more-filters" hidden={!showFilters} className="space-y-3 rounded-md border bg-card p-3" data-testid="work-more-filters">
         <div className="flex flex-wrap items-center gap-2">
             <Select value={filterSource} onValueChange={handleSourceFilterChange}>
@@ -933,7 +984,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
       {cohort.issues[0] && <p role="status" className="text-sm">{cohort.issues[0].reason}</p>}
-      <div className="crm-dense-worklist overflow-x-auto border rounded-md" data-testid="tasks-table">
+      <div className="crm-dense-worklist overflow-x-auto border rounded-md" data-testid="tasks-table" onClickCapture={keepPlace}>
         <SavedViewTable entity="task">
           <TableHeader>
             <TableRow>
@@ -945,11 +996,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   data-testid="checkbox-select-all-tasks"
                 />
               </TableHead>
-              <TableHead>Task</TableHead>
-              <TableHead className="hidden lg:table-cell">Owner</TableHead>
-              <TableHead className="hidden min-w-28 sm:table-cell">Due</TableHead>
-              <TableHead>Priority</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead aria-sort={ariaSort("title")}>{sortHead("title", "Task")}</TableHead>
+              <TableHead aria-sort={ariaSort("owner")} className="hidden lg:table-cell">{sortHead("owner", "Owner")}</TableHead>
+              <TableHead aria-sort={ariaSort("dueDate")} className="hidden min-w-28 sm:table-cell">{sortHead("dueDate", "Due")}</TableHead>
+              <TableHead aria-sort={ariaSort("priority")}>{sortHead("priority", "Priority")}</TableHead>
+              <TableHead aria-sort={ariaSort("status")}>{sortHead("status", "Status")}</TableHead>
               <TableHead className="hidden lg:table-cell">Related</TableHead>
               <TableHead className="w-12"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
@@ -999,7 +1050,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   <TableCell>
                     <div className="work-task-cell">
                       <div className="flex min-w-0 items-center gap-2">
-                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} className="work-task-title font-medium hover:underline" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
+                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} onClick={() => { openedFromList.current = task.id; }} className="work-task-title font-medium hover:underline" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
                         {isSlaGeneratedTask(task) && (
                           <Badge variant="secondary" className="shrink-0 px-1.5 py-0 no-default-hover-elevate no-default-active-elevate" title="Created by an overdue response alert" data-testid={`badge-sla-${task.id}`}>
                             Alert
@@ -1090,6 +1141,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         <p data-testid="work-reader-coverage">Showing {shownTasks.length} of {plural(filteredTasks.length, "task")}. {businessZoneNote()}</p>
         {shownTasks.length < filteredTasks.length && <Button variant="outline" onClick={() => setVisibleRows(n => n + TASKS_PER_PAGE)} data-testid="button-show-more-tasks">Show {Math.min(TASKS_PER_PAGE, filteredTasks.length - shownTasks.length)} more</Button>}
       </div>
+      </>}
       {reviewTask && <OwnershipReviewDialog key={reviewTask.id} taskId={reviewTask.id} expectedFence={reviewTask.authorityFence} open onOpenChange={(open) => { if (!open) setReviewTask(null); }}/>}
     </div>
   );

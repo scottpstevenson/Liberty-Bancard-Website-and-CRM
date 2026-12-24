@@ -40,9 +40,9 @@ try{
  assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="row-user-${h.userId('agent')}"]')`),false);
  await choose('User account status','test');await wait(`!!document.querySelector('[data-testid="edit-user-${h.userId('agent')}"]')`);
  await browser.click(`[data-testid="edit-user-${h.userId('agent')}"]`);await browser.waitFor(/Edit account details/);
- await browser.set('[role=dialog] input[name=firstName]','Unsaved independent name');browser.acceptDialogs(false);await browser.click('[role=dialog] > button');
+ await browser.set('[role=dialog] input[name=firstName]','Unsaved independent name');browser.acceptDialogs(false);await browser.click('[role=dialog] > .crm-dialog-close > button');
  assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);
- browser.acceptDialogs(true);await browser.click('[role=dialog] > button');await wait('!document.querySelector("[role=dialog]")');
+ browser.acceptDialogs(true);await browser.click('[role=dialog] > .crm-dialog-close > button');await wait('!document.querySelector("[role=dialog]")');
  evidence.push({id:'LB-UX-46',userStatusFilters:true,retiredRowVisibleAfterSettledRead:true,dirtyDiscardRefusalRetains:true});
  await browser.navigate('/dashboard/admin-hub?area=users-access&tab=agents');await browser.waitFor(/Active agents/);
  assert.equal(await browser.evaluate(`document.querySelector('select[aria-label="Agent profile status"]').value`),'active');
@@ -53,7 +53,7 @@ try{
  await browser.click('[data-testid=button-add-agent]');await browser.waitFor(/Commission, territory and contact details/);await browser.set('[data-testid=input-first-name]','Unsaved independent profile');
  browser.acceptDialogs(false);await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
  assert.equal(await browser.evaluate('!!document.querySelector("[role=dialog]")'),true);await browser.screenshot('agent-dirty-phone');
- browser.acceptDialogs(true);await browser.click('[role=dialog] > button');await wait('!document.querySelector("[role=dialog]")');
+ browser.acceptDialogs(true);await browser.click('[role=dialog] > .crm-dialog-close > button');await wait('!document.querySelector("[role=dialog]")');
  evidence.push({id:'LB-UX-46',agentActiveDefault:true,testArchivedFilters:true,phoneDirtyEscapeRetains:true,lifecycleWrites:0});
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  // Timeout acceptance uses the actual server header/body fixtures, not CDP delays.

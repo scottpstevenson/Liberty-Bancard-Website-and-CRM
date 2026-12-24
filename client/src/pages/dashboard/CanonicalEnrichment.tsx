@@ -302,7 +302,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             <div className="mt-3 flex items-start gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 dark:border-amber-900/70 dark:bg-amber-950/20">
               <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
               <p className="text-sm leading-6 text-muted-foreground">
-                Outbound remains paused. These observations do not establish deployed scheduled progression, qualification, enrollment, or send authorization. Native verification is not deployed-flow acceptance.
+                Outbound remains paused. These figures show preparation only. They do not approve anyone for enrollment or sending.
               </p>
             </div>
           </section>
@@ -600,7 +600,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
   // DashboardLayout already provides the page main landmark; this is a labelled section, never a second main.
   const Shell = embedded ? "div" : "section";
   return (
-    <Shell className={embedded ? "text-foreground" : "min-h-[100dvh] bg-background px-4 py-6 text-foreground sm:px-6 lg:px-8"} data-testid="canonical-enrichment">
+    <Shell className={embedded ? "text-foreground" : "text-foreground lg:min-h-[100dvh] lg:bg-background lg:px-8 lg:py-6"} data-testid="canonical-enrichment">
       {!embedded && (
         <Helmet>
           <title>Canonical Enrichment | Liberty Bancard</title>
@@ -615,28 +615,19 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
           </p>
         )}
         <header className="mb-6 overflow-hidden rounded-2xl border border-border/70 bg-card">
-          <div className="border-b border-border/70 px-5 py-6 sm:px-7">
+          <div className="border-b border-border/70 px-4 py-4 sm:px-7 sm:py-6">
             <div className="flex flex-wrap items-start justify-between gap-5">
               <div className="max-w-3xl">
-                <div className="mb-3 flex items-center gap-2">
-                  <span className="rounded-md bg-primary/10 p-1.5 text-primary"><GitBranch className="h-4 w-4" /></span>
-                  <span className="text-xs font-bold uppercase tracking-[0.17em] text-primary">Liberty Bancard · Record intelligence</span>
-                </div>
                 <PageTitle level={embedded ? 2 : undefined} className="text-2xl font-semibold tracking-tight">Canonical Enrichment</PageTitle>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-                  One place to orient across merchant records, source evidence, and exceptions—without blending discovery, validation, enrollment, or sending.
+                  How merchant records are being filled in and checked, and what needs a person.
                 </p>
               </div>
-              <div className="flex flex-col items-start gap-2 sm:items-end">
+              <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-end">
                 <Badge variant="outline" className="border-primary/25 bg-background/70 px-2.5 py-1 text-primary">
-                  {activeView === "backlog" ? "Backlog: status plus privileged commands"
+                  {activeView === "backlog" ? "Backlog"
                     : activeView === "health" && isAdmin ? "Health and admin tools" : "Read-only status view"}
                 </Badge>
-                <span className="text-xs text-muted-foreground">
-                  {activeView === "backlog"
-                    ? "Backlog shows its own observation time"
-                    : data ? `Observed ${formatDate(data.observedAt)}` : "Awaiting current status"}
-                </span>
                 <Button variant="outline" size="sm" disabled={isFetching}
                   onClick={() => {
                     // Refresh the reader that is visible.

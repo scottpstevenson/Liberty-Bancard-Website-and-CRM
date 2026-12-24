@@ -666,7 +666,7 @@ try{
               assert.ok(await b.evaluate('new URLSearchParams(location.search).has("movementToInstant")'));
               await b.screenshot("executive-movement");
               await b.click("[data-testid=movement-company-"+won.id+"]");
-              await b.waitFor(/Related work/);
+              await b.waitFor(/Next steps/);
               assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
               await b.click("[data-testid=btn-back-company]");
               await b.waitFor(/Home snapshot/);
@@ -717,8 +717,8 @@ try{
             await b.waitFor(/Companies/);
             await b.waitFor(/Harbor View Studio/);
             await b.click(companyLink);
-            await b.waitFor(/Related work/);
-            await b.waitFor(/Recent deals/);
+            await b.waitFor(/Next steps/);
+            await b.waitFor(/Recent activity/);
             await b.screenshot("company-work");
             const editStart=await one("select edit_version from companies where id=$1",[company.id]);
             await b.click('[data-testid="edit-company-details"]');
@@ -752,11 +752,11 @@ try{
             assert.equal(await b.evaluate('document.getElementById("company-directory-search").value'),"Harbor View");
             assert.equal(await b.evaluate('new URLSearchParams(location.search).get("companyQuery")'),"Harbor View");
             await b.click(companyLink);
-            await b.waitFor(/Related work/);
+            await b.waitFor(/Next steps/);
             assert.equal(await b.evaluate("location.pathname"),"/dashboard/companies/"+company.id);
-            await b.waitFor(/Recent deals/);
+            await b.waitFor(/Recent activity/);
             console.log("PASS filtered company list return and reopen");
-            await b.click('[aria-label="Related work"] a[href*="pipeline"]');
+            await b.click('[data-testid="company-deals"] a[href*="pipeline"]');
             await b.waitFor(/Sales Pipeline/);
             assert.match(await b.evaluate("location.search"),/id=\d+/);
             await b.navigate("/dashboard/intake");
@@ -797,7 +797,7 @@ try{
             await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
             await new Promise(resolve=>setTimeout(resolve,900));
             assert.ok(await b.evaluate("document.documentElement.scrollWidth<=innerWidth"));
-            await b.waitFor(/Work Trash/);
+            await b.waitFor(/Tasks, tickets and requests/);
             await b.screenshot("trash-work-phone");
             for (const [key,title] of [["masters",/Company and location Trash/],["drafts",/Campaign and sequence drafts in Trash/]] as const) {
               await b.click("[data-testid=trash-"+key+"]");
@@ -812,7 +812,7 @@ try{
             await b.waitFor(/Restore/);
             for (const confirm of [false,true]) {
               await b.click('[data-testid="restore-deal-'+recovery.id+'"]');
-              await b.waitFor(/Restore in Liberty/);
+              await b.waitFor(/It goes back to the working lists/);
               for(let attempt=0;attempt<40;attempt++){
                 if(await b.evaluate('!!document.querySelector("[data-testid=confirm-local-change]:enabled")'))break;
                 await new Promise(resolve=>setTimeout(resolve,150));
@@ -861,8 +861,10 @@ try{
         assert.ok(!await b.evaluate('!!document.querySelector(\'[data-testid="button-open-desktop-layout"]\')'));
         await b.waitFor(/RFIs/);
         await b.screenshot("narrow");
+        // On a phone the filters button appears once search is in use.
+        await b.click('[data-testid="input-universal-search"]');
         await b.click('[data-testid="button-advanced-search"]');
-        await b.waitFor(/Advanced Search/);
+        await b.waitFor(/Advanced search/i);
         assert.ok(await b.evaluate(`(() => {
           const panel=document.querySelector('[data-testid="panel-advanced-search"]');
           const dates=Array.from(panel.querySelectorAll('input[type=date]'),el=>el.getBoundingClientRect());

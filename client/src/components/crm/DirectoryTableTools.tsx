@@ -15,12 +15,12 @@ type State=ReturnType<typeof useDirectoryState>;
 export function DirectoryTableTools({state,tableId,columns,sorts,searchLabel,children}:{state:State;tableId:string;columns:string[];sorts:string[];searchLabel:string;children?:ReactNode}){
  const hidden=state.hidden.split(',').filter(n=>Number(n)>=2&&Number(n)<columns.length);
  const active=(state.sort!=='name'?1:0)+(state.density!=='comfortable'?1:0)+(hidden.length?1:0);
- return <div className="flex flex-wrap items-center gap-2" aria-label="Directory table controls">
+ return <div className="relative flex flex-wrap items-center gap-2" aria-label="Directory table controls">
   <Input type="search" aria-label={searchLabel} placeholder={searchLabel} className="min-h-11 w-full text-base sm:w-64 sm:text-sm" value={state.search} onChange={e=>state.setSearch(e.target.value)} maxLength={180}/>
   {children}
-  <details className="relative" onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;(e.currentTarget.firstElementChild as HTMLElement).focus()}}} onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))e.currentTarget.open=false}}>
+  <details className="lg:relative" onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;(e.currentTarget.firstElementChild as HTMLElement).focus()}}} onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))e.currentTarget.open=false}}>
    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border px-3 text-sm font-medium [&::-webkit-details-marker]:hidden"><SlidersHorizontal className="h-4 w-4" aria-hidden="true"/>Filters{active>0&&` (${active})`}</summary>
-   <div className="absolute left-0 z-20 mt-1 w-[min(18rem,calc(100vw-3rem))] space-y-3 rounded-md border bg-popover p-4 text-sm text-popover-foreground shadow-md">
+   <div className="absolute inset-x-0 z-20 mt-1 sm:left-auto sm:w-72 lg:left-0 lg:right-auto space-y-3 rounded-md border bg-popover p-4 text-sm text-popover-foreground shadow-md">
     <label className="block space-y-1"><span>Sort by</span><select className={directorySelectClass+" block w-full"} value={state.sort} onChange={e=>state.setSort(e.target.value)}>{sorts.map(s=><option key={s} value={s}>{directorySortLabels[s]??s}</option>)}</select></label>
     <label className="block space-y-1"><span>Density</span><select className={directorySelectClass+" block w-full"} value={state.density} onChange={e=>state.setDensity(e.target.value)}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
     <fieldset className="hidden md:block"><legend className="mb-1">Visible columns</legend>{columns.map((name,index)=>index===0||index===columns.length-1?null:<label className="flex min-h-9 items-center gap-2" key={name}><input type="checkbox" checked={!hidden.includes(String(index+1))} onChange={e=>state.setHidden((e.target.checked?hidden.filter(x=>x!==String(index+1)):[...hidden,String(index+1)]).join(','))}/>{name}</label>)}</fieldset>

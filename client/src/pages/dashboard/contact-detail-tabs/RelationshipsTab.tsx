@@ -1,646 +1,208 @@
-import { plural } from "@shared/crm-format";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, type ReactNode } from "react";
+import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import { Plus, Search } from "lucide-react";
+import { plural } from "@shared/crm-format";
+import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { DealPicker, useDealNames } from "@/components/crm/DealPicker";
+import { RowMenu } from "@/components/crm/RowMenu";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  AlertTriangle, RefreshCw, Plus, Trash2, GitFork, ShieldAlert, Users, Building2, Briefcase, Link2,
-} from "lucide-react";
-import { useLocation } from "wouter";
-import type { EntityRelationship } from "@shared/schema";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/use-auth";
+import { useCompanySearch } from "@/hooks/use-company-search";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { humanErrorMessage } from "@/lib/api-error";
+import { LINK_KINDS, linkedHref, linkedName, linkNote, linkReason, mayBeChance, riskWords, type LinkedRecord } from "@/lib/contact-section-words";
+import { apiRequest } from "@/lib/queryClient";
+import { Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, sectionButton, textLink } from "./shared";
 
-interface EnrichedRelationship extends EntityRelationship {
-  targetName: string;
-  targetUrl: string | null;
-}
+const field = "block min-h-11 w-full rounded-md border border-input bg-background px-3 text-base lg:min-h-9 lg:text-sm";
+type Kind = "contact" | "company" | "deal";
 
-interface GraphNode {
-  id: string;
-  label: string;
-  type: string;
-  riskFlag?: boolean;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-}
-
-interface GraphEdge {
-  source: string;
-  target: string;
-  label: string;
-  riskFlag?: boolean;
-  confidence?: number;
-}
-
-function RelationshipTypeLabel({ type }: { type: string }) {
-  const map: Record<string, { label: string; color: string }> = {
-    same_ein: { label: "Same EIN", color: "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200" },
-    same_bank: { label: "Same Bank", color: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" },
-    same_phone: { label: "Same Phone", color: "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200" },
-    same_owner: { label: "Same Owner", color: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200" },
-    same_address: { label: "Same Address", color: "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200" },
-    iso_agent: { label: "ISO / Agent", color: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200" },
-    manual: { label: "Manual", color: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200" },
-  };
-  const meta = map[type] ?? { label: type, color: "bg-gray-100 text-gray-800" };
+function CompanyChoice({ value, onSelect }: { value: { id: number; name: string } | null; onSelect: (value: { id: number; name: string } | null) => void }) {
+  const [search, setSearch] = useState("");
+  const companies = useCompanySearch({ enabled: !value, query: search });
+  if (value) return <div className="flex min-h-11 items-center justify-between gap-2 rounded-md border px-3"><span className="min-w-0 break-words">{value.name}</span><Button type="button" variant="ghost" className="min-h-11" onClick={() => onSelect(null)}>Change</Button></div>;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${meta.color}`}>
-      {meta.label}
-    </span>
+    <div className="space-y-2">
+      <Input aria-label="Search companies" placeholder="Search by company name" className="min-h-11 text-base lg:text-sm" value={search} onChange={event => setSearch(event.target.value)} data-testid="input-link-company-search" />
+      {companies.status === "error" ? <p role="alert" className="text-sm">Companies could not be loaded. <button type="button" className="min-h-11 underline" onClick={companies.retry}>Try again</button></p>
+        : companies.status !== "ready" ? <p role="status" className="text-sm text-muted-foreground">Loading companies…</p>
+        : <div className="max-h-48 overflow-y-auto rounded-md border">
+          {!companies.items.length ? <p className="p-3 text-sm text-muted-foreground">No company you can open has that name.</p> : companies.items.map(company => (
+            <button key={company.id} type="button" className="block min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => onSelect({ id: company.id, name: company.legalName })} data-testid={`option-company-${company.id}`}>
+              <span className="block break-words">{company.legalName}</span>{company.dba && company.dba !== company.legalName && <span className="block break-words text-muted-foreground">Trades as {company.dba}</span>}
+            </button>))}
+          {companies.hasMore && <p className="border-t p-3 text-sm text-muted-foreground">More companies match. Type more of the name.</p>}
+        </div>}
+    </div>
   );
 }
 
-function EntityIcon({ type }: { type: string }) {
-  if (type === "contact") return <Users className="h-4 w-4 text-muted-foreground" />;
-  if (type === "company") return <Building2 className="h-4 w-4 text-muted-foreground" />;
-  if (type === "deal") return <Briefcase className="h-4 w-4 text-muted-foreground" />;
-  return <Link2 className="h-4 w-4 text-muted-foreground" />;
-}
-
-function ForceGraph({ contactId }: { contactId: number }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nodesRef = useRef<GraphNode[]>([]);
-  const edgesRef = useRef<GraphEdge[]>([]);
-  const animFrameRef = useRef<number>(0);
-  const hoveredRef = useRef<GraphNode | null>(null);
-  const [, setLocation] = useLocation();
-
-  const { data: graphData, isLoading: graphLoading, isError: graphError, refetch: retryGraph } = useQuery<{ nodes: Omit<GraphNode, "x" | "y" | "vx" | "vy">[]; edges: GraphEdge[] }>({
-    queryKey: ["/api/relationships/graph/contact", contactId],
-    queryFn: async () => {
-      const res = await fetch(`/api/relationships/graph/contact/${contactId}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Relationship graph unavailable");
-      return res.json();
+function AddLinkDialog({ contactId, onClose, onSaved }: { contactId: number; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast();
+  const [kind, setKind] = useState<Kind>("contact"), [person, setPerson] = useState<ContactChoice | null>(null), [company, setCompany] = useState<{ id: number; name: string } | null>(null), [deal, setDeal] = useState<number | null>(null);
+  const [reason, setReason] = useState("same_owner"), [note, setNote] = useState("");
+  const targetId = kind === "contact" ? person?.id : kind === "company" ? company?.id : deal, itself = kind === "contact" && person?.id === contactId;
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/relationships", {
+      sourceEntityType: "contact", sourceEntityId: contactId, targetEntityType: kind, targetEntityId: targetId, relationshipType: reason, note: note.trim() || undefined, source: "manual",
+    })).json() as Promise<{ dismissedAt?: string | null }>,
+    onSuccess: saved => {
+      onSaved();
+      // Saving a link that was removed earlier succeeds on the server but leaves it removed. Do not call that added.
+      if (saved?.dismissedAt) return;
+      toast({ title: "Link added" }); onClose();
     },
   });
-
-  useEffect(() => {
-    if (!graphData) return;
-    const W = canvasRef.current?.parentElement?.clientWidth ?? 500;
-    const H = 320;
-
-    const existingMap = new Map(nodesRef.current.map((n) => [n.id, n]));
-
-    nodesRef.current = graphData.nodes.map((n, i) => {
-      const existing = existingMap.get(n.id);
-      if (existing) return { ...existing, ...n };
-      const angle = (i / graphData.nodes.length) * 2 * Math.PI;
-      const radius = Math.min(W, H) * 0.35;
-      return {
-        ...n,
-        x: W / 2 + (i === 0 ? 0 : radius * Math.cos(angle)),
-        y: H / 2 + (i === 0 ? 0 : radius * Math.sin(angle)),
-        vx: 0,
-        vy: 0,
-      };
-    });
-    edgesRef.current = graphData.edges;
-  }, [graphData]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const W = canvas.parentElement?.clientWidth ?? 500;
-    const H = 320;
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d")!;
-
-    const REPULSION = 3000;
-    const ATTRACTION = 0.05;
-    const DAMPING = 0.85;
-    const CENTER_PULL = 0.01;
-
-    function tick() {
-      const nodes = nodesRef.current;
-      const edges = edgesRef.current;
-
-      for (let i = 0; i < nodes.length; i++) {
-        let fx = 0, fy = 0;
-        for (let j = 0; j < nodes.length; j++) {
-          if (i === j) continue;
-          const dx = nodes[i].x - nodes[j].x;
-          const dy = nodes[i].y - nodes[j].y;
-          const distSq = dx * dx + dy * dy + 1;
-          const f = REPULSION / distSq;
-          fx += f * (dx / Math.sqrt(distSq));
-          fy += f * (dy / Math.sqrt(distSq));
-        }
-
-        for (const edge of edges) {
-          const srcIdx = nodes.findIndex((n) => n.id === edge.source);
-          const tgtIdx = nodes.findIndex((n) => n.id === edge.target);
-          if (srcIdx === -1 || tgtIdx === -1) continue;
-          const other = i === srcIdx ? nodes[tgtIdx] : i === tgtIdx ? nodes[srcIdx] : null;
-          if (!other) continue;
-          const dx = other.x - nodes[i].x;
-          const dy = other.y - nodes[i].y;
-          fx += ATTRACTION * dx;
-          fy += ATTRACTION * dy;
-        }
-
-        fx += CENTER_PULL * (W / 2 - nodes[i].x);
-        fy += CENTER_PULL * (H / 2 - nodes[i].y);
-
-        if (i === 0) {
-          fx = CENTER_PULL * 10 * (W / 2 - nodes[i].x);
-          fy = CENTER_PULL * 10 * (H / 2 - nodes[i].y);
-        }
-
-        nodes[i].vx = (nodes[i].vx + fx) * DAMPING;
-        nodes[i].vy = (nodes[i].vy + fy) * DAMPING;
-        nodes[i].x = Math.max(30, Math.min(W - 30, nodes[i].x + nodes[i].vx));
-        nodes[i].y = Math.max(30, Math.min(H - 30, nodes[i].y + nodes[i].vy));
-      }
-
-      ctx.clearRect(0, 0, W, H);
-
-      for (const edge of edges) {
-        const src = nodes.find((n) => n.id === edge.source);
-        const tgt = nodes.find((n) => n.id === edge.target);
-        if (!src || !tgt) continue;
-
-        ctx.beginPath();
-        ctx.moveTo(src.x, src.y);
-        ctx.lineTo(tgt.x, tgt.y);
-        ctx.strokeStyle = edge.riskFlag ? "#ef4444" : "#94a3b8";
-        ctx.lineWidth = edge.riskFlag ? 2 : 1;
-        if (!edge.riskFlag) ctx.setLineDash([4, 4]);
-        else ctx.setLineDash([]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const mx = (src.x + tgt.x) / 2;
-        const my = (src.y + tgt.y) / 2;
-        ctx.font = "9px sans-serif";
-        ctx.fillStyle = "#94a3b8";
-        ctx.textAlign = "center";
-        ctx.fillText(edge.label, mx, my - 4);
-      }
-
-      for (const node of nodes) {
-        const isCenter = node.id === `contact_${contactId}`;
-        const isHovered = hoveredRef.current?.id === node.id;
-        const r = isCenter ? 20 : 14;
-
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-        if (node.riskFlag) {
-          ctx.fillStyle = isHovered ? "#fca5a5" : "#fecaca";
-          ctx.strokeStyle = "#ef4444";
-        } else if (isCenter) {
-          ctx.fillStyle = isHovered ? "#6366f1" : "#818cf8";
-          ctx.strokeStyle = "#4338ca";
-        } else {
-          ctx.fillStyle = isHovered ? "#64748b" : "#94a3b8";
-          ctx.strokeStyle = "#475569";
-        }
-        ctx.lineWidth = isCenter ? 3 : 2;
-        ctx.fill();
-        ctx.stroke();
-
-        if (node.riskFlag) {
-          ctx.fillStyle = "#ef4444";
-          ctx.font = "bold 10px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("!", node.x, node.y + r + 12);
-        }
-
-        ctx.fillStyle = "#1e293b";
-        ctx.font = isCenter ? "bold 10px sans-serif" : "9px sans-serif";
-        ctx.textAlign = "center";
-        const maxLen = 16;
-        const label = node.label.length > maxLen ? node.label.slice(0, maxLen) + "…" : node.label;
-        ctx.fillText(label, node.x, node.y + r + (node.riskFlag ? 22 : 12));
-      }
-
-      animFrameRef.current = requestAnimationFrame(tick);
-    }
-
-    animFrameRef.current = requestAnimationFrame(tick);
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const found = nodesRef.current.find((n) => Math.hypot(n.x - mx, n.y - my) < 20) ?? null;
-      hoveredRef.current = found;
-      canvas.style.cursor = found ? "pointer" : "default";
-    };
-
-    const handleClick = (e: MouseEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const found = nodesRef.current.find((n) => Math.hypot(n.x - mx, n.y - my) < 20);
-      if (found && found.type === "contact") {
-        const id = found.id.split("_")[1];
-        if (id && id !== String(contactId)) {
-          setLocation(`/dashboard/contacts/${id}`);
-        }
-      }
-    };
-
-    canvas.addEventListener("mousemove", handleMouseMove);
-    canvas.addEventListener("click", handleClick);
-
-    return () => {
-      cancelAnimationFrame(animFrameRef.current);
-      canvas.removeEventListener("mousemove", handleMouseMove);
-      canvas.removeEventListener("click", handleClick);
-    };
-  }, [contactId, setLocation]);
-
-  if (graphError) return <div role="alert" className="mb-4 space-y-2">
-    <p>Relationship graph unavailable.</p>
-    <Button variant="outline" onClick={() => void retryGraph()}>Retry graph</Button>
-  </div>;
-  if (graphLoading) return <p role="status">Loading relationship graph…</p>;
-  if (!graphData || graphData.nodes.length <= 1) return null;
-
+  const earlier = save.data?.dismissedAt ? "This link was removed earlier, so it stays under Removed links. Choose a different reason to add it again." : "";
   return (
-    <Card className="mb-4" data-testid="relationships-graph-card">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm flex items-center gap-2">
-          <GitFork className="h-4 w-4" /> Entity Graph
-          <span className="text-xs font-normal text-muted-foreground ml-1">Click a node to navigate</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-0">
-        <canvas ref={canvasRef} className="w-full rounded-b-lg" style={{ height: 320 }} data-testid="relationships-graph-canvas" />
-      </CardContent>
-    </Card>
+    <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
+      <DialogContent data-testid="dialog-add-relationship" aria-busy={save.isPending}>
+        <DialogHeader className="text-left"><DialogTitle>Link a Record</DialogTitle><DialogDescription>Show that this contact is connected to another person, company or deal.</DialogDescription></DialogHeader>
+        <form id="add-link-form" className="space-y-4" onSubmit={event => { event.preventDefault(); if (targetId && !itself) save.mutate(); }}>
+          <div className="space-y-2">
+            <Label htmlFor="link-kind">Link to a</Label>
+            <select id="link-kind" className={field} value={kind} onChange={event => { setKind(event.target.value as Kind); save.reset(); }} data-testid="select-target-entity-type">
+              <option value="contact">Person</option><option value="company">Company</option><option value="deal">Deal</option>
+            </select>
+          </div>
+          {kind === "contact" ? <AuthorizedContactPicker value={person} onSelect={value => { setPerson(value); save.reset(); }} testId="link-contact" />
+            : kind === "company" ? <CompanyChoice value={company} onSelect={value => { setCompany(value); save.reset(); }} />
+            : <DealPicker value={deal} onChange={value => { setDeal(value); save.reset(); }} testId="link-deal" />}
+          {itself && <p role="alert" className="text-sm text-destructive">This is the contact you are on. Choose someone else.</p>}
+          <div className="space-y-2">
+            <Label htmlFor="link-reason">How they are connected</Label>
+            <select id="link-reason" className={field} value={reason} onChange={event => { setReason(event.target.value); save.reset(); }} data-testid="select-relationship-type">
+              {LINK_KINDS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="link-note">Note (optional)</Label>
+            <Textarea id="link-note" rows={2} className="text-base lg:text-sm" value={note} onChange={event => setNote(event.target.value)} data-testid="input-relationship-note" />
+          </div>
+          {(save.isError || earlier) && <p role="alert" className="text-sm text-destructive">{earlier || humanErrorMessage(save.error, "The link was not saved. Try again.")}</p>}
+        </form>
+        <DialogFooter className="crm-dialog-footer gap-2">
+          <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="add-link-form" disabled={!targetId || itself || save.isPending} data-testid="button-confirm-add-relationship">{save.isPending ? "Saving…" : "Add link"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 export function RelationshipsTab({ contactId }: { contactId: number }) {
-  const { user } = useAuth();
-  const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const [, setLocation] = useLocation();
-
-  const [showAddDialog, setShowAddDialog] = useState(false);
-  const [addForm, setAddForm] = useState({
-    targetEntityType: "contact",
-    targetEntityId: "",
-    relationshipType: "manual",
-    note: "",
-  });
-
-  const [showDismissDialog, setShowDismissDialog] = useState(false);
-  const [dismissId, setDismissId] = useState<number | null>(null);
-  const [dismissNote, setDismissNote] = useState("");
-
-  const { data: relationships = [], isLoading, isError: relationshipsError, refetch } = useQuery<EnrichedRelationship[]>({
+  const { user } = useAuth(), { toast } = useToast(), queryClient = useQueryClient();
+  const canManage = user?.role === "admin" || user?.role === "manager";
+  const [adding, setAdding] = useState(false), [removing, setRemoving] = useState<LinkedRecord | null>(null);
+  const read = useQuery<LinkedRecord[]>({
     queryKey: ["/api/contacts", contactId, "relationships"],
-    queryFn: async () => {
-      const res = await fetch(`/api/contacts/${contactId}/relationships`, { credentials: "include" });
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/contacts/${contactId}/relationships`, { credentials: "include", signal });
       if (!res.ok) throw new Error("Relationships unavailable");
+      const rows = await res.json();
+      if (!Array.isArray(rows)) throw new Error("Relationships unavailable");
+      return rows;
+    },
+    enabled: !!contactId && canManage,
+  });
+  const links = read.data ?? [], active = links.filter(link => !link.dismissedAt), removed = links.filter(link => link.dismissedAt);
+  // Only this read knows a partner's name and the last digits of a merchant account.
+  const names = useQuery<{ nodes: { id: string; label: string }[] }>({
+    queryKey: ["/api/relationships/graph/contact", contactId],
+    enabled: canManage && links.some(link => ["mid", "iso_partner"].includes(link.targetEntityType)),
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/relationships/graph/contact/${contactId}`, { credentials: "include", signal });
+      if (!res.ok) throw new Error("Relationship names unavailable");
       return res.json();
     },
-    enabled: !!contactId,
+  });
+  const deals = useDealNames(canManage && links.some(link => link.targetEntityType === "deal"));
+  const nameOf = (link: LinkedRecord) => linkedName(link, link.targetEntityType === "deal" ? deals.data?.find(deal => deal.id === link.targetEntityId)?.name
+    : ["mid", "iso_partner"].includes(link.targetEntityType) ? names.data?.nodes?.find(node => node.id === `${link.targetEntityType}_${link.targetEntityId}`)?.label : null);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/relationships/graph/contact", contactId] });
+  };
+  const scan = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/contacts/${contactId}/relationships/scan`)).json(),
+    onSuccess: async () => {
+      const before = new Set(active.map(link => link.id));
+      refresh();
+      const found = (await read.refetch()).data?.filter(link => !link.dismissedAt && !before.has(link.id)).length;
+      toast({ title: found === undefined ? "Search finished" : found ? `${plural(found, "new link")} found` : "No new links found" });
+    },
+    onError: error => toast({ title: "Search did not finish", description: humanErrorMessage(error), variant: "destructive" }),
+  });
+  const riskScan = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/contacts/${contactId}/relationships/risk-scan`)).json() as Promise<{ hasRisk: boolean; relationships: unknown[] }>,
+    onSuccess: result => {
+      refresh();
+      toast(result.hasRisk ? { title: `${plural(result.relationships.length, "link")} to check`, description: "They are listed first.", variant: "destructive" } : { title: "No risky links found" });
+    },
+    onError: error => toast({ title: "Risk check did not finish", description: humanErrorMessage(error), variant: "destructive" }),
+  });
+  const remove = useMutation({
+    mutationFn: async (link: LinkedRecord) => { await apiRequest("DELETE", `/api/relationships/${link.id}`); },
+    onSuccess: () => { refresh(); setRemoving(null); toast({ title: "Link removed" }); },
   });
 
-  const scanMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/contacts/${contactId}/relationships/scan`);
-      return res.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/relationships/graph/contact", contactId] });
-      toast({ title: "Scan complete", description: `${plural(data.count, "relationship")} found` });
-    },
-    onError: (err: Error) => toast({ title: "Scan failed", description: err.message, variant: "destructive" }),
-  });
+  if (!canManage) return <div data-testid="relationships-tab"><EmptyPanel title="Ask a manager about linked records" testId="relationships-managers-only">Only managers can see which people, companies and deals share a phone number, address or owner with this contact.</EmptyPanel></div>;
 
-  const riskScanMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/contacts/${contactId}/relationships/risk-scan`);
-      return res.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
-      if (data.hasRisk) {
-        toast({
-          title: "Risk detected",
-          description: `${plural(data.relationships.length, "risk relationship")} found`,
-          variant: "destructive",
-        });
-      } else {
-        toast({ title: "No risk detected", description: "No flagged relationships found" });
-      }
-    },
-    onError: (err: Error) => toast({ title: "Risk scan failed", description: err.message, variant: "destructive" }),
-  });
-
-  const addMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/relationships", {
-        sourceEntityType: "contact",
-        sourceEntityId: contactId,
-        targetEntityType: addForm.targetEntityType,
-        targetEntityId: Number(addForm.targetEntityId),
-        relationshipType: addForm.relationshipType,
-        note: addForm.note || undefined,
-        source: "manual",
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/relationships/graph/contact", contactId] });
-      setShowAddDialog(false);
-      setAddForm({ targetEntityType: "contact", targetEntityId: "", relationshipType: "manual", note: "" });
-      toast({ title: "Relationship added" });
-    },
-    onError: (err: Error) => toast({ title: "Failed to add relationship", description: err.message, variant: "destructive" }),
-  });
-
-  const dismissMutation = useMutation({
-    mutationFn: async () => {
-      if (!dismissId) return;
-      const res = await apiRequest("DELETE", `/api/relationships/${dismissId}`, { reason: dismissNote });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "relationships"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/relationships/graph/contact", contactId] });
-      setShowDismissDialog(false);
-      setDismissNote("");
-      setDismissId(null);
-      toast({ title: "Relationship dismissed" });
-    },
-    onError: (err: Error) => toast({ title: "Failed to dismiss", description: err.message, variant: "destructive" }),
-  });
-
-  const active = relationships.filter((r) => !r.dismissedAt);
-  const dismissed = relationships.filter((r) => !!r.dismissedAt);
-  const riskRelationships = active.filter((r) => r.riskFlag);
+  const busy = scan.isPending || riskScan.isPending;
+  const actions: ReactNode = <>
+    <Button variant="outline" size="sm" className={sectionButton} onClick={() => scan.mutate()} disabled={busy} data-testid="button-scan-relationships"><Search className="h-4 w-4" aria-hidden="true" />{scan.isPending ? "Looking…" : "Find matches"}</Button>
+    <Button variant="outline" size="sm" className={sectionButton} onClick={() => riskScan.mutate()} disabled={busy} data-testid="button-risk-scan">{riskScan.isPending ? "Checking…" : "Check for risk"}</Button>
+    <Button size="sm" className={sectionButton} onClick={() => setAdding(true)} data-testid="button-add-relationship"><Plus className="h-4 w-4" aria-hidden="true" />Link a record</Button>
+  </>;
+  const row = (link: LinkedRecord) => {
+    const href = linkedHref(link), name = nameOf(link), note = linkNote(link.note);
+    return (
+      <li key={link.id} className="flex items-start justify-between gap-2 py-3 text-sm" data-testid={`relationship-item-${link.id}`}>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {href ? <Link href={href} className={`-my-3 inline-block break-words py-3 font-medium ${textLink}`} data-testid={`link-relationship-target-${link.id}`}>{name}</Link> : <span className="break-words font-medium">{name}</span>}
+            {link.riskFlag && <Chip tone="bad" testId={`badge-risk-${link.id}`}>Check first</Chip>}
+          </div>
+          <p className="text-muted-foreground">{linkReason(link)}{mayBeChance(link) ? ". This could be chance, so check before you rely on it." : ""}</p>
+          {link.riskFlag && <p className="max-w-[70ch] break-words text-destructive" data-testid={`text-risk-reason-${link.id}`}>{riskWords(link.riskReason)}</p>}
+          {note && <p className="max-w-[70ch] break-words">{note}</p>}
+        </div>
+        <RowMenu label={`Actions for ${name}`} testId={`button-relationship-menu-${link.id}`}>
+          {href && <DropdownMenuItem asChild><Link href={href}>Open</Link></DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => { remove.reset(); window.setTimeout(() => setRemoving(link), 0); }} data-testid={`button-dismiss-relationship-${link.id}`}>Remove link</DropdownMenuItem>
+        </RowMenu>
+      </li>
+    );
+  };
+  const risky = active.filter(link => link.riskFlag), rest = active.filter(link => !link.riskFlag);
 
   return (
     <div className="space-y-4" data-testid="relationships-tab">
-      {riskRelationships.length > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3" data-testid="risk-banner">
-          <ShieldAlert className="h-5 w-5 text-destructive mt-0.5 shrink-0" />
-          <div>
-            <p className="font-semibold text-sm text-destructive">Relationship Risk Detected</p>
-            <p className="text-xs text-destructive/80 mt-0.5">
-              This contact shares identifiers with {riskRelationships.length} flagged or terminated entity
-              {riskRelationships.length !== 1 ? "ies" : ""}. Review before proceeding with underwriting.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <ForceGraph contactId={contactId} />
-
-      <div className="flex flex-wrap gap-2 justify-between items-center">
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => scanMutation.mutate()}
-            disabled={scanMutation.isPending}
-            data-testid="button-scan-relationships"
-          >
-            <RefreshCw className={`h-4 w-4 mr-1 ${scanMutation.isPending ? "animate-spin" : ""}`} />
-            Scan for Relationships
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => riskScanMutation.mutate()}
-            disabled={riskScanMutation.isPending}
-            data-testid="button-risk-scan"
-          >
-            <ShieldAlert className="h-4 w-4 mr-1" />
-            Risk Scan
-          </Button>
-        </div>
-        {isManagerOrAdmin && (
-          <Button
-            size="sm"
-            onClick={() => setShowAddDialog(true)}
-            data-testid="button-add-relationship"
-          >
-            <Plus className="h-4 w-4 mr-1" /> Add Relationship
-          </Button>
-        )}
-      </div>
-
-      {relationshipsError ? (
-        <div role="alert" className="py-6 space-y-2">
-          <p>Relationships could not be loaded. This does not mean there are none.</p>
-          <Button variant="outline" onClick={() => void refetch()}>Retry relationships</Button>
-        </div>
-      ) : isLoading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full" />)}
-        </div>
-      ) : active.length === 0 ? (
-        <Card data-testid="relationships-empty">
-          <CardContent className="pt-6 pb-6 text-center text-muted-foreground">
-            <GitFork className="h-8 w-8 mx-auto mb-2 opacity-40" />
-            <p className="text-sm">No relationships found.</p>
-            <p className="text-xs mt-1">Click "Scan for Relationships" to auto-detect shared identifiers.</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-2" data-testid="relationships-list">
-          {active.map((rel) => (
-            <div
-              key={rel.id}
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 ${rel.riskFlag ? "border-destructive/50 bg-destructive/5" : ""}`}
-              data-testid={`relationship-item-${rel.id}`}
-            >
-              <div className="flex items-start gap-2 flex-1 min-w-0">
-                <EntityIcon type={rel.targetEntityType} />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {rel.targetUrl ? (
-                      <button
-                        className="font-medium text-sm hover:underline text-left truncate"
-                        onClick={() => rel.targetUrl && setLocation(rel.targetUrl)}
-                        data-testid={`link-relationship-target-${rel.id}`}
-                      >
-                        {rel.targetName}
-                      </button>
-                    ) : (
-                      <span className="font-medium text-sm truncate">{rel.targetName}</span>
-                    )}
-                    {rel.riskFlag && (
-                      <Badge variant="destructive" className="text-xs gap-1" data-testid={`badge-risk-${rel.id}`}>
-                        <AlertTriangle className="h-3 w-3" /> Risk
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <RelationshipTypeLabel type={rel.relationshipType} />
-                    <span className="text-xs text-muted-foreground">
-                      {rel.source === "manual" ? "Manual" : "Auto-detected"} · Confidence: {Math.round((rel.confidence ?? 1) * 100)}%
-                    </span>
-                  </div>
-                  {rel.riskReason && (
-                    <p className="text-xs text-destructive mt-0.5 truncate" data-testid={`text-risk-reason-${rel.id}`}>
-                      {rel.riskReason}
-                    </p>
-                  )}
-                  {rel.note && (
-                    <p className="text-xs text-muted-foreground mt-0.5 italic">{rel.note}</p>
-                  )}
-                </div>
-              </div>
-              {isManagerOrAdmin && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Dismiss relationship"
-                  onClick={() => {
-                    setDismissId(rel.id);
-                    setShowDismissDialog(true);
-                  }}
-                  data-testid={`button-dismiss-relationship-${rel.id}`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {dismissed.length > 0 && (
-        <details className="text-sm text-muted-foreground" data-testid="dismissed-relationships">
-          <summary className="cursor-pointer hover:text-foreground py-1">
-            {dismissed.length} dismissed relationship{dismissed.length !== 1 ? "s" : ""}
-          </summary>
-          <div className="space-y-1 mt-2 pl-2 border-l">
-            {dismissed.map((rel) => (
-              <div key={rel.id} className="text-xs text-muted-foreground/70 line-through" data-testid={`dismissed-item-${rel.id}`}>
-                {rel.targetName} — {rel.relationshipType.replace(/_/g, " ")}
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
-
-      <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-        <DialogContent data-testid="dialog-add-relationship">
-          <DialogHeader>
-            <DialogTitle>Add Relationship</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <Label>Target Entity Type</Label>
-              <Select
-                value={addForm.targetEntityType}
-                onValueChange={(v) => setAddForm((p) => ({ ...p, targetEntityType: v }))}
-              >
-                <SelectTrigger data-testid="select-target-entity-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="contact">Contact</SelectItem>
-                  <SelectItem value="company">Company</SelectItem>
-                  <SelectItem value="deal">Deal</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Target Entity ID</Label>
-              <Input
-                type="number"
-                placeholder="Enter entity ID..."
-                value={addForm.targetEntityId}
-                onChange={(e) => setAddForm((p) => ({ ...p, targetEntityId: e.target.value }))}
-                data-testid="input-target-entity-id"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Relationship Type</Label>
-              <Select
-                value={addForm.relationshipType}
-                onValueChange={(v) => setAddForm((p) => ({ ...p, relationshipType: v }))}
-              >
-                <SelectTrigger data-testid="select-relationship-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="same_ein">Same EIN</SelectItem>
-                  <SelectItem value="same_bank">Same Bank</SelectItem>
-                  <SelectItem value="same_phone">Same Phone</SelectItem>
-                  <SelectItem value="same_owner">Same Owner</SelectItem>
-                  <SelectItem value="same_address">Same Address</SelectItem>
-                  <SelectItem value="iso_agent">ISO / Agent</SelectItem>
-                  <SelectItem value="manual">Manual</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Note (optional)</Label>
-              <Textarea
-                placeholder="Reason for this relationship..."
-                value={addForm.note}
-                onChange={(e) => setAddForm((p) => ({ ...p, note: e.target.value }))}
-                data-testid="input-relationship-note"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
-            <Button
-              onClick={() => addMutation.mutate()}
-              disabled={addMutation.isPending || !addForm.targetEntityId}
-              data-testid="button-confirm-add-relationship"
-            >
-              Add Relationship
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showDismissDialog} onOpenChange={setShowDismissDialog}>
-        <DialogContent data-testid="dialog-dismiss-relationship">
-          <DialogHeader>
-            <DialogTitle>Dismiss Relationship</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label>Reason (optional)</Label>
-            <Textarea
-              placeholder="Why are you dismissing this relationship?"
-              value={dismissNote}
-              onChange={(e) => setDismissNote(e.target.value)}
-              data-testid="input-dismiss-note"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDismissDialog(false)}>Cancel</Button>
-            <Button
-              variant="destructive"
-              onClick={() => dismissMutation.mutate()}
-              disabled={dismissMutation.isPending}
-              data-testid="button-confirm-dismiss"
-            >
-              Dismiss
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {read.isError ? <LoadProblem what="Linked records" onRetry={() => void read.refetch()} testId="relationships-error" />
+        : !read.data ? <SectionLoading label="Loading linked records" />
+        : <>
+          {risky.length > 0 && <Panel className="border-destructive/50" testId="risk-banner" title="Check these before you send an application" note="They connect this contact to a record with a problem."><ul className="divide-y">{risky.map(row)}</ul></Panel>}
+          {active.length === 0 ? <EmptyPanel title="No linked records yet" testId="relationships-empty" action={actions}>Find matches looks for other people and companies with the same phone number, address, owner or tax ID.</EmptyPanel>
+            : <Panel title="Linked people and companies" action={actions} testId="relationships-list">
+              {rest.length ? <ul className="divide-y">{rest.map(row)}</ul> : <p className="text-sm text-muted-foreground">Every link is in the list above.</p>}
+            </Panel>}
+          {removed.length > 0 && <details className="rounded-lg border bg-card px-4" data-testid="dismissed-relationships">
+            <summary className="cursor-pointer py-3 text-sm font-medium">Removed links ({removed.length})</summary>
+            <ul className="divide-y border-t text-sm">{removed.map(link => <li key={link.id} className="py-3 text-muted-foreground" data-testid={`dismissed-item-${link.id}`}>{nameOf(link)}. {linkReason(link)}.</li>)}</ul>
+          </details>}
+        </>}
+      {adding && <AddLinkDialog contactId={contactId} onClose={() => setAdding(false)} onSaved={refresh} />}
+      <ConfirmDialog open={!!removing} title={removing ? `Remove the link to ${nameOf(removing)}?` : ""} description="Neither record is deleted. The link moves to Removed links and will not come back the next time you look for matches."
+        confirmLabel="Remove link" destructive busy={remove.isPending} problem={remove.isError ? humanErrorMessage(remove.error, "The link was not removed. Try again.") : undefined}
+        onConfirm={() => { if (removing) remove.mutate(removing); }} onClose={() => setRemoving(null)} testId="dialog-dismiss-relationship" />
     </div>
   );
 }

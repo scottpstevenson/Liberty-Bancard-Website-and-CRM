@@ -28,6 +28,7 @@ import { SALES_STAGES } from "@shared/schema";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
+import { stopped } from "@/components/crm/ReachLinks";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 
 interface Appointment {
@@ -388,6 +389,8 @@ interface MyDayData {
     status: string | null;
     dealStage: string | null;
     dealId: number | null;
+    // Every column that can stop a call or an email comes with the row.
+    doNotContact?: boolean | null; optOutStatus?: string | null; optOutChannel?: string | null; optedOutEmail?: boolean | null; emailStatus?: string | null;
   }>;
   dealsByStage: Record<string, Array<{
     id: number;
@@ -861,7 +864,7 @@ export default function SalesRepHome() {
       {/* Header */}
       <div data-testid="text-my-day-title"><CrmPageHeader
         title="My Day"
-        description={`Good morning, ${user?.firstName || "there"} · ${today}`}
+        description={`${new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}, ${user?.firstName || "there"} · ${today}`}
         secondaryActions={
           <>
             <Button variant="outline" size="sm" onClick={() => setOnePagerOpen(true)} data-testid="button-generate-link">
@@ -1126,12 +1129,12 @@ export default function SalesRepHome() {
                           )}
                           <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
                             <a
-                              href={outbound.blocked ? undefined : `tel:${contact.phone}`}
-                              aria-disabled={outbound.blocked}
-                              title={outbound.reason}
+                              href={stopped(contact, outbound).call.blocked ? undefined : `tel:${contact.phone}`}
+                              aria-disabled={stopped(contact, outbound).call.blocked}
+                              title={stopped(contact, outbound).call.reason}
                               className="flex items-center gap-1 hover:text-primary"
                               data-testid={`link-call-${contact.id}`}
-                              onClick={event=>{if(outbound.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
+                              onClick={event=>{if(stopped(contact, outbound).call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
                             >
                               <Phone className="w-3 h-3" />
                               {formatPhone(contact.phone)}
@@ -1164,8 +1167,8 @@ export default function SalesRepHome() {
                               View
                             </Link>
                           </Button>
-                          <a href={outbound.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={outbound.blocked} title={outbound.reason} data-testid={`link-email-${contact.id}`}>
-                            <Button disabled={outbound.blocked} size="sm" variant="ghost" className="h-7 w-7 p-0">
+                          <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}>
+                            <Button disabled={stopped(contact, outbound).email.blocked} size="sm" variant="ghost" className="h-7 w-7 p-0">
                               <Mail className="w-3 h-3" />
                             </Button>
                           </a>

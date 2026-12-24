@@ -1313,8 +1313,19 @@ async function testCase24(): Promise<void> {
     // Always hit localhost — APP_URL may point to the production domain
     const devUrl = `http://localhost:${process.env.PORT || 5000}`;
 
-    // First request — should opt out and return success page
-    const resp1 = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`);
+    // Opening the link only asks: a mail scanner that opens it must not opt anyone out
+    const opened = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`);
+    const openedPage = await opened.text();
+    assert("Opening the link shows the confirm button", opened.status === 200 && /<form method='post'/.test(openedPage), `status=${opened.status}`);
+    const [untouched] = await db.select().from(contacts).where(eq(contacts.id, contactId));
+    assert("Opening the link opts nobody out", untouched?.optedOutEmail !== true && untouched?.emailStatus === "valid", `emailStatus=${untouched?.emailStatus}`);
+
+    assert("The page lets the browser send its origin, which the button needs", opened.headers.get("referrer-policy") === "same-origin", `referrer-policy=${opened.headers.get("referrer-policy")}`);
+
+    // Confirming, with the origin a browser sends — should opt out and return success page
+    const resp1 = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`, {
+      method: "POST", headers: { origin: devUrl, "content-type": "application/x-www-form-urlencoded" }, body: "confirm=yes",
+    });
     assert("First /unsubscribe request returns 200", resp1.status === 200, `status=${resp1.status}`);
     const html1 = await resp1.text();
     assert("First /unsubscribe response contains unsubscribed text", (
@@ -1343,8 +1354,32 @@ async function testCase24(): Promise<void> {
       );
     assert("contact_email_unsubscribed_via_link audit log written", auditRows.length > 0, `found ${auditRows.length} rows`);
 
+    // Some mail apps open the page in a sandbox and send "Origin: null"; that person must still be able to opt out.
+    const sandboxId = await makeContact({ emailStatus: "valid", consentTier: "warm_no_pewc" });
+    const sandbox = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(sandboxId))}`, {
+      method: "POST", headers: { origin: "null", "content-type": "application/x-www-form-urlencoded" }, body: "confirm=yes",
+    });
+    const [sandboxRow] = await db.select().from(contacts).where(eq(contacts.id, sandboxId));
+    assert("An opt-out sent with Origin: null is accepted and saved", sandbox.status === 200 && sandboxRow?.optedOutEmail === true, `status=${sandbox.status}`);
+    const elsewhere = await fetch(`${devUrl}/api/contacts`, { method: "POST", headers: { origin: "https://other.example" } });
+    assert("Every other address still refuses an unknown origin", elsewhere.status === 403, `status=${elsewhere.status}`);
+
+    // Email is allowed again later, then the same old link is used: it must opt them out again, once.
+    const optOuts = async () => (await db.select({ id: consentAuditLogs.id }).from(consentAuditLogs).where(and(eq(consentAuditLogs.contactId, sandboxId), eq(consentAuditLogs.action, "opt_out")))).length;
+    await db.update(contacts).set({ optedOutEmail: false, emailStatus: "valid", consentTier: "warm_no_pewc" }).where(eq(contacts.id, sandboxId));
+    const sandboxToken = generateUnsubscribeToken(sandboxId);
+    const useLink = (value: string) => fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(value)}`, { method: "POST", body: new URLSearchParams({ confirm: "yes" }) });
+    await useLink(sandboxToken);
+    await db.update(contacts).set({ optedOutEmail: false, emailStatus: "valid", consentTier: "warm_no_pewc" }).where(eq(contacts.id, sandboxId));
+    const beforeReuse = await optOuts();
+    await useLink(sandboxToken);
+    const [reused] = await db.select().from(contacts).where(eq(contacts.id, sandboxId));
+    assert("A used link works again after email was allowed again", reused?.optedOutEmail === true && reused?.emailStatus === "opted_out", `emailStatus=${reused?.emailStatus}`);
+    await useLink(sandboxToken);
+    assert("Repeating it adds no second record", (await optOuts()) === beforeReuse + 1, `records=${await optOuts()} before=${beforeReuse}`);
+
     // Idempotency: second request on same token returns 200 (not an error)
-    const resp2 = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`);
+    const resp2 = await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`, { method: "POST" });
     assert("Idempotent second /unsubscribe returns 200", resp2.status === 200, `status=${resp2.status}`);
 
     // Invalid token returns 400 (not 404 — existence-safe)
@@ -1382,7 +1417,7 @@ async function testCase25(): Promise<void> {
     // Perform unsubscribe via endpoint — always localhost, not APP_URL (which may be production)
     const devUrl = `http://localhost:${process.env.PORT || 5000}`;
     const token = generateUnsubscribeToken(contactId);
-    await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`);
+    await fetch(`${devUrl}/unsubscribe?t=${encodeURIComponent(token)}`, { method: "POST" });
     await new Promise(r => setTimeout(r, 200));
 
     // After: email must be blocked

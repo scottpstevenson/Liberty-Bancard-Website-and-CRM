@@ -15,6 +15,6 @@ export function NativeMessageRecordContext({context}:{context?:NativeMessageWork
  if(!context)return <section aria-label="Linked record"><h2 className="mb-2 text-sm font-semibold">Linked record</h2><p className="text-sm text-muted-foreground">No contact is linked to this message.</p></section>;
  return <div className="space-y-4"><InboxRecordPanel contactId={context.contactId}/>
   <p className="text-sm"><span className="block text-xs text-muted-foreground">Last reply</span>{context.lastReplyAt?`${context.lastReplyDirection==='inbound'?'From the customer':'From us'}, ${formatAge(context.lastReplyAt)} ago`:'Not recorded'}</p>
-  {context.workSourceKey?<div className="-mx-4"><InternalConversationWork sourceKey={context.workSourceKey} showReplyIdentity={false}/></div>:null}
+  {context.workSourceKey?<InternalConversationWork sourceKey={context.workSourceKey} showReplyIdentity={false}/>:null}
  </div>;
 }

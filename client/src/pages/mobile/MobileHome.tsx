@@ -141,7 +141,7 @@ export default function MobileHome() {
     <div className="pb-4">
       <div className="bg-blue-600 px-4 pt-12 pb-6" style={{ paddingTop: "calc(env(safe-area-inset-top) + 24px)" }}>
         <p className="text-white text-sm pr-14">Good {getGreeting()},</p>
-        <h1 className="text-white text-2xl font-bold pr-14" data-testid="text-greeting">{firstName}</h1>
+        <h1 className="!text-white text-2xl font-bold pr-14" data-testid="text-greeting">{firstName}</h1>
         <div className="flex gap-3 mt-4">
           <div className="bg-blue-700/50 rounded-xl p-3 flex-1 text-center">
             <div className="text-white text-xl font-bold" data-testid="text-today-tasks">

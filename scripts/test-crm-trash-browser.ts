@@ -116,12 +116,18 @@ try{
   await wait(`!!document.querySelector('${actions}')`);
   assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Delete to Trash')`),false,'the list shows no delete button outside the row menu');
   await choose(actions,'Delete to Trash');
-  await wait('!!document.getElementById("master-retention-reason")');
+  // Trash can be undone, so the drawer checks the record as soon as it opens and never asks for a typed reason.
+  await wait(`document.querySelector('[data-testid="record-change-drawer"]')?.innerText.includes('1 of 1 cannot change, so nothing will be saved.')`);
+  // This company still has open work, so the check names it and refuses the confirmation.
+  assert.equal(await browser.evaluate(`document.querySelector('[data-testid="record-change-drawer"]').innerText.includes('Finish or cancel these first')&&document.querySelector('[data-testid="confirm-record-change"]').disabled`),true,'open linked work blocks company Trash');
+  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-testid="record-change-drawer"] input,[data-testid="record-change-drawer"] textarea').length`),0,'company Trash asks for no typed reason');
+  assert.equal(await browser.evaluate(`document.querySelector('[data-testid="record-change-drawer"]').innerText.includes('Design Journey Company')`),true,'the review names the exact company');
   await wait(`(()=>{const box=document.querySelector('[role="dialog"]')?.getBoundingClientRect();return !!box&&box.x>=0&&box.right<=innerWidth+1&&box.y>=0&&box.bottom<=innerHeight+1})()`);
   await new Promise(resolve=>setTimeout(resolve,350));
   await browser.screenshot('company-trash-preview-'+width);
   await activate('[data-testid="cancel-record-change"]');
-  await wait('!document.getElementById("master-retention-reason")');
+  await wait(`!document.querySelector('[data-testid="record-change-drawer"]')`);
+  assert.equal(await one("SELECT 1 FROM crm_master_record_retention WHERE kind='company' AND record_id=$1",[company.id]),undefined,'opening and cancelling the company review changes nothing');
   assert.equal(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+2'),true);
   console.log('PASS company row menu, Delete to Trash and cancel',width);
   const more='[data-testid="contact-more-actions"]';
@@ -134,7 +140,7 @@ try{
   assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="retained-contact-summary"]') && !document.body.innerText.match(/Edit contact|Log Call|New Task|Company links could not be read/i)`),true,'Trashed contact is read only and avoids the active-company lookup');
   await wait(`document.getAnimations().every(a=>a.playState!=='running'||a.effect?.getTiming().iterations===Infinity)`);
   await browser.screenshot('contact-in-trash-'+width);
-  await activate(`[data-testid="restore-contact-${contact.id}"]`);await browser.waitFor(/Restore in Liberty/);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('${more}')`);assert.equal(await state('contact',contact.id),'active');
+  await activate(`[data-testid="restore-contact-${contact.id}"]`);await browser.waitFor(/Restore .*Design Journey.*\?/);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await activate('[data-testid="confirm-local-change"]');await wait(`!!document.querySelector('${more}')`);assert.equal(await state('contact',contact.id),'active');
   await browser.navigate('/dashboard/pipeline?view=list');await wait(`!!document.querySelector('${width===375?`.crm-pipeline-mobile-record `:'tbody '}[data-testid="button-deal-actions-${deal.id}"]')`);
   await activate(`${width===375?`.crm-pipeline-mobile-record `:'tbody '}[data-testid="button-deal-actions-${deal.id}"]`);await wait(`!!document.querySelector('[role="menu"] [data-testid="${width===375?'mobile':'list'}-trash-deal-${deal.id}"]')`);
   await activate(`[data-testid="${width===375?'mobile':'list'}-trash-deal-${deal.id}"]`);await wait(`document.querySelector('[data-testid="confirm-local-change"]')?.disabled===false`);await browser.screenshot('opportunity-trash-preview-'+width);await activate('[data-testid="confirm-local-change"]');await wait(`!document.querySelector('[data-testid="recovery-impact-dialog"]')`);assert.equal(await state('deal',deal.id),'trash');

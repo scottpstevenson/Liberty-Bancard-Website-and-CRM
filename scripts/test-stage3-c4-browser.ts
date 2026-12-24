@@ -855,13 +855,13 @@ try {
   await b.navigate(`/dashboard/contacts/${dueContact.id}?area=lifecycle&section=rfis`);
   await b.waitFor(new RegExp(dueSubject));
   await b.click(`[data-testid="button-edit-rfi-${dueRow.id}"]`);
-  await b.waitFor(/Edit RFI/);
+  await b.waitFor(/Edit Request/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=input-rfi-due-date]").value'),"2026-10-08");
   const changedDueSubject=`${h.prefix} precise due subject changed`;
   const dueRequestsStart=b.requests.length;
   await b.set('[data-testid="input-rfi-subject"]',changedDueSubject);
   await b.click('[data-testid="button-save-rfi"]');
-  await b.waitFor(/RFI updated/);
+  await b.waitFor(/Request updated/);
   await b.waitFor(new RegExp(changedDueSubject));
   assert.equal((await h.pool.query("SELECT due_date::text AS value FROM rfis WHERE id=$1",[dueRow.id])).rows[0].value,dueBefore,
     "Mounted Bogota subject edit preserves full recorded instant/native microseconds");

@@ -265,10 +265,10 @@ if(!process.argv.includes("--child")){
      FROM generate_series((CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30,(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-1,interval '1 day')day WHERE $2<>'sparse' OR day::date>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date-30`,[dealId,name]);
    }
    const downPages=await Promise.all([request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=0"),request("b","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2&offset=2")]);
-   for(const page of downPages){assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,3);assert.equal(page.body.stageDistribution['New Lead'],3);assert.equal(page.body.snapshotConsistency,'count_snapshot_and_current_page');assert.equal(page.body.countSnapshot.maxAgeMs,10000);assert.equal(page.body.countSnapshot.asOf,page.body.asOf);}
+   for(const page of downPages){assert.equal(page.status,200,JSON.stringify(page.body));assert.equal(page.body.total,3);assert.equal(page.body.stageDistribution['New Lead'],3);assert.equal(page.body.snapshotConsistency,'count_snapshot_and_current_page');/* A rep's counts are read again every time; only staff counts may be up to ten seconds old. */assert.equal(page.body.countSnapshot.maxAgeMs,0);assert.equal(page.body.countSnapshot.revisionBound,false);assert.equal(page.body.countSnapshot.asOf,page.body.asOf);}
    assert.deepEqual(downPages.flatMap(p=>p.body.data.map((d:any)=>d.id)),[signalIds.down3,signalIds.down2,signalIds.down1]);
    const idle=await request("b","GET","/api/deals?pipeline=sales&processingSignal=no_activity&limit=1&offset=1");assert.equal(idle.status,200,JSON.stringify(idle.body));assert.equal(idle.body.total,2);assert.equal(idle.body.data.length,1);assert.equal(idle.body.data[0].processingSummary.totalVolume,0);
-   const allDown=await request("admin","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2");assert.equal(allDown.body.total,4);
+   const allDown=await request("admin","GET","/api/deals?pipeline=sales&processingSignal=trending_down&limit=2");assert.equal(allDown.body.total,4);assert.equal(allDown.body.countSnapshot.maxAgeMs,10000);assert.equal(allDown.body.countSnapshot.revisionBound,true);
    assert.equal((await request("b","GET","/api/deals?processingSignal=unrecognized")).status,400);
    console.log("PASS LB34 actual Pipeline HTTP 507-row boundary, complete declining/idle populations, revision-bound count-snapshot totals/stages, two pages, private owners and missing-day exclusion");
    const {workflowDefinitionPin}=await import('../server/services/workflow-run-lease');
@@ -295,8 +295,8 @@ if(!process.argv.includes("--child")){
    assert.equal(automatic.length,1);assert.equal(automatic[0].status,'completed');
    const captured=(await pool.query(`SELECT input_context,input_pin FROM workflow_runs WHERE id=$1`,[automatic[0].runId])).rows[0];assert.equal(captured.input_context.data.workflowTriggerEvidence.event,'fixture_capture');assert.equal(captured.input_context.data.workflowTriggerEvidence.definitionVersion,2);assert.equal(captured.input_pin,workflowDefinitionPin(actions));
    console.log('PASS workflow evidence, staff ownership CAS, agent denial, stale preview, local replay receipt and provider-action exclusion');
-   // Install the exact proposed migration in this disposable DB, without historical backfill.
-   await pool.query(await readFile(new URL('../migrations/0441_attribution_occurrences.sql',import.meta.url),'utf8'));
+   // The bare coverage table above only lets the earlier reads run; the real migration owns it from here, without historical backfill.
+   await pool.query('DROP TABLE crm_attribution_coverage');await pool.query(await readFile(new URL('../migrations/0441_attribution_occurrences.sql',import.meta.url),'utf8'));
    const captureStart=(await pool.query(`SELECT started_at FROM crm_attribution_coverage`)).rows[0].started_at.toISOString();
    const inquiryId=randomUUID(),unmatchedId=randomUUID();
    for(const id of [inquiryId,unmatchedId])await pool.query(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash) VALUES($1::uuid,$1::text,$1::text,'fixture','website_form','estimate_form','sales_request','public','visitor','fixture','fixture')`,[id]);

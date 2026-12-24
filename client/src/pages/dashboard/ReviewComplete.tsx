@@ -113,13 +113,13 @@ export default function ReviewComplete() {
       const dealId = Number(values.dealId);
       const displayedDeal = contactDeals.find(deal => deal.id === dealId);
       if (!displayedDeal || typeof displayedDeal.stage !== "string") {
-        throw new Error("The displayed deal stage is unavailable. Reload the authorized deal details before submitting.");
+        throw new Error("This deal's stage could not be read. Reload the page, then submit again.");
       }
       const topCostDrivers = [values.costDriver1, values.costDriver2, values.costDriver3].filter(Boolean);
 
       const taskKey = JSON.stringify([protectedScope(user),values]);
       if (!taskCommand.current || taskCommand.current.key !== taskKey) {
-        if(partialOutcome) throw new Error("Resolve the unconfirmed submission by retrying its unchanged intent before creating another follow-up.");
+        if(partialOutcome) throw new Error("Part of the last review was saved. Undo your latest changes to this form, then submit again to finish it. Nothing is saved twice.");
         taskCommand.current = {
           commandId: crypto.randomUUID(),key:taskKey,
           payload: {dealId,contactId:Number(values.contactId),title:"Call / follow up to present options",priority:"high",
@@ -147,7 +147,7 @@ export default function ReviewComplete() {
         if(!Number.isSafeInteger(saved?.id) || saved.dealId!==dealId || saved.contactId!==Number(values.contactId))
           throw new Error("Follow-up task confirmation did not match the submitted record.");
       } catch (error) {
-        throw new Error(`PARTIAL: Deal #${dealId} was updated, but the follow-up task is not confirmed. Retry will reuse the same task command identity. ${error instanceof Error ? error.message : ""}`);
+        throw new Error("PARTIAL: The deal was updated, but the follow-up task may not have been saved. Try again; it will not be added twice.");
       }
     },
     onSuccess: (_data,_values,submitted) => {

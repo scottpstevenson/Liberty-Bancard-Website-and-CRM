@@ -1,680 +1,185 @@
-import { formatBusinessDate } from "@shared/crm-format";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { apiRequest } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatBusinessDate } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { RowMenu } from "@/components/crm/RowMenu";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
-import { Loader2, Wand2, RefreshCw, MessageSquare, Target, ShieldAlert, ArrowRight, FileText, Mail, CheckCircle, XCircle, AlertCircle, Trash2, Play, Pause } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { emailStopWords, seriesRefusal, seriesStatus } from "@/lib/contact-section-words";
+import { apiRequest } from "@/lib/queryClient";
+import { Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, sectionButton } from "./shared";
 
-interface SalesPrepOutput {
-  callOpener: string;
-  processorAngle: string;
-  likelyObjection: string;
-  recommendedCta: string;
-  statementAsk: string;
-}
+type CallNotes = {
+  callOpener?: string; processorAngle?: string; likelyObjection?: string; recommendedCta?: string; statementAsk?: string;
+  talkingPoints?: string[]; objections?: string[]; unavailable?: boolean;
+};
+type PrepStatus = { sdrSourced: boolean; cached: CallNotes | null; generatedAt: string | null; canGenerate: boolean };
+type PrepResult = { output: CallNotes; generatedAt: string };
+type EmailCheck = { sdrSourced: boolean; allowed?: boolean; reason?: string };
+type Series = { id: number; name: string; status: string; channelsAllowed?: string[] | null; eligibleConsentTiers?: string[] | null };
+type SeriesEntry = { id: number; sequenceId: number | null; status: string; createdAt: string | null; nextActionAt?: string | null };
 
-interface SalesPrepStatus {
-  sdrSourced: boolean;
-  cached: SalesPrepOutput | null;
-  cacheKey: string | null;
-  generatedAt: string | null;
-  canGenerate: boolean;
-}
+const blockedEmail: Record<string, string> = { bounced: "Their email address bounced, so these may not arrive.", invalid: "Their email address does not work, so these may not arrive.", opted_out: "They asked us to stop emailing them." };
+const text = (value: string | undefined) => value?.trim() || null;
 
-interface SalesPrepResult {
-  output: SalesPrepOutput;
-  generatedAt: string;
-  fromCache: boolean;
-  model: string;
-}
-
-interface ContactabilityStatus {
-  sdrSourced: boolean;
-  allowed?: boolean;
-  reason?: string;
-  channel?: string;
-}
-
-interface Sequence {
-  id: number;
-  name: string;
-  status: string;
-  channelsAllowed?: string[] | null;
-}
-
-interface SalesPrepTabProps {
-  contactId: number;
-}
-
-interface Enrollment {
-  id: number;
-  sequenceId: number | null;
-  contactId: number | null;
-  status: string;
-  currentStep: number | null;
-  createdAt: string | null;
-  nextActionAt?: string | null; // #540 — next scheduled step date
-}
-
-function ActiveEnrollmentsCard({ contactId }: { contactId: number }) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [confirmId, setConfirmId] = useState<number | null>(null);
-
-  const enrollmentsQuery = useQuery<Enrollment[]>({
-    queryKey: [`/api/contacts/${contactId}/enrollments`],
-    staleTime: 30_000,
-  });
-
-  const sequencesQuery = useQuery<Sequence[]>({
-    queryKey: ["/api/sequences"],
-    staleTime: 60_000,
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: (enrollment: Enrollment) =>
-      apiRequest("DELETE", `/api/sequences/${enrollment.sequenceId}/enrollments/${contactId}`).then(r => r.json()),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/enrollments`] });
-      setConfirmId(null);
-      toast({ title: "Removed from sequence", description: "The contact has been unenrolled." });
-    },
-    onError: () => {
-      toast({ title: "Could not remove", description: "Please try again.", variant: "destructive" });
-    },
-  });
-
-  // #541 — Toggle active/paused on individual enrollment
-  const pauseMutation = useMutation({
-    mutationFn: (enrollment: Enrollment) =>
-      apiRequest("PATCH", `/api/sequences/${enrollment.sequenceId}/enrollments/${contactId}/pause`).then(r => r.json()),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/enrollments`] });
-      toast({ title: "Enrollment updated" });
-    },
-    onError: () => {
-      toast({ title: "Could not update enrollment", variant: "destructive" });
-    },
-  });
-
-  if (enrollmentsQuery.isLoading) return null;
-
-  const allEnrollments = enrollmentsQuery.data ?? [];
-  const active = allEnrollments.filter(e => e.status === "active" || e.status === "paused");
-  const history = allEnrollments.filter(e => e.status !== "active" && e.status !== "paused");
-
-  const sequenceMap = Object.fromEntries(
-    (sequencesQuery.data ?? []).map(s => [s.id, s.name])
+function Notes({ notes, writtenAt }: { notes: CallNotes; writtenAt: string | null }) {
+  // The first point is already the opening line, so it is not repeated under "Points to make".
+  const points = (notes.talkingPoints?.length ? notes.talkingPoints.slice(1) : [notes.processorAngle ?? ""]).map(point => point.trim()).filter(Boolean);
+  const objections = (notes.objections?.length ? notes.objections : [notes.likelyObjection ?? ""]).map(item => item.trim()).filter(Boolean);
+  const rows = [
+    { id: "call-opener", title: "Start with", body: text(notes.callOpener) },
+    { id: "processor-angle", title: "Points to make", body: points },
+    { id: "recommended-cta", title: "Ask them", body: text(notes.recommendedCta) },
+    { id: "statement-ask", title: "Then ask", body: text(notes.statementAsk) },
+    { id: "likely-objection", title: "They may say", body: objections },
+  ].filter(row => Array.isArray(row.body) ? row.body.length : row.body);
+  return (
+    <Panel title={<span data-testid="text-sales-prep-heading">Notes for your call</span>} note={<>Written by AI{writtenAt ? <span data-testid="badge-generated-at"> on {formatBusinessDate(writtenAt)}</span> : null}. Check any fact before you say it.</>}>
+      <dl className="divide-y text-sm">{rows.map(row => <div key={row.id} className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4" data-testid={`card-${row.id}`}>
+        <dt className="font-medium">{row.title}</dt>
+        <dd className="max-w-[70ch] break-words" data-testid={`text-${row.id}`}>{!Array.isArray(row.body) ? row.body : row.body.length === 1 ? row.body[0] : <ul className="list-disc space-y-1 pl-4">{row.body.map((item, index) => <li key={index}>{item}</li>)}</ul>}</dd>
+      </div>)}</dl>
+    </Panel>
   );
+}
 
-  if (allEnrollments.length === 0) return null;
-
-  const statusBadge = (status: string) => {
-    if (status === "active") return <Badge className="bg-green-100 text-green-800 border-green-200 text-xs">Active</Badge>;
-    if (status === "paused") return <Badge className="bg-yellow-100 text-yellow-800 border-yellow-200 text-xs">Paused</Badge>;
-    if (status === "cancelled") return <Badge className="bg-gray-100 text-gray-600 border-gray-200 text-xs">Cancelled</Badge>;
-    if (status === "completed") return <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-xs">Completed</Badge>;
-    return <Badge variant="outline" className="text-xs">{status}</Badge>;
+/** Emails this person is getting now, and the ones that ended. */
+function FollowUpEmails({ contactId, series }: { contactId: number; series: ReturnType<typeof useSeries> }) {
+  const { user } = useAuth(), { toast } = useToast(), queryClient = useQueryClient();
+  const [asking, setAsking] = useState<{ entry: SeriesEntry; action: "pause" | "remove" } | null>(null);
+  const read = useQuery<SeriesEntry[]>({ queryKey: [`/api/contacts/${contactId}/enrollments`], staleTime: 30_000 });
+  const change = useMutation({
+    mutationFn: async ({ entry, action }: { entry: SeriesEntry; action: "pause" | "remove" }) => {
+      const path = `/api/sequences/${entry.sequenceId}/enrollments/${contactId}`;
+      await apiRequest(action === "pause" ? "PATCH" : "DELETE", action === "pause" ? `${path}/pause` : path);
+    },
+    onSuccess: (_, { action }) => { void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/enrollments`] }); setAsking(null); toast({ title: action === "pause" ? "Emails paused" : "Emails stopped" }); },
+  });
+  if (read.isError) return <LoadProblem what="Follow-up emails" onRetry={() => void read.refetch()} testId="enrollments-error" />;
+  if (!read.data) return <SectionLoading label="Loading follow-up emails" />;
+  const nameOf = (entry: SeriesEntry) => series.data?.find(item => item.id === entry.sequenceId)?.name ?? "Email series without a name";
+  const current = read.data.filter(entry => entry.status === "active" || entry.status === "paused"), past = read.data.filter(entry => !current.includes(entry)).sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
+  const ended = Array.from(past.reduce((all, entry) => all.set(entry.sequenceId ?? -1, [...(all.get(entry.sequenceId ?? -1) ?? []), entry]), new Map<number, SeriesEntry[]>()));
+  // A manager is sent only the series they own, so an empty list is not proof that nothing is being sent.
+  const managerNote = user?.role === "manager" ? "Only the series you own are listed." : undefined;
+  const nextLine = (entry: SeriesEntry) => {
+    if (entry.status === "paused") return "Nothing more will be sent. A paused series cannot be started again here.";
+    if (!entry.nextActionAt) return "No date is set for the next email.";
+    return `Next email ${new Date(entry.nextActionAt).getTime() < Date.now() ? "was due" : "goes out"} ${formatBusinessDate(entry.nextActionAt)}`;
   };
-
   return (
-    <Card data-testid="card-active-enrollments">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium flex items-center gap-2">
-          <Mail className="h-4 w-4 text-indigo-500" />
-          Sequence Enrollments
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {active.length === 0 && history.length === 0 && (
-          <p className="text-xs text-muted-foreground">No enrollment history.</p>
-        )}
-
-        {active.map(enrollment => (
-          <div key={enrollment.id} className="flex items-center justify-between gap-2 py-1 border-b last:border-0">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium truncate" data-testid={`enrollment-name-${enrollment.id}`}>
-                {enrollment.sequenceId ? (sequenceMap[enrollment.sequenceId] ?? `Sequence #${enrollment.sequenceId}`) : "Unknown sequence"}
-              </p>
-              <div className="flex items-center gap-2 mt-0.5">
-                {statusBadge(enrollment.status)}
-                <span className="text-xs text-muted-foreground">Step {enrollment.currentStep ?? 0}</span>
-                {/* #540 — next step date */}
-                {enrollment.nextActionAt && enrollment.status === "active" && (
-                  <span className="text-xs text-muted-foreground" data-testid={`text-next-action-${enrollment.id}`}>
-                    · Next: {formatBusinessDate(enrollment.nextActionAt)}
-                  </span>
-                )}
-              </div>
+    <Panel title="Follow-up emails" note={managerNote} testId="card-active-enrollments">
+      {current.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="text-no-enrollments">{managerNote ? "None of your series is sending to them." : "No series is sending to them now."}</p>
+        : <ul className="divide-y">{current.map(entry => { const status = seriesStatus(entry.status); return (
+          <li key={entry.id} className="flex items-start justify-between gap-2 py-3 text-sm">
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="flex flex-wrap items-center gap-2"><span className="break-words font-medium" data-testid={`enrollment-name-${entry.id}`}>{nameOf(entry)}</span><Chip tone={status.tone}>{status.label}</Chip></p>
+              <p className="text-muted-foreground" data-testid={`text-next-action-${entry.id}`}>{nextLine(entry)}</p>
             </div>
-
-            {confirmId === enrollment.id ? (
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="text-xs text-muted-foreground">Remove?</span>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  className="h-7 px-2 text-xs"
-                  disabled={cancelMutation.isPending}
-                  onClick={() => cancelMutation.mutate(enrollment)}
-                  data-testid={`button-confirm-remove-${enrollment.id}`}
-                >
-                  {cancelMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Yes"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => setConfirmId(null)}
-                  data-testid={`button-cancel-remove-${enrollment.id}`}
-                >
-                  No
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1 shrink-0">
-                {/* #541 — Pause / resume individual enrollment */}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0 text-muted-foreground shrink-0"
-                  onClick={() => pauseMutation.mutate(enrollment)}
-                  disabled={pauseMutation.isPending}
-                  aria-label={enrollment.status === "paused" ? "Resume enrollment" : "Pause enrollment"}
-                  data-testid={`button-${enrollment.status === "paused" ? "resume" : "pause"}-enrollment-${enrollment.id}`}
-                  title={enrollment.status === "paused" ? "Resume" : "Pause"}
-                >
-                  {enrollment.status === "paused"
-                    ? <Play className="h-3.5 w-3.5 text-green-600" />
-                    : <Pause className="h-3.5 w-3.5" />}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                  onClick={() => setConfirmId(enrollment.id)}
-                  aria-label="Remove from sequence"
-                  data-testid={`button-remove-enrollment-${enrollment.id}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
-
-        {history.length > 0 && (
-          <>
-            {active.length > 0 && <Separator className="my-1" />}
-            <p className="text-xs text-muted-foreground font-medium pt-1">History</p>
-            {/* #548 — Group by sequence and show re-enrollment count */}
-            {(() => {
-              const grouped: Record<number, Enrollment[]> = {};
-              for (const e of history) {
-                const key = e.sequenceId ?? -1;
-                if (!grouped[key]) grouped[key] = [];
-                grouped[key].push(e);
-              }
-              return Object.entries(grouped).map(([seqIdStr, entries]) => {
-                const seqId = Number(seqIdStr);
-                const latest = entries[entries.length - 1];
-                return (
-                  <div key={seqIdStr} className="flex items-center justify-between gap-2 py-0.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground truncate">
-                        {seqId > 0 ? (sequenceMap[seqId] ?? `Sequence #${seqId}`) : "Unknown sequence"}
-                        {entries.length > 1 && (
-                          <span className="ml-1 text-xs text-muted-foreground/60" data-testid={`text-reenrollment-count-${seqId}`}>×{entries.length}</span>
-                        )}
-                      </p>
-                    </div>
-                    {statusBadge(latest.status)}
-                  </div>
-                );
-              });
-            })()}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            {entry.sequenceId && <RowMenu label={`Actions for ${nameOf(entry)}`} testId={`button-enrollment-menu-${entry.id}`}>
+              {entry.status === "active" && <DropdownMenuItem onSelect={() => { change.reset(); window.setTimeout(() => setAsking({ entry, action: "pause" }), 0); }} data-testid={`button-pause-enrollment-${entry.id}`}>Pause</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => { change.reset(); window.setTimeout(() => setAsking({ entry, action: "remove" }), 0); }} data-testid={`button-remove-enrollment-${entry.id}`}>Stop these emails</DropdownMenuItem>
+            </RowMenu>}
+          </li>); })}</ul>}
+      {ended.length > 0 && <div className="mt-3 border-t pt-3 text-sm"><p className="font-medium">Earlier</p>
+        <ul className="mt-1 space-y-1 text-muted-foreground">{ended.map(([id, entries]) => <li key={id} className="break-words">{nameOf(entries[0])}. {seriesStatus(entries[entries.length - 1].status).label}{entries.length > 1 && <span data-testid={`text-reenrollment-count-${id}`}>, added {entries.length} times</span>}.</li>)}</ul></div>}
+      <ConfirmDialog open={!!asking} title={asking?.action === "pause" ? "Pause these emails?" : "Stop these emails?"}
+        description={asking?.action === "pause" ? "No more emails from this series will go to them. It cannot be started again from here." : "No more emails from this series will go to them. Emails already sent are not changed."}
+        confirmLabel={asking?.action === "pause" ? "Pause emails" : "Stop emails"} destructive={asking?.action === "remove"} busy={change.isPending}
+        problem={change.isError ? humanErrorMessage(change.error, "This was not saved. Try again.") : undefined} onConfirm={() => { if (asking) change.mutate(asking); }} onClose={() => setAsking(null)} testId="dialog-change-enrollment" />
+    </Panel>
   );
 }
 
-function OutreachEligibilityCard({ contactId }: { contactId: number }) {
-  const { toast } = useToast();
+const useSeries = (enabled: boolean) => useQuery<Series[]>({ queryKey: ["/api/sequences"], staleTime: 60_000, enabled });
+
+/** Whether they may get marketing email, and a way to start a series. */
+function StartEmails({ contactId, canManage, series }: { contactId: number; canManage: boolean; series: ReturnType<typeof useSeries> }) {
   const queryClient = useQueryClient();
-  const [selectedSequenceId, setSelectedSequenceId] = useState<string>("");
-  const [confirmed, setConfirmed] = useState(false);
-  const [enrolledSequenceName, setEnrolledSequenceName] = useState<string | null>(null);
-  const [alreadyEnrolledMsg, setAlreadyEnrolledMsg] = useState<string | null>(null);
-
-  // #531 — fetch minimal contact data to check email status
-  const contactQuery = useQuery<{ emailStatus?: string | null }>({
-    queryKey: [`/api/contacts/${contactId}`],
-    staleTime: 60_000,
-    select: (d: any) => ({ emailStatus: d?.emailStatus ?? null }),
-  });
-  const emailBlocked = ["bounced", "invalid", "opted_out"].includes(contactQuery.data?.emailStatus ?? "");
-
-  const statusQuery = useQuery<ContactabilityStatus>({
-    queryKey: [`/api/contacts/${contactId}/contactability-status`],
-    staleTime: 30_000,
-  });
-
-  const sequencesQuery = useQuery<Sequence[]>({
-    queryKey: ["/api/sequences"],
-    staleTime: 60_000,
-  });
-
-  const enrollMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", `/api/contacts/${contactId}/sdr-enroll`, {
-        sequenceId: Number(selectedSequenceId),
-        confirmed: true,
-      }).then(r => r.json()),
-    onSuccess: (data: any) => {
-      setEnrolledSequenceName(data.sequenceName ?? "sequence");
-      setConfirmed(false);
-      setSelectedSequenceId("");
-      queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/contactability-status`] });
-    },
-    onError: (err: any) => {
-      // apiRequest throws Error("${status}: ${bodyText}") on non-ok responses
-      const msg: string = err?.message ?? "";
-      const colonIdx = msg.indexOf(":");
-      const statusCode = colonIdx > 0 ? parseInt(msg.slice(0, colonIdx), 10) : 0;
-      if (statusCode === 409) {
-        const jsonPart = msg.slice(colonIdx + 1).trim();
-        try {
-          const parsed = JSON.parse(jsonPart);
-          if (parsed?.alreadyEnrolled) {
-            setAlreadyEnrolledMsg("Already enrolled in this sequence.");
-            return;
-          }
-        } catch {
-          // fall through to generic message
-        }
-        setAlreadyEnrolledMsg("Already enrolled in this sequence.");
-        return;
-      }
-      let detail = "Could not enroll contact. Please try again.";
-      if (colonIdx > 0) {
-        const jsonPart = msg.slice(colonIdx + 1).trim();
-        try {
-          const parsed = JSON.parse(jsonPart);
-          if (parsed?.message) detail = parsed.message;
-        } catch { /* raw text */ }
-      }
-      toast({
-        title: "Enrollment failed",
-        description: detail,
-        variant: "destructive",
-      });
+  const [chosen, setChosen] = useState(""), [confirmed, setConfirmed] = useState(false), [added, setAdded] = useState<string | null>(null);
+  const contact = useQuery<{ emailStatus?: string | null; consentTier?: string | null }>({ queryKey: [`/api/contacts/${contactId}`], staleTime: 60_000 });
+  const check = useQuery<EmailCheck>({ queryKey: [`/api/contacts/${contactId}/contactability-status`], staleTime: 30_000 });
+  const start = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/contacts/${contactId}/sdr-enroll`, { sequenceId: Number(chosen), confirmed: true })).json() as Promise<{ sequenceName?: string }>,
+    onSuccess: result => {
+      setAdded(result.sequenceName ?? "the series"); setConfirmed(false); setChosen("");
+      void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/contactability-status`] });
+      void queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/enrollments`] });
     },
   });
-
-  if (statusQuery.isLoading) {
-    return (
-      <Card data-testid="card-outreach-eligibility">
-        <CardContent className="py-6 flex items-center gap-2 text-muted-foreground text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Checking outreach eligibility…
-        </CardContent>
-      </Card>
-    );
+  if (check.isError) return <LoadProblem what="Email permission" onRetry={() => void check.refetch()} testId="eligibility-error" />;
+  if (!check.data) return <SectionLoading label="Checking email permission" />;
+  if (!check.data.sdrSourced) return null;
+  // Only series that send nothing but email, and that accept the permission on record. The server checks both again.
+  const tier = contact.data?.consentTier;
+  const choices = (series.data ?? []).filter(item => item.status === "active" && (!item.channelsAllowed?.length || (item.channelsAllowed.length === 1 && item.channelsAllowed[0] === "email"))
+    && (!tier || !item.eligibleConsentTiers?.length || item.eligibleConsentTiers.includes(tier)));
+  let already = false, problem = "";
+  if (start.isError) {
+    const raw = start.error instanceof ApiRequestError ? start.error.rawBody : "";
+    already = /"alreadyEnrolled"\s*:\s*true/.test(raw);
+    problem = already ? "They are already getting this series." : seriesRefusal(raw) ?? (start.error instanceof ApiRequestError && start.error.status === 409 ? "This series cannot take new people right now. Choose another one." : humanErrorMessage(start.error, "They were not added. Try again."));
   }
-
-  const status = statusQuery.data;
-  if (!status?.sdrSourced) return null;
-
-  // #534 — Filter sequences by contact's consent tier (if sequences declare eligibleConsentTiers)
-  const contactConsentTier = (status as any)?.consentTier ?? "cold_no_consent";
-  // Email-only sequences: channelsAllowed is null/empty or ["email"]
-  const activeEmailSequences = (sequencesQuery.data ?? []).filter(s => {
-    if (s.status !== "active") return false;
-    const ch = s.channelsAllowed;
-    if (!ch || ch.length === 0) return true;
-    if (!(ch.length === 1 && ch[0] === "email")) return false;
-    // If the sequence declares eligible consent tiers, check the contact matches
-    const eligible = (s as any).eligibleConsentTiers as string[] | null | undefined;
-    if (eligible && eligible.length > 0 && !eligible.includes(contactConsentTier)) return false;
-    return true;
-  });
-
-  if (enrolledSequenceName) {
-    return (
-      <Card data-testid="card-outreach-eligibility">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <Mail className="h-4 w-4 text-blue-500" />
-            Outreach Eligibility
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <div className="flex items-center gap-2 text-sm text-green-600" data-testid="text-enroll-success">
-            <CheckCircle className="h-4 w-4" />
-            Successfully enrolled in <strong>{enrolledSequenceName}</strong>.
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
+  const warning = blockedEmail[contact.data?.emailStatus ?? ""];
   return (
-    <Card data-testid="card-outreach-eligibility">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium flex items-center gap-2">
-          <Mail className="h-4 w-4 text-blue-500" />
-          Outreach Eligibility
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-2">
-          {status.allowed ? (
-            <Badge className="bg-green-100 text-green-800 border-green-200" data-testid="badge-eligibility-allowed">
-              <CheckCircle className="h-3 w-3 mr-1" />
-              Allowed
-            </Badge>
-          ) : (
-            <Badge className="bg-red-100 text-red-800 border-red-200" data-testid="badge-eligibility-blocked">
-              <XCircle className="h-3 w-3 mr-1" />
-              Blocked
-            </Badge>
-          )}
-          {status.reason && (
-            <span className="text-xs text-muted-foreground" data-testid="text-eligibility-reason">
-              {status.reason}
-            </span>
-          )}
-        </div>
-
-        {status.allowed && (
-          <>
-            <Separator />
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <Label htmlFor={`sequence-select-${contactId}`} className="text-xs font-medium">
-                  Email-only sequence
-                </Label>
-                {sequencesQuery.isLoading ? (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="loader-sequences">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Loading sequences…
-                  </div>
-                ) : activeEmailSequences.length === 0 ? (
-                  <p className="text-xs text-muted-foreground" data-testid="text-no-sequences">
-                    No active email-only sequences available.
-                  </p>
-                ) : (
-                  <Select
-                    value={selectedSequenceId}
-                    onValueChange={(val) => {
-                      setSelectedSequenceId(val);
-                      setAlreadyEnrolledMsg(null);
-                    }}
-                  >
-                    <SelectTrigger
-                      id={`sequence-select-${contactId}`}
-                      data-testid="select-sequence"
-                      className="text-sm"
-                    >
-                      <SelectValue placeholder="Select a sequence…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {activeEmailSequences.map(s => (
-                        <SelectItem
-                          key={s.id}
-                          value={String(s.id)}
-                          data-testid={`option-sequence-${s.id}`}
-                        >
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-
-              {selectedSequenceId && (
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    id={`confirm-enroll-${contactId}`}
-                    checked={confirmed}
-                    onCheckedChange={(v) => setConfirmed(Boolean(v))}
-                    data-testid="checkbox-confirm-enroll"
-                  />
-                  <Label
-                    htmlFor={`confirm-enroll-${contactId}`}
-                    className="text-xs leading-snug cursor-pointer"
-                  >
-                    I confirm this contact has consented to email outreach and I am manually enrolling them into this sequence.
-                  </Label>
-                </div>
-              )}
-
-              {alreadyEnrolledMsg && (
-                <div className="flex items-center gap-2 text-sm text-amber-600" data-testid="text-already-enrolled">
-                  <AlertCircle className="h-4 w-4" />
-                  {alreadyEnrolledMsg}
-                </div>
-              )}
-
-              {/* #531 — Bounce warning */}
-              {emailBlocked && (
-                <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded p-2" data-testid="alert-email-blocked">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  This contact's email is marked as {contactQuery.data?.emailStatus ?? "undeliverable"}. Email sequences may not reach them.
-                </div>
-              )}
-              <Button
-                size="sm"
-                disabled={!selectedSequenceId || !confirmed || enrollMutation.isPending}
-                onClick={() => enrollMutation.mutate()}
-                data-testid="button-enroll-submit"
-              >
-                {enrollMutation.isPending ? (
-                  <>
-                    <Loader2 className="h-3 w-3 mr-2 animate-spin" />
-                    Enrolling…
-                  </>
-                ) : (
-                  <>
-                    <Mail className="h-3 w-3 mr-2" />
-                    Enroll in Sequence
-                  </>
-                )}
-              </Button>
-            </div>
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <Panel title="Start a series of emails" testId="card-outreach-eligibility">
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        {check.data.allowed ? <><Chip tone="good" testId="badge-eligibility-allowed">Email allowed</Chip><span className="text-muted-foreground">You may send them marketing email.</span></>
+          : <><Chip tone="bad" testId="badge-eligibility-blocked">No marketing email</Chip><span data-testid="text-eligibility-reason">{emailStopWords(check.data.reason)}</span></>}
+      </p>
+      {added && <p role="status" className="mt-3 text-sm font-medium" data-testid="text-enroll-success">Added to {added}.</p>}
+      {check.data.allowed && (!canManage ? <p className="mt-3 text-sm text-muted-foreground" data-testid="text-ask-manager">Ask a manager to add them to an email series.</p>
+        : series.isError ? <div className="mt-3"><LoadProblem what="Email series" onRetry={() => void series.refetch()} testId="sequences-error" /></div>
+        : !series.data ? <p role="status" className="mt-3 text-sm text-muted-foreground" data-testid="loader-sequences">Loading email series…</p>
+        : choices.length === 0 ? <p className="mt-3 text-sm text-muted-foreground" data-testid="text-no-sequences">No email series that fits them is running.</p>
+        : <form className="mt-4 max-w-xl space-y-4" onSubmit={event => { event.preventDefault(); if (chosen && confirmed) start.mutate(); }}>
+          <div className="space-y-2">
+            <Label htmlFor={`series-${contactId}`}>Email series</Label>
+            <select id={`series-${contactId}`} className="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-base lg:min-h-9 lg:text-sm" value={chosen} onChange={event => { setChosen(event.target.value); setConfirmed(false); setAdded(null); start.reset(); }} data-testid="select-sequence">
+              <option value="">Choose a series</option>{choices.map(item => <option key={item.id} value={item.id} data-testid={`option-sequence-${item.id}`}>{item.name}</option>)}
+            </select>
+          </div>
+          {warning && <p className="text-sm font-medium text-amber-800 dark:text-amber-300" data-testid="alert-email-blocked">{warning}</p>}
+          {chosen && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm"><Checkbox className="mt-0.5" checked={confirmed} onCheckedChange={value => setConfirmed(value === true)} data-testid="checkbox-confirm-enroll" /><span>They agreed to get marketing emails from us.</span></label>}
+          {problem && <p role="alert" className="text-sm text-destructive" data-testid={already ? "text-already-enrolled" : "text-enroll-problem"}>{problem}</p>}
+          <Button type="submit" size="sm" className={sectionButton} disabled={!chosen || !confirmed || start.isPending} data-testid="button-enroll-submit">{start.isPending ? "Adding…" : "Start emails"}</Button>
+        </form>)}
+    </Panel>
   );
 }
 
-export function SalesPrepTab({ contactId }: SalesPrepTabProps) {
-  const { toast } = useToast();
-  const [localResult, setLocalResult] = useState<SalesPrepResult | null>(null);
+export function SalesPrepTab({ contactId }: { contactId: number }) {
+  return <Prep key={contactId} contactId={contactId} />;
+}
 
-  const statusQuery = useQuery<SalesPrepStatus>({
-    queryKey: [`/api/contacts/${contactId}/sales-prep`],
-    staleTime: Infinity,
+function Prep({ contactId }: { contactId: number }) {
+  const { user } = useAuth(), canManage = user?.role === "admin" || user?.role === "manager";
+  const read = useQuery<PrepStatus>({ queryKey: [`/api/contacts/${contactId}/sales-prep`] });
+  const series = useSeries(canManage);
+  const write = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/contacts/${contactId}/sales-prep/generate`)).json() as Promise<PrepResult>,
+    onSuccess: () => void read.refetch(),
   });
-
-  const generateMutation = useMutation({
-    mutationFn: (): Promise<SalesPrepResult> =>
-      apiRequest("POST", `/api/contacts/${contactId}/sales-prep/generate`).then(r => r.json()),
-    onSuccess: (data) => {
-      setLocalResult(data);
-      statusQuery.refetch();
-    },
-    onError: () => {
-      toast({ title: "Generation failed", description: "Could not generate sales prep. Please try again.", variant: "destructive" });
-    },
-  });
-
-  if (statusQuery.isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12" data-testid="loader-sales-prep">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  const status = statusQuery.data;
-  if (!status?.sdrSourced) {
-    return (
-      <Card>
-        <CardContent className="py-8 text-center text-muted-foreground text-sm" data-testid="text-not-sdr-sourced">
-          Sales prep is only available for SDR-sourced contacts.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const output: SalesPrepOutput | null = localResult?.output ?? status.cached ?? null;
-  const generatedAt: string | null = localResult?.generatedAt ?? status.generatedAt ?? null;
-  const model: string | null = localResult?.model ?? null;
-
-  if (!output) {
-    return (
-      <div className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Wand2 className="h-4 w-4 text-primary" />
-              AI Sales Prep
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground" data-testid="text-no-cache">
-              Generate an AI-powered sales brief for this contact — call opener, processor angle, likely objections, CTA, and statement ask.
-            </p>
-            <Button
-              onClick={() => generateMutation.mutate()}
-              disabled={generateMutation.isPending}
-              data-testid="button-generate-sales-prep"
-            >
-              {generateMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Generating…
-                </>
-              ) : (
-                <>
-                  <Wand2 className="h-4 w-4 mr-2" />
-                  Generate Sales Prep
-                </>
-              )}
-            </Button>
-          </CardContent>
-        </Card>
-        <ActiveEnrollmentsCard contactId={contactId} />
-        <OutreachEligibilityCard contactId={contactId} />
-      </div>
-    );
-  }
-
+  if (read.isError) return <LoadProblem what="Sales prep" onRetry={() => void read.refetch()} testId="sales-prep-error" />;
+  if (!read.data) return <SectionLoading label="Loading sales prep" testId="loader-sales-prep" />;
+  if (!read.data.sdrSourced) return <EmptyPanel title="No sales prep for this contact" testId="text-not-sdr-sourced">Sales prep is only for leads that our prospecting team found.</EmptyPanel>;
+  const written = write.data && !write.data.output.unavailable ? write.data : null, notes = read.data.cached && !read.data.cached.unavailable ? read.data.cached : written?.output ?? null;
+  const failed = write.isError ? humanErrorMessage(write.error, "The notes were not written. Try again.") : write.data?.output.unavailable ? "The notes could not be written right now. Try again later, or open the scripts under Training." : "";
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold" data-testid="text-sales-prep-heading">AI Sales Prep</h3>
-          {generatedAt && (
-            <Badge variant="secondary" className="text-xs" data-testid="badge-generated-at">
-              {formatBusinessDate(generatedAt)}
-            </Badge>
-          )}
-          {model && model !== "test-fixture" && (
-            <Badge variant="outline" className="text-xs" data-testid="badge-model">{model}</Badge>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => generateMutation.mutate()}
-          disabled={generateMutation.isPending}
-          data-testid="button-regenerate-sales-prep"
-          aria-label="Regenerate sales prep"
-        >
-          {generateMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <RefreshCw className="h-4 w-4" />
-          )}
-        </Button>
-      </div>
-
-      <Card data-testid="card-call-opener">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-blue-500" />
-            Call Opener
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm" data-testid="text-call-opener">{output.callOpener}</p>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-processor-angle">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <Target className="h-4 w-4 text-green-500" />
-            Processor Angle
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm" data-testid="text-processor-angle">{output.processorAngle}</p>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-likely-objection">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-amber-500" />
-            Likely Objection
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm" data-testid="text-likely-objection">{output.likelyObjection}</p>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-recommended-cta">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <ArrowRight className="h-4 w-4 text-purple-500" />
-            Recommended CTA
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm" data-testid="text-recommended-cta">{output.recommendedCta}</p>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-statement-ask">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <FileText className="h-4 w-4 text-slate-500" />
-            Statement Ask
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm" data-testid="text-statement-ask">{output.statementAsk}</p>
-        </CardContent>
-      </Card>
-
-      <ActiveEnrollmentsCard contactId={contactId} />
-      <OutreachEligibilityCard contactId={contactId} />
+      {notes ? <Notes notes={notes} writtenAt={read.data.cached ? read.data.generatedAt : written?.generatedAt ?? null} />
+        : <EmptyPanel title="Get ready for your call" testId="text-no-cache" action={<Button size="sm" className={sectionButton} onClick={() => write.mutate()} disabled={write.isPending} data-testid="button-generate-sales-prep">{write.isPending ? "Writing…" : "Write my call notes"}</Button>}>
+          AI writes an opening line, points to make, questions to ask and what they may push back on. It uses their industry and the processor on record.
+        </EmptyPanel>}
+      {!notes && failed && <p role="alert" className="text-sm text-destructive" data-testid="text-sales-prep-problem">{failed}</p>}
+      {canManage ? <FollowUpEmails contactId={contactId} series={series} /> : <EmptyPanel title="Ask a manager about follow-up emails" testId="enrollments-managers-only">Only managers can see which email series are sending to this person.</EmptyPanel>}
+      <StartEmails contactId={contactId} canManage={canManage} series={series} />
     </div>
   );
 }

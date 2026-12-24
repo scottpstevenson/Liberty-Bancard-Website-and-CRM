@@ -38,7 +38,7 @@ export function CrmPageHeader({ title, headingLevel, description, context, prima
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {(primaryAction || secondaryActions) && (
-        <div className="flex flex-wrap items-center gap-2">{secondaryActions}{primaryAction}</div>
+        <div className="crm-header-actions flex flex-wrap items-center gap-2">{secondaryActions}{primaryAction}</div>
       )}
     </header>
   );
@@ -192,7 +192,7 @@ export function CrmAreaNav({ entries, current, className,label="CRM areas", onSe
     </select>
   );
   return (
-    <nav ref={rail} aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
+    <nav ref={rail} data-tab-rail aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (
         <Link key={entry.href} href={entry.href} aria-current={current === entry.href ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-4 text-sm", current === entry.href ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>

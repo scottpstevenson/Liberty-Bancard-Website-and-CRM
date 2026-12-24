@@ -150,7 +150,7 @@ export default function Reporting() {
 
   return (
     <div className="space-y-5" data-testid="reporting-page">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-4">
         <Card data-testid="card-kpi-winrate">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Win rate</CardTitle>
@@ -166,7 +166,7 @@ export default function Reporting() {
         </Card>
 
 
-        <Link href={reportDrilldowns.pipeline} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Pipeline for active deals" data-testid="link-card-kpi-active-pipeline">
+        <Link href={reportDrilldowns.pipeline} className="block h-full rounded-lg [&>*]:h-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Pipeline for active deals" data-testid="link-card-kpi-active-pipeline">
         <Card data-testid="card-kpi-active-pipeline">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active pipeline</CardTitle>
@@ -185,7 +185,7 @@ export default function Reporting() {
         </Card>
         </Link>
 
-        <Link href={reportDrilldowns.openTickets} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of open tickets" data-testid="link-card-kpi-open-tickets">
+        <Link href={reportDrilldowns.openTickets} className="block h-full rounded-lg [&>*]:h-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of open tickets" data-testid="link-card-kpi-open-tickets">
         <Card data-testid="card-kpi-open-tickets">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Open tickets</CardTitle>
@@ -202,7 +202,7 @@ export default function Reporting() {
         </Card>
         </Link>
 
-        <Link href={reportDrilldowns.overdueTasks} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of overdue tasks" data-testid="link-card-kpi-overdue-tasks">
+        <Link href={reportDrilldowns.overdueTasks} className="block h-full rounded-lg [&>*]:h-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the list of overdue tasks" data-testid="link-card-kpi-overdue-tasks">
         <Card data-testid="card-kpi-overdue-tasks">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Overdue tasks</CardTitle>
@@ -334,7 +334,7 @@ export default function Reporting() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4" data-testid="support-metrics">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4" data-testid="support-metrics">
               <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
                 <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                 <div>

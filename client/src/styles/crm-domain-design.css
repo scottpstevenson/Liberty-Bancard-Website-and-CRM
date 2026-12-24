@@ -50,7 +50,7 @@
   .crm-domain-design .crm-contact-record-table .crm-record-name { align-items: flex-start; padding-block: 6px; }
   .crm-domain-design .crm-pipeline-mobile-record { width: 100%; }
   .crm-domain-design .crm-pipeline-mobile-record dd { overflow-wrap: anywhere; }
-  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 48px; gap: 8px; }
   .crm-domain-design [data-testid="contact-primary-actions"] > :is(button,[role="button"]) { width: 100%; min-width: 0; padding-inline: 8px; }
   .crm-domain-design [data-testid="contact-primary-actions"] > button[aria-label="Workflow guides and tour"] { width: 44px; }
   .crm-domain-design [data-testid="contact-identities"] { gap: 8px; }
@@ -77,4 +77,9 @@
     overflow-x: auto;
     scroll-padding-inline: 4px;
   }
+}
+
+/* Contact actions sit on one line once there is room, so the record itself starts higher on the page. */
+@media (min-width: 1280px) {
+  .crm-domain-design [data-testid="contact-primary-actions"] { display: flex; flex: none; flex-wrap: nowrap; }
 }

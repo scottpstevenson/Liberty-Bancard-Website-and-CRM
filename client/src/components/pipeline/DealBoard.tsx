@@ -82,7 +82,7 @@ export function NextStepText({ next, dealId, className = "" }: { next: DealSumma
   return (
     <div className={`min-w-0 ${className}`} data-testid={`deal-fact-next-${dealId}`} data-state={next.state} data-due-at={next.dueAt ?? undefined}
       title={[next.step, next.dueAt && `Due ${next.dueAt}`].filter(Boolean).join(". ")}>
-      <span className={`block truncate ${next.state === "none" ? "text-muted-foreground" : ""}`}>{next.step}</span>
+      <span className={`block max-md:line-clamp-2 md:truncate ${next.state === "none" ? "text-muted-foreground" : ""}`}>{next.step}</span>
       {next.due && <span className={`block truncate font-medium ${tone}`}>{next.due}</span>}
     </div>
   );

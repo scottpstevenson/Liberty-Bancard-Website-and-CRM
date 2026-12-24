@@ -15,7 +15,8 @@ import { verifyCandidateIdentity } from "./fixtures/candidate-build-identity";
 // Qualification: focused fixture-level browser evidence; not production/native/release acceptance. Operator edit/conflict UI, conditions UI and manager role are covered at the handler layer.
 const identity = await verifyCandidateIdentity();
 const dir = "docs/certification/stage5/browser";
-process.env.MERCHANT_DATA_ENCRYPTION_KEY ||= crypto.randomBytes(32).toString("hex");
+// Always a fresh fixture key: CI passes a placeholder that is not a usable 32-byte key.
+process.env.MERCHANT_DATA_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 const h = await stage3BHttpFixture(async app => {
   const { registerUnderwritingRoutes } = await import("../server/routes/underwriting");
   const { registerMerchantsRoutes } = await import("../server/routes/merchants");
@@ -103,18 +104,27 @@ try {
   await b.set('[data-testid="input-override-note"]', "browser journey");
   await b.click('[data-testid="button-override-confirm"]');
   await until(`Number((document.querySelector('[data-testid="badge-queue-total"]')?.textContent||'').replace(/[^0-9]/g,''))===${total0 - 1}`, "badge decrements");
+  // The badge and the KPI cards are separate reads, so the cards may settle a moment later.
+  for (let n = 0; n < 200 && await num("text-pending-review") + await num("text-pending-hold") !== total0 - 1; n++) await new Promise(r => setTimeout(r, 50));
   assert.equal(await num("text-pending-review") + await num("text-pending-hold"), total0 - 1, "KPI and badge both drop after the override");
   await b.screenshot("underwriting-after-override");
   checks.push(`Approve override: badge and KPI both ${total0} -> ${total0 - 1}`);
 
   // Merchant Applications (admin).
-  const appId = (await h.pool.query(`INSERT INTO merchant_applications (status, legal_business_name, owner_first_name, owner_last_name, owner_email, business_email)
-    VALUES ('submitted',$1,'Fixie','Tester',$2,$2) RETURNING id`, [`S5BR ${tag} Bistro`, `s5br-${tag}@example.test`])).rows[0].id;
+  // The list opens on real merchants. An application without a reviewed contact is left out, counted, and one click away.
+  const appContact = (await h.pool.query(`INSERT INTO contacts (first_name,last_name,email,phone,company_name,record_class) VALUES ('Fixie','Tester',$1,$2,$3,'production') RETURNING id`,
+    [`s5br-${tag}@example.test`, `+130555501${crypto.randomInt(10, 99)}`, `S5BR ${tag} Bistro`])).rows[0].id;
+  const addApplication = async (name: string, contactId: number | null) => (await h.pool.query(`INSERT INTO merchant_applications (status, legal_business_name, owner_first_name, owner_last_name, owner_email, business_email, contact_id)
+    VALUES ('submitted',$1,'Fixie','Tester',$2,$2,$3) RETURNING id`, [name, `s5br-${tag}@example.test`, contactId])).rows[0].id as number;
+  const appId = await addApplication(`S5BR ${tag} Bistro`, appContact);
+  await addApplication(`S5BR ${tag} Unreviewed`, null);
   for (const [w, theme] of [[1280, "light"], [768, "dark"], [390, "light"]] as const) {
     await b.evaluate(`localStorage.setItem('liberty-theme','${theme}')`);
     await b.call("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
     await b.navigate("/dashboard/merchant-applications");
     await until(`document.body.innerText.includes('S5BR ${tag} Bistro')`, "application row");
+    assert.ok(!(await b.evaluate("document.body.innerText") as string).includes(`S5BR ${tag} Unreviewed`), "an application without a reviewed contact is not listed as a real merchant");
+    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 hidden by this filter/, "the hidden application is counted");
     await noOverflow(`applications ${w}/${theme}`);
     await b.screenshot(`applications-${w}-${theme}`);
     checks.push(`Merchant Applications ${w}px ${theme}: list renders from the read model; no horizontal overflow`);
@@ -123,6 +133,8 @@ try {
   await b.evaluate("localStorage.setItem('liberty-theme','light')");
   await b.navigate("/dashboard/merchant-applications");
   await until(`document.body.innerText.includes('S5BR ${tag} Bistro')`);
+  await b.click('[data-testid="button-toggle-application-record-scope"]');
+  await until(`document.body.innerText.includes('S5BR ${tag} Unreviewed') && document.body.innerText.includes('S5BR ${tag} Bistro')`, "every application after Show all applications");
   await b.evaluate(`(()=>{const r=[...document.querySelectorAll('tr')].find(t=>t.innerText.includes('S5BR ${tag} Bistro'));r.click();return true})()`);
   await until(`!!document.querySelector('[data-testid="application-detail-view"]')`, "detail view");
   await until(`!!document.querySelector('[data-testid="text-esign-state"]')||!!document.querySelector('[data-testid="button-send-esign"]')`, "e-sign controls");
@@ -136,7 +148,7 @@ try {
   const regTag = tag.replace(/[^a-z0-9]/gi, "");
   const mkRegDeal = async (label: string, stage: string, mids: string[]) => {
     const c = (await h.pool.query(`INSERT INTO contacts (first_name,last_name,email,phone,company_name) VALUES ('Reg',$1,$2,$3,$4) RETURNING id`,
-      [label, `s5br-reg-${regTag}-${label}@example.test`, `+1305555${crypto.randomInt(1000, 9999)}`, `S5BR ${tag} Reg${label}`])).rows[0].id;
+      [label, `s5br-reg-${regTag}-${label}@example.test`, `+130555501${crypto.randomInt(10, 99)}`, `S5BR ${tag} Reg${label}`])).rows[0].id;
     const d = (await h.pool.query(`INSERT INTO deals (pipeline,stage,name,contact_id,mid) VALUES ('onboarding',$1,$2,$3,$4) RETURNING id`,
       [stage, `S5BR ${tag} reg-${label}`, c, mids[0] ?? null])).rows[0].id;
     for (const m of mids) await h.pool.query(`INSERT INTO merchant_mids (contact_id,deal_id,mid,status) VALUES ($1,$2,$3,'assigned')`, [c, d, m]);
@@ -264,7 +276,12 @@ try {
       await b.evaluate("history.forward()");
       await contactReady("contact after browser Forward");
       assert.equal(await selectedDeal(), `card-deal-${target}`, "browser Forward restores the selected deal");
-      // Direct entry (no from): normal Contacts Back, nothing selected.
+      // The same tab remembers which area opened this contact, so Back without a from still names that area.
+      await b.navigate(`/dashboard/contacts/${cid}?area=sales-work&section=deals`);
+      await contactReady("same-tab entrance");
+      assert.equal(await backLabel(), "Back to Merchants", "the tab remembers the area that opened the contact");
+      // Direct entry in a tab with no remembered area (no from): normal Contacts Back, nothing selected.
+      await b.evaluate("Object.keys(sessionStorage).filter(k=>k.startsWith('crm:origin:')).forEach(k=>sessionStorage.removeItem(k))");
       await b.navigate(`/dashboard/contacts/${cid}?area=sales-work&section=deals`);
       await contactReady("direct entrance");
       assert.equal(await backLabel(), "Back to Contacts", "direct entry keeps the People Back");
@@ -372,6 +389,26 @@ try {
     await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`!!document.querySelector('[data-testid="boarding-panel"]')`, "boarding panel (ready)");
     await until(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled===false`, "submit enabled when ready");
+    await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
+    await new Promise(r => setTimeout(r, 400));
+    // Payarc needs a reviewed preparation of this exact application first: without one the click is refused, says why, and queues nothing.
+    await b.click('[data-testid="button-submit-to-processor"]');
+    await until(`/Submission not accepted/.test(document.body.innerText) && /Complete and save the reviewed Payarc preparation/.test(document.body.innerText)`, "refusal without a reviewed preparation");
+    assert.equal((await h.pool.query(`SELECT count(*)::int n FROM deal_boarding_outbox WHERE deal_id=$1`, [ready.d])).rows[0].n, 0, "a refused submission queues nothing");
+    checks.push("BoardingPanel: a submission without the reviewed Payarc preparation is refused with the reason and queues nothing");
+    // Finish the synthetic application, then save its preparation through the real staff route.
+    const { processProtectedData } = await import("../server/services/merchant-protected-data");
+    const appId = (await h.pool.query(`UPDATE merchant_applications SET dba='Fixture DBA',business_start_date='2020-01-01',business_phone='3055550100',owner_email='fixture@example.test',owner_phone='3055550100',
+      owner_address='1 Fixture Way',owner_city='Miami',owner_state='FL',owner_zip='33101',ownership_percent=100 WHERE deal_id=$1 RETURNING id`, [ready.d])).rows[0].id;
+    const secret = processProtectedData(appId, { ein: "99-9999999", ssn: "512-45-6789", dob: "1980-01-01", routing: "021000021", account: "0001234567" });
+    await h.pool.query("UPDATE merchant_applications SET ein=$2,owner_ssn=$3,owner_dob=$4,bank_routing_number=$5,bank_account_number=$6 WHERE id=$1",
+      [appId, secret.ein!.ciphertext, secret.ssn!.ciphertext, secret.dob!.ciphertext, secret.routing!.ciphertext, secret.account!.ciphertext]);
+    const saved = await h.request("admin", "POST", `/api/deals/${ready.d}/payarc-preparation`, { applicationId: appId, extras: {
+      RegisteredAddress: "1 Fixture Way", RegisteredCity: "Miami", RegisteredState: "FL", RegisteredZipCode: "33101", StateOfIncorporation: "FL", DiscountRateProgram: "interchange",
+      Industry: "general-retail-rest-low-risk", OwnershipType: "llc", CustomerSupportNumber: "3055550100", BusinessSummary: "Synthetic test", OwnerTitle: "Owner", Pricing: { PricingPctVS: 0.3, AuthorizationsVS: 0.1 } } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
+    await until(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled===false`, "submit enabled after the preparation");
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
     await b.click('[data-testid="button-submit-to-processor"]');

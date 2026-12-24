@@ -1,5 +1,6 @@
 /** Focused real-session/PostgreSQL regression cases; no snapshots/log artifacts are written. */
 import assert from 'node:assert/strict';
+import {formatBusinessDateTime} from '../shared/business-time';
 import {stage3BHttpFixture} from './fixtures/stage3-b-http';
 import {applyCertificationProviderDenyBoundary} from './certification-provider-deny';
 applyCertificationProviderDenyBoundary({fatal:true});
@@ -125,7 +126,7 @@ try{
   let maxRows=0,observed=false;const wrapped=new WeakSet();
   h.pool.on('acquire',(client:any)=>{if(wrapped.has(client))return;wrapped.add(client);const query=client.query.bind(client);client.query=(...a:any[])=>{const text=typeof a[0]==='string'?a[0]:a[0]?.text;const result=query(...a);if(text?.includes('crm_deal_movements')&&text?.includes('SELECT m.id')&&result?.then)return result.then((r:any)=>{observed=true;maxRows=Math.max(maxRows,r.rows.length);return r});return result}});
   const narrow=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:opening,to:new Date(Date.now()+1000).toISOString()}));assert.equal(narrow.status,200,JSON.stringify(narrow.body));assert.equal(narrow.body.closing,1);assert.ok(observed,'measure the actual transaction query result');assert.ok(maxRows<=3,'only latest opening state and in-period movements may be returned from PostgreSQL');
-  const narrowRowsRead=maxRows;const broad=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:coverage,to:new Date(Date.now()+1000).toISOString()}));assert.equal(broad.status,409);assert.match(broad.body.message,/narrow|smaller|limit/i);
+  const narrowRowsRead=maxRows;const broad=await h.request('manager','GET','/api/department-reports/movement?'+new URLSearchParams({from:coverage,to:new Date(Date.now()+1000).toISOString()}));assert.equal(broad.status,409);assert.match(broad.body.message,/more than 10,000 .*Choose a shorter period/);
   console.log(JSON.stringify({case:27,trashRows:61,pageSize:20,firstPageQueries,historyRows:10052,narrowRowsRead}));
  }
  if(selected==='38'){
@@ -151,7 +152,7 @@ try{
    const saved=await h.request(role,'POST','/api/department-reports/requests',{definition,cadence:'once'},true,headers);assert.equal(saved.status,201,JSON.stringify(saved.body));
    const run=await h.request(role,'POST','/api/department-reports/requests/'+saved.body.id+'/run',{},true,headers);assert.equal(run.status,201,JSON.stringify(run.body));
    const read=await h.request(role,'GET',run.body.summaryUrl);assert.equal(read.status,200);const expected=['admin','manager'].includes(role)?2:1;assert.equal(read.body.summary.closing,expected);assert.equal(read.body.summary.recordIds.length,expected);assert.equal(read.body.summary.coverageStart,coverage);
-   const csv=await h.originalFetch(h.base+run.body.downloadUrl,{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(csv.status,200);const text=await csv.text();assert.ok(text.includes('coverageStart'));assert.ok(text.includes(coverage));assert.equal(text.trim().split('\n').slice(2).length,expected);
+   const csv=await h.originalFetch(h.base+run.body.downloadUrl,{headers:{Cookie:h.sessions.get(role)!.cookie}});assert.equal(csv.status,200);const text=await csv.text();assert.ok(text.includes('The CRM began recording changes on '+formatBusinessDateTime(coverage)+'.'),'the download says when recorded history starts');assert.equal(text.split('\n')[1],'Deal number,Deal,Stage now,Owner now');assert.equal(text.trim().split('\n').slice(2).length,expected);
    const denied=role==='agent'?'other':'merchant';assert.equal((await h.request(denied,'GET',run.body.summaryUrl)).status,denied==='merchant'?403:404);
   }
  }

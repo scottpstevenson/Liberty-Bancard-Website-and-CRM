@@ -406,11 +406,11 @@ export default function Notifications() {
         onClick={() => handleNotificationClick(notification)}
       >
         <CardContent className="p-4">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
             <div className="mt-0.5 flex-shrink-0">
               {getTypeIcon(notification.type)}
             </div>
-            <div className="flex-1 min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 basis-[calc(100%-5.5rem)] space-y-1 sm:basis-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-medium text-sm" data-testid={`text-notification-title-${notification.id}`}>
                   {notification.title}
@@ -459,7 +459,7 @@ export default function Notifications() {
               <Button
                 variant="outline"
                 size="sm"
-                className="flex-shrink-0"
+                className="order-last ml-7 flex-shrink-0 sm:order-none sm:ml-0"
                 aria-label={`${actionLabel}: ${notification.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -470,7 +470,7 @@ export default function Notifications() {
                 {actionLabel}
               </Button>
             ) : (
-              <span className="max-w-[10rem] flex-shrink-0 text-xs text-muted-foreground"
+              <span className="order-last ml-7 flex-shrink-0 text-xs sm:order-none sm:ml-0 sm:max-w-[10rem] text-muted-foreground"
                 title={NOTIFICATION_UNRESOLVED_DETAIL}
                 data-testid={`text-notification-no-destination-${notification.id}`}>{NOTIFICATION_UNRESOLVED_LABEL}</span>
             )}

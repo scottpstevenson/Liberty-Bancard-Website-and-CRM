@@ -317,8 +317,8 @@ export default function EmailHealth() {
 
       {/* GHL Workflows Card */}
       <Card data-testid="card-ghl-workflow-status">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-          <div className="flex items-center gap-2">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
+          <div className="flex min-w-0 items-center gap-2">
             <Workflow className="w-4 h-4 text-muted-foreground" />
             <CardTitle className="text-base">GHL Workflows</CardTitle>
             {ghlStatus && (

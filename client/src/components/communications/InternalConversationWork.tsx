@@ -6,7 +6,6 @@ import {useAuth} from '@/hooks/use-auth';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';
-import {Badge} from '@/components/ui/badge';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {getApiErrorMessage} from '@/lib/ghlTruth';
 interface Work {version:number;ownerId:string|null;notes:string|null;}
@@ -30,10 +29,10 @@ export function InternalConversationWork({sourceKey,showReplyIdentity=true}:{sou
  if(query.isLoading)return <CrmDataState state="loading" message="Loading assignment and note…"/>;
  if(query.isError||!query.data)return <CrmDataState state="unavailable" message="The assignment and note could not be loaded." onRetry={()=>void query.refetch()}/>;
  const dirty=notes!==(query.data.notes??'')||owner!==(query.data.ownerId??'');
- return <>{showReplyIdentity&&<InboxReplyIdentity sourceKey={sourceKey}/>}<details className="shrink-0 border-t px-4">
-  <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"><Badge variant="outline">Staff only</Badge>Assignment and note</summary>
+ return <>{showReplyIdentity&&<InboxReplyIdentity sourceKey={sourceKey}/>}<details className="shrink-0 border-t">
+  <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Assignment and note <span className="font-normal text-muted-foreground">(staff only)</span></summary>
   <div className="space-y-2 pb-3">
-   <p className="text-xs text-muted-foreground">Staff only. The customer never sees this note.</p>
+   <p className="text-sm text-muted-foreground">The customer never sees this.</p>
    <label className="block text-sm">Assigned staff<select aria-label="Assigned conversation staff" className="mt-1 min-h-11 w-full rounded-md border bg-background px-2 text-base md:text-sm" value={owner} disabled={staff.isError||staff.isLoading||save.isPending} onChange={e=>setOwner(e.target.value)}>
     <option value="">Unassigned</option>{!staff.data?.some(s=>s.id===owner)&&owner&&<option value={owner}>Current staff (unavailable)</option>}
     {staff.data?.map(s=><option key={s.id} value={s.id}>{s.email}</option>)}

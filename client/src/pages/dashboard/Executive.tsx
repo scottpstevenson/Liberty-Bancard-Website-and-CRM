@@ -47,7 +47,7 @@ const GOAL_FIELDS = [
 function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoals: ExecutiveGoal[] }) {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(GOAL_FIELDS.map(f => [f.key, Number(currentGoals.find(g => g.key === f.key)?.value) ? currentGoals.find(g => g.key === f.key)!.value : ""])));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(GOAL_FIELDS.map(f => [f.key, Number(currentGoals.find(g => g.key === f.key)?.value) ? String(Number(currentGoals.find(g => g.key === f.key)!.value)) : ""])));
   const mutation = useMutation({
     mutationFn: async () => {
       // A goal that was set and is now blank is saved as 0, which every report reads as no goal.

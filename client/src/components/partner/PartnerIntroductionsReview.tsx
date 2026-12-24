@@ -301,7 +301,7 @@ export function PartnerIntroductionsReview() {
     { id: "business", label: "Business", render: (r) => <span className="font-medium">{r.businessName}</span> },
     { id: "contact", label: "Contact", render: (r) => r.contactName },
     { id: "partner", label: "Introduced by", render: (r) => r.partnerName },
-    { id: "state", label: "Review state", render: (r) => <Badge variant={r.reviewState === "pending_review" ? "secondary" : "outline"}>{statusLabel(r.reviewState)}</Badge> },
+    { id: "state", label: "Status", render: (r) => <Badge variant={r.reviewState === "pending_review" ? "secondary" : "outline"}>{statusLabel(r.reviewState)}</Badge> },
     { id: "recording", label: "Recording", render: (r) => completionText(r) },
     { id: "reason", label: "Reason", render: (r) => reasonText(r.reviewReason) },
     { id: "links", label: "Linked records", render: (r) => [r.contactId ? "Contact" : null, r.referralId ? "Referral" : null].filter(Boolean).join(", ") || "None" },
@@ -317,7 +317,7 @@ export function PartnerIntroductionsReview() {
         <p className="text-sm text-muted-foreground">
           Businesses introduced by approved partners. The permission shown is the partner's statement that the contact agreed to be introduced; it is not the business's own marketing consent.
         </p>
-        <label className="block max-w-xs text-xs text-muted-foreground">Review state
+        <label className="block max-w-xs text-xs text-muted-foreground">Status
           <select className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={state}
             onChange={(e) => { setState(e.target.value); setPage(1); }} data-testid="filter-introduction-state">
             {STATES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

@@ -1,11 +1,14 @@
-import { humanErrorMessage } from "@/lib/api-error";
-import { useState, useMemo } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Plus, Edit2, Save, X, Pin, PinOff,Trash2 } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import type { Note } from "@shared/schema";
-import { formatRelativeTime } from "./shared";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { useStaffNames } from "@/hooks/use-staff-names";
+import { humanErrorMessage } from "@/lib/api-error";
+import { Chip, Panel, sectionButton } from "./shared";
 
 interface NotesTabProps {
   sortedNotes: Note[];
@@ -16,203 +19,90 @@ interface NotesTabProps {
   onUpdateNote?: (noteId: number, content: string) => Promise<void>;
   // #1475 — pin toggle support
   onPinNote?: (noteId: number, pinned: boolean) => Promise<void>;
-  onDeleteNote?:(noteId:number)=>Promise<void>;
+  onDeleteNote?: (noteId: number) => Promise<void>;
 }
 
 const NOTES_PAGE_SIZE = 10;
+const quiet = "min-h-11 min-w-11 gap-2 px-3 text-muted-foreground lg:min-h-9";
 
-export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, onUpdateNote, onPinNote,onDeleteNote }: NotesTabProps) {
-  // #268 — pagination
+export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, onUpdateNote, onPinNote, onDeleteNote }: NotesTabProps) {
+  const nameOf = useStaffNames();
   const [notesPage, setNotesPage] = useState(1);
+  // Pinned notes first; the page already sorts by date.
+  const ordered = useMemo(() => [...sortedNotes].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)), [sortedNotes]);
+  const shown = ordered.slice(0, notesPage * NOTES_PAGE_SIZE), left = ordered.length - shown.length;
 
-  // #1475 — sort pinned notes first, then by date
-  const sortedWithPinned = useMemo(() => {
-    return [...sortedNotes].sort((a, b) => {
-      if (a.pinned && !b.pinned) return -1;
-      if (!a.pinned && b.pinned) return 1;
-      return 0;
-    });
-  }, [sortedNotes]);
+  const [editing, setEditing] = useState<{ id: number; content: string } | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [removing, setRemoving] = useState<Note | null>(null);
+  const [problem, setProblem] = useState<{ id: number; text: string } | null>(null);
 
-  const pagedNotes = useMemo(
-    () => sortedWithPinned.slice(0, notesPage * NOTES_PAGE_SIZE),
-    [sortedWithPinned, notesPage]
-  );
-  const hasMore = pagedNotes.length < sortedWithPinned.length;
-
-  // #243 — inline editing state per note
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editContent, setEditContent] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [togglingPin, setTogglingPin] = useState<number | null>(null);
-  const [actionError,setActionError]=useState("");
-  const [removing,setRemoving]=useState<number|null>(null);
-  const removeNote=async(note:Note)=>{
-    if(!onDeleteNote || !window.confirm("Remove this note from the current list? Its record and audit history will be retained.")) return;
-    setRemoving(note.id);setActionError("");
-    try {await onDeleteNote(note.id);} catch(error:any) {setActionError(humanErrorMessage(error, "The note was not removed."));}
-    finally {setRemoving(null);}
+  const run = async (id: number, work: () => Promise<void>, failed: string) => {
+    setBusy(id); setProblem(null);
+    try { await work(); return true; } catch (error) { setProblem({ id, text: humanErrorMessage(error, failed) }); return false; } finally { setBusy(null); }
   };
-
-  const startEdit = (note: Note) => {
-    setEditingId(note.id!);
-    setEditContent(note.content || "");
+  const saveEdit = async () => {
+    if (!onUpdateNote || !editing?.content.trim()) return;
+    if (await run(editing.id, () => onUpdateNote(editing.id, editing.content.trim()), "The note was not saved. Your changes are still here.")) setEditing(null);
   };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditContent("");
-  };
-
-  const saveEdit = async (noteId: number) => {
-    if (!onUpdateNote || !editContent.trim()) return;
-    setSaving(true);
-    try {
-      await onUpdateNote(noteId, editContent.trim());
-      setEditingId(null);
-      setEditContent("");
-    } catch(error:any) {
-      setActionError(error.message ?? "Note save unavailable. Your edit is retained.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const togglePin = async (note: Note) => {
-    if (!onPinNote) return;
-    setTogglingPin(note.id!);
-    try {
-      await onPinNote(note.id!, !note.pinned);
-    } catch(error:any) {
-      setActionError(error.message ?? "Note pin update unavailable");
-    } finally {
-      setTogglingPin(null);
-    }
-  };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (noteContent.trim()) addNote(); };
 
   return (
-    <>
-      {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
-      <Card className="mb-4">
-        <CardContent className="pt-4 pb-4">
-          <div className="space-y-2">
-            <Textarea
-              aria-label="New contact note"
-              value={noteContent}
-              onChange={e => setNoteContent(e.target.value)}
-              placeholder="Write a note..."
-              rows={3}
-              data-testid="textarea-add-note"
-            />
-            <Button onClick={addNote} disabled={!noteContent.trim()} data-testid="button-submit-note">
-              <Plus className="h-4 w-4 mr-1" /> Add Note
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+    <Panel title="Notes">
+      <form className="space-y-2" onSubmit={submit}>
+        <Label htmlFor="new-contact-note" className="sr-only">New note</Label>
+        <Textarea id="new-contact-note" value={noteContent} onChange={event => setNoteContent(event.target.value)} placeholder="What happened, and what should the next person know?" rows={3} className="text-base lg:text-sm" data-testid="textarea-add-note" />
+        <Button type="submit" className="min-h-11 lg:min-h-9" disabled={!noteContent.trim()} data-testid="button-submit-note">Save note</Button>
+      </form>
 
-      {sortedWithPinned.length === 0 ? (
-        <p className="text-center text-muted-foreground py-8">No notes yet</p>
-      ) : (
-        <div className="space-y-3">
-          {pagedNotes.map(note => (
-            <Card
-              key={note.id}
-              data-testid={`card-note-${note.id}`}
-              className={note.pinned ? "border-yellow-400/60 bg-yellow-50/30 dark:bg-yellow-950/10" : ""}
-            >
-              <CardContent className="py-4">
-                {editingId === note.id ? (
-                  // #243 — inline edit mode
-                  <div className="space-y-2">
-                    <Textarea
-                      value={editContent}
-                      onChange={e => setEditContent(e.target.value)}
-                      rows={3}
-                      autoFocus
-                      data-testid={`textarea-edit-note-${note.id}`}
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => saveEdit(note.id!)}
-                        disabled={saving || !editContent.trim()}
-                        data-testid={`button-save-note-${note.id}`}
-                      >
-                        <Save className="h-3 w-3 mr-1" /> {saving ? "Saving…" : "Save"}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={cancelEdit} data-testid={`button-cancel-note-${note.id}`}>
-                        <X className="h-3 w-3 mr-1" /> Cancel
-                      </Button>
+      {ordered.length === 0 ? <p className="mt-4 border-t pt-4 text-sm text-muted-foreground">No notes yet.</p> : (
+        <ul className="mt-4 divide-y border-t">
+          {shown.map(note => {
+            const edit = editing?.id === note.id ? editing : null;
+            return (
+              <li key={note.id} className="py-4 text-sm last:pb-0" data-testid={`card-note-${note.id}`}>
+                {edit ? (
+                  <form className="space-y-2" onSubmit={event => { event.preventDefault(); void saveEdit(); }}>
+                    <Label htmlFor={`edit-note-${note.id}`} className="sr-only">Edit note</Label>
+                    <Textarea id={`edit-note-${note.id}`} value={edit.content} onChange={event => setEditing({ id: note.id, content: event.target.value })} rows={4} autoFocus className="text-base lg:text-sm" data-testid={`textarea-edit-note-${note.id}`} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit" size="sm" className={sectionButton} disabled={busy === note.id || !edit.content.trim()} data-testid={`button-save-note-${note.id}`}>{busy === note.id ? "Saving…" : "Save note"}</Button>
+                      <Button type="button" size="sm" variant="ghost" className={sectionButton} onClick={() => setEditing(null)} data-testid={`button-cancel-note-${note.id}`}>Cancel</Button>
+                    </div>
+                  </form>
+                ) : <>
+                  {note.pinned && <div className="mb-1"><Chip tone="warn">Pinned</Chip></div>}
+                  <p className="max-w-[75ch] whitespace-pre-wrap break-words text-base leading-relaxed lg:text-sm" data-testid={`text-note-content-${note.id}`}>{note.content}</p>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4">
+                    <p className="text-muted-foreground">
+                      {note.authorName && <><span data-testid={`text-note-author-${note.id}`}>{note.authorName.includes("@") ? nameOf(note.authorName) : note.authorName}</span>, </>}
+                      <span data-testid={`text-note-time-${note.id}`}>{formatBusinessDateTime(note.createdAt)}</span>
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2 lg:mt-0 lg:gap-0">
+                      {onPinNote && <Button variant="ghost" size="sm" className={quiet} disabled={busy === note.id} onClick={() => void run(note.id, () => onPinNote(note.id, !note.pinned), "The pin was not changed. Try again.")} data-testid={`button-pin-note-${note.id}`}>
+                        {note.pinned ? <PinOff className="h-4 w-4" aria-hidden="true" /> : <Pin className="h-4 w-4" aria-hidden="true" />}{note.pinned ? "Unpin" : "Pin"}</Button>}
+                      {onUpdateNote && <Button variant="ghost" size="sm" className={quiet} onClick={() => { setProblem(null); setEditing({ id: note.id, content: note.content || "" }); }} data-testid={`button-edit-note-${note.id}`}><Pencil className="h-4 w-4" aria-hidden="true" />Edit</Button>}
+                      {onDeleteNote && <Button variant="ghost" size="sm" className={quiet} disabled={busy === note.id} onClick={() => setRemoving(note)} data-testid={`button-remove-note-${note.id}`}><Trash2 className="h-4 w-4" aria-hidden="true" />Remove</Button>}
                     </div>
                   </div>
-                ) : (
-                  <>
-                    {note.pinned && (
-                      <div className="flex items-center gap-1 text-xs text-yellow-600 dark:text-yellow-400 font-medium mb-1">
-                        <Pin className="h-3 w-3" /> Pinned
-                      </div>
-                    )}
-                    <p className="text-sm whitespace-pre-wrap" data-testid={`text-note-content-${note.id}`}>
-                      {note.content}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-muted-foreground">
-                      {note.authorName && (
-                        <span data-testid={`text-note-author-${note.id}`}>{note.authorName}</span>
-                      )}
-                      <span data-testid={`text-note-time-${note.id}`}>
-                        {formatRelativeTime(note.createdAt!)}
-                      </span>
-                      <div className="ml-auto flex items-center gap-1">
-                        {onPinNote && (
-                          <button
-                            aria-label={note.pinned?"Unpin note":"Pin note"}
-                            onClick={() => togglePin(note)}
-                            disabled={togglingPin === note.id}
-                            className="flex items-center gap-0.5 hover:text-foreground transition-colors"
-                            data-testid={`button-pin-note-${note.id}`}
-                            title={note.pinned ? "Unpin note" : "Pin note"}
-                          >
-                            {note.pinned
-                              ? <PinOff className="h-3 w-3" />
-                              : <Pin className="h-3 w-3" />}
-                          </button>
-                        )}
-                        {onUpdateNote && (
-                          <button
-                            onClick={() => startEdit(note)}
-                            className="flex items-center gap-0.5 hover:text-foreground transition-colors"
-                            data-testid={`button-edit-note-${note.id}`}
-                            title="Edit note"
-                          >
-                            <Edit2 className="h-3 w-3" /> Edit
-                          </button>
-                        )}
-                        {onDeleteNote && <Button variant="ghost" size="sm" disabled={removing===note.id}
-                          onClick={()=>void removeNote(note)} aria-label="Remove note while retaining history">
-                          <Trash2 className="h-3 w-3" /> Remove
-                        </Button>}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-          {hasMore && (
-            <div className="flex justify-center pt-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setNotesPage(p => p + 1)}
-                data-testid="button-load-more-notes"
-              >
-                Load more ({sortedWithPinned.length - pagedNotes.length} remaining)
-              </Button>
-            </div>
-          )}
-        </div>
+                </>}
+                {problem?.id === note.id && <p role="alert" className="mt-2 text-destructive">{problem.text}</p>}
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </>
+      {left > 0 && <Button variant="outline" size="sm" className={`mt-4 ${sectionButton}`} onClick={() => setNotesPage(page => page + 1)} data-testid="button-load-more-notes">Show older notes ({left})</Button>}
+
+      <AlertDialog open={!!removing} onOpenChange={open => { if (!open) setRemoving(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Remove this note?</AlertDialogTitle><AlertDialogDescription>It leaves this list. A copy stays in the contact's history.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11 lg:min-h-9">Keep note</AlertDialogCancel>
+            <AlertDialogAction className="min-h-11 lg:min-h-9" onClick={() => { const note = removing; if (note && onDeleteNote) void run(note.id, () => onDeleteNote(note.id), "The note was not removed."); }} data-testid="button-confirm-remove-note">Remove note</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Panel>
   );
 }

@@ -1,10 +1,11 @@
+import type { ReachFacts } from "@shared/contact-reach";
 import type { Deal } from "@shared/schema";
 import { apiRequest } from "./queryClient";
 import { getApiErrorMessage } from "./ghlTruth";
 
 /** A deal row as the list and record endpoints return it. */
 export type DealRow = Deal & {
-  contactName?: string | null; companyName?: string | null; contactEmail?: string | null; contactPhone?: string | null;
+  contactName?: string | null; companyName?: string | null; contactEmail?: string | null; contactPhone?: string | null; contactReach?: ReachFacts | null;
   contactVertical?: string | null; linkedCompanyName?: string | null; statedVolumeBand?: string | null; ownerName?: string | null;
 };
 

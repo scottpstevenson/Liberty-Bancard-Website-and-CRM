@@ -16,13 +16,14 @@ import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
 import { PageTitle } from "@/components/ui/page-header";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { requestProblem } from "@/lib/request-problem";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, type ReactNode } from "react";
 import { useParams, useLocation, Link, useSearch } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useUpdateContact } from "@/hooks/use-contacts";
 import { readReturnUrl } from "@/lib/crm-return-context";
 import { readRecordOrigin } from "@/lib/record-origin";
-import { businessIdentity, consentState, contactDisplayName, headerNextAction as headerNextActionFor, personName, sharedNotRecordedNote } from "@/lib/contact-header-presentation";
+import { businessIdentity, consentState, contactDisplayName, headerNextAction as headerNextActionFor, personName } from "@/lib/contact-header-presentation";
 import { useCompanySearch, type CompanySearchItem } from "@/hooks/use-company-search";
 import { apiRequest, getCsrfToken, protectedContextToken, protectedScope } from "@/lib/queryClient";
 import { RetainedContactCore, projectContactCore, type ContactCoreProjection } from "@/lib/retained-contact-core";
@@ -49,19 +50,21 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Archive, ArrowLeft, Edit2, Save, X, Plus, StickyNote, TrendingUp, CheckSquare,
   Ticket, Mail, Phone, Building2,
   Activity, Link2, Trash2, Star, AlertTriangle,
-  RefreshCw, CheckCircle2, AlertCircle, Linkedin, FolderOpen, Info,
-  ChevronDown, ChevronUp, Brain, AlertOctagon, ShieldCheck, GitFork, Bot, MapPin, Store,
+  CheckCircle2, AlertCircle, Linkedin, FolderOpen, Info,
+  ChevronDown, ChevronUp, ShieldCheck, GitFork, Bot, MapPin, Store,
   FileSearch2, Merge, SendHorizonal, ClipboardList, BarChart2, UserCheck,
   Zap, Clock, User, Copy, Check as CheckIcon, FileText,
+  MoreHorizontal, History as HistoryIcon,
 } from "lucide-react";
 import {
   labelForConfirmationStatus,
@@ -122,10 +125,12 @@ function restoreFocusOnClose<T extends HTMLElement>(ref: { readonly current: T |
 import {
   type ActivityEvent,
   type ContactDetailData,
+  Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, sectionButton,
   statusColor,
 } from "./contact-detail-tabs/shared";
+import { LEAVING_REASONS, leavingAdvice, leavingRisk, leavingWeight, OWN_SCORE_REASONS, surveyAnswer, surveyName } from "@/lib/contact-section-words";
 import { OnboardingStagesChecklist } from "@/components/OnboardingStagesChecklist";
-import { OverviewTab } from "./contact-detail-tabs/OverviewTab";
+import { OverviewCard, OverviewTab } from "./contact-detail-tabs/OverviewTab";
 import { DealsTab } from "./contact-detail-tabs/DealsTab";
 import { LiveProcessingTabBody } from "./contact-detail-tabs/LiveProcessingTabBody";
 import { TicketsTab } from "./contact-detail-tabs/TicketsTab";
@@ -147,9 +152,11 @@ import { SalesPrepTab } from "./contact-detail-tabs/SalesPrepTab";
 import { DeliveryLogTab } from "./contact-detail-tabs/DeliveryLogTab";
 import { CommunicationTimelineTab } from "./contact-detail-tabs/CommunicationTimelineTab";
 import { CallLogsTab } from "./contact-detail-tabs/CallLogsTab"; // #460
-import { SalesIntelPanel } from "./contact-detail-tabs/SalesIntelPanel"; // #1475
 import { LogCallSheet } from "./contact-detail-tabs/LogCallSheet"; // #1475
-import { NextStepsWidget } from "./contact-detail-tabs/NextStepsWidget"; // #1475
+import { businessInputToInstant } from "@shared/business-time";
+import { contactReach, reachReasons } from "@shared/contact-reach";
+import { useOwnerNames } from "@/hooks/use-owner-names";
+import { NextStepsWidget, saveContactTask } from "./contact-detail-tabs/NextStepsWidget"; // #1475
 import CallAssistPanel from "@/components/CallAssistPanel";
 
 // ── Confirmation Status Section ───────────────────────────────────────────────
@@ -644,14 +651,8 @@ interface NpsResponse {
   healthAlertCreated: boolean | null;
 }
 
-function NpsScoreBadge({ score }: { score: number }) {
-  if (score >= 9) return <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300">Promoter ({score})</span>;
-  if (score >= 7) return <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">Passive ({score})</span>;
-  return <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">Detractor ({score})</span>;
-}
-
 function NpsHistoryPanel({ contactId }: { contactId: number }) {
-  const { data: responses = [], isLoading, isError, refetch } = useQuery<NpsResponse[]>({
+  const { data: responses, isError, refetch } = useQuery<NpsResponse[]>({
     queryKey: ["/api/contacts", contactId, "nps-responses"],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/contacts/${contactId}/nps-responses`, { credentials: "include", signal });
@@ -663,60 +664,28 @@ function NpsHistoryPanel({ contactId }: { contactId: number }) {
     enabled: !!contactId,
   });
 
-  if (isLoading) return <div className="p-6 text-center text-muted-foreground text-sm">Loading NPS history…</div>;
-  if (isError) return <CrmDataState state="unavailable" message="Survey history unavailable. This does not mean no surveys exist." onRetry={()=>void refetch()}/>;
-
-  if (responses.length === 0) {
-    return (
-      <Card>
-        <CardContent className="pt-8 pb-8 text-center text-muted-foreground text-sm">
-          No NPS surveys have been sent to this merchant yet.
-        </CardContent>
-      </Card>
-    );
-  }
+  if (isError) return <LoadProblem what="Survey answers" onRetry={() => void refetch()} testId="nps-error" />;
+  if (!responses) return <SectionLoading label="Loading survey answers" />;
+  if (responses.length === 0) return <EmptyPanel title="No surveys sent yet" testId="nps-empty">The first survey goes out when their first card batch is marked done in onboarding.</EmptyPanel>;
 
   return (
-    <div className="space-y-3">
-      {responses.map(r => (
-        <Card key={r.id}>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">
-                  {r.dayTrigger === 1 ? "Go-Live Survey" : `Day-${r.dayTrigger} Check-in`}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Sent: {r.emailSentAt ? formatBusinessDate(r.emailSentAt) : r.emailSentAt === null ? "Email not sent" : "—"}
-                </p>
-                {r.submittedAt && (
-                  <p className="text-xs text-muted-foreground">
-                    Submitted: {formatBusinessDate(r.submittedAt)}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-col items-end gap-1">
-                {r.score !== null
-                  ? <NpsScoreBadge score={r.score} />
-                  : <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-muted text-muted-foreground">Pending</span>
-                }
-                {r.reviewRequestQueued && (
-                  <span className="text-xs text-green-600">Review request sent</span>
-                )}
-                {r.healthAlertCreated && (
-                  <span className="text-xs text-red-600">Health alert created</span>
-                )}
-              </div>
-            </div>
-            {r.comment && (
-              <p className="mt-3 text-sm text-muted-foreground border-l-2 border-muted pl-3 italic">
-                &ldquo;{r.comment}&rdquo;
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+    <Panel title="Survey answers" testId="nps-history">
+      <ul className="divide-y">{responses.map(r => {
+        const answer = r.score === null ? null : surveyAnswer(r.score);
+        return (
+          <li key={r.id} className="space-y-1 py-3 text-sm" data-testid={`nps-response-${r.id}`}>
+            <p className="flex flex-wrap items-center gap-2">
+              {answer ? <Chip tone={answer.tone}>{answer.label}</Chip> : <Chip>{r.emailSentAt ? "No answer yet" : "Not sent"}</Chip>}
+              <span className="font-medium">{surveyName(r.dayTrigger)}</span>
+            </p>
+            {r.comment?.trim() && <p className="max-w-[70ch] whitespace-pre-line break-words">{r.comment}</p>}
+            <p className="text-muted-foreground">{r.submittedAt ? `Answered ${formatBusinessDate(r.submittedAt)}` : r.emailSentAt ? `Sent ${formatBusinessDate(r.emailSentAt)}` : "The survey email did not go out."}</p>
+            {r.reviewRequestQueued && <p className="text-muted-foreground">We set up a request for a public review.</p>}
+            {r.healthAlertCreated && <p className="font-medium">The team was alerted about this answer.</p>}
+          </li>
+        );
+      })}</ul>
+    </Panel>
   );
 }
 
@@ -741,35 +710,16 @@ type MerchantHealthScore = {
   computedAt: string | null;
 };
 
-const TIER_CFG: Record<string, { textClass: string; bgClass: string; label: string }> = {
-  Critical: { textClass: "text-red-700 dark:text-red-400", bgClass: "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900", label: "Critical Risk" },
-  High: { textClass: "text-orange-600 dark:text-orange-400", bgClass: "bg-orange-50 dark:bg-orange-950/30 border-orange-200 dark:border-orange-900", label: "High Risk" },
-  Medium: { textClass: "text-amber-600 dark:text-amber-400", bgClass: "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900", label: "Medium Risk" },
-  Low: { textClass: "text-green-700 dark:text-green-400", bgClass: "bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-900", label: "Low Risk" },
-};
-
-function tierFromScore(s: number) {
-  return s > 85 ? "Critical" : s > 70 ? "High" : s >= 40 ? "Medium" : "Low";
-}
-
-function ScoreBar({ value, max = 30 }: { value: number; max?: number }) {
-  const pct = Math.min(100, Math.round((value / max) * 100));
-  const color = pct > 80 ? "bg-red-500" : pct > 50 ? "bg-amber-400" : "bg-green-500";
-  return (
-    <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
-      <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
-
 function ChurnRiskPanel({ contactId, isManagerOrAdmin }: { contactId: number; isManagerOrAdmin: boolean }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [showOverrideForm, setShowOverrideForm] = useState(false);
-  const [overrideScore, setOverrideScore] = useState<string>("");
-  const [overrideNote, setOverrideNote] = useState<string>("");
+  const [ownScoreOpen, setOwnScoreOpen] = useState(false);
+  const [ownScore, setOwnScore] = useState("");
+  const [ownReason, setOwnReason] = useState<string>(OWN_SCORE_REASONS[0]);
+  const [ownNote, setOwnNote] = useState("");
+  const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["/api/churn-scores/contact", contactId] }); };
 
-  const { data: score, isLoading, isError, refetch } = useQuery<MerchantHealthScore | null>({
+  const { data: score, isPending, isError, refetch } = useQuery<MerchantHealthScore | null>({
     queryKey: ["/api/churn-scores/contact", contactId],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/churn-scores/contact/${contactId}`, { credentials: "include", signal });
@@ -779,284 +729,74 @@ function ChurnRiskPanel({ contactId, isManagerOrAdmin }: { contactId: number; is
     enabled: !!contactId,
   });
 
-  const { data: churnWeights = [] } = useQuery<{ signalKey: string; weight: number; label: string }[]>({
-    queryKey: ["/api/churn-score-weights"],
-  });
-  const weightsMap = Object.fromEntries(churnWeights.map(w => [w.signalKey, w.weight]));
-
   const computeMutation = useMutation({
-    mutationFn: async () => {
-      const csrf = getCsrfToken();
-      const res = await fetch(`/api/churn-scores/contact/${contactId}/compute`, {
-        method: "POST",
-        credentials: "include",
-        headers: { ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
-      });
-      if (!res.ok) throw new Error("Computation failed");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/churn-scores/contact", contactId] });
-      toast({ title: "Churn score recomputed successfully" });
-    },
-    onError: () => toast({ title: "Failed to compute churn score", variant: "destructive" }),
+    mutationFn: async () => { await apiRequest("POST", `/api/churn-scores/contact/${contactId}/compute`); },
+    onSuccess: () => { refresh(); toast({ title: "Score updated" }); },
+    onError: error => toast({ title: "The score was not updated", description: humanErrorMessage(error), variant: "destructive" }),
   });
-
   const overrideMutation = useMutation({
-    mutationFn: async () => {
-      const val = Number(overrideScore);
-      if (isNaN(val) || val < 0 || val > 100) throw new Error("Score must be 0–100");
-      if (!overrideNote.trim()) throw new Error("Justification is required");
-      const csrf = getCsrfToken();
-      const res = await fetch(`/api/churn-scores/contact/${contactId}/override`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
-        body: JSON.stringify({ overrideScore: val, overrideNote: overrideNote.trim() }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Override failed");
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/churn-scores/contact", contactId] });
-      setShowOverrideForm(false);
-      setOverrideScore("");
-      setOverrideNote("");
-      toast({ title: "Churn score override saved" });
-    },
-    onError: (err: Error) => toast({ title: err.message, variant: "destructive" }),
+    mutationFn: async () => { await apiRequest("POST", `/api/churn-scores/contact/${contactId}/override`, { overrideScore: Number(ownScore), overrideNote: [ownReason, ownNote.trim()].filter(Boolean).join(". ") }); },
+    onSuccess: () => { refresh(); setOwnScoreOpen(false); toast({ title: "Your score was saved" }); },
   });
-
   const clearOverrideMutation = useMutation({
-    mutationFn: async () => {
-      const csrf = getCsrfToken();
-      const res = await fetch(`/api/churn-scores/contact/${contactId}/override`, {
-        method: "DELETE",
-        credentials: "include",
-        headers: { ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
-      });
-      if (!res.ok) throw new Error("Clear override failed");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/churn-scores/contact", contactId] });
-      toast({ title: "Override cleared — reverted to computed score" });
-    },
-    onError: () => toast({ title: "Failed to clear override", variant: "destructive" }),
+    mutationFn: async () => { await apiRequest("DELETE", `/api/churn-scores/contact/${contactId}/override`); },
+    onSuccess: () => { refresh(); toast({ title: "Using the calculated score again" }); },
+    onError: error => toast({ title: "Your score was not removed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-16" data-testid="churn-panel-loading">
-        <div className="animate-spin h-6 w-6 border-2 border-primary border-t-transparent rounded-full" />
-      </div>
-    );
-  }
+  if (isError) return <LoadProblem what="The risk of leaving" onRetry={() => void refetch()} testId="churn-panel-error" />;
+  if (isPending) return <SectionLoading label="Loading the risk of leaving" testId="churn-panel-loading" />;
+  const updateButton = (first: boolean) => <Button variant={first ? "default" : "outline"} size="sm" className={sectionButton} onClick={() => computeMutation.mutate()} disabled={computeMutation.isPending} data-testid={first ? "button-compute-churn" : "button-recompute-churn"}>{computeMutation.isPending ? "Working…" : first ? "Work it out now" : "Update"}</Button>;
+  if (!score) return <EmptyPanel title="No score yet" testId="churn-panel-empty" action={updateButton(true)}>Scores are worked out every night from card sales, chargebacks, tickets, survey answers, portal use and replies.</EmptyPanel>;
 
-  if (isError) return <CrmDataState state="unavailable" message="The risk score could not be loaded." onRetry={()=>void refetch()}/>;
-  if (!score) {
-    return (
-      <Card data-testid="churn-panel-empty">
-        <CardContent className="pt-8 pb-8 text-center space-y-4">
-          <Brain className="h-12 w-12 mx-auto text-muted-foreground opacity-30" />
-          <div>
-            <p className="font-medium text-muted-foreground">No churn score yet</p>
-            <p className="text-sm text-muted-foreground mt-1">Scores are computed nightly. You can trigger a manual computation now.</p>
-          </div>
-          <Button onClick={() => computeMutation.mutate()} disabled={computeMutation.isPending} data-testid="button-compute-churn">
-            {computeMutation.isPending ? <span className="animate-spin mr-1 h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-block" /> : <Brain className="h-4 w-4 mr-1" />}
-            Compute Now
-          </Button>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const effectiveScore = score.overrideScore !== null ? score.overrideScore : score.churnScore;
-  const effectiveTier = tierFromScore(effectiveScore);
-  const tierCfg = TIER_CFG[effectiveTier] || TIER_CFG.Low;
-
-  const components = [
-    { key: "volume_trend", label: "Processing Volume Trend", value: score.volumeTrendScore ?? 0 },
-    { key: "chargeback_trend", label: "Chargeback Ratio Trend", value: score.chargebackTrendScore ?? 0 },
-    { key: "ticket_velocity", label: "Support Ticket Velocity", value: score.ticketVelocityScore ?? 0 },
-    { key: "nps_score", label: "NPS Score", value: score.npsScore ?? 0 },
-    { key: "portal_activity", label: "Portal Activity", value: score.portalActivityScore ?? 0 },
-    { key: "outreach_response", label: "Outreach Response Rate", value: score.outreachResponseScore ?? 0 },
-  ];
+  const byHand = score.overrideScore !== null, shown = Math.round(score.overrideScore ?? score.churnScore), risk = leavingRisk(score.overrideScore ?? score.churnScore);
+  const reasons = LEAVING_REASONS.map(reason => ({ ...reason, points: score[reason.field] }));
+  const raised = reasons.filter(reason => (reason.points ?? 0) > 0).sort((a, b) => b.points! / b.most - a.points! / a.most);
+  const quiet = reasons.filter(reason => reason.points === 0), unknown = reasons.filter(reason => reason.points === null);
+  const list = (items: typeof reasons) => items.map(item => <span key={item.key} data-testid={`row-signal-${item.key}`}>{item.quiet}</span>).reduce<ReactNode[]>((all, item, index) => index ? [...all, ", ", item] : [item], []);
+  const number = Number(ownScore), valid = ownScore.trim() !== "" && number >= 0 && number <= 100;
 
   return (
     <div className="space-y-4" data-testid="churn-risk-panel">
-      {/* Main score card */}
-      <Card className={`border-2 ${tierCfg.bgClass}`} data-testid="card-churn-score">
-        <CardContent className="pt-5 pb-5">
-          <div className="flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-4">
-              <div className="text-center">
-                <div className={`text-4xl font-bold ${tierCfg.textClass}`} data-testid="text-churn-score">
-                  {Math.round(effectiveScore)}
-                </div>
-                <div className="text-xs text-muted-foreground mt-0.5">/ 100</div>
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-lg font-semibold ${tierCfg.textClass}`} data-testid="text-churn-tier">{tierCfg.label}</span>
-                  {score.overrideScore !== null && (
-                    <Badge variant="outline" className="text-xs border-amber-400 text-amber-600" data-testid="badge-override-active">
-                      Manual Override
-                    </Badge>
-                  )}
-                  {score.retentionCampaignTriggered && (
-                    <Badge variant="secondary" className="text-xs" data-testid="badge-retention-triggered">
-                      <ShieldCheck className="h-3 w-3 mr-1" />
-                      Retention Active
-                    </Badge>
-                  )}
-                </div>
-                {score.computedAt && (
-                  <p className="text-xs text-muted-foreground mt-0.5" data-testid="text-computed-at">
-                    Last computed {formatBusinessDateTime(score.computedAt)}
-                  </p>
-                )}
-                {score.overrideScore !== null && score.overrideNote && (
-                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5" data-testid="text-override-note">
-                    Override by {score.overriddenBy}: "{score.overrideNote}"
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex gap-2 flex-wrap">
-              <Button variant="outline" size="sm" onClick={() => computeMutation.mutate()} disabled={computeMutation.isPending} data-testid="button-recompute-churn">
-                <RefreshCw className={`h-4 w-4 mr-1 ${computeMutation.isPending ? "animate-spin" : ""}`} />
-                Recompute
-              </Button>
-              {isManagerOrAdmin && (
-                <>
-                  {score.overrideScore !== null ? (
-                    <Button variant="outline" size="sm" onClick={() => clearOverrideMutation.mutate()} disabled={clearOverrideMutation.isPending} data-testid="button-clear-override">
-                      <X className="h-4 w-4 mr-1" />
-                      Clear Override
-                    </Button>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={() => setShowOverrideForm(true)} data-testid="button-set-override">
-                      <AlertOctagon className="h-4 w-4 mr-1" />
-                      Override Score
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <Panel testId="card-churn-score" title={<span data-testid="text-churn-tier">{risk.label}</span>} action={<>
+        {updateButton(false)}
+        {isManagerOrAdmin && (byHand ? <Button variant="outline" size="sm" className={sectionButton} onClick={() => clearOverrideMutation.mutate()} disabled={clearOverrideMutation.isPending} data-testid="button-clear-override">Use the calculated score</Button>
+          : <Button variant="outline" size="sm" className={sectionButton} onClick={() => { overrideMutation.reset(); setOwnScore(""); setOwnReason(OWN_SCORE_REASONS[0]); setOwnNote(""); setOwnScoreOpen(true); }} data-testid="button-set-override">Set my own score</Button>)}
+      </>}>
+        <p className="text-sm font-medium" data-testid="text-churn-advice">{leavingAdvice(score.overrideScore ?? score.churnScore)}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <Chip tone={risk.tone}><span data-testid="text-churn-score">{shown}</span>&nbsp;out of 100</Chip>
+          <span className="text-muted-foreground">Higher means more likely to leave.</span>
+          {byHand && <Chip testId="badge-override-active">Set by a person</Chip>}
+          {score.retentionCampaignTriggered && <Chip testId="badge-retention-triggered">Efforts to keep them have started</Chip>}
+        </div>
+        {byHand && <p className="mt-2 max-w-[70ch] break-words text-sm" data-testid="text-override-note">{recordedEmail(score.overriddenBy) ? "A manager" : score.overriddenBy || "A manager"} set this{score.overriddenAt ? ` on ${formatBusinessDate(score.overriddenAt)}` : ""}{score.overrideNote ? `: ${score.overrideNote}` : ""}. The calculated score is {Math.round(score.churnScore)}.</p>}
+        {score.computedAt && <p className="mt-2 text-sm text-muted-foreground" data-testid="text-computed-at">Calculated {formatBusinessDateTime(score.computedAt)}</p>}
+      </Panel>
 
-      {/* Override form */}
-      {showOverrideForm && isManagerOrAdmin && (
-        <Card className="border-amber-200 dark:border-amber-800" data-testid="card-override-form">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm flex items-center gap-2 text-amber-700 dark:text-amber-400">
-              <AlertOctagon className="h-4 w-4" />
-              Manual Score Override
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">New Score (0–100)</label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={overrideScore}
-                onChange={e => setOverrideScore(e.target.value)}
-                placeholder="e.g. 25"
-                className="mt-1"
-                data-testid="input-override-score"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">Justification (required)</label>
-              <Textarea
-                value={overrideNote}
-                onChange={e => setOverrideNote(e.target.value)}
-                placeholder="Reason for overriding the computed score..."
-                className="mt-1 min-h-[80px]"
-                data-testid="input-override-note"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => overrideMutation.mutate()} disabled={overrideMutation.isPending} data-testid="button-save-override">
-                {overrideMutation.isPending ? "Saving…" : "Save Override"}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setShowOverrideForm(false)} data-testid="button-cancel-override">
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <Panel testId="card-churn-breakdown" title={byHand ? "What the calculated score is based on" : "Why"}>
+        {raised.length ? <ul className="divide-y text-sm">{raised.map(reason => <li key={reason.key} className="flex items-baseline justify-between gap-4 py-3" data-testid={`row-signal-${reason.key}`}><span className="font-medium">{reason.raised}</span><span className="shrink-0 text-muted-foreground">{leavingWeight(reason.points!, reason.most)}</span></li>)}</ul>
+          : <p className="text-sm">Nothing on record raises the risk.</p>}
+        {quiet.length > 0 && <p className="mt-2 max-w-[70ch] text-sm text-muted-foreground">No warning sign, or nothing on record: {list(quiet)}.</p>}
+        {unknown.length > 0 && <p className="mt-2 max-w-[70ch] text-sm text-muted-foreground">Not checked: {list(unknown)}.</p>}
+      </Panel>
 
-      {/* Score breakdown */}
-      <Card data-testid="card-churn-breakdown">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Brain className="h-4 w-4 text-primary" />
-            Signal Breakdown
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {/* Column headers */}
-          <div className="grid grid-cols-3 text-xs text-muted-foreground font-medium pb-1 border-b">
-            <span>Signal</span>
-            <span className="text-center">Raw</span>
-            <span className="text-right">Weight</span>
-          </div>
-          {components.map(c => {
-            const weight = weightsMap[c.key] ?? 1.0;
-            return (
-              <div key={c.key} data-testid={`row-signal-${c.key}`}>
-                <div className="grid grid-cols-3 items-center text-sm mb-1">
-                  <span className="text-muted-foreground text-xs">{c.label}</span>
-                  <span className="font-medium text-center">{Math.round(c.value)}</span>
-                  <span className="text-right text-xs text-muted-foreground">×{weight.toFixed(2)}</span>
-                </div>
-                <ScoreBar value={c.value} />
-              </div>
-            );
-          })}
-          {score.overrideScore !== null && (
-            <p className="text-xs text-muted-foreground pt-1 italic">
-              Computed score: {Math.round(score.churnScore)} · Override applied: {Math.round(score.overrideScore)}
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* #1337 — Trigger signals: why this account was flagged */}
-      {Array.isArray((score as any).triggerSignals) && (score as any).triggerSignals.length > 0 && (
-        <Card data-testid="card-churn-trigger-signals">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
-              Why Flagged — Trigger Signals
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-xs text-muted-foreground mb-2">
-              These are the specific signals that triggered this account's churn risk flag.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {((score as any).triggerSignals as string[]).map((sig: string) => (
-                <Badge key={sig} variant="outline" className="text-xs border-amber-300 bg-amber-50 text-amber-800">
-                  {sig.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase())}
-                </Badge>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <Dialog open={ownScoreOpen && isManagerOrAdmin} onOpenChange={open => { if (!open && !overrideMutation.isPending) setOwnScoreOpen(false); }}>
+        <DialogContent data-testid="card-override-form" aria-busy={overrideMutation.isPending}>
+          <DialogHeader className="text-left"><DialogTitle>Set Your Own Score</DialogTitle><DialogDescription>Your score is used instead of the calculated one until you remove it.</DialogDescription></DialogHeader>
+          <form id="own-score-form" className="space-y-4" onSubmit={event => { event.preventDefault(); if (valid) overrideMutation.mutate(); }}>
+            <div className="space-y-2"><Label htmlFor="own-score">Score from 0 to 100</Label><Input id="own-score" type="number" inputMode="numeric" min={0} max={100} className="min-h-11 text-base lg:text-sm" value={ownScore} onChange={event => setOwnScore(event.target.value)} aria-describedby="own-score-help" data-testid="input-override-score" />
+              <p id="own-score-help" className="text-sm text-muted-foreground">{valid ? leavingRisk(number).label : "0 is sure to stay. 100 is sure to leave."}</p></div>
+            <div className="space-y-2"><Label htmlFor="own-reason">Reason</Label><select id="own-reason" className="block min-h-11 w-full rounded-md border border-input bg-background px-3 text-base lg:min-h-9 lg:text-sm" value={ownReason} onChange={event => setOwnReason(event.target.value)} data-testid="select-override-reason">{OWN_SCORE_REASONS.map(reason => <option key={reason}>{reason}</option>)}</select></div>
+            <div className="space-y-2"><Label htmlFor="own-note">Note (optional)</Label><Textarea id="own-note" rows={2} className="text-base lg:text-sm" value={ownNote} onChange={event => setOwnNote(event.target.value)} data-testid="input-override-note" /></div>
+            {overrideMutation.isError && <p role="alert" className="text-sm text-destructive">{humanErrorMessage(overrideMutation.error, "Your score was not saved. Try again.")}</p>}
+          </form>
+          <DialogFooter className="crm-dialog-footer gap-2">
+            <Button type="button" variant="outline" disabled={overrideMutation.isPending} onClick={() => setOwnScoreOpen(false)} data-testid="button-cancel-override">Cancel</Button>
+            <Button type="submit" form="own-score-form" disabled={!valid || overrideMutation.isPending} data-testid="button-save-override">{overrideMutation.isPending ? "Saving…" : "Save score"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1064,14 +804,7 @@ function ChurnRiskPanel({ contactId, isManagerOrAdmin }: { contactId: number; is
 // ── Next Best Action Card ─────────────────────────────────────────────────────
 // Compact card shown above the tab section. Fetches NBA for the contact and
 // provides Execute / Dismiss actions. Non-intrusive: only renders when there is
-// an OPEN or BLOCKED recommendation.
-
-const NBA_URGENCY_STYLE: Record<string, string> = {
-  critical: "bg-red-100 text-red-800 border-red-200",
-  high:     "bg-orange-100 text-orange-800 border-orange-200",
-  normal:   "bg-blue-100 text-blue-800 border-blue-200",
-  low:      "bg-gray-100 text-gray-600 border-gray-200",
-};
+// an OPEN recommendation.
 
 interface NbaData {
   id: number;
@@ -1103,7 +836,7 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
     mutationFn: () => apiRequest("POST", `/api/contacts/${contactId}/nba/execute`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/nba`] });
-      toast({ title: "Action marked as done — next recommendation will compute shortly." });
+      toast({ title: "Marked done" });
     },
   });
 
@@ -1111,145 +844,39 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
     mutationFn: () => apiRequest("POST", `/api/contacts/${contactId}/nba/dismiss`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contactId}/nba`] });
-      toast({ title: "Recommendation dismissed." });
+      toast({ title: "Suggestion dismissed" });
     },
   });
 
-  if (isLoading) {
-    return <div className="text-xs text-muted-foreground" role="status">Loading next best action…</div>;
-  }
+  if (isLoading) return null;
   if (isError) {
     return (
       <div className="flex items-center gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" role="alert" data-testid="nba-load-error">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-        Next best action is unavailable: {humanErrorMessage(error)}
+        The suggested action could not be loaded: {humanErrorMessage(error)}
       </div>
     );
   }
-  if (!data?.nba) {
-    return <div className="text-xs text-muted-foreground" role="status">No next best action is currently available.</div>;
-  }
+  if (!data?.nba) return null;
   const nba = data.nba;
 
-  // Only show OPEN or BLOCKED (BLOCKED still informs the rep)
-  if (!["OPEN", "BLOCKED"].includes(nba.status ?? "")) return null;
+  // Only an action someone can take. A blocked one offers nothing to do, and the header already says when sending is paused.
+  if (nba.status !== "OPEN") return null;
 
-  const urgency = nba.urgency ?? "normal";
-  const urgencyStyle = NBA_URGENCY_STYLE[urgency] ?? NBA_URGENCY_STYLE.normal;
-  const isBlocked = nba.status === "BLOCKED";
-  const dueAt = nba.dueAt ? new Date(nba.dueAt) : null;
-  const isOverdue = dueAt != null && !Number.isNaN(dueAt.getTime()) && dueAt < new Date();
-
-  const dueSuffix = (() => {
-    if (!dueAt || Number.isNaN(dueAt.getTime())) return null;
-    const d = dueAt;
-    const diffH = Math.round((d.getTime() - Date.now()) / 3_600_000);
-    if (diffH < 0) return `${Math.abs(diffH)}h overdue`;
-    if (diffH < 24) return `due in ${diffH}h`;
-    return `due in ${Math.round(diffH / 24)}d`;
-  })();
-
+  const due = nba.dueAt ? new Date(nba.dueAt) : null, dueKnown = due !== null && !Number.isNaN(due.getTime()), late = dueKnown && due < new Date();
   return (
-    <Card
-      className={`border ${isOverdue && !isBlocked ? "border-orange-300 bg-orange-50/40 dark:bg-orange-950/20" : isBlocked ? "border-gray-200 bg-gray-50/60 dark:bg-gray-900/30" : "border-primary/20 bg-primary/5"}`}
-      data-testid="card-nba"
-    >
-      <CardContent className="py-3 px-4">
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Icon + label */}
-          <div className={`p-1.5 rounded-md border ${urgencyStyle}`}>
-            <Zap className="h-3.5 w-3.5" />
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold">
-                {(nba.actionType ?? "Recommended action").replace(/_/g, " ")}
-              </span>
-              <Badge variant="outline" className={`text-xs ${urgencyStyle}`}>
-                {urgency}
-              </Badge>
-              {nba.humanRequired && (
-                <Badge variant="outline" className="text-xs text-orange-700 border-orange-300">
-                  Human required
-                </Badge>
-              )}
-              {isBlocked && (
-                <Badge variant="outline" className="text-xs text-gray-500 dark:text-gray-300 border-gray-300">
-                  Blocked
-                </Badge>
-              )}
-              {isOverdue && !isBlocked && (
-                <Badge variant="outline" className="text-xs text-red-700 border-red-300">
-                  Overdue
-                </Badge>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground flex-wrap">
-              {nba.channel && (
-                <span className="flex items-center gap-1">
-                  <Mail className="h-3 w-3" />
-                  {nba.channel.replace(/_/g, " ")}
-                </span>
-              )}
-              {nba.ownerRole && (
-                <span className="flex items-center gap-1">
-                  <User className="h-3 w-3" />
-                  {nba.ownerRole}
-                </span>
-              )}
-              {dueSuffix && (
-                <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" />
-                  {dueSuffix}
-                </span>
-              )}
-              <span className="text-xs text-muted-foreground/70 italic">
-                {(nba.reasonCode ?? "Reason not provided").replace(/_/g, " ")}
-              </span>
-            </div>
-
-            {nba.explanation && (
-              <p className="mt-1 text-xs text-muted-foreground italic line-clamp-1">
-                {nba.explanation}
-              </p>
-            )}
-          </div>
-
-          {/* Human workflow only; this records completion/dismissal and never sends outreach. */}
-          {!isBlocked && (
-            <div className="flex gap-2 shrink-0">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs"
-                onClick={() => executeMutation.mutate()}
-                disabled={executeMutation.isPending}
-                data-testid="button-nba-execute"
-              >
-                {executeMutation.isPending ? <RefreshCw className="h-3 w-3 animate-spin" /> : "Mark done"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs text-muted-foreground"
-                onClick={() => dismissMutation.mutate()}
-                disabled={dismissMutation.isPending}
-                data-testid="button-nba-dismiss"
-              >
-                Dismiss
-              </Button>
-            </div>
-          )}
-        </div>
-        {isBlocked && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            This recommendation is blocked. No action or outreach can be started from this card.
-          </p>
-        )}
-      </CardContent>
-    </Card>
+    <section className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-4" aria-label="Suggested action" data-testid="card-nba">
+      <div className="min-w-0 flex-1 basis-64 text-sm">
+        <h3 className="text-base font-semibold">Suggested: {readableCode(nba.actionType ?? "Recommended action").toLowerCase()}</h3>
+        <p className="max-w-[70ch] text-muted-foreground">{nba.explanation || readableCode(nba.reasonCode ?? "Reason not provided")}</p>
+        {dueKnown && <p className={late ? "font-medium text-destructive" : "text-muted-foreground"}>{late ? "Overdue since" : "Due"} {formatBusinessDateTime(due)}</p>}
+      </div>
+      {/* Human workflow only; this records completion/dismissal and never sends outreach. */}
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => executeMutation.mutate()} disabled={executeMutation.isPending} data-testid="button-nba-execute">{executeMutation.isPending ? "Saving…" : "Mark done"}</Button>
+        <Button size="sm" variant="ghost" className="min-h-11 lg:min-h-9" onClick={() => dismissMutation.mutate()} disabled={dismissMutation.isPending} data-testid="button-nba-dismiss">Dismiss</Button>
+      </div>
+    </section>
   );
 }
 
@@ -1264,25 +891,20 @@ interface AccessEntry {
   accessedAt: string;
 }
 function DocumentAccessHistory({ contactId }: { contactId: number }) {
-  const { data: logs = [], isLoading } = useQuery<AccessEntry[]>({
+  const staffName = useOwnerNames();
+  const { data: logs = [], isLoading, isError, refetch } = useQuery<AccessEntry[]>({
     queryKey: [`/api/contacts/${contactId}/document-access-history`],
   });
-  if (isLoading) return <p className="text-xs text-muted-foreground">Loading…</p>;
-  if (!logs.length) return <p className="text-xs text-muted-foreground">No document access events recorded.</p>;
+  if (isLoading) return <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+  if (isError) return <CrmDataState state="unavailable" message="Who opened these documents could not be loaded." onRetry={() => void refetch()} />;
+  if (!logs.length) return <p className="text-sm text-muted-foreground">Nobody has opened these documents yet.</p>;
   return (
-    <div className="space-y-0">
-      {logs.slice(0, 20).map(entry => (
-        <div key={entry.id} className="flex items-center gap-2 text-xs py-1.5 border-b last:border-0">
-          <span className="font-medium truncate max-w-[160px]">{entry.documentName}</span>
-          <span className="text-muted-foreground shrink-0">accessed by</span>
-          <span className="font-mono text-xs truncate">{entry.userId}</span>
-          {entry.ip && <span className="text-muted-foreground font-mono text-xs shrink-0">{entry.ip}</span>}
-          <span className="ml-auto text-muted-foreground shrink-0">
-            {formatBusinessDateTime(entry.accessedAt)}
-          </span>
-        </div>
-      ))}
-    </div>
+    <ul className="divide-y text-sm">
+      {logs.slice(0, 20).map(entry => <li key={entry.id} className="py-2">
+        <p className="break-words font-medium">{entry.documentName}</p>
+        <p className="text-muted-foreground">Opened by {staffName(entry.userId)}, {formatBusinessDateTime(entry.accessedAt)}</p>
+      </li>)}
+    </ul>
   );
 }
 
@@ -1331,7 +953,11 @@ function ContactDetailRecord() {
   const newTaskActionButtonRef = useRef<HTMLButtonElement>(null);
   const requestedDrawer = contactWorkspaceState(search).drawer;
   const requestedWorkspace = contactWorkspaceState(search);
-  const requestedSection = requestedWorkspace.section ?? "overview";
+  // A link can name a section this contact does not have. The page then shows Overview, so it must read Overview too; reading the
+  // named section would leave Overview without its tasks and notes and say they could not be loaded.
+  const [missingSection, setMissingSection] = useState<string | null>(null);
+  const namedSection = requestedWorkspace.section ?? "overview";
+  const requestedSection = missingSection === `${contactId}:${namedSection}` ? "overview" : namedSection;
   const [recordPath, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -1441,6 +1067,9 @@ function ContactDetailRecord() {
   const projectedCore = projectContactCore<ContactDetailData["contact"], ContactDetailData["capabilities"]>(data);
   coreStore.current.observe(coreKey, { data: projectedCore, hasCore: projectedCore !== null, error });
   const retainedCore = coreStore.current.read(coreKey);
+  const namedSectionMissing = !!data?.contact && requestedSection === namedSection && (
+    (namedSection === "company-intelligence" && !data.contact.isParentAccount) || (namedSection === "sales-prep" && !data.capabilities?.sdrSourced) || (namedSection === "onboarding-stages" && !data.capabilities?.hasOnboarding));
+  useLayoutEffect(() => { if (namedSectionMissing) setMissingSection(`${contactId}:${namedSection}`); }, [namedSectionMissing, contactId, namedSection]);
   const sectionReadAllowed = (section: ContactSection) => {
     if (!detailAuthorized || requestedSection !== section) return false;
     if (section === "company-intelligence") return !!data?.contact?.isParentAccount;
@@ -1466,7 +1095,8 @@ function ContactDetailRecord() {
       if (!res.ok) throw new Error("Contact company associations unavailable");
       return res.json();
     },
-    enabled: sectionReadAllowed("overview") || (detailAuthorized && showCompanyDialog),
+    // Read for every section: the header names the business, and it must say the same thing as the company list.
+    enabled: detailAuthorized,
   });
 
   type RateReviewEntry = {
@@ -1698,20 +1328,16 @@ function ContactDetailRecord() {
           </div>
           <div className="min-w-0 space-y-2" data-testid="contact-compact-header">
             <PageTitle className="break-words text-2xl font-semibold tracking-tight" data-testid="text-contact-name">
-              {core.companyName || `${core.firstName || ""} ${core.lastName || ""}`.trim() || core.email || core.phone || "Unnamed Contact"}
+              {contactDisplayName(core)}
             </PageTitle>
             <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" />Owner: {(core as any).assignedTo || "Unassigned"}</span>
+              <span className="inline-flex items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" />{(core as any).assignedTo ? `Owner: ${owner?.name ?? (owner ? "Name not available" : "…")}` : "No owner"}</span>
               <Badge variant={statusColor(core.status)} data-testid="badge-status">{core.status}</Badge>
             </div>
-            <span className="inline-flex flex-wrap items-center gap-x-2 text-sm" data-testid="outbound-pause-status" role="status">
-              <span className="font-medium">
-                {outbound.isLoading ? "Checking outbound pause state" : outbound.isError ? "Outbound pause state unavailable"
-                  : outbound.data?.state === "paused" ? "Outbound paused" : outbound.data?.state === "activating" ? "Outbound pause is changing"
-                  : "Outbound send eligibility still required"}
-              </span>
-              {outbound.reason && <span className="break-words text-muted-foreground">{outbound.reason}</span>}
-            </span>
+            {/* The same words the loaded page uses, so nothing changes under the reader. */}
+            {!outbound.isLoading && outbound.blocked && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
+              {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
+            </p>}
           </div>
         </RecordHeader>
         <CrmAreaNav entries={retainedAreaEntries} current={retainedCurrentHref} className="crm-contact-area-nav" />
@@ -1809,9 +1435,21 @@ function ContactDetailRecord() {
     taskFacts: data.headerTaskFacts ?? null,
   });
   const businessView = businessIdentity(contact, data.relationshipFacts?.business);
+  const linkedCompany = contactCompanies?.find(row => row.isPrimary) ?? contactCompanies?.[0] ?? null;
+  const linkedName = linkedCompany?.company?.legalName?.trim() || null;
+  const openCompanyDialog = (name = "") => {
+    setCompanyMode("existing");
+    setCompanySearch(name);
+    setCompanyIsPrimary(!contactCompanies?.length);
+    setShowCompanyDialog(true);
+  };
+  // Choosing "Create new" starts from the name already on the contact, so nobody types it twice.
+  const chooseCompanyMode = (mode: "existing" | "new") => {
+    if (mode === "new" && !contactCompanies?.length) setNewCompanyForm(form => form.legalName ? form : { ...form, legalName: businessView.enteredName ?? "" });
+    setCompanyMode(mode);
+  };
   const emailConsent = consentState(contact as any, "email");
   const smsConsent = consentState(contact as any, "sms");
-  const sharedConsentNote = sharedNotRecordedNote(emailConsent, smsConsent);
 
   const startEdit=()=>setIsEditing(true);
 
@@ -1852,7 +1490,7 @@ function ContactDetailRecord() {
       setNoteContent("");
       toast({ title: "Note added" });
     } catch {
-      toast({ title: "Failed to add note", variant: "destructive" });
+      toast({ title: "Note not saved", description: "Your text is still here. Try again.", variant: "destructive" });
     }
   };
 
@@ -1920,21 +1558,20 @@ function ContactDetailRecord() {
     if (!taskForm.title.trim()) {setTaskSaveError("Task title is required.");return;}
     setTaskSaving(true);setTaskSaveError(null);
     try {
-      const response=await apiRequest("POST", "/api/tasks", noteIntents.payload("task",{
+      const due = taskForm.dueDate ? businessInputToInstant(taskForm.dueDate) : null;
+      const saved=await saveContactTask({
         contactId,
         title: taskForm.title.trim(),
         description: taskForm.description || undefined,
-        dueDate: taskForm.dueDate ? new Date(taskForm.dueDate).toISOString() : undefined,
-      }));
-      const saved=await response.json();
+        dueDate: due?.toISOString(),
+      },contact?.assignedTo,fields=>noteIntents.payload("task",fields));
       if(!Number.isSafeInteger(saved?.id)||saved.contactId!==contactId)throw new Error("Task confirmation did not match this record.");
       noteIntents.accepted("task");invalidateWorkFacts();
       setShowTaskDialog(false);
       setTaskForm({ title: "", description: "", dueDate: "" });
       toast({ title: "Task created" });
     } catch(error) {
-      const message=error instanceof Error?error.message:"Task confirmation unavailable";
-      setTaskSaveError(`${message} Save is not confirmed. Retry the unchanged intent to avoid duplicating a committed task.`);
+      setTaskSaveError(requestProblem(error,"The task may not have been saved. Try again; it will not be added twice."));
     } finally {setTaskSaving(false);}
   };
 
@@ -1959,11 +1596,11 @@ function ContactDetailRecord() {
   };
   const sectionLabels: Record<ContactSection, string> = {
     overview: "Summary", relationships: "Relationships", locations: "Locations", "company-intelligence": "Company intelligence",
-    deals: "Deals", tasks: "Tasks", "call-logs": "Calls & VMs", "call-assist": "Call assist",
-    "offer-intelligence": "Offer intelligence", "sales-prep": "Sales prep", "comm-timeline": "Communication timeline",
-    "comm-health": "Communication health", "delivery-log": "Delivery log", notes: "Notes", comments: "Comments",
-    documents: "Documents", "onboarding-stages": "Onboarding stages", rfis: "RFIs", tickets: "Tickets",
-    "live-processing": "Live processing", chargebacks: "Chargebacks", "churn-risk": "Churn risk", nps: "NPS",
+    deals: "Deals", tasks: "Tasks", "call-logs": "Calls", "call-assist": "Call assist",
+    "offer-intelligence": "Suggested offer", "sales-prep": "Sales prep", "comm-timeline": "Messages",
+    "comm-health": "Best way to reach them", "delivery-log": "Sent messages", notes: "Notes", comments: "Comments",
+    documents: "Documents", "onboarding-stages": "Onboarding stages", rfis: "Information requests", tickets: "Tickets",
+    "live-processing": "Card sales", chargebacks: "Chargebacks", "churn-risk": "Risk of leaving", nps: "Survey answers",
     activity: "Activity", history: "History",
   };
   const areaEntries = contactAreas.map((area) => {
@@ -2000,7 +1637,7 @@ function ContactDetailRecord() {
         {(
           <div className="min-w-0 space-y-3" data-testid="contact-compact-header">
             <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-2 lg:flex-1">
                 <CrmPageHeader title={contactDisplayName(contact)} titleTestId="text-contact-name" />
                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground" data-testid="contact-identities">
                   {/* The heading is the person's name whenever one exists; the labelled line stays for assistive technology and shows only when it adds a fact. */}
@@ -2011,8 +1648,11 @@ function ContactDetailRecord() {
                   <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="contact-identity-business">
                     <Building2 className="h-4 w-4 shrink-0" />
                     <span className="break-words" data-testid="text-company">
-                      Business: <strong className="font-medium text-foreground">{businessView.verifiedName ?? businessView.enteredName ?? "None recorded"}</strong>
-                      {" "}<span className={businessView.tone === "attention" ? "text-amber-800 dark:text-amber-300" : ""} data-testid="contact-business-relationship" data-relationship-state={data.relationshipFacts?.business?.state ?? "not_loaded"} title={businessView.relationshipTitle}>({businessView.relationshipLabel})</span>
+                      <span className="sr-only">Business: </span>
+                      {linkedCompany && linkedName
+                        ? <Link href={`/dashboard/companies/${linkedCompany.companyId}`} state={companyOrigin()} className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="contact-business-link">{linkedName}</Link>
+                        : <strong className="font-medium text-foreground">{businessView.verifiedName ?? businessView.enteredName ?? "No business recorded"}</strong>}
+                      {!linkedName && !contactCompaniesLoading && !contactCompaniesError && (businessView.verifiedName || businessView.enteredName) && <span className={businessView.tone === "attention" ? "text-amber-800 dark:text-amber-300" : ""} data-testid="contact-business-relationship" data-relationship-state={data.relationshipFacts?.business?.state ?? "not_loaded"} title={businessView.relationshipTitle}>{" "}({businessView.relationshipLabel})</span>}
                     </span>
                   </span>
                   {recordedEmail(contact.email) && (
@@ -2027,7 +1667,7 @@ function ContactDetailRecord() {
                         <span>{formatPhone(contact.phone)}</span>
                     </span>
                   )}
-                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">Owner: {contact.assignedTo ? owner?.name ?? (owner ? "Name not available" : "…") : "No owner"}</span></span>
+                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">{contact.assignedTo ? `Owner: ${owner?.name ?? (owner ? "Name not available" : "…")}` : "No owner"}</span></span>
                   {contact.vertical && <Badge variant="outline" data-testid="badge-vertical">{contact.vertical}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
@@ -2038,59 +1678,50 @@ function ContactDetailRecord() {
                 </p>
                 <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="contact-authority-status">
                   <Badge variant={statusColor(contact.status)} data-testid="badge-status">{contact.status}</Badge>
-                  <Badge variant="outline" data-testid="badge-lifecycle-state">
-                    Lifecycle: {(contact as any).lifecycleState
-                      ? readableCode(String((contact as any).lifecycleState))
-                      : "Not recorded"}
-                  </Badge>
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="contactability-status">
-                    <span>Email consent: <strong className="font-medium text-foreground" data-testid="consent-email-state" data-consent-state={emailConsent.state}>{sharedConsentNote ? sharedConsentNote.short : emailConsent.label}</strong></span>
-                    <span>SMS consent: <strong className="font-medium text-foreground" data-testid="consent-sms-state" data-consent-state={smsConsent.state}>{sharedConsentNote ? sharedConsentNote.short : smsConsent.label}</strong></span>
-                    {sharedConsentNote && <span data-testid="consent-not-recorded-note">{sharedConsentNote.note}</span>}
-                    {(contact as any).doNotContact && <span className="font-medium text-destructive">Do not contact{(contact as any).dncReason ? ` · ${(contact as any).dncReason}` : ""}</span>}
-                    {(contact as any).emailStatus && <span>Email status: <strong className="font-medium text-foreground">{(contact as any).emailStatus === "unvalidated" ? "not checked" : String((contact as any).emailStatus).replace(/_/g, " ")}</strong></span>}
-                  </span>
-                  <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="outbound-pause-status" role="status">
-                    <span className="font-medium">
-                      {outbound.isLoading
-                        ? "Checking outbound pause state"
-                        : outbound.isError
-                          ? "Outbound pause state unavailable"
-                          : outbound.data?.state === "paused"
-                            ? "Outbound paused"
-                            : outbound.data?.state === "activating"
-                              ? "Outbound pause is changing"
-                              : "Outbound send eligibility still required"}
-                    </span>
-                    {outbound.reason && <span className="break-words text-muted-foreground">{outbound.reason}</span>}
-                  </span>
+                  {contact.lifecycleState && readableCode(contact.lifecycleState) !== contact.status && <Badge variant="outline" data-testid="badge-lifecycle-state">{readableCode(contact.lifecycleState)}</Badge>}
+                  {/* Consent is listed under "Contact permission". Only a refusal is repeated here, because it changes what anyone may do. */}
+                  {(contact.doNotContact || emailConsent.state === "denied" || smsConsent.state === "denied") && <span className="text-sm font-medium text-destructive" data-testid="contactability-status">
+                    {contact.doNotContact ? `Do not contact${contact.dncReason ? `: ${contact.dncReason}` : ""}` : reachReasons(contactReach(contact)).join(". ")}
+                  </span>}
+                  {/* Said only when it stops someone from sending, never as a permanent status. */}
+                  {!outbound.isLoading && outbound.blocked && <span className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
+                    {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
+                  </span>}
                 </div>
 
               </div>
               {mobileHeader && <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" />}
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
-                <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
+                {!mobileHeader && <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>}
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
                   <Phone className="mr-1.5 h-4 w-4" /> Log call
                 </Button>
-                <Button className="min-h-11" variant="outline" onClick={() => setActiveTab("notes")} data-testid="contact-secondary-add-note">
+                {!mobileHeader && <Button className="min-h-11" variant="outline" onClick={() => setActiveTab("notes")} data-testid="contact-secondary-add-note">
                   <StickyNote className="mr-1.5 h-4 w-4" /> Add note
-                </Button>
+                </Button>}
                 <Button ref={newTaskActionButtonRef} className="min-h-11" variant="outline" onClick={() => setShowTaskDialog(true)} data-testid="contact-secondary-new-task">
                   <CheckSquare className="mr-1.5 h-4 w-4" /> New task
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button ref={moreActionsButtonRef} className="min-h-11" variant="outline" aria-label="More actions" data-testid="contact-more-actions">
-                      More actions <ChevronDown className="ml-1.5 h-4 w-4" />
+                      {mobileHeader ? <MoreHorizontal className="h-4 w-4" aria-hidden="true" /> : <>More actions <ChevronDown className="ml-1.5 h-4 w-4" /></>}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
                     <DropdownMenuLabel>Contact actions</DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {contact.email && <CopyButton value={contact.email} label="email" menuItem />}
+                    {/* A phone shows the two most used buttons; the rest of the header is here, so the record itself starts on the first screen. */}
+                    {mobileHeader && <>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(startEdit, 0); }} data-testid="menu-edit-contact"><Edit2 className="mr-2 h-4 w-4 shrink-0" />Edit contact</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => setActiveTab("notes")} data-testid="menu-add-note"><StickyNote className="mr-2 h-4 w-4 shrink-0" />Add note</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setDrawer("activity"), 0); }} data-testid="menu-activity"><HistoryIcon className="mr-2 h-4 w-4 shrink-0" />Activity</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setDrawer("history"), 0); }} data-testid="menu-history"><FileText className="mr-2 h-4 w-4 shrink-0" />History of changes</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>}
+                    {recordedEmail(contact.email) && <CopyButton value={contact.email!} label="email" menuItem />}
                     {contact.phone && <CopyButton value={contact.phone} label="phone" menuItem />}
-                    {contact.phone && (outbound.blocked ? (
+                    {contact.phone && contactReach(contact).call ? <DropdownMenuItem className="min-h-11 whitespace-normal" disabled data-outbound-blocked="true" data-testid="menu-action-call-phone"><Phone className="mr-2 h-4 w-4 shrink-0" />Do not call: {contactReach(contact).call!.reason.toLowerCase()}</DropdownMenuItem> : contact.phone && (outbound.blocked ? (
                       <DropdownMenuItem
                         className="min-h-11 items-start whitespace-normal"
                         disabled
@@ -2132,8 +1763,8 @@ function ContactDetailRecord() {
                         </a>
                       </DropdownMenuItem>
                     ))}
-                    <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setEmailComposerOpen(true), 0); }} data-testid="menu-action-email">
-                      <Mail className="h-4 w-4" /> Compose email
+                    <DropdownMenuItem className="min-h-11 whitespace-normal" disabled={!recordedEmail(contact.email) || !!contactReach(contact).email} onSelect={() => { window.setTimeout(() => setEmailComposerOpen(true), 0); }} data-testid="menu-action-email">
+                      <Mail className="h-4 w-4" /> {!recordedEmail(contact.email) ? "Cannot email: no email address" : contactReach(contact).email ? `Cannot email: ${contactReach(contact).email!.reason.toLowerCase()}` : "Compose email"}
                     </DropdownMenuItem>
                     <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setShowDealDialog(true), 0); }} data-testid="menu-action-deal">
                       <TrendingUp className="h-4 w-4" /> Create deal
@@ -2164,7 +1795,6 @@ function ContactDetailRecord() {
       </RecordHeader>
       {!mobileHeader && <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>}
       {recordReview.dialog}
-      <OriginalRequestCard contactId={contact.id} />
 
       <ContactProfileEditor contact={contact} open={isEditing} onOpenChange={setIsEditing}/>
       <EmailComposer
@@ -2174,6 +1804,280 @@ function ContactDetailRecord() {
         initialVertical={contact.vertical ?? undefined}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
       />
+      {workspace.issues.length > 0 && <div className="crm-state-panel" role="status" data-testid="contact-selection-notice">
+        <p>{workspace.issues[0].kind === "forbidden" ? "This contact does not have that section, so Overview is shown." : "That link did not match a section, so this one is shown."}</p>
+      </div>}
+      {/* Five destination areas keep the complete authorized section set, while
+          inactive interiors remain unmounted by Radix TabsContent. */}
+      {/* Section selector is deliberately scoped to the current area. */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="contact-tabs">
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <div className="crm-contact-section-nav min-w-0">
+          <TabsList data-testid="contact-tabs-list">
+            {(workspace.area ? contactAreaSections[workspace.area] : []).filter(section => workspace.permittedSections.includes(section)).map(section =>
+              <TabsTrigger key={section} value={section} data-testid={`tab-${section}`}>
+                {sectionLabels[section]}
+                {section === "deals" ? (dealsLoaded ? ` (${deals.length})` : "") : section === "tasks" ? (tasksLoaded ? ` (${tasks.length})` : "") :
+                  section === "tickets" ? (ticketsLoaded ? ` (${tickets.length})` : "") : section === "notes" ? (notesLoaded ? ` (${sortedNotes.length})` : "") :
+                  ""}
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
+        {!mobileHeader && <div className="crm-contact-drawer-actions">
+          <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setDrawer("activity")} aria-expanded={workspace.drawer === "activity"}>Activity</Button>
+          <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setDrawer("history")} aria-expanded={workspace.drawer === "history"}>History</Button>
+        </div>}
+        </div>
+
+        <TabsContent value="overview" data-testid="tab-content-overview">
+          <OverviewTab
+            contact={contact}
+            ownerName={contact.assignedTo ? owner?.name ?? null : "No owner"}
+            nextFollowUp={nextFollowUp}
+            activeDealId={activeHeaderDeal?.id ?? null}
+            openTasks={pendingTasks}
+            notes={notesLoaded ? sortedNotes : undefined}
+            dealsCount={dealsLoaded ? deals.length : null}
+            totalDealVolume={totalDealVolume}
+            openTicketsCount={openTickets?.length ?? null}
+            onFollowUp={() => setNextStepsOpen(true)}
+            onNewTask={() => setShowTaskDialog(true)}
+            onEdit={startEdit}
+            onSection={setActiveTab}
+            business={<OverviewCard title="Business" testId="section-associated-companies" action={contactCompanies?.length
+              ? <Button variant="outline" size="sm" className="min-h-11 lg:min-h-9" onClick={() => openCompanyDialog()} data-testid="button-add-company"><Link2 className="mr-1 h-4 w-4" /> Link another</Button> : undefined}>
+              {contactCompaniesLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+                : contactCompaniesError ? <div className="text-sm" role="alert">
+                  The linked business could not be loaded. <Button size="sm" variant="outline" onClick={() => void retryContactCompanies()}>Try again</Button>
+                </div>
+                : !contactCompanies?.length ? (
+                <div className="space-y-3 text-sm" data-testid="text-no-companies">
+                  {businessView.enteredName
+                    ? <><p className="break-words text-base font-medium">{businessView.enteredName}</p><p className="text-muted-foreground">This name was typed on the contact. It is not linked to a company page yet.</p></>
+                    : <p className="text-muted-foreground">No business is recorded for this contact.</p>}
+                  <Button size="sm" className="min-h-11 lg:min-h-9" onClick={() => openCompanyDialog(businessView.enteredName ?? "")} data-testid="button-add-company"><Link2 className="mr-1 h-4 w-4" /> {businessView.enteredName ? "Link this business" : "Link a company"}</Button>
+                </div>
+              ) : (
+                <div className="divide-y">
+              {contactCompanies.map(cc => {
+                const company = cc.company;
+                return (
+                  <div
+                    key={cc.id}
+                    className="flex items-center justify-between gap-2 py-2 first:pt-0"
+                    data-testid={`company-association-${cc.id}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        className="font-medium text-left hover:text-primary hover:underline"
+                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`, {state:companyOrigin()})}
+                        data-testid={`link-company-detail-${cc.id}`}
+                      >
+                        {company?.legalName || "Name not recorded"}
+                      </button>
+                      {company?.dba && (
+                        <span className="text-sm text-muted-foreground" data-testid={`text-company-dba-${cc.id}`}>
+                          (DBA: {company.dba})
+                        </span>
+                      )}
+                      {cc.role && (
+                        <Badge variant="outline" data-testid={`badge-company-role-${cc.id}`}>
+                          {cc.role}
+                        </Badge>
+                      )}
+                      {cc.isPrimary && contactCompanies.length > 1 && (
+                        <Badge variant="secondary" data-testid={`badge-company-primary-${cc.id}`}>
+                          Main company
+                        </Badge>
+                      )}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-11 px-2 text-muted-foreground lg:min-h-9"
+                      aria-label={`Unlink ${company?.legalName || "company"}`}
+                      onClick={() => removeCompanyAssociation.mutate(cc.id)}
+                      disabled={removeCompanyAssociation.isPending}
+                      data-testid={`button-remove-company-${cc.id}`}
+                    >
+                      Unlink
+                    </Button>
+                  </div>
+                );
+              })}
+                </div>
+              )}
+            </OverviewCard>}
+          >
+            <ContactNbaCard contactId={contactId} />
+            <OriginalRequestCard contactId={contact.id} />
+          </OverviewTab>
+        </TabsContent>
+
+        <TabsContent value="deals" data-testid="tab-content-deals">
+          {dealsLoaded ? <DealsTab
+            deals={deals}
+            contactId={contactId}
+            isManagerOrAdmin={isManagerOrAdmin}
+            agentsList={agentsList}
+            emailStop={contactReach(contact).email?.reason ?? null}
+            setLocation={setLocation}
+            requestedDealId={requestedDealId}
+          /> : <CrmDataState state="unavailable" message="Deals could not be loaded." />}
+        </TabsContent>
+
+        <TabsContent value="live-processing" data-testid="tab-content-live-processing">
+          {dealsLoaded ? <LiveProcessingTabBody deals={deals} /> : <CrmDataState state="unavailable" message="Deals could not be loaded." />}
+        </TabsContent>
+
+        <TabsContent value="tickets" data-testid="tab-content-tickets">
+          {ticketsLoaded ? <TicketsTab tickets={tickets} contactId={contact.id} /> : <CrmDataState state="unavailable" message="Tickets could not be loaded." />}
+        </TabsContent>
+
+        <TabsContent value="tasks" data-testid="tab-content-tasks">
+          {tasksLoaded ? <TasksTab tasks={tasks} /> : <CrmDataState state="unavailable" message="Tasks could not be loaded." />}
+        </TabsContent>
+
+        <TabsContent value="notes" data-testid="tab-content-notes">
+          {!notesLoaded ? <CrmDataState state="unavailable" message="Notes could not be loaded." onRetry={() => void refetch()} /> :
+          <NotesTab
+            sortedNotes={sortedNotes}
+            noteContent={noteContent}
+            setNoteContent={setNoteContent}
+            addNote={addNote}
+            onUpdateNote={async (noteId, content) => {
+              // #243 — inline note editing via PATCH /api/notes/:id
+              const note=notes?.find(row=>row.id===noteId);
+              if(!note) throw new Error("Note version unavailable. Reload notes.");
+              const res = await apiRequest("PATCH", `/api/notes/${noteId}`,noteIntents.payload(`edit:${noteId}`,{content,expectedVersion:note.version}));
+              if (!res.ok) throw new Error("Failed to update note");
+              noteIntents.accepted(`edit:${noteId}`);
+              queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
+              toast({ title: "Note updated" });
+            }}
+            onPinNote={async (noteId, pinned) => {
+              // #1475 — pin/unpin note
+              const note=notes?.find(row=>row.id===noteId);
+              if(!note) throw new Error("Note version unavailable. Reload notes.");
+              const res = await apiRequest("PATCH", `/api/contacts/${contactId}/notes/${noteId}/pin`,noteIntents.payload(`pin:${noteId}`,{pinned,expectedVersion:note.version}));
+              if (!res.ok) throw new Error("Failed to update pin state");
+              noteIntents.accepted(`pin:${noteId}`);
+              queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
+            }}
+            onDeleteNote={async noteId=>{
+              const note=notes?.find(row=>row.id===noteId);
+              if(!note) throw new Error("Note version unavailable. Reload notes.");
+              await apiRequest("DELETE",`/api/notes/${noteId}`,noteIntents.payload(`delete:${noteId}`,{expectedVersion:note.version}));
+              noteIntents.accepted(`delete:${noteId}`);
+              void queryClient.invalidateQueries({queryKey:["/api/contacts",contactId,"detail"]});
+            }}
+          />}
+        </TabsContent>
+
+        <TabsContent value="documents" data-testid="tab-content-documents">
+          <div className="space-y-4">
+            <ContactDocumentsTab contactId={contactId} userRole={user?.role ?? undefined} isPartnerContact={!!contact?.partnerOrgId} lifecycleState={(contact as any)?.lifecycleState ?? null} />
+            <Card data-testid="section-document-access-history">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4" /> Who opened their documents
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DocumentAccessHistory contactId={contactId} />
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="chargebacks" data-testid="tab-content-chargebacks">
+          <ContactChargebacksTab contactId={contactId} />
+        </TabsContent>
+
+        {/* #1475 — Calls & Voicemails tab */}
+        <TabsContent value="call-logs" data-testid="tab-content-call-logs">
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => setLogCallOpen(true)} data-testid="button-log-call-in-tab">
+                <Phone className="h-3.5 w-3.5 mr-1.5" /> Log call
+              </Button>
+            </div>
+            <CallLogsTab contactId={contactId} />
+          </div>
+        </TabsContent>
+        {(user?.role === "agent" || user?.role === "manager" || user?.role === "admin") && (
+          <TabsContent value="call-assist" data-testid="tab-content-call-assist">
+            <CallAssistPanel key={contact.id} contactId={contact.id} />
+          </TabsContent>
+        )}
+
+        <TabsContent value="relationships" data-testid="tab-content-relationships">
+          <RelationshipsTab contactId={contactId} />
+        </TabsContent>
+
+        <TabsContent value="locations" data-testid="tab-content-locations">
+          <LocationsTab contact={contact} />
+        </TabsContent>
+
+        <TabsContent value="comments" data-testid="tab-content-comments">
+          <Card>
+            <CardContent className="pt-4">
+              <Comments entityType="contact" entityId={contactId} />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="churn-risk" data-testid="tab-content-churn-risk">
+          <ChurnRiskPanel contactId={contactId} isManagerOrAdmin={isManagerOrAdmin} />
+        </TabsContent>
+
+        <TabsContent value="delivery-log" data-testid="tab-content-delivery-log">
+          <DeliveryLogTab contactId={contactId} />
+        </TabsContent>
+
+        <TabsContent value="comm-timeline" data-testid="tab-content-comm-timeline">
+          <CommunicationTimelineTab contactId={contactId} />
+        </TabsContent>
+
+        <TabsContent value="comm-health" data-testid="tab-content-comm-health">
+          <CommunicationHealthTab contactId={contactId} />
+        </TabsContent>
+
+        <TabsContent value="offer-intelligence" data-testid="tab-content-offer-intelligence">
+          <OfferIntelligenceTab contact={contact} isManagerOrAdmin={isManagerOrAdmin} />
+        </TabsContent>
+
+        {contact.isParentAccount && (
+          <TabsContent value="company-intelligence" data-testid="tab-content-company-intelligence">
+            <CompanyIntelligenceTab contact={contact} />
+          </TabsContent>
+        )}
+
+        {data.capabilities?.sdrSourced === true && (
+          <TabsContent value="sales-prep" data-testid="tab-content-sales-prep">
+            <SalesPrepTab contactId={contactId} />
+          </TabsContent>
+        )}
+        {data.capabilities?.hasOnboarding === true && (
+          <TabsContent value="onboarding-stages" data-testid="tab-content-onboarding-stages">
+            {!dealsLoaded ? <CrmDataState state="unavailable" message="Onboarding stages could not be loaded." /> :
+              deals.filter(d => d.pipeline === "onboarding" && !d.archivedAt).map(deal => (
+                <OnboardingStagesChecklist key={deal.id} dealId={deal.id} />
+              ))}
+          </TabsContent>
+        )}
+
+        {/* ── RFIs Tab ───────────────────────────────────────────────── */}
+        <TabsContent value="rfis" data-testid="tab-content-rfis">
+          <RfiTab contactId={contactId} />
+        </TabsContent>
+
+        <TabsContent value="nps" data-testid="tab-content-nps">
+          <NpsHistoryPanel contactId={contactId} />
+        </TabsContent>
+      </Tabs>
+
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}
@@ -2382,288 +2286,8 @@ function ContactDetailRecord() {
         </div>}
       </details>
 
-      {/* Associated Companies */}
-      {requestedSection === "overview" && <Card data-testid="section-associated-companies">
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Building2 className="h-4 w-4" /> Companies
-          </CardTitle>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setCompanyMode("existing");
-              setShowCompanyDialog(true);
-            }}
-            data-testid="button-add-company"
-          >
-            <Link2 className="h-4 w-4 mr-1" /> Link a company
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {contactCompaniesLoading ? <p className="text-sm text-muted-foreground">Loading company links…</p>
-            : contactCompaniesError ? <div className="text-sm" role="alert">
-              Company links could not be read. <Button size="sm" variant="outline" onClick={() => void retryContactCompanies()}>Retry</Button>
-            </div>
-            : !contactCompanies?.length ? (
-            <p className="text-sm text-muted-foreground" data-testid="text-no-companies">No companies linked yet</p>
-          ) : (
-            <div className="space-y-2">
-              {contactCompanies.map(cc => {
-                const company = cc.company;
-                return (
-                  <div
-                    key={cc.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
-                    data-testid={`company-association-${cc.id}`}
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Building2 className="h-4 w-4 text-muted-foreground" />
-                      <button
-                        className="font-medium text-left hover:text-primary hover:underline"
-                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`, {state:companyOrigin()})}
-                        data-testid={`link-company-detail-${cc.id}`}
-                      >
-                        {company?.legalName || "Name not recorded"}
-                      </button>
-                      {company?.dba && (
-                        <span className="text-sm text-muted-foreground" data-testid={`text-company-dba-${cc.id}`}>
-                          (DBA: {company.dba})
-                        </span>
-                      )}
-                      {cc.role && (
-                        <Badge variant="outline" data-testid={`badge-company-role-${cc.id}`}>
-                          {cc.role}
-                        </Badge>
-                      )}
-                      {cc.isPrimary && (
-                        <Badge variant="default" data-testid={`badge-company-primary-${cc.id}`}>
-                          <Star className="h-3 w-3 mr-1" /> Primary
-                        </Badge>
-                      )}
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-11 w-11"
-                      aria-label={`Unlink ${company?.legalName || "company"}`}
-                      onClick={() => removeCompanyAssociation.mutate(cc.id)}
-                      disabled={removeCompanyAssociation.isPending}
-                      data-testid={`button-remove-company-${cc.id}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>}
-
-      {workspace.issues.length > 0 && <div className="crm-state-panel" role="status" data-testid="contact-selection-notice">
-        <span className="crm-state-kicker">Selection adjusted</span><p>{workspace.issues[0].reason}</p>
-      </div>}
-      {/* Five destination areas keep the complete authorized section set, while
-          inactive interiors remain unmounted by Radix TabsContent. */}
-      <div className="crm-contact-drawer-actions">
-        <Button variant="outline" onClick={() => setDrawer("activity")} aria-expanded={workspace.drawer === "activity"}>Activity</Button>
-        <Button variant="outline" onClick={() => setDrawer("history")} aria-expanded={workspace.drawer === "history"}>History</Button>
-      </div>
-      {/* Section selector is deliberately scoped to the current area. */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="contact-tabs">
-        <div className="crm-contact-section-nav">
-          <TabsList data-testid="contact-tabs-list">
-            {(workspace.area ? contactAreaSections[workspace.area] : []).filter(section => workspace.permittedSections.includes(section)).map(section =>
-              <TabsTrigger key={section} value={section} data-testid={`tab-${section}`}>
-                {sectionLabels[section]}
-                {section === "deals" ? (dealsLoaded ? ` (${deals.length})` : "") : section === "tasks" ? (tasksLoaded ? ` (${tasks.length})` : "") :
-                  section === "tickets" ? (ticketsLoaded ? ` (${tickets.length})` : "") : section === "notes" ? (notesLoaded ? ` (${sortedNotes.length})` : "") :
-                  ""}
-              </TabsTrigger>
-            )}
-          </TabsList>
-        </div>
-
-        <TabsContent value="overview" data-testid="tab-content-overview">
-          <div className="mb-4 space-y-3">
-            <ContactNbaCard contactId={contactId} />
-            <SalesIntelPanel contact={contact} nextFollowUp={nextFollowUp} />
-          </div>
-          <OverviewTab
-            contact={contact}
-            dealsCount={dealsLoaded ? deals.length : null}
-            totalDealVolume={totalDealVolume}
-            openTicketsCount={openTickets?.length ?? null}
-            pendingTasksCount={pendingTasks?.length ?? null}
-            onOpenTicketsClick={() => setActiveTab("tickets")}
-          />
-        </TabsContent>
-
-        <TabsContent value="deals" data-testid="tab-content-deals">
-          {dealsLoaded ? <DealsTab
-            deals={deals}
-            contactId={contactId}
-            isManagerOrAdmin={isManagerOrAdmin}
-            agentsList={agentsList}
-            setLocation={setLocation}
-            requestedDealId={requestedDealId}
-          /> : <CrmDataState state="unavailable" message="Deal details were not included in this section response." />}
-        </TabsContent>
-
-        <TabsContent value="live-processing" data-testid="tab-content-live-processing">
-          {dealsLoaded ? <LiveProcessingTabBody deals={deals} /> : <CrmDataState state="unavailable" message="Deal details were not included in this section response." />}
-        </TabsContent>
-
-        <TabsContent value="tickets" data-testid="tab-content-tickets">
-          {ticketsLoaded ? <TicketsTab tickets={tickets} contactId={contact.id} /> : <CrmDataState state="unavailable" message="Ticket details were not included in this section response." />}
-        </TabsContent>
-
-        <TabsContent value="tasks" data-testid="tab-content-tasks">
-          {tasksLoaded ? <TasksTab tasks={tasks} /> : <CrmDataState state="unavailable" message="Task details were not included in this section response." />}
-        </TabsContent>
-
-        <TabsContent value="notes" data-testid="tab-content-notes">
-          {!notesLoaded ? <CrmDataState state="unavailable" message="Notes were not included in this section response." onRetry={() => void refetch()} /> :
-          <NotesTab
-            sortedNotes={sortedNotes}
-            noteContent={noteContent}
-            setNoteContent={setNoteContent}
-            addNote={addNote}
-            onUpdateNote={async (noteId, content) => {
-              // #243 — inline note editing via PATCH /api/notes/:id
-              const note=notes?.find(row=>row.id===noteId);
-              if(!note) throw new Error("Note version unavailable. Reload notes.");
-              const res = await apiRequest("PATCH", `/api/notes/${noteId}`,noteIntents.payload(`edit:${noteId}`,{content,expectedVersion:note.version}));
-              if (!res.ok) throw new Error("Failed to update note");
-              noteIntents.accepted(`edit:${noteId}`);
-              queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
-              toast({ title: "Note updated" });
-            }}
-            onPinNote={async (noteId, pinned) => {
-              // #1475 — pin/unpin note
-              const note=notes?.find(row=>row.id===noteId);
-              if(!note) throw new Error("Note version unavailable. Reload notes.");
-              const res = await apiRequest("PATCH", `/api/contacts/${contactId}/notes/${noteId}/pin`,noteIntents.payload(`pin:${noteId}`,{pinned,expectedVersion:note.version}));
-              if (!res.ok) throw new Error("Failed to update pin state");
-              noteIntents.accepted(`pin:${noteId}`);
-              queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
-            }}
-            onDeleteNote={async noteId=>{
-              const note=notes?.find(row=>row.id===noteId);
-              if(!note) throw new Error("Note version unavailable. Reload notes.");
-              await apiRequest("DELETE",`/api/notes/${noteId}`,noteIntents.payload(`delete:${noteId}`,{expectedVersion:note.version}));
-              noteIntents.accepted(`delete:${noteId}`);
-              void queryClient.invalidateQueries({queryKey:["/api/contacts",contactId,"detail"]});
-            }}
-          />}
-        </TabsContent>
-
-        <TabsContent value="documents" data-testid="tab-content-documents">
-          <div className="space-y-4">
-            <ContactDocumentsTab contactId={contactId} userRole={user?.role ?? undefined} isPartnerContact={!!contact?.partnerOrgId} lifecycleState={(contact as any)?.lifecycleState ?? null} />
-            <Card data-testid="section-document-access-history">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <FolderOpen className="h-4 w-4" /> Document Access History
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <DocumentAccessHistory contactId={contactId} />
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="chargebacks" data-testid="tab-content-chargebacks">
-          <ContactChargebacksTab contactId={contactId} />
-        </TabsContent>
-
-        {/* #1475 — Calls & Voicemails tab */}
-        <TabsContent value="call-logs" data-testid="tab-content-call-logs">
-          <div className="space-y-3">
-            <div className="flex justify-end">
-              <Button size="sm" onClick={() => setLogCallOpen(true)} data-testid="button-log-call-in-tab">
-                <Phone className="h-3.5 w-3.5 mr-1.5" /> Log call
-              </Button>
-            </div>
-            <CallLogsTab contactId={contactId} />
-          </div>
-        </TabsContent>
-        {(user?.role === "agent" || user?.role === "manager" || user?.role === "admin") && (
-          <TabsContent value="call-assist" data-testid="tab-content-call-assist">
-            <CallAssistPanel key={contact.id} contactId={contact.id} />
-          </TabsContent>
-        )}
-
-        <TabsContent value="relationships" data-testid="tab-content-relationships">
-          <RelationshipsTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="locations" data-testid="tab-content-locations">
-          <LocationsTab contact={contact} />
-        </TabsContent>
-
-        <TabsContent value="comments" data-testid="tab-content-comments">
-          <Card>
-            <CardContent className="pt-4">
-              <Comments entityType="contact" entityId={contactId} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="churn-risk" data-testid="tab-content-churn-risk">
-          <ChurnRiskPanel contactId={contactId} isManagerOrAdmin={isManagerOrAdmin} />
-        </TabsContent>
-
-        <TabsContent value="delivery-log" data-testid="tab-content-delivery-log">
-          <DeliveryLogTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="comm-timeline" data-testid="tab-content-comm-timeline">
-          <CommunicationTimelineTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="comm-health" data-testid="tab-content-comm-health">
-          <CommunicationHealthTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="offer-intelligence" data-testid="tab-content-offer-intelligence">
-          <OfferIntelligenceTab contact={contact} isManagerOrAdmin={isManagerOrAdmin} />
-        </TabsContent>
-
-        {contact.isParentAccount && (
-          <TabsContent value="company-intelligence" data-testid="tab-content-company-intelligence">
-            <CompanyIntelligenceTab contact={contact} />
-          </TabsContent>
-        )}
-
-        {data.capabilities?.sdrSourced === true && (
-          <TabsContent value="sales-prep" data-testid="tab-content-sales-prep">
-            <SalesPrepTab contactId={contactId} />
-          </TabsContent>
-        )}
-        {data.capabilities?.hasOnboarding === true && (
-          <TabsContent value="onboarding-stages" data-testid="tab-content-onboarding-stages">
-            {!dealsLoaded ? <CrmDataState state="unavailable" message="Onboarding deal stages were not included in this section response." /> :
-              deals.filter(d => d.pipeline === "onboarding" && !d.archivedAt).map(deal => (
-                <OnboardingStagesChecklist key={deal.id} dealId={deal.id} />
-              ))}
-          </TabsContent>
-        )}
-
-        {/* ── RFIs Tab ───────────────────────────────────────────────── */}
-        <TabsContent value="rfis" data-testid="tab-content-rfis">
-          <RfiTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="nps" data-testid="tab-content-nps">
-          <NpsHistoryPanel contactId={contactId} />
-        </TabsContent>
-      </Tabs>
-
       <CrmDetailDrawer open={workspace.drawer === "activity"} onOpenChange={(open) => setDrawer(open ? "activity" : null)}
-        title="Activity" description={`Record-bound events for ${contact.firstName} ${contact.lastName} · Contact #${contact.id}`}>
+        title="Activity" description={"Calls, messages, notes and changes, newest first."}>
         {activityLoading ? <div role="status" className="space-y-2"><div className="h-12 animate-pulse rounded bg-muted" /><div className="h-12 animate-pulse rounded bg-muted" /></div>
           : activityError ? <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
             <p>Contact activity could not be read. No events are assumed absent.</p>
@@ -2672,7 +2296,7 @@ function ContactDetailRecord() {
             : <ActivityTimelineFull events={activityEvents ?? []} />}
       </CrmDetailDrawer>
       <CrmDetailDrawer open={workspace.drawer === "history"} onOpenChange={(open) => setDrawer(open ? "history" : null)}
-        title="Change history" description={`Immutable record history · Contact #${contact.id}`}>
+        title="Change history" description={"What was changed, when, and by whom."}>
         {workspace.drawer === "history" && <ChangeHistoryTab entityType="contact" entityId={contactId} />}
       </CrmDetailDrawer>
 
@@ -2705,7 +2329,7 @@ function ContactDetailRecord() {
           showCompanyDialog={showCompanyDialog}
           setShowCompanyDialog={setShowCompanyDialog}
           companyMode={companyMode}
-          setCompanyMode={setCompanyMode}
+          setCompanyMode={chooseCompanyMode}
           companySearch={companySearch}
           setCompanySearch={setCompanySearch}
           selectedCompanyId={selectedCompanyId}
@@ -2730,6 +2354,7 @@ function ContactDetailRecord() {
         onClose={() => setLogCallOpen(false)}
         contactId={contactId}
         dealId={deals.find(d => !d.archivedAt)?.id ?? null}
+        owner={contact.assignedTo}
         onCloseAutoFocus={restoreFocusOnClose(primaryActionButtonRef)}
       />
 
@@ -2737,11 +2362,11 @@ function ContactDetailRecord() {
       <NextStepsWidget
         contactId={contactId}
         dealId={activeHeaderDeal?.id}
-        nextFollowUp={nextFollowUp}
+        owner={contact.assignedTo}
+        ownerName={owner?.name}
         open={nextStepsOpen}
         onOpenChange={setNextStepsOpen}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
-        dialogOnly
       />
     </div>
   );

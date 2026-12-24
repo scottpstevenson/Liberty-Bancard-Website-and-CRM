@@ -426,9 +426,9 @@ try {
     const admin = await open(h.sessions.get("admin")!.cookie);
     await setWidth(admin, 1280);
     await admin.navigate("/dashboard/comms-hub");
-    await until(admin,`document.querySelectorAll('[aria-label="Authorized loaded messages"] article').length>=4`,"All conversations queue contains the retained fixtures",300);
+    await until(admin,`document.querySelectorAll('[aria-label="Messages"] > li').length>=4`,"All conversations queue contains the retained fixtures",300);
     await until(admin,`(()=>{const status=document.querySelector('[data-testid="mailbox-read-status"]');return !!status&&!/Loading|Checking|Read failed|not available|unavailable/.test(status.textContent??'');})()`,"Synthetic mailbox reads settled without failure",300);
-    await until(admin,`document.querySelector('[aria-label="Authorized loaded messages"]')?.textContent?.includes('Synthetic mailbox observation')`,"Real Sales reader supplies the native fake-transport observation",300);
+    await until(admin,`document.querySelector('[aria-label="Messages"]')?.textContent?.includes('Synthetic mailbox observation')`,"Real Sales reader supplies the native fake-transport observation",300);
     check(true,"All conversations loads its synthetic retained and native mailbox messages without source errors");
     await admin.click('nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]');
     await until(admin, `!!document.querySelector('${rowSel(rUnread)}')`, "Inbox populated for administrator", 300);

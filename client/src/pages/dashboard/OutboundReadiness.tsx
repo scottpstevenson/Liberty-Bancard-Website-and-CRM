@@ -120,7 +120,7 @@ function ChannelToggle({
       </div>
       <div className="flex items-center gap-2">
         {checked ? <Lock className="h-3 w-3 text-red-500" /> : <Unlock className="h-3 w-3 text-green-500" />}
-        <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} data-testid={`toggle-${label.toLowerCase().replace(/\s+/g, "-")}`} />
+        <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} data-testid={`toggle-${label.toLowerCase().replace(/\s+/g, "-")}`} />
       </div>
     </div>
   );
@@ -248,9 +248,9 @@ export default function OutboundReadiness() {
       />
 
       {/* ── Global status banner ── */}
-      <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${globalPaused ? "bg-yellow-50 border-yellow-300 text-yellow-800" : "bg-red-50 border-red-300 text-red-800"}`}>
+      <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 ${globalPaused ? "bg-yellow-50 border-yellow-300 text-yellow-800" : "bg-red-50 border-red-300 text-red-800"}`}>
         <Shield className="h-5 w-5 shrink-0" />
-        <div className="flex-1">
+        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
           <p className="font-semibold text-sm">
             {globalPaused ? "Outreach is paused. No sequence will send." : "Outreach is live. Active sequences can send."}
           </p>
@@ -441,7 +441,7 @@ export default function OutboundReadiness() {
                       </Button>
                     </>
                   )}
-                  <Button size="sm" variant="ghost" onClick={() => refetchGmail()} data-testid="btn-refresh-gmail-status">
+                  <Button size="sm" variant="ghost" onClick={() => refetchGmail()} aria-label="Refresh Gmail status" data-testid="btn-refresh-gmail-status">
                     <RefreshCw className="h-3 w-3" />
                   </Button>
                 </div>

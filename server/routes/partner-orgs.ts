@@ -1,6 +1,7 @@
+import { contactReach } from "@shared/contact-reach";
 import {previewPartnerOrgRetention,changePartnerOrgRetention} from "../services/partner-org-retention";
 import {bindWorkActor} from "../services/work-item-command";
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { isAuthenticated, isDashboardUser } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
@@ -39,7 +40,7 @@ import {
   generateCoBrandedProposalPdf,
 } from "../services/co-branded-proposal";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
-import { authorizeDealAccess } from "../services/crm-object-access";
+import { authorizeContactAccess, authorizeDealAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import {
   isValidUUIDv4,
@@ -59,6 +60,14 @@ function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Pragma", "no-cache"); res.setHeader("Referrer-Policy", "no-referrer");
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
+
+/** A proposal is addressed by its own id, so the path guard cannot see whose deal or contact it is. Returns false once refused. */
+async function authorizeProposal(req: Request, res: Response, proposal: { dealId: number | null; contactId: number | null }) {
+  if (proposal.dealId && !await authorizeDealAccess(req, res, proposal.dealId, { includeArchived: true })) return false;
+  if (proposal.contactId) return authorizeContactAccess(req, res, proposal.contactId);
+  if (!proposal.dealId && !canAccessOwner(req.user as any, null, true)) return denyCrmObject(res);
+  return null;
+}
 
 export function registerPartnerOrgsRoutes(app: Express) {
   // Cookie data is only a locator. A DB-backed credential version invalidates
@@ -1342,6 +1351,10 @@ ${getEmailSignatureHtml("partners")}
     try {
       const proposal = await storage.getCoBrandedProposal(Number(req.params.id));
       if (!proposal) return res.status(404).json({ message: "Proposal not found." });
+      const contact = await authorizeProposal(req, res, proposal);
+      if (contact === false) return;
+      const stop = contact ? contactReach(contact).email : null;
+      if (stop) return res.status(409).json({ code: "CONTACT_EMAIL_STOPPED", message: `This contact cannot be emailed. ${stop.reason}.` });
       const baseUrl = getBaseUrl(req);
       const sent = await sendCoBrandedProposalEmail(proposal.id, baseUrl);
       if (!sent) {
@@ -1364,7 +1377,8 @@ ${getEmailSignatureHtml("partners")}
         return res.status(400).json({ message: "workflowKey is required." });
       }
 
-      const contact = proposal.contactId ? await storage.getContact(proposal.contactId) : null;
+      const contact = await authorizeProposal(req, res, proposal);
+      if (contact === false) return;
       if (!contact || !contact!.ghlContactId) {
         return res.status(400).json({ message: "Associated contact not found or not synced to GHL." });
       }

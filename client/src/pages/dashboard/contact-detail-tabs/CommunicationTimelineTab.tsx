@@ -1,4 +1,3 @@
-import { formatBusinessDateTime } from "@shared/crm-format";
 /**
  * CommunicationTimelineTab — Task #1413
  * Unified inbound + outbound communication history for a contact.
@@ -6,24 +5,19 @@ import { formatBusinessDateTime } from "@shared/crm-format";
  */
 import { useState } from "react";
 import { Link } from "wouter";
-import { useAuth } from "@/hooks/use-auth";
-import { apiRequest } from "@/lib/queryClient";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Globe, Mail, MessageCircle, MessageSquare, Phone, Radio, Voicemail, type LucideIcon } from "lucide-react";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
-import {
-  Loader2, AlertTriangle, RefreshCw,
-  Mail, MessageSquare, Phone, Voicemail, Radio,
-  ArrowUpRight, ArrowDownLeft, Globe, MessageCircle,
-  CheckCircle2, XCircle, Clock, AlertCircle, Wifi,
-} from "lucide-react";
-import { getCsrfToken } from "@/lib/queryClient";
-import { cn } from "@/lib/utils";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
+import { humanErrorMessage } from "@/lib/api-error";
+import { apiRequest } from "@/lib/queryClient";
+import { Chip, durationText, EmptyPanel, intentLabel, LoadProblem, Panel, SectionLoading, sectionButton, textLink, words, type Tone } from "./shared";
 
 interface CommEvent {
   visibility?:'Team'|'Restricted';
@@ -57,65 +51,34 @@ interface TimelineResponse {
   contactId: number;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function channelIcon(channel: string, className = "w-3.5 h-3.5") {
-  switch (channel) {
-    case "email":    return <Mail className={className} />;
-    case "sms":      return <MessageSquare className={className} />;
-    case "call":     return <Phone className={className} />;
-    case "voicemail":
-    case "rvm":      return <Voicemail className={className} />;
-    case "chat":     return <MessageCircle className={className} />;
-    case "form":     return <Globe className={className} />;
-    case "portal":   return <Wifi className={className} />;
-    default:         return <Radio className={className} />;
+const CHANNEL: Record<string, { icon: LucideIcon; sent: string; received: string }> = {
+  email: { icon: Mail, sent: "Email sent", received: "Email received" },
+  sms: { icon: MessageSquare, sent: "Text sent", received: "Text received" },
+  call: { icon: Phone, sent: "Call made", received: "Call received" },
+  voicemail: { icon: Voicemail, sent: "Voicemail left", received: "Voicemail received" },
+  rvm: { icon: Voicemail, sent: "Voicemail left", received: "Voicemail received" },
+  chat: { icon: MessageCircle, sent: "Chat message sent", received: "Chat message received" },
+  form: { icon: Globe, sent: "Form sent", received: "Website form received" },
+  portal: { icon: Globe, sent: "Merchant portal message sent", received: "Merchant portal message received" },
+};
+/** Only a result the title does not already say. "Sent" on a sent email is not news; "Bounced" is. */
+function result(event: CommEvent): [string, Tone] | null {
+  switch (event.status) {
+    case "sent": case "received": return null;
+    case "delivered": return ["Delivered", "good"];
+    case "replied": return ["They replied", "good"];
+    case "failed": return ["Not delivered", "bad"];
+    case "bounced": return ["Bounced", "bad"];
+    case "complained": return ["Marked as spam", "bad"];
+    case "skipped": return ["Not sent", "warn"];
+    default: return [words(event.status) ?? "Result not recorded", "plain"];
   }
 }
-
-function channelLabel(channel: string): string {
-  const map: Record<string, string> = {
-    email: "Email", sms: "SMS", call: "Call",
-    voicemail: "Voicemail", rvm: "RVM", chat: "Chat",
-    form: "Form", portal: "Portal",
-  };
-  return map[channel] ?? channel;
+function title(event: CommEvent): string {
+  const outbound = event.direction === "outbound", kind = CHANNEL[event.channel];
+  if (outbound && ["failed", "skipped", "bounced"].includes(event.status)) return event.channel === "sms" ? "Text" : event.channel === "email" ? "Email" : words(event.channel) ?? "Message";
+  return kind ? (outbound ? kind.sent : kind.received) : `${words(event.channel) ?? "Message"} ${outbound ? "sent" : "received"}`;
 }
-
-function statusConfig(status: string): {
-  variant: "default" | "secondary" | "destructive" | "outline";
-  icon: React.ReactNode;
-  label: string;
-} {
-  switch (status) {
-    case "sent":
-    case "received":
-      return { variant: "default",     icon: <CheckCircle2 className="w-3 h-3" />, label: status };
-    case "replied":
-    case "delivered":
-      return { variant: "default",     icon: <CheckCircle2 className="w-3 h-3" />, label: status };
-    case "failed":
-    case "bounced":
-    case "complained":
-      return { variant: "destructive", icon: <XCircle className="w-3 h-3" />,      label: status };
-    case "skipped":
-      return { variant: "outline",     icon: <Clock className="w-3 h-3" />,        label: status };
-    default:
-      return { variant: "secondary",   icon: <AlertCircle className="w-3 h-3" />,  label: status };
-  }
-}
-
-function formatTs(ts: string): string {
-  return formatBusinessDateTime(ts);
-}
-
-function formatConfidence(val: string | null): string | null {
-  if (!val) return null;
-  const n = parseFloat(val);
-  return isNaN(n) ? null : `${Math.round(n * 100)}%`;
-}
-
-// ── Row ───────────────────────────────────────────────────────────────────────
 
 function TimelineReview({event}:{event:CommEvent}) {
   const {user}=useAuth();
@@ -139,143 +102,77 @@ function TimelineReview({event}:{event:CommEvent}) {
     }
   }
   return <div className="mt-2 space-y-2 text-sm">
-    <details><summary className="cursor-pointer">Gmail and CRM sources</summary>
-      <ul>{event.review.references.map(ref=><li key={ref} className="break-all">{ref}</li>)}</ul>
+    <details><summary className="flex min-h-11 cursor-pointer items-center lg:min-h-9">Where this message came from</summary>
+      <ul className="list-disc pl-5">{event.review.references.map(ref=><li key={ref} className="break-all">{ref}</li>)}</ul>
     </details>
-    {event.review.taskId ? <Link className="inline-flex min-h-11 items-center text-primary underline" href={`/dashboard/tasks-appointments?tab=tasks&taskId=${event.review.taskId}`}>Open review task #{event.review.taskId}</Link> :
-      <><Button variant="outline" disabled={busy} onClick={prepare}>{busy?"Preparing…":"Create management review task"}</Button>
-      {error && <p role="alert">Could not confirm the task. Refresh or retry.</p>}</>}
+    {event.review.taskId ? <Link className={`inline-flex min-h-11 items-center lg:min-h-9 ${textLink}`} href={`/dashboard/tasks-appointments?tab=tasks&taskId=${event.review.taskId}`}>Open the review task</Link> :
+      <><Button size="sm" variant="outline" className={sectionButton} disabled={busy} onClick={prepare}>{busy?"Creating…":"Create a review task"}</Button>
+      {error && <p role="alert" className="text-destructive">We could not confirm the task. Try again. It will not be created twice.</p>}</>}
   </div>;
 }
 
 function EventRow({ event }: { event: CommEvent }) {
-  const isOutbound = event.direction === "outbound";
-  const sc = statusConfig(event.status);
-  const conf = formatConfidence(event.intentConfidence);
+  const Icon = CHANNEL[event.channel]?.icon ?? Radio, outcome = result(event), outbound = event.direction === "outbound";
   const callStatus = event.channel === "call" ? event.metadata?.callStatus : undefined;
   const callDuration = event.channel === "call" ? event.metadata?.durationSeconds : undefined;
-
   return (
-    <div
-      className={cn(
-        "px-4 py-3 space-y-1.5 border-l-2",
-        isOutbound
-          ? "border-l-blue-400 dark:border-l-blue-600"
-          : "border-l-emerald-400 dark:border-l-emerald-600"
-      )}
-      data-testid={`comm-event-row-${event.id}`}
-    >
-      {/* Top: direction arrow, channel, status, timestamp */}
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Direction */}
-        <span
-          className={cn(
-            "flex items-center gap-1 text-xs font-medium",
-            isOutbound ? "text-blue-600 dark:text-blue-400" : "text-emerald-600 dark:text-emerald-400"
-          )}
-          data-testid={`comm-event-direction-${event.id}`}
-        >
-          {isOutbound
-            ? <ArrowUpRight className="w-3.5 h-3.5" />
-            : <ArrowDownLeft className="w-3.5 h-3.5" />
-          }
-          {isOutbound ? "Outbound" : "Inbound"}
-        </span>
-
-        {/* Channel */}
-        <span
-          className="flex items-center gap-1 text-xs text-muted-foreground"
-          data-testid={`comm-event-channel-${event.id}`}
-        >
-          {channelIcon(event.channel)}
-          {channelLabel(event.channel)} · {event.visibility??'Team'}
-        </span>
-
-        {/* Provider */}
-        {event.provider && (
-          <span className="text-xs text-muted-foreground/70" data-testid={`comm-event-provider-${event.id}`}>
-            via {event.provider.toUpperCase()}
-          </span>
-        )}
-
-        {/* Status badge */}
-        <Badge
-          variant={sc.variant}
-          className="flex items-center gap-1 capitalize text-xs"
-          data-testid={`comm-event-status-${event.id}`}
-        >
-          {sc.icon}
-          {sc.label}
-        </Badge>
-
-        {/* Timestamp */}
-        <span className="ml-auto text-xs text-muted-foreground" data-testid={`comm-event-ts-${event.id}`}>
-          {formatTs(event.createdAt)}
-        </span>
-      </div>
-
-      {/* Subject */}
-      {event.review && <TimelineReview event={event} />}
-      {event.subject && (
-        <p className="text-sm font-medium truncate" data-testid={`comm-event-subject-${event.id}`}>
-          {event.subject}
+    <li className="flex gap-3 py-4 text-sm first:pt-0 last:pb-0" data-testid={`comm-event-row-${event.id}`}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-medium" data-testid={`comm-event-direction-${event.id}`}>{title(event)}</p>
+          {outcome && <Chip tone={outcome[1]} testId={`comm-event-status-${event.id}`}>{outcome[0]}</Chip>}
+          {event.intentClassification && <Chip testId={`comm-event-intent-${event.id}`}>{intentLabel(event.intentClassification)}</Chip>}
+          {event.visibility === "Restricted" && <Chip testId={`comm-event-channel-${event.id}`}>Private email</Chip>}
+        </div>
+        {event.subject && <p className="break-words" data-testid={`comm-event-subject-${event.id}`}>{event.subject}</p>}
+        {event.body && <p className="line-clamp-3 max-w-[75ch] whitespace-pre-line break-words" data-testid={`comm-event-body-${event.id}`}>{event.body}</p>}
+        {(typeof callStatus === "string" || (typeof callDuration === "number" && Number.isFinite(callDuration))) && <p>{[typeof callStatus === "string" ? words(callStatus) : null, typeof callDuration === "number" && Number.isFinite(callDuration) ? durationText(callDuration) : null].filter(Boolean).join(", ")}</p>}
+        <p className="text-muted-foreground">
+          <span data-testid={`comm-event-ts-${event.id}`}>{formatBusinessDateTime(event.createdAt)}</span>
+          {outbound && event.sentBy === "automation" && <span data-testid={`comm-event-sent-by-${event.id}`}>, sent automatically</span>}
         </p>
-      )}
-
-      {/* Body preview */}
-      {event.body && (
-        <p
-          className="text-xs text-muted-foreground line-clamp-2"
-          data-testid={`comm-event-body-${event.id}`}
-        >
-          {event.body}
-        </p>
-      )}
-
-      {/* Metadata row: sentBy, intent, automation-stopped */}
-      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-        <span data-testid={`comm-event-sent-by-${event.id}`}>
-          <span className="font-medium">By:</span>{" "}
-          {event.sentBy === "automation" ? "Automation" : "Human"}
-        </span>
-
-        {typeof callStatus === "string" && (
-          <span>Call outcome {callStatus.replaceAll("-", " ")}</span>
-        )}
-        {typeof callDuration === "number" && Number.isFinite(callDuration) && (
-          <span>{callDuration} seconds</span>
-        )}
-
-        {event.intentClassification && (
-          <span data-testid={`comm-event-intent-${event.id}`}>
-            <span className="font-medium">Intent:</span>{" "}
-            {event.intentClassification}
-            {conf && ` (${conf})`}
-          </span>
-        )}
-
-        {event.sequenceId && (
-          <span data-testid={`comm-event-sequence-${event.id}`}>
-            <span className="font-medium">Seq ID:</span> {event.sequenceId}
-          </span>
-        )}
-
-        {event.automationStopped && (
-          <span className="text-amber-600 dark:text-amber-400 font-medium" data-testid={`comm-event-auto-stopped-${event.id}`}>
-            ⚠ Automation stopped
-            {event.automationStopReason && ` — ${event.automationStopReason}`}
-          </span>
-        )}
+        {event.automationStopped && <p className="font-medium text-amber-800 dark:text-amber-300" data-testid={`comm-event-auto-stopped-${event.id}`}>Automatic messages stopped{event.automationStopReason ? `: ${stopReason(event.automationStopReason)}` : ""}</p>}
+        {event.review && <TimelineReview event={event} />}
       </div>
-    </div>
+    </li>
+  );
+}
+const stopReason = (reason: string) => /reply/i.test(reason) ? "they replied" : (words(reason) ?? reason).toLowerCase();
+
+/** #538 — Log inbound SMS received from contact. It records what came in; it never sends anything. */
+function LogTextDialog({ contactId }: { contactId: number }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false), [body, setBody] = useState("");
+  const save = useMutation({
+    mutationFn: async () => { await apiRequest("POST", `/api/contacts/${contactId}/communication-events`, { direction: "inbound", channel: "sms", provider: "manual", body: body.trim(), status: "received", sentBy: "human" }); },
+    onSuccess: () => {
+      toast({ title: "Text saved" });
+      void queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "communication-timeline"] });
+      setOpen(false); setBody("");
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={next => { setOpen(next); if (next) save.reset(); }}>
+      <DialogTrigger asChild><Button variant="outline" size="sm" className={sectionButton} data-testid="btn-log-inbound-sms"><MessageSquare className="h-4 w-4" aria-hidden="true" />Add a text you received</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Add a text you received</DialogTitle><DialogDescription>For a text this contact sent to your own phone. Nothing is sent to them.</DialogDescription></DialogHeader>
+        <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (body.trim() && !save.isPending) save.mutate(); }}>
+          <div className="space-y-2"><Label htmlFor="received-text">What did they say?</Label>
+            <Textarea id="received-text" rows={4} className="text-base lg:text-sm" value={body} onChange={event => setBody(event.target.value)} data-testid="textarea-inbound-sms" /></div>
+          {save.isError && <p role="alert" className="text-sm text-destructive">The text was not saved. {humanErrorMessage(save.error)}</p>}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" className="min-h-11 lg:min-h-9" disabled={!body.trim() || save.isPending} data-testid="button-save-inbound-sms">{save.isPending ? "Saving…" : "Save text"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// ── Main ──────────────────────────────────────────────────────────────────────
-
 export function CommunicationTimelineTab({ contactId }: { contactId: number }) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery<TimelineResponse>({
     queryKey: ["/api/contacts", contactId, "communication-timeline"],
     queryFn: async ({signal}) => {
@@ -288,113 +185,17 @@ export function CommunicationTimelineTab({ contactId }: { contactId: number }) {
     },
   });
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12" data-testid="comm-timeline-loading">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (isLoading) return <SectionLoading label="Loading messages" testId="comm-timeline-loading" />;
+  if (isError) return <LoadProblem what="Messages with this contact" onRetry={() => void refetch()} testId="comm-timeline-error" retryTestId="btn-retry-comm-timeline" />;
 
-  if (isError) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 gap-3" data-testid="comm-timeline-error">
-        <AlertTriangle className="w-8 h-8 text-red-500" />
-        <p className="text-sm text-muted-foreground">Failed to load communication timeline</p>
-        <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="btn-retry-comm-timeline">
-          <RefreshCw className="w-4 h-4 mr-1" /> Retry
-        </Button>
-      </div>
-    );
-  }
+  const events = data?.events ?? [], log = <LogTextDialog contactId={contactId} />;
+  if (events.length === 0) return <EmptyPanel title="No messages yet" testId="comm-timeline-empty" action={log}>Emails, texts, calls and website forms appear here as they happen.</EmptyPanel>;
 
-  const events = data?.events ?? [];
-
-  if (events.length === 0) {
-    return (
-      <Card data-testid="comm-timeline-empty">
-        <CardContent className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-          <Mail className="w-8 h-8 text-muted-foreground" />
-          <p className="text-sm font-medium">No communications recorded</p>
-          <p className="text-xs text-muted-foreground max-w-sm">
-            Events are recorded automatically when emails, SMS, calls, or form submissions are processed for this contact.
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  // Count by direction for summary
-  const outboundCount = events.filter(e => e.direction === "outbound").length;
-  const inboundCount = events.filter(e => e.direction === "inbound").length;
-
+  const received = events.filter(event => event.direction === "inbound").length;
   return (
-    <div className="space-y-3" data-testid="comm-timeline-panel">
-      {/* Summary header */}
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{events.length} events</span>
-        <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
-          <ArrowUpRight className="w-3.5 h-3.5" />
-          {outboundCount} outbound
-        </span>
-        <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-          <ArrowDownLeft className="w-3.5 h-3.5" />
-          {inboundCount} inbound
-        </span>
-        {/* #538 — Log inbound SMS received from contact */}
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 px-2 text-xs"
-          data-testid="btn-log-inbound-sms"
-          onClick={async () => {
-            const body = window.prompt("Briefly summarize the SMS received:");
-            if (!body?.trim()) return;
-            try {
-              const token = await getCsrfToken();
-              const res = await fetch(`/api/contacts/${contactId}/communication-events`, {
-                method: "POST",
-                credentials: "include",
-                headers: { "Content-Type": "application/json", "x-csrf-token": token ?? "" },
-                body: JSON.stringify({ direction: "inbound", channel: "sms", provider: "manual", body: body.trim(), status: "received", sentBy: "human" }),
-              });
-              if (res.ok) {
-                toast({ title: "Inbound SMS logged" });
-                queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "communication-timeline"] });
-              } else {
-                toast({ title: "Could not log SMS", variant: "destructive" });
-              }
-            } catch { toast({ title: "Failed to log SMS", variant: "destructive" }); }
-          }}
-        >
-          <MessageSquare className="w-3 h-3 mr-1" /> Log SMS Received
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => refetch()}
-          className="ml-auto h-7 px-2 text-xs"
-          data-testid="btn-refresh-comm-timeline"
-        >
-          <RefreshCw className="w-3 h-3 mr-1" /> Refresh
-        </Button>
-      </div>
-
-      {/* Events list */}
-      <Card data-testid="comm-timeline-list">
-        <CardHeader className="pb-2 pt-4">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Most recent first · left border = direction
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="divide-y divide-border">
-            {events.map(event => (
-              <EventRow key={event.id} event={event} />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <Panel title="Messages" testId="comm-timeline-panel" action={log}
+      note={events.length >= 100 ? "Latest 100, newest first" : received ? `${plural(received, "message")} from them, newest first` : "Nothing from them yet"}>
+      <ul className="divide-y" data-testid="comm-timeline-list">{events.map(event => <EventRow key={event.id} event={event} />)}</ul>
+    </Panel>
   );
 }

@@ -41,12 +41,12 @@ async function savedReview(documentId:number,predicate:(row:any)=>boolean){for(l
 try{
  const incoming=fixture.requests.find((r:any)=>r.documentId&&!r.reviewId),analyzed=fixture.requests.find((r:any)=>r.reviewId);
  assert.ok(incoming&&analyzed);
- await browser.navigate(pathOnly(incoming.workUrl));await browser.waitFor(/Retained file:/);await dismissTour();
+ await browser.navigate(pathOnly(incoming.workUrl));await browser.waitFor(/File:/);await dismissTour();
  assert.equal(await browser.evaluate(`new URLSearchParams(location.search).get('taskId')`),String(incoming.taskId));
  if(!process.argv.includes('--resume')){
   await request('POST','/__fixture/lose-next-review-response',{mode:'truncate'});
-  await textButton('Send to analyst queue');await browser.waitFor(/Review could not be confirmed/);
-  await textButton('Send to analyst queue');
+  await textButton('Add to review queue');await browser.waitFor(/Review could not be confirmed/);
+  await textButton('Add to review queue');
  }
  await wait('!!document.querySelector("[data-testid=task-evidence-action-review]")');
  const afterRetry=await request('GET','/__fixture/state');
@@ -62,20 +62,20 @@ try{
  // No analysis endpoint or provider is invoked by this browser.
  await browser.navigate(pathOnly(analyzed.reviewUrl));await browser.waitFor(/Analyst notes/);await dismissTour();
  if((await readReview(analyzed.documentId)).status==='received'){
-  await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.includes('ai analyzed')`);
+  await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.trim()==='Mark as analyzed'`);
  }
  if((await readReview(analyzed.documentId)).status==='in_review'){
-  await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.includes('reviewed')`);
+  await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.trim()==='Mark as reviewed'`);
  }
  assert.equal((await readReview(analyzed.documentId)).status,'ai_analyzed');
  await browser.set('[data-testid=textarea-analyst-notes]','Independent synthetic analyst review; retained fixture evidence only.');
  await browser.set('[data-testid=input-savings-override]','1200.00');await browser.click('[data-testid=button-save-analyst-notes]');
  const saved=await savedReview(analyzed.documentId,r=>r.savingsEvidence?.amount==='1200.00');assert.equal(saved.savingsEvidence.documentId,analyzed.documentId);
  await wait(`!!document.querySelector('[data-testid=button-advance-status]')&&!document.querySelector('[data-testid=button-advance-status]').disabled`);
- await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.includes('complete')`);
+ await browser.click('[data-testid=button-advance-status]');await wait(`document.querySelector('[data-testid=button-advance-status]')?.textContent.trim()==='Mark as complete'`);
  await browser.click('[data-testid=button-advance-status]');await wait('!document.querySelector("[data-testid=button-advance-status]")');
  assert.equal((await readReview(analyzed.documentId)).status,'complete');await browser.screenshot('reviewed-savings-complete');
- await browser.navigate(pathOnly(analyzed.workUrl));await browser.waitFor(/Proposal.ready/i);await dismissTour();
+ await browser.navigate(pathOnly(analyzed.workUrl));await browser.waitFor(/Statement: Ready for a proposal/);await dismissTour();
  evidence.push({journey:'Retained synthetic analysis -> actual browser claim/status/notes/annual savings -> reviewed -> complete -> Work proposal-ready',documentId:analyzed.documentId,analysisProviderInvoked:false});
  for(const state of ['archived','active']){
   await browser.navigate('/dashboard/companies/'+fixture.archiveCompanyId);await browser.waitFor(/Quiet Archive Fixture/);await dismissTour();
@@ -83,9 +83,8 @@ try{
   await browser.evaluate(`(()=>{const e=document.querySelector('[data-testid=company-more-actions]');e.focus();e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))})()`);
   await wait(`[...document.querySelectorAll('[role=menuitem]')].some(e=>e.textContent==='${label}')`);
   await browser.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='${label}').click()`);
-  await wait('!!document.querySelector("#master-retention-reason")');
-  await browser.set('#master-retention-reason','Independent local retention review; retain all source relationships.');
-  await textButton('Review');await browser.waitFor(/Ready:/);await browser.screenshot('master-'+state+'-impact');
+  await browser.waitFor(/Ready:/);
+  assert.equal(await browser.evaluate(`document.querySelectorAll('[data-testid=record-change-drawer] input,[data-testid=record-change-drawer] textarea').length`),0,'no typed reason is asked for');await browser.screenshot('master-'+state+'-impact');
   await browser.evaluate(`[...document.querySelectorAll('[data-testid=record-change-drawer] button[type=submit]')][0].click()`);await wait('!document.querySelector("[data-testid=record-change-drawer]")');
   evidence.push({journey:'Actual shared company retention impact/confirm',companyId:fixture.archiveCompanyId,state});
  }

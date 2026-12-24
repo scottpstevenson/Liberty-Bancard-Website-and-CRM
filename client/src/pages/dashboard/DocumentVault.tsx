@@ -260,7 +260,7 @@ export default function DocumentVault() {
       })()}
 
       {/* Category Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
         {DOCUMENT_CATEGORIES.slice(0, 8).map(cat => (
           <Card
             key={cat}
@@ -270,11 +270,11 @@ export default function DocumentVault() {
             onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setCategoryFilter(categoryFilter===cat?"all":cat);}}}
             data-testid={`card-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}
           >
-            <CardContent className="py-3 text-center">
-              <div className={`${docsLoading||docsError?"text-sm":"text-2xl"} font-bold break-words`} data-testid={`count-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>
+            <CardContent className="flex items-center justify-between gap-2 px-3 py-2.5 text-left sm:block sm:px-6 sm:py-3 sm:text-center">
+              <div className={`${docsLoading||docsError?"text-sm":"text-base sm:text-2xl"} order-last font-bold sm:break-words`} data-testid={`count-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>
                 {docsLoading?"Loading":docsError?"Unavailable":categoryCount[cat] || 0}
               </div>
-              <div className="text-xs text-muted-foreground mt-0.5 leading-tight">{cat}</div>
+              <div className="text-xs text-muted-foreground leading-tight sm:mt-0.5">{cat}</div>
             </CardContent>
           </Card>
         ))}
@@ -380,7 +380,7 @@ export default function DocumentVault() {
                 return (
                   <div
                     key={doc.id}
-                    className={`flex flex-wrap md:flex-nowrap items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors ${selectedIds.has(doc.id) ? "bg-primary/5" : ""}`}
+                    className={`flex flex-wrap lg:flex-nowrap items-center gap-3 px-4 py-3 hover:bg-muted/50 transition-colors ${selectedIds.has(doc.id) ? "bg-primary/5" : ""}`}
                     data-testid={`doc-row-${doc.id}`}
                   >
                     <Checkbox
@@ -395,7 +395,7 @@ export default function DocumentVault() {
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm truncate" data-testid={`text-doc-filename-${doc.id}`}>
+                      <p className="font-medium text-sm break-words lg:truncate" data-testid={`text-doc-filename-${doc.id}`}>
                         {doc.fileName}
                         {recordScope==='all'&&<span className="block text-xs text-muted-foreground">Identity: {doc.contactRecordClass??'unknown'}{doc.contactArchivedAt?' · Contact archived':''}</span>}
                       </p>
@@ -413,7 +413,7 @@ export default function DocumentVault() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:shrink-0">
                       <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${getCategoryColor(doc.category)}`} data-testid={`badge-doc-category-${doc.id}`}>
                         {doc.category || "Other"}
                       </span>
@@ -429,7 +429,7 @@ export default function DocumentVault() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex w-full flex-wrap items-center gap-1 lg:w-auto lg:shrink-0 lg:flex-nowrap">
                       {/* Status actions (admin/manager only — enforced server-side too) */}
                       {doc.status !== 'approved' && (
                         <Button

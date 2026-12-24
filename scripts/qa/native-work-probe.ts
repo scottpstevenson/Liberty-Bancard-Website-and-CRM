@@ -15,7 +15,8 @@ export async function nativeWorkProbe(h:Awaited<ReturnType<typeof stage3BHttpFix
  const event=await write(contact.id,account,message,thread,'inbound');assert.ok(event);
  await write(foreign.id,otherAccount,message,thread,'inbound');
  const audit=await one("INSERT INTO audit_logs(action,entity_type,entity_id,details) VALUES('inbound_email_received','contact',$1,$2) RETURNING id",[contact.id,JSON.stringify({communicationEventId:event})]);
- await one("INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,contact_id,deal_id,owner_id,department,status) VALUES('audit:local',$1,'email',$2,$3,$4,'sales','in_progress') RETURNING id",['email:'+audit.id,contact.id,deal.id,h.userId('agent')]);
+ // Migration 0454 stores the inbox row when the message is recorded; the team then takes ownership of that same row.
+ const stored=(await h.pool.query("UPDATE inbox_items SET deal_id=$3,owner_id=$4,department='sales',status='in_progress' WHERE source_namespace='audit:local' AND source_item_id=$1 AND source_item_type='email' AND contact_id=$2 RETURNING id",['email:'+audit.id,contact.id,deal.id,h.userId('agent')])).rows;assert.equal(stored.length,1,'The recorded email is stored in the inbox exactly once');
  let context=(await readNativeMessageWork('gmail',account,[message])).get(message)!;assert.ok(context);
  assert.equal(context.contactId,contact.id);assert.equal(context.company,'Exact Native Company');assert.equal(context.dealId,deal.id);assert.equal(context.lastReplyDirection,'inbound');
  assert.equal(context.workSourceKey,'audit:local::email:'+audit.id);

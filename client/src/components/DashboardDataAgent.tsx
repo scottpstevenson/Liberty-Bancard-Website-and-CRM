@@ -59,6 +59,9 @@ async function apiPost(path: string, body: unknown) {
   return res.json();
 }
 
+/** The phone header keeps this assistant in its More actions menu; the menu item asks for it with this event. */
+export const OPEN_DATA_AGENT = "liberty:open-data-agent";
+
 export function DashboardDataAgent() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -79,6 +82,12 @@ export function DashboardDataAgent() {
       const list = bottomRef.current?.closest("[data-radix-scroll-area-viewport]");
       if (list) list.scrollTop = list.scrollHeight;
     });
+  }, []);
+
+  useEffect(() => {
+    const show = () => { setOpen(true); setMinimized(false); };
+    window.addEventListener(OPEN_DATA_AGENT, show);
+    return () => window.removeEventListener(OPEN_DATA_AGENT, show);
   }, []);
 
   // Initialise session when first opened

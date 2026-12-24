@@ -36,6 +36,8 @@ try{
  // A missing email is not an alias for the empty owner string. Even a completed handoff must not claim it.
  const emptyResult=await transferAndDeactivate(admin,{userId:noEmail,replacementId:h.userId('other'),expectedVersion:1,fingerprint:unowned.fingerprint,commandId:randomUUID()});
  for(const kind of ['contacts','deals','tasks','tickets'] as const)assert.deepEqual(emptyResult.ids[kind],[]);
+ // Audit keys that look like a phone number are masked, and these synthetic account IDs can. Count only what is written after this first handoff.
+ const earlierAudit=Number((await one('SELECT coalesce(max(id),0) id FROM audit_logs')).id);
  const initial=await freeze('archive');assert.equal(initial.eligible,2);
  const impact=await previewAccountImpact(admin,h.userId('agent'));
  const handoff={userId:h.userId('agent'),replacementId:h.userId('other'),expectedVersion:1,fingerprint:impact.fingerprint,commandId:randomUUID()};
@@ -106,7 +108,7 @@ try{
  assert.equal((await commit(admin,command(await freeze('restore')))).changed,2);
  assert.deepEqual(await people(),ids.map(()=>({assigned_to:h.email('other'),archived_at:null})));
  assert.deepEqual((await q('SELECT status FROM sequence_enrollments WHERE contact_id=ANY($1) ORDER BY id',[ids])).map(r=>r.status),['paused','paused']);
- assert.deepEqual((await q("SELECT action FROM audit_logs WHERE user_id=$1 AND action IN ('user_work_handoff','recovery_archive','recovery_restore') AND (action<>'user_work_handoff' OR entity_key=$2) ORDER BY id",[admin.id,sanitizeEntityKey(handoff.userId)])).map(r=>r.action),['user_work_handoff','recovery_archive','recovery_restore']);
+ assert.deepEqual((await q("SELECT action FROM audit_logs WHERE id>$3 AND user_id=$1 AND action IN ('user_work_handoff','recovery_archive','recovery_restore') AND (action<>'user_work_handoff' OR entity_key=$2) ORDER BY id",[admin.id,sanitizeEntityKey(handoff.userId),earlierAudit])).map(r=>r.action),['user_work_handoff','recovery_archive','recovery_restore']);
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
  console.log('PASS AC10 concurrent owner deactivation and two-row archive, stale refusal, revoked session, replay-safe handoff, restore collision, retained pauses and single audit per change');
 }finally{await h.close()}

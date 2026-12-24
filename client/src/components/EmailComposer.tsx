@@ -142,8 +142,8 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onClose() }}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 max-sm:fixed max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:!max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none" data-testid="dialog-email-composer">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 max-sm:fixed max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:!w-screen max-sm:!max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none" data-testid="dialog-email-composer">
+        <DialogHeader className="shrink-0 border-b px-5 py-6 text-left">
           <DialogTitle>New email</DialogTitle>
         </DialogHeader>
 

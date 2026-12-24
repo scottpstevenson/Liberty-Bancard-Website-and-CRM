@@ -228,7 +228,7 @@ export default function Login() {
               </div>
 
               <div className="flex justify-end">
-                <Link href="/forgot-password" className="text-sm text-primary underline-offset-4 hover:underline" data-testid="link-forgot-password">
+                <Link href="/forgot-password" className="-my-3 inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline" data-testid="link-forgot-password">
                   Forgot password?
                 </Link>
               </div>
@@ -258,7 +258,7 @@ export default function Login() {
               <p className="text-sm text-muted-foreground">
                 For businesses with a Payarc account. Use your payment dashboard login for transactions, deposits and statements.
               </p>
-              <a href={MERCHANT_PAYMENTS_PATH} className="inline-flex items-center gap-1.5 py-2 text-sm font-medium text-primary hover:underline" data-testid="link-payments-sign-in">
+              <a href={MERCHANT_PAYMENTS_PATH} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary hover:underline" data-testid="link-payments-sign-in">
                 Open payments dashboard <ExternalLink className="size-3.5" aria-hidden="true" />
               </a>
             </div>

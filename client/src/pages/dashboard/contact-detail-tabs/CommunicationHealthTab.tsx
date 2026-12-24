@@ -1,10 +1,9 @@
-import { formatBusinessDateTime } from "@shared/crm-format";
+import { AlertTriangle } from "lucide-react";
+import type { ReactNode } from "react";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
+import { reachReasons, type ContactReach } from "@shared/contact-reach";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { Loader2, AlertTriangle, RefreshCw, Mail, MessageSquare, Phone, CheckCircle2, XCircle, Clock, Voicemail } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Chip, FactItem, Facts, LoadProblem, Panel, SectionLoading, words, type Tone } from "./shared";
 
 interface CommHealthData {
   contactId: number;
@@ -16,6 +15,7 @@ interface CommHealthData {
   preferredChannel: string | null;
   doNotAutoContact: boolean;
   allChannelsFailed: boolean;
+  reach?: ContactReach;
   nextRecommendedAction: string;
   recentEvents: Array<{
     id: number;
@@ -25,59 +25,34 @@ interface CommHealthData {
   }>;
 }
 
-function ChannelBadge({ status, label, icon: Icon }: { status: string; label: string; icon: any }) {
-  const isGood = status === "active" || status === "ok";
-  const isBad = status === "bounced" || status === "undeliverable" || status === "failed";
-  return (
-    <div className="flex items-center gap-2 p-3 rounded-lg border bg-card" data-testid={`channel-badge-${label.toLowerCase()}`}>
-      <Icon className={`w-4 h-4 ${isGood ? "text-green-600" : isBad ? "text-red-500" : "text-muted-foreground"}`} />
-      <span className="text-sm font-medium">{label}</span>
-      <Badge
-        variant={isGood ? "default" : isBad ? "destructive" : "secondary"}
-        className="ml-auto text-xs"
-        data-testid={`channel-status-${label.toLowerCase()}`}
-      >
-        {status}
-      </Badge>
-    </div>
-  );
+const EMAIL: Record<string, [string, Tone]> = {
+  active: ["Working", "good"], valid: ["Working", "good"], ok: ["Working", "good"], unvalidated: ["Not checked", "plain"], bounced: ["Bounced", "bad"],
+  invalid: ["Address does not work", "bad"], opted_out: ["Asked us not to email", "bad"], undeliverable: ["Cannot be delivered", "bad"], failed: ["Not working", "bad"],
+};
+const TEXT: Record<string, [string, Tone]> = { ...EMAIL, opted_out: ["Asked us not to text", "bad"], invalid: ["Number does not work", "bad"] };
+const channelName = (channel: string) => channel.toLowerCase() === "sms" ? "Text" : words(channel) ?? channel;
+/** The recommendation is written by the server; these are the same choices in everyday words. */
+function advice(data: CommHealthData): string {
+  const { call, email, text: texts } = data.reach ?? {};
+  // A refusal always comes before any suggestion.
+  if (call && email && texts) return "Do not call, email or text them.";
+  const open = [!call && "call", !email && "email", !texts && "text"].filter(Boolean);
+  if (call || email || texts) return `You may still ${open.join(" or ")} them.`;
+  const text = data.nextRecommendedAction;
+  if (/^Manual review/i.test(text)) return "Find another way to reach them. Automatic messages are paused.";
+  if (text === "Escalate to SMS") return "Try a text. Email is not getting through.";
+  if (text === "Escalate to email") return "Try email. Texts are not getting through.";
+  if (/email-first/i.test(text)) return "Try email first. They have not been answering calls.";
+  if (/^Prioritize/i.test(text) && data.preferredChannel) return `Use ${channelName(data.preferredChannel).toLowerCase()} first. They prefer it.`;
+  return text === "Continue outreach" ? "Keep following up as planned." : text;
 }
-
-function ScoreGauge({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <div className="space-y-1" data-testid={`score-gauge-${label.toLowerCase().replace(/\s/g, "-")}`}>
-      <div className="flex justify-between text-sm">
-        <span className="text-muted-foreground">{label}</span>
-        <span className={`font-semibold ${color}`} data-testid={`score-value-${label.toLowerCase().replace(/\s/g, "-")}`}>{value}</span>
-      </div>
-      <Progress value={value} className="h-2" />
-    </div>
-  );
-}
-
 function eventLabel(action: string): string {
-  return action
-    .replace("comm_event_", "")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, c => c.toUpperCase());
+  const text = action.replace("comm_event_", "").replace(/^sms/, "text");
+  return ({ email_bounce: "Email bounced", text_undeliverable: "Text could not be delivered", call_no_answer: "Call not answered", call_busy: "Line was busy", voicemail_left: "Voicemail left" } as Record<string, string>)[text] ?? words(text) ?? "Update";
 }
-
-function eventIcon(action: string) {
-  if (action.includes("email")) return <Mail className="w-3 h-3" />;
-  if (action.includes("sms")) return <MessageSquare className="w-3 h-3" />;
-  if (action.includes("voicemail")) return <Voicemail className="w-3 h-3" />;
-  if (action.includes("call")) return <Phone className="w-3 h-3" />;
-  return <Clock className="w-3 h-3" />;
-}
-
-function eventColor(action: string): string {
-  if (action.includes("bounce") || action.includes("undeliverable") || action.includes("no_answer") || action.includes("busy")) {
-    return "text-red-500";
-  }
-  if (action.includes("reply") || action.includes("answered") || action.includes("inbound")) {
-    return "text-green-600";
-  }
-  return "text-muted-foreground";
+function Alert({ children, bad, testId }: { children: ReactNode; bad?: boolean; testId: string }) {
+  return <div role="status" className={`flex items-start gap-3 rounded-lg border bg-card p-4 text-sm ${bad ? "border-destructive/50" : "border-amber-500/60"}`} data-testid={testId}>
+    <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${bad ? "text-destructive" : "text-amber-700 dark:text-amber-400"}`} aria-hidden="true" /><div>{children}</div></div>;
 }
 
 export function CommunicationHealthTab({ contactId }: { contactId: number }) {
@@ -90,140 +65,38 @@ export function CommunicationHealthTab({ contactId }: { contactId: number }) {
     },
   });
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12" data-testid="comm-health-loading">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (isLoading) return <SectionLoading label="Loading contact methods" testId="comm-health-loading" />;
+  if (isError || !data) return <LoadProblem what="How to reach this contact" onRetry={() => void refetch()} testId="comm-health-error" retryTestId="btn-retry-comm-health-contact" />;
 
-  if (isError || !data) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 gap-3" data-testid="comm-health-error">
-        <AlertTriangle className="w-8 h-8 text-red-500" />
-        <p className="text-sm text-muted-foreground">Failed to load communication health</p>
-        <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="btn-retry-comm-health-contact">
-          <RefreshCw className="w-4 h-4 mr-1" /> Retry
-        </Button>
-      </div>
-    );
-  }
-
-  const reachabilityColor =
-    data.reachabilityScore >= 70 ? "text-green-600" :
-    data.reachabilityScore >= 40 ? "text-yellow-600" :
-    "text-red-500";
-
-  const engagementColor =
-    data.engagementScore >= 60 ? "text-green-600" :
-    data.engagementScore >= 30 ? "text-yellow-600" :
-    "text-red-500";
-
+  const stops = data.reach ?? { call: null, email: null, text: null }, reasons = reachReasons(stops), stopped = !!(stops.call && stops.email && stops.text);
+  const attempts = data.call.attempts, email = stops.email ? [stops.email.reason, "bad"] : EMAIL[data.email.status] ?? [words(data.email.status) ?? "Not checked", "plain"], text = stops.text ? [stops.text.reason, "bad"] : TEXT[data.sms.status] ?? [words(data.sms.status) ?? "Not checked", "plain"];
   return (
     <div className="space-y-4" data-testid="comm-health-panel">
-      {data.allChannelsFailed && (
-        <div className="rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800 p-3 flex items-start gap-2" data-testid="all-channels-failed-alert">
-          <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-red-700 dark:text-red-400">All Channels Failed</p>
-            <p className="text-xs text-red-600 dark:text-red-500">Email bounced, SMS undeliverable, and 5+ unanswered calls. Auto-contact has been paused. Manual review required.</p>
-          </div>
-        </div>
-      )}
+      {data.allChannelsFailed && <Alert bad testId="all-channels-failed-alert"><p className="font-semibold">We cannot reach this contact</p><p>Email bounced, texts are not delivered and at least 5 calls went unanswered. Automatic messages are paused. Look for a new number or address.</p></Alert>}
+      {data.doNotAutoContact && !data.allChannelsFailed && <Alert testId="do-not-auto-contact-alert"><p>Automatic messages are paused for this contact.</p></Alert>}
 
-      {data.doNotAutoContact && !data.allChannelsFailed && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 flex items-start gap-2" data-testid="do-not-auto-contact-alert">
-          <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
-          <p className="text-sm text-amber-700 dark:text-amber-400">Auto-contact is paused for this contact.</p>
-        </div>
-      )}
+      <Panel title="Best way to reach them">
+        <p className="mb-4 text-base" data-testid="next-recommended-action">{advice(data)}</p>
+        {reasons.length > 0 && <p className="-mt-2 mb-4 text-sm font-medium text-destructive" data-testid="reach-stops">{reasons.join(". ")}</p>}
+        <Facts>
+          <FactItem label="Email" testId="channel-status-email"><Chip tone={email[1] as Tone}>{email[0]}</Chip>{data.email.bouncedAt && <span className="block font-normal text-muted-foreground" data-testid="bounced-at">{formatBusinessDate(data.email.bouncedAt)}</span>}</FactItem>
+          <FactItem label="Text" testId="channel-status-sms"><Chip tone={text[1] as Tone}>{text[0]}</Chip></FactItem>
+          {stops.call && <FactItem label="Calls" testId="channel-status-call"><Chip tone="bad">{stops.call.reason}</Chip></FactItem>}
+          <FactItem label="Calls tried" testId="call-attempts-badge">{attempts ? plural(attempts, "call") : "None yet"}{data.call.lastVoicemailAt && <span className="block font-normal text-muted-foreground" data-testid="last-voicemail-at">Voicemail left {formatBusinessDate(data.call.lastVoicemailAt)}</span>}</FactItem>
+          {data.preferredChannel && <FactItem label="They prefer" testId="preferred-channel-badge">{channelName(data.preferredChannel)}</FactItem>}
+          {!stopped && <FactItem label="Reachability" testId="score-value-reachability-score">{data.reachabilityScore} out of 100</FactItem>}
+          <FactItem label="Interest" testId="score-value-engagement-score">{data.engagementScore} out of 100</FactItem>
+        </Facts>
+      </Panel>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <ChannelBadge status={data.email.status} label="Email" icon={Mail} />
-        <ChannelBadge status={data.sms.status} label="SMS" icon={MessageSquare} />
-        <ChannelBadge
-          status={data.call.attempts >= 5 ? "exhausted" : data.call.attempts >= 3 ? "low" : "active"}
-          label="Call"
-          icon={Phone}
-        />
-      </div>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium">Scores</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <ScoreGauge label="Reachability Score" value={data.reachabilityScore} color={reachabilityColor} />
-          <ScoreGauge label="Engagement Score" value={data.engagementScore} color={engagementColor} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="pt-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">Call Attempts</span>
-            <Badge variant={data.call.attempts >= 5 ? "destructive" : data.call.attempts >= 3 ? "secondary" : "outline"} data-testid="call-attempts-badge">
-              {data.call.attempts}
-            </Badge>
-          </div>
-          {data.call.lastVoicemailAt && (
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Last Voicemail</span>
-              <span className="text-xs" data-testid="last-voicemail-at">{formatBusinessDateTime(data.call.lastVoicemailAt)}</span>
-            </div>
-          )}
-          {data.email.bouncedAt && (
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Email Bounced At</span>
-              <span className="text-xs" data-testid="bounced-at">{formatBusinessDateTime(data.email.bouncedAt)}</span>
-            </div>
-          )}
-          {data.preferredChannel && (
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Preferred Channel</span>
-              <Badge variant="outline" className="capitalize" data-testid="preferred-channel-badge">{data.preferredChannel}</Badge>
-            </div>
-          )}
-          <div className="pt-1 border-t">
-            <div className="flex items-start gap-2 mt-2">
-              <CheckCircle2 className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">Recommended Next Action</p>
-                <p className="text-sm font-medium" data-testid="next-recommended-action">{data.nextRecommendedAction}</p>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium">Last 10 Communication Events</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {data.recentEvents.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4" data-testid="no-comm-events">No communication events recorded yet.</p>
-          ) : (
-            <div className="space-y-2" data-testid="comm-events-list">
-              {data.recentEvents.map((event) => (
-                <div key={event.id} className="flex items-start gap-2 text-sm py-1.5 border-b last:border-0" data-testid={`comm-event-${event.id}`}>
-                  <span className={`mt-0.5 ${eventColor(event.action)}`}>{eventIcon(event.action)}</span>
-                  <div className="flex-1 min-w-0">
-                    <span className={`font-medium ${eventColor(event.action)}`}>{eventLabel(event.action)}</span>
-                    {event.details && typeof event.details === "object" && (event.details as any).nextAction && (event.details as any).nextAction !== "none" && (
-                      <span className="text-xs text-muted-foreground ml-2">→ {String((event.details as any).nextAction).replace(/_/g, " ")}</span>
-                    )}
-                  </div>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {event.createdAt ? formatBusinessDateTime(event.createdAt) : "—"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <Panel title="Recent results">
+        {data.recentEvents.length === 0 ? <p className="text-sm text-muted-foreground" data-testid="no-comm-events">No bounces, missed calls or replies recorded yet.</p> : (
+          <ul className="divide-y text-sm" data-testid="comm-events-list">
+            {data.recentEvents.map(event => <li key={event.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2" data-testid={`comm-event-${event.id}`}>
+              <span className="font-medium">{eventLabel(event.action)}</span><span className="text-muted-foreground">{event.createdAt ? formatBusinessDateTime(event.createdAt) : "Date not recorded"}</span></li>)}
+          </ul>
+        )}
+      </Panel>
     </div>
   );
 }

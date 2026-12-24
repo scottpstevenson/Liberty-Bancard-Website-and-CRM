@@ -66,8 +66,10 @@ export const businessIndustry = (b: BusinessListItem) => plainLabel(b.sfpClassif
 const EMAIL_STATUS: Record<string, string> = {
   provider_valid: "Valid", provider_catch_all: "Accepts all mail", provider_invalid: "Invalid",
   discovered: "Found, not checked", no_valid_candidate: "No address found", stale: "Needs a new check",
+  provider_unknown: "Could not be checked", provider_spamtrap: "Unsafe to email", no_mx: "Cannot receive email", dns_indeterminate: "Could not be checked",
+  syntax_invalid: "Invalid", placeholder: "Not a real address", disposable: "Temporary address", absent: "No address found",
 };
-export const businessEmailStatus = (b: BusinessListItem) => EMAIL_STATUS[b.email_discovery_status ?? ""] ?? plainLabel(b.email_discovery_status, "Not started");
+export const businessEmailStatus = (b: Pick<BusinessListItem, "email_discovery_status">) => EMAIL_STATUS[b.email_discovery_status ?? ""] ?? plainLabel(b.email_discovery_status, "Not started");
 
 function geoUri(b: BusinessListItem): string | null {
   if (b.latitude && b.longitude) {

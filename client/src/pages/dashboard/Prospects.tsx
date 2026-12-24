@@ -1,4 +1,5 @@
 import { formatBusinessDate } from "@shared/crm-format";
+import { EmailLink, PhoneLink } from "@/components/crm/ReachLinks";
 import { describeReadError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useCallback, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -555,13 +556,13 @@ export default function Prospects() {
                     </TableCell>
                     <TableCell data-testid={`text-email-${prospect.id}`}>
                       {prospect.email
-                        ? <a href={`mailto:${prospect.email}`} className="text-blue-600 hover:underline text-sm">{prospect.email}</a>
+                        ? <EmailLink email={prospect.email} person={{ doNotContact: prospect.status === "do_not_contact" }} className="text-sm" />
                         : <span className="text-muted-foreground text-xs">--</span>
                       }
                     </TableCell>
                     <TableCell data-testid={`text-phone-${prospect.id}`}>
                       {prospect.phone
-                        ? <a href={`tel:${prospect.phone}`} className="text-blue-600 hover:underline text-sm">{prospect.phone}</a>
+                        ? <PhoneLink phone={prospect.phone} person={{ doNotContact: prospect.status === "do_not_contact" }} className="text-sm" />
                         : <span className="text-muted-foreground text-xs">--</span>
                       }
                     </TableCell>

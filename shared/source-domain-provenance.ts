@@ -85,7 +85,7 @@ export function sourceDomainSqlPatterns(): { exact: string[]; like: string[] } {
 }
 
 export const WEBSITE_SOURCE_REVIEW_COPY = {
-  government: "This website is a government host. A government site shows where the business was found, not that it owns the site.",
-  directory: "This website is a directory or profile host. It shows where the business was found, not that it owns the site.",
-  action: "It stays in review and cannot become an outreach recipient until independent business ownership evidence (a registry or CRM organization link) exists. A validated email address does not change that.",
+  government: "This is a government website. It shows where the business was found, not that the business owns it.",
+  directory: "This is a listing site, such as a directory or a social profile. It shows where the business was found, not that the business owns it.",
+  action: "It cannot be added to outreach until a business registry or a linked company confirms that it is theirs. A working email address does not change that.",
 } as const;

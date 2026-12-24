@@ -21,6 +21,7 @@ const h=await stage3BHttpFixture(async app=>{
  (await import('../../server/routes/inbox-ownership')).registerInboxOwnershipRoutes(app);
  (await import('../../server/routes/message-drafts')).registerMessageDraftRoutes(app);
  (await import('../../server/routes/intake-center')).registerIntakeCenterRoutes(app);
+ (await import('../../server/routes/lead-ops')).registerLeadOpsRoutes(app);
  (await import('../../server/routes/statement-review')).registerStatementReviewRoutes(app);
  (await import('../../server/routes/campaigns')).registerCampaignsRoutes(app);
  (await import('../../server/routes/documents')).registerDocumentsRoutes(app);

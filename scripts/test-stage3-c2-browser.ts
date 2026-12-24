@@ -462,17 +462,25 @@ try{
     browser.failRead(null);
     browser.failRead(`/api/contacts/${contactId}/nps-responses`);
     await browser.navigate(`/dashboard/contacts/${contactId}?area=service-performance&section=nps`);await wait();
-    await browser.waitFor(/Survey history unavailable/);
-    assert.doesNotMatch(await browser.text(),/No NPS surveys have been sent/);
+    await browser.waitFor(/Survey answers could not be loaded/);
+    assert.doesNotMatch(await browser.text(),/No surveys sent yet/);
     assert.ok(browser.readFaults.some(fault=>fault.path===`/api/contacts/${contactId}/nps-responses`),
       "Survey error acceptance requires the actual 503 execution");
     receipts.push({role,control:"Contact survey-history read failure",outcome:"unavailable, not fabricated zero; C4 interior not certified"});
     browser.failRead(null);
     if(role==="agent"){
+      // Email series are for managers and administrators: a rep's phone neither asks for them nor offers them.
+      await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick Log/);
+      assert.doesNotMatch(await browser.text(),/could not be loaded|Enroll in Sequence/);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"nav-sequences\"]')"),false);
+      await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+    }
+    if(role==="manager"){
       await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
       const mobileFaultsBefore=browser.readFaults.length;
       browser.failRead(`/api/contacts/${contactId}/enrollments`);
-      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Enrollment history unavailable/);
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Email series could not be loaded/);
       assert.ok(browser.readFaults.slice(mobileFaultsBefore).some(fault=>fault.path===`/api/contacts/${contactId}/enrollments`),
         "Mobile error state must follow an actually failed enrollment read");
       assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"chip-active-sequences\"]')"),false);
@@ -591,7 +599,10 @@ try{
     await browser.click(`[data-testid="button-complete-record-task-${recordTask.id}"]`);
     await waitForDom(`!document.querySelector('[data-testid="button-complete-record-task-${recordTask.id}"]')`);
     assert.equal((await h.pool.query("SELECT status FROM tasks WHERE id=$1",[recordTask.id])).rows[0].status,"completed");
-    await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(new RegExp(editedTitle));await wait();
+    await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(/Finished tasks/);await wait();
+    // Finished work sits in its own closed section, apart from what is still to do.
+    assert.equal(await browser.evaluate(`(()=>{const s=[...document.querySelectorAll('details summary')].find(e=>/Finished tasks/.test(e.textContent));if(!s||s.parentElement.open)return false;s.click();return true})()`),true);
+    await browser.waitFor(new RegExp(editedTitle));
     assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="button-complete-record-task-${recordTask.id}"]')`),false);
     receipts.push({role,control:"Contact task Cancel / create lost-reply retry / durable record readback / Edit Cancel / edit save / actual completion",
       recordId:contactId,taskId:recordTask.id,persistedDelta:1,terminal:"completed",outcome:"passed"});
@@ -617,9 +628,13 @@ try{
     await browser.waitFor(/on page/);await wait();
     assert.ok(await browser.evaluate("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length>=17"),"declared loaded-volume geometry fixture");
     await browser.click('[data-testid^="inbox-item-"]');
-    await waitForDom("!!document.querySelector('[data-testid=\"selected-source-message\"]')?.textContent.includes('_'.repeat(1000))");
-     assert.ok(await browser.evaluate("document.querySelector('[data-testid=\"selected-source-message\"]')?.textContent.includes('_'.repeat(1000))"),
-       "Long selected source content must actually render, not only its truncated list preview");
+    // A very long address is shown as its site name. The link itself must keep every character, and nothing may overflow.
+    const openedLink=`document.querySelector('[data-testid="selected-source-message"] a')`;
+    await waitForDom(`!!${openedLink}`);
+    assert.equal(await browser.evaluate(`${openedLink}.getAttribute('href')==='https://example.test/'+'_'.repeat(1500)&&${openedLink}.title===${openedLink}.getAttribute('href')`),true,
+      "The opened message keeps the complete address, not only its short name");
+    assert.equal(await browser.evaluate(`${openedLink}.textContent`),"example.test");
+    assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=innerWidth"),true);
     const draftText=`C2 ${role} channel-bound unsent draft ${randomUUID()}`;
     await browser.set('[data-testid="thread-reply-input"]',draftText);
     const draftLossBefore=h.responseLossCount();

@@ -1,7 +1,7 @@
 import { z } from "zod";
 const text=z.string().max(250);
 const bool=z.enum(["true","false"]);
-const contactKeys=["search","sort","status","recordClass","limit","churnRisk","noOutreach","emailHealth","vertical","tag","leadSource","lifecycle"];
+const contactKeys=["search","sort","status","recordClass","limit","churnRisk","noOutreach","emailHealth","vertical","tag","leadSource","lifecycle","owner","nextStep","lastContact"];
 const contactFlags=["archived","blocked","assignedToMe","contactedToday","hasAssignee","stale","recentlyUpdated","neverContacted","notContactedIn30","noDeal","createdThisWeek"];
 const contact=z.object({...Object.fromEntries(contactKeys.map(key=>[key,text.optional()])),
   ...Object.fromEntries(contactFlags.map(key=>[key,bool.optional()]))}).strict();

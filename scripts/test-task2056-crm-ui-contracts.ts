@@ -25,13 +25,17 @@ assert.match(contact, /nba\.reasonCode\s*\?\?\s*"Reason not provided"/);
 assert.match(contact, /nba\.dueAt/);
 assert.doesNotMatch(contact, /nba\.(?:action_type|reason_code|due_at|owner_role)/);
 assert.match(contact, /data-testid="nba-load-error"/);
-assert.match(contact, /This recommendation is blocked/);
+assert.match(contact, /if \(nba\.status !== "OPEN"\) return null;/, "a blocked recommendation offers no action, so it is not shown");
 assert.match(contact, /never sends outreach/);
 
-assert.match(business, /Potential contact candidate · not a verified link/);
-assert.match(business, /Match evidence and an authoritative identity-review decision are not included/);
-assert.match(business, /No potential contact candidate was returned/);
-assert.match(business, /Contact candidate and verification status unavailable/);
+assert.match(business, /A contact may already exist for this business\./);
+assert.match(business, /Nobody has confirmed that they are the same\./);
+assert.match(business, /No matching contact and no open problems were found\./);
+assert.match(business, /data\.contactMatchAvailable !== true \? <Warning[^\n]*We could not check for a matching contact\./, "an unknown match never reads as no match");
+assert.match(business, /data\.conflictEvidenceAvailable === false \? <Warning[^\n]*We could not check for open problems\./, "an unknown conflict count never reads as none");
+assert.doesNotMatch(business, /"\d+ · /, "no numbered cards");
+assert.equal(business.match(/main_email/g)?.length, 2, "main_email is only typed and tested for presence");
+assert.match(business, /onFile = !!business\.main_email/, "the full address is never put on screen");
 
 assert.match(prospecting, /Candidate evidence \(masked\)/);
 assert.match(prospecting, /bestCandidateMasked/);

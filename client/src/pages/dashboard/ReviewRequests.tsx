@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DealPicker, useDealNames } from "@/components/crm/DealPicker";
+import { RecordPicker } from "@/components/communications/RecordPicker";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -48,6 +51,7 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function ReviewRequests() {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const deals = useDealNames();
   const [dealId, setDealId] = useState("");
   const [contactId, setContactId] = useState("");
   const [channel, setChannel] = useState("email");
@@ -93,7 +97,7 @@ export default function ReviewRequests() {
 
   const handleSubmit = () => {
     if (!dealId || !contactId) {
-      toast({ title: "Validation Error", description: "Deal ID and Contact ID are required.", variant: "destructive" });
+      toast({ title: "Choose a deal and a contact", description: "A review request needs both.", variant: "destructive" });
       return;
     }
     createMutation.mutate({
@@ -144,28 +148,8 @@ export default function ReviewRequests() {
               <DialogTitle>Send Review Request</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 pt-2">
-              <div className="space-y-2">
-                <Label htmlFor="dealId">Deal ID</Label>
-                <Input
-                  id="dealId"
-                  type="number"
-                  placeholder="Enter deal ID"
-                  value={dealId}
-                  onChange={(e) => setDealId(e.target.value)}
-                  data-testid="input-deal-id"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="contactId">Contact ID</Label>
-                <Input
-                  id="contactId"
-                  type="number"
-                  placeholder="Enter contact ID"
-                  value={contactId}
-                  onChange={(e) => setContactId(e.target.value)}
-                  data-testid="input-contact-id"
-                />
-              </div>
+              <DealPicker testId="input-deal-id" value={dealId ? Number(dealId) : null} onChange={(id) => setDealId(id ? String(id) : "")} />
+              <RecordPicker kind="contact" label="Contact" placeholder="Choose a contact" testId="input-contact-id" value={contactId ? Number(contactId) : undefined} onSelect={(choice) => setContactId(choice ? String(choice.id) : "")} />
               <div className="space-y-2">
                 <Label>Channel</Label>
                 <Select value={channel} onValueChange={setChannel}>
@@ -209,7 +193,7 @@ export default function ReviewRequests() {
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-4">
         <Card data-testid="card-kpi-total-sent">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Requests Sent</CardTitle>
@@ -298,8 +282,8 @@ export default function ReviewRequests() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Deal ID</TableHead>
-                    <TableHead>Contact ID</TableHead>
+                    <TableHead>Deal</TableHead>
+                    <TableHead>Contact</TableHead>
                     <TableHead>Channel</TableHead>
                     <TableHead>Platform</TableHead>
                     <TableHead>Status</TableHead>
@@ -313,8 +297,8 @@ export default function ReviewRequests() {
                 <TableBody>
                   {allRequests.map((req) => (
                     <TableRow key={req.id} data-testid={`row-request-${req.id}`}>
-                      <TableCell data-testid={`text-deal-id-${req.id}`}>{req.dealId}</TableCell>
-                      <TableCell data-testid={`text-contact-id-${req.id}`}>{req.contactId}</TableCell>
+                      <TableCell data-testid={`text-deal-id-${req.id}`}>{deals.data?.find((d) => d.id === req.dealId)?.name ?? "Not recorded"}</TableCell>
+                      <TableCell data-testid={`text-contact-id-${req.id}`}>{req.contactId ? <Link className="underline underline-offset-2" href={`/dashboard/contacts/${req.contactId}`}>Open contact</Link> : "Not recorded"}</TableCell>
                       <TableCell data-testid={`text-channel-${req.id}`}>
                         <Badge variant="secondary">{req.channel}</Badge>
                       </TableCell>

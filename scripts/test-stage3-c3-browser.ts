@@ -251,7 +251,7 @@ try{
   await h.pool.query(`INSERT INTO inbox_items (source_namespace,source_item_id,source_item_type,source_body,contact_id)
     VALUES ('audit:local','email:9999029','email','Fixture reply',$1)`, [salesContact.id]);
   await b.navigate("/dashboard/comms-hub?view=sales&salesMessage=1%3A9029");
-  await b.waitFor(/Reply follow-up/);
+  await until(async()=>/^Follow-up/.test(String(await b!.evaluate(`document.querySelector('article details summary')?.innerText.trim() ?? ""`))),"the open message offers its follow-up");
   await b.click("article details summary");
   await until(async()=>await b!.evaluate(`Boolean(document.querySelector('[aria-label="Reply owner"] option[value="${h.userId("admin")}"]'))`),
     "eligible reply owners load");

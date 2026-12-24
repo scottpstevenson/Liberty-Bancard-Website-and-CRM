@@ -1,7 +1,9 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import type { ColumnSort } from "@shared/crm-list-filters";
 
 export type RecordColumn<T> = {
   key: string;
@@ -16,6 +18,8 @@ export type RecordColumn<T> = {
   wideOnly?: boolean;
   /** Leave an empty fact off the phone card instead of printing a blank line. */
   cardHidden?: (row: T) => boolean;
+  /** Makes the heading a sort button. The page orders the whole list by this name; the table only shows the choice. */
+  sortKey?: string;
 };
 type Selection<T> = {
   selected: (row: T) => boolean;
@@ -46,8 +50,23 @@ export function Line({ children, title, muted, className }: { children: ReactNod
   return <span title={title ?? (typeof children === "string" ? children : undefined)} className={cn("block truncate", muted && "text-xs text-muted-foreground", className)}>{children}</span>;
 }
 
+/** A heading that sorts. The arrow of the sorted column always shows; the others show on hover and focus. */
+/** The heading just used. The table is replaced while the new order loads, so the keyboard returns to it when the rows arrive. */
+let usedHeading: string | null = null;
+function SortHeading({ label, active, onClick, testId }: { label: ReactNode; active: "asc" | "desc" | null; onClick: () => void; testId: string }) {
+  const Arrow = active === "asc" ? ArrowUp : active === "desc" ? ArrowDown : ChevronsUpDown;
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (usedHeading !== testId) return;
+    usedHeading = null;
+    if (document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+  }, [testId]);
+  return <button ref={button} type="button" onClick={() => { usedHeading = testId; onClick(); }} data-testid={testId} className={cn("group -mx-1 inline-flex h-10 max-lg:h-11 max-w-full items-center gap-1 rounded-sm px-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", active && "text-foreground")}>
+    <span className="truncate">{label}</span><Arrow aria-hidden="true" className={cn("h-3.5 w-3.5 shrink-0", !active && "hidden group-hover:block group-focus-visible:block")} /></button>;
+}
+
 /** Contacts, Leads and Companies: two-line rows of 56 px on a desk, cards on a phone. A click on a row opens its record; links, boxes and menus keep their own click. */
-export function RecordTable<T extends { id: number | string }>({ caption, columns: allColumns, rows, onOpen, actions, selection, rowTestId, testId, rowClassName }: {
+export function RecordTable<T extends { id: number | string }>({ caption, columns: allColumns, rows, onOpen, actions, selection, rowTestId, testId, rowClassName, sort, onSort }: {
   caption: string;
   /** The first column names the record and becomes the card title. */
   columns: RecordColumn<T>[];
@@ -58,6 +77,8 @@ export function RecordTable<T extends { id: number | string }>({ caption, column
   rowTestId?: (row: T) => string;
   testId?: string;
   rowClassName?: (row: T) => string | undefined;
+  sort?: ColumnSort | null;
+  onSort?: (sort: ColumnSort) => void;
 }) {
   const mobile = useIsMobile(), wide = useWide(), columns = mobile || wide ? allColumns : allColumns.filter((column) => !column.wideOnly);
   const open = (row: T) => (event: MouseEvent<HTMLElement>) => {
@@ -92,7 +113,8 @@ export function RecordTable<T extends { id: number | string }>({ caption, column
       <colgroup>{selection && <col style={{ width: 48 }} />}{columns.map((column) => <col key={column.key} style={{ width: `${((parseFloat(column.width) / total) * room).toFixed(2)}%` }} />)}{actions && <col style={{ width: 60 }} />}</colgroup>
       <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr className="h-10">
         {selection && <th scope="col" className="!p-0"><label className="flex min-h-10 cursor-pointer items-center justify-center"><Checkbox checked={selection.allSelected} onClick={selection.onToggleAll} aria-label="Select every row on this page" data-testid={selection.allTestId} /></label></th>}
-        {columns.map((column) => <th key={column.key} scope="col" data-column={column.key} className={cn("truncate !py-0 font-medium", pad, column.align === "right" && "text-right")}>{column.label}</th>)}
+        {columns.map((column) => <th key={column.key} scope="col" data-column={column.key} aria-sort={onSort && column.sortKey ? (sort && sort.field === column.sortKey ? (sort.direction === "asc" ? "ascending" : "descending") : "none") : undefined} className={cn("truncate !py-0 font-medium", pad, column.align === "right" && "text-right")}>
+          {onSort && column.sortKey ? <SortHeading label={column.label} active={sort && sort.field === column.sortKey ? sort.direction : null} onClick={() => onSort({ field: column.sortKey!, direction: sort && sort.field === column.sortKey && sort.direction === "asc" ? "desc" : "asc" })} testId={`sort-${column.key}`} /> : column.label}</th>)}
         {actions && <th scope="col" className="px-2 !py-0 font-medium"><span className="sr-only">Actions</span></th>}
       </tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id} onClick={open(row)} data-testid={rowTestId?.(row)} className={cn("h-14 cursor-pointer border-t hover:bg-muted/50", rowClassName?.(row))}>

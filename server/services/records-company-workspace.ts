@@ -8,36 +8,80 @@ import {recordsActor,recordsCommand,recordRows,recordsHash,type RecordsTx} from 
 import {revenuePredicateSql} from './revenue-read-authority';
 import {taskReadPredicate} from './task-read-authority';
 import {WorkCommandError,type WorkActor} from './work-item-command';
+import type {ColumnSort,LastContactChoice,NextStepChoice} from '../../shared/crm-list-filters';
+import {ONBOARDING_STAGES,SALES_STAGES} from '../../shared/schema';
+
+export type CompanyListOptions={includeTest?:boolean;owner?:string;sort?:ColumnSort|null;offset?:number;stage?:string;nextStep?:NextStepChoice;lastContact?:LastContactChoice};
+type FactName='stage'|'touch'|'step'|'person';
+/** The stage, last contact, next task and main contact of the given companies, or of every company when a sort or filter needs
+ * them all. Each is worked out once as a set: one read per company would scan the messages again for every row. */
+function companyFacts(p:Awaited<ReturnType<typeof recordsActor>>,needed:ReadonlySet<FactName>,only?:ReturnType<typeof sql>){
+ const these=(column:string)=>only?sql`AND ${sql.raw(column)}=ANY(${only})`:sql``;
+ const people=sql`people AS MATERIALIZED(SELECT cc.company_id,contacts.id AS person_id,coalesce(cc.is_primary,false) AS main,cc.id AS link_id,nullif(lower(trim(concat_ws(' ',contacts.first_name,contacts.last_name))),'') AS person_name FROM contact_companies cc JOIN contacts ON contacts.id=cc.contact_id WHERE ${revenuePredicateSql(p,'contact',{recordClass:'production'})} ${these('cc.company_id')})`;
+ const work=sql`work AS MATERIALIZED(SELECT deals.company_id,deals.id AS work_id,deals.stage,deals.updated_at FROM deals WHERE deals.company_id IS NOT NULL ${these('deals.company_id')} AND ${revenuePredicateSql(p,'deal')}
+   UNION ALL SELECT people.company_id,deals.id,deals.stage,deals.updated_at FROM people JOIN deals ON deals.contact_id=people.person_id WHERE deals.company_id IS NULL AND ${revenuePredicateSql(p,'deal')})`;
+ const parts:Record<FactName,ReturnType<typeof sql>>={
+  stage:sql`fact_stage AS(SELECT DISTINCT ON(company_id) company_id,stage FROM work ORDER BY company_id,updated_at DESC NULLS LAST,work_id DESC)`,
+  touch:sql`fact_touch AS(SELECT company_id,max(at) AS at FROM(SELECT work.company_id,e.created_at AS at FROM work JOIN communication_events e ON e.deal_id=work.work_id WHERE ${realContact}
+   UNION ALL SELECT people.company_id,e.created_at FROM people JOIN communication_events e ON e.contact_id=people.person_id WHERE e.deal_id IS NULL AND ${realContact}) events GROUP BY company_id)`,
+  step:sql`fact_step AS(SELECT DISTINCT ON(company_id) company_id,title,due FROM(SELECT people.company_id,tasks.id AS task_id,tasks.title,tasks.due_date AS due FROM people JOIN tasks ON tasks.contact_id=people.person_id WHERE ${openTasks(p)}
+   UNION ALL SELECT work.company_id,tasks.id,tasks.title,tasks.due_date FROM work JOIN tasks ON tasks.deal_id=work.work_id WHERE ${openTasks(p)}) todo ORDER BY company_id,due NULLS LAST,task_id)`,
+  person:sql`fact_person AS(SELECT DISTINCT ON(company_id) company_id,person_name AS name FROM people ORDER BY company_id,main DESC,link_id)`,
+ };
+ const names=[...needed];
+ return {
+  with:names.length?sql`WITH ${sql.join([people,work,...names.map(name=>parts[name])],sql`,`)} `:sql``,
+  join:sql.join(names.map(name=>sql` LEFT JOIN ${sql.raw(`fact_${name}`)} ON ${sql.raw(`fact_${name}`)}.company_id=companies.id`),sql``),
+ };
+}
+const realContact=sql`(e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))`;
+const openTasks=(p:Awaited<ReturnType<typeof recordsActor>>)=>taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York',states:['open','in_progress']});
+const utcNow=sql`(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`;
+const nextStepIs:Record<NextStepChoice,ReturnType<typeof sql>>={
+ any:sql`fact_step.company_id IS NOT NULL`,none:sql`fact_step.company_id IS NULL`,overdue:sql`fact_step.due<${utcNow}`,week:sql`fact_step.due>=${utcNow} AND fact_step.due<${utcNow}+INTERVAL '7 days'`,
+};
+const lastContactIs:Record<LastContactChoice,ReturnType<typeof sql>>={
+ d7:sql`fact_touch.at>=${utcNow}-INTERVAL '7 days'`,d30:sql`fact_touch.at>=${utcNow}-INTERVAL '30 days'`,not30:sql`(fact_touch.at IS NULL OR fact_touch.at<${utcNow}-INTERVAL '30 days')`,
+ not90:sql`(fact_touch.at IS NULL OR fact_touch.at<${utcNow}-INTERVAL '90 days')`,never:sql`fact_touch.at IS NULL`,
+};
+const stewardName=sql`(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=companies.steward_user_id)`;
+/** Fixed expressions only: a sort name from the address never reaches the query. The stage follows the pipeline order. */
+const companySorts:Record<string,{by:ReturnType<typeof sql>;fact?:FactName}>={
+ name:{by:sql`lower(companies.legal_name)`},owner:{by:sql`lower(${stewardName})`},contact:{by:sql`fact_person.name`,fact:'person'},
+ stage:{by:sql`array_position(ARRAY[${sql.join([...SALES_STAGES,...ONBOARDING_STAGES].map(stage=>sql`${stage}`),sql`,`)}]::text[],fact_stage.stage)`,fact:'stage'},
+ nextStep:{by:sql`fact_step.due`,fact:'step'},lastContact:{by:sql`fact_touch.at`,fact:'touch'},
+};
 
 /** All counts are scoped children; company membership never grants access to a sibling. */
-export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'active'|'archived'|'all'='active',options:{includeTest?:boolean;owner?:'mine'|'none'}={}){
+export async function readCompanyDirectory(actor:WorkActor,q='',after=0,state:'active'|'archived'|'all'='active',options:CompanyListOptions={}){
  return db.transaction(async tx=>{
   const p=await recordsActor(tx,actor),pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
-  const people=sql`SELECT contacts.id FROM contacts JOIN contact_companies cc ON cc.contact_id=contacts.id
-   WHERE cc.company_id=companies.id AND ${revenuePredicateSql(p,'contact',{recordClass:'production'})}`;
-  const opportunities=sql`${revenuePredicateSql(p,'deal')} AND (deals.company_id=companies.id OR (deals.company_id IS NULL AND deals.contact_id IN (${people})))`;
   const isTest=sql`companies.record_class IN ('test','demo','synthetic')`;
-  const owner=options.owner==='mine'?sql`AND companies.steward_user_id=${p.id}`:options.owner==='none'?sql`AND companies.steward_user_id IS NULL`:sql``;
-  const matching=sql`${companyPredicate(p)} ${owner} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})`;
+  const owner=options.owner==='mine'?sql`AND companies.steward_user_id=${p.id}`:options.owner==='none'?sql`AND companies.steward_user_id IS NULL`:options.owner?sql`AND companies.steward_user_id=${options.owner}`:sql``;
+  const order=options.sort?companySorts[options.sort.field]:null,needed=new Set<FactName>();
+  if(order?.fact)needed.add(order.fact);if(options.stage)needed.add('stage');if(options.nextStep)needed.add('step');if(options.lastContact)needed.add('touch');
+  const narrowed=new Set([...needed].filter(name=>name!==order?.fact||(name==='stage'?options.stage:name==='step'?options.nextStep:options.lastContact)));
+  const facts=companyFacts(p,needed),counting=companyFacts(p,narrowed);
+  const columns=sql.join([options.stage?options.stage==='none'?sql` AND fact_stage.company_id IS NULL`:sql` AND fact_stage.stage=${options.stage}`:sql``,options.nextStep?sql` AND ${nextStepIs[options.nextStep]}`:sql``,options.lastContact?sql` AND ${lastContactIs[options.lastContact]}`:sql``],sql``);
+  const matching=sql`${companyPredicate(p)} ${owner} AND ${state==='all'?sql`${masterStateSql('company',sql`companies.id`)}<>'trashed'`:sql`${masterStateSql('company',sql`companies.id`)}=${state}`} AND (${companies.legalName} ILIKE ${pattern} OR coalesce(${companies.dba},'') ILIKE ${pattern} OR ${companies.id}::text=${q})${columns}`;
   const filter=options.includeTest?matching:sql`${matching} AND NOT ${isTest}`;
-  const totals=recordRows(await tx.execute(sql`SELECT count(*) FILTER(WHERE ${options.includeTest?sql`TRUE`:sql`NOT ${isTest}`})::int total,count(*) FILTER(WHERE ${isTest})::int "testMatches" FROM companies WHERE ${matching}`))[0];
+  const totals=recordRows(await tx.execute(sql`${counting.with}SELECT count(*) FILTER(WHERE ${options.includeTest?sql`TRUE`:sql`NOT ${isTest}`})::int total,count(*) FILTER(WHERE ${isTest})::int "testMatches" FROM companies${counting.join} WHERE ${matching}`))[0];
   // An empty result needs a true reason: nothing assigned, everything put away, or only this search is empty.
   const scope=totals.total?null:recordRows(await tx.execute(sql`SELECT count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='active' AND NOT ${isTest})::int active,
    count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='archived')::int archived,count(*) FILTER(WHERE ${masterStateSql('company',sql`companies.id`)}='trashed')::int trashed FROM companies WHERE ${companyPredicate(p)}`))[0];
-  const items=recordRows(await tx.execute(sql`SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
-   steward_user_id AS "ownerId",(SELECT coalesce(nullif(trim(concat_ws(' ',first_name,last_name)),''),email) FROM users WHERE id=companies.steward_user_id) AS "workspaceSteward",
-   ${mainContactSql(p)} AS "mainContact",
-   (SELECT count(*)::int FROM contacts WHERE contacts.id IN (${people})) AS "contactCount",
-   (SELECT count(*)::int FROM deals WHERE ${opportunities} AND stage NOT IN ('Closed Won','Closed Lost')) AS "openOpportunities",
-   (SELECT max(updated_at) FROM deals WHERE ${opportunities}) AS "lastDealUpdate",
-   (SELECT stage FROM deals WHERE ${opportunities} ORDER BY updated_at DESC NULLS LAST,id DESC LIMIT 1) AS "lifecycleStage",
-   (SELECT max(e.created_at) AT TIME ZONE 'UTC' FROM communication_events e
-    WHERE (e.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities}) OR (e.deal_id IS NULL AND e.contact_id IN (${people})))
-    AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))) AS "lastCommunicationAt",
-   (SELECT title FROM tasks WHERE ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'America/New_York',states:['open','in_progress']})}
-    AND (tasks.contact_id IN (${people}) OR tasks.deal_id IN (SELECT deals.id FROM deals WHERE ${opportunities})) ORDER BY due_date NULLS LAST,tasks.id LIMIT 1) AS "nextAction"
-   FROM companies WHERE ${filter} AND companies.id>${after} ORDER BY companies.id LIMIT 26`));
-  return {items:items.slice(0,25),total:totals.total,testMatches:totals.testMatches,scope,nextCursor:items.length>25?items[24].id:null,
+  // Choose the 25 companies first, then read who is linked to them once. The link table has no index on the company.
+  const page=recordRows(await tx.execute(sql`${facts.with}SELECT companies.id FROM companies${facts.join} WHERE ${filter} AND companies.id>${after}
+   ORDER BY ${order?sql`${order.by} ${sql.raw(options.sort!.direction==='desc'?'DESC':'ASC')} NULLS LAST,companies.id`:sql`companies.id`} LIMIT 26 OFFSET ${options.offset??0}`)).map(row=>Number(row.id));
+  const chosen=sql`ARRAY[${sql.join(page.map(id=>sql`${id}`),sql`,`)}]::int[]`;
+  const shown=companyFacts(p,new Set(['stage','touch','step']),chosen);
+  const items=!page.length?[]:recordRows(await tx.execute(sql`${shown.with}SELECT companies.id,legal_name AS "legalName",dba,${masterStateSql('company',sql`companies.id`)} AS "localState",record_class AS "recordClass",edit_version AS "editVersion",
+   steward_user_id AS "ownerId",${stewardName} AS "workspaceSteward",${mainContactSql(p)} AS "mainContact",
+   (SELECT count(DISTINCT person_id)::int FROM people WHERE people.company_id=companies.id) AS "contactCount",
+   (SELECT count(DISTINCT work_id)::int FROM work WHERE work.company_id=companies.id AND work.stage NOT IN ('Closed Won','Closed Lost')) AS "openOpportunities",
+   (SELECT max(updated_at) FROM work WHERE work.company_id=companies.id) AS "lastDealUpdate",
+   fact_stage.stage AS "lifecycleStage",fact_touch.at AT TIME ZONE 'UTC' AS "lastCommunicationAt",fact_step.title AS "nextAction",fact_step.due AT TIME ZONE 'UTC' AS "nextActionDue"
+   FROM companies${shown.join} WHERE companies.id=ANY(${chosen}) ORDER BY array_position(${chosen},companies.id)`));
+  return {items:items.slice(0,25),total:totals.total,testMatches:totals.testMatches,scope,nextCursor:items.length>25&&!order&&!options.offset?items[24].id:null,hasMore:items.length>25,
    countScope:'Contact and deal counts cover the records you can open.'};
  });
 }

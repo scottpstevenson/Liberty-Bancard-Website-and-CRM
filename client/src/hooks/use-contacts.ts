@@ -38,6 +38,10 @@ export function useContacts(params?: {
   notContactedIn30?: boolean;
   noDeal?: boolean;
   createdThisWeek?: boolean;
+  /** A staff user id, or "none". */
+  owner?: string;
+  nextStep?: string;
+  lastContact?: string;
 }) {
   const { user } = useAuth();
   const scope = protectedScope(user);
@@ -73,13 +77,15 @@ export function useContacts(params?: {
   if (params?.notContactedIn30) searchParams.set("notContactedIn30", "true");
   if (params?.noDeal) searchParams.set("noDeal", "true");
   if (params?.createdThisWeek) searchParams.set("createdThisWeek", "true");
+  for (const key of ["owner", "nextStep", "lastContact"] as const) if (params?.[key]) searchParams.set(key, params[key]!);
   const url = `${api.contacts.list.path}?${searchParams.toString()}`;
   const filterKey = { limit, offset, churnRisk, noOutreach, blocked, search, sort, archived, contactClass,
     status: params?.status, emailHealth: params?.emailHealth, assignedToMe: params?.assignedToMe,
     vertical: params?.vertical, tag: params?.tag, contactedToday: params?.contactedToday,
     hasAssignee: params?.hasAssignee, leadSource: params?.leadSource, lifecycle: params?.lifecycle,
     stale: params?.stale, recentlyUpdated: params?.recentlyUpdated, neverContacted: params?.neverContacted,
-    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek };
+    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek,
+    owner: params?.owner, nextStep: params?.nextStep, lastContact: params?.lastContact };
   return useQuery({
     queryKey: [api.contacts.list.path, filterKey, scope],
     enabled: !!user,
@@ -142,13 +148,15 @@ export function useContactsFacets(params?: Parameters<typeof useContacts>[0]) {
   if (params?.notContactedIn30) searchParams.set("notContactedIn30", "true");
   if (params?.noDeal) searchParams.set("noDeal", "true");
   if (params?.createdThisWeek) searchParams.set("createdThisWeek", "true");
+  for (const key of ["owner", "nextStep", "lastContact"] as const) if (params?.[key]) searchParams.set(key, params[key]!);
   const facetsUrl = `/api/contacts/facets?${searchParams.toString()}`;
   const filterKey = { churnRisk, noOutreach, blocked, search, sort, archived, contactClass,
     status: params?.status, emailHealth: params?.emailHealth, assignedToMe: params?.assignedToMe,
     vertical: params?.vertical, tag: params?.tag, contactedToday: params?.contactedToday,
     hasAssignee: params?.hasAssignee, leadSource: params?.leadSource, lifecycle: params?.lifecycle,
     stale: params?.stale, recentlyUpdated: params?.recentlyUpdated, neverContacted: params?.neverContacted,
-    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek };
+    notContactedIn30: params?.notContactedIn30, noDeal: params?.noDeal, createdThisWeek: params?.createdThisWeek,
+    owner: params?.owner, nextStep: params?.nextStep, lastContact: params?.lastContact };
   return useQuery({
     queryKey: ["/api/contacts/facets", filterKey, scope],
     enabled: !!user,

@@ -729,7 +729,7 @@
   .liberty-overview td a{min-height:36px}
   .liberty-overview td a svg{flex:none}
   .liberty-overview section>header{padding-inline:14px}
-  [role=dialog]:not([data-sidebar]){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+  [role=dialog]:not([data-sidebar],.inset-y-0,.max-sm\:inset-0){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
   .crm-theme main [role=tablist]{max-width:100%;overflow:auto;justify-content:flex-start;min-height:48px}
 }
 @media(max-height:500px) and (orientation:landscape){
@@ -1011,6 +1011,8 @@
 .crm-portal:is([role="dialog"],[role="alertdialog"]):is(.p-0,.\!p-0) { --dialog-pad: 0px; }
 .crm-portal:is([role="dialog"],[role="alertdialog"]).p-4 { --dialog-pad: 16px; }
 .crm-portal:is([role="dialog"],[role="alertdialog"]):is(.gap-0,.crm-sheet) { --dialog-gap: 0px; }
+/* Wide content wraps or scrolls inside the dialog; it never pushes the buttons past its edge. */
+.crm-portal[role="dialog"].grid { grid-template-columns: minmax(0, 1fr); }
 .crm-portal.crm-sheet { display: flex; flex-direction: column; gap: 0; }
 .crm-portal.crm-sheet > :not(.min-h-0,.flex-1) { flex-shrink: 0; }
 .crm-portal.crm-sheet.inset-x-0 { width: auto; max-height: 92dvh; overflow-y: auto; }
@@ -1024,13 +1026,15 @@
 .crm-portal:is([role="dialog"],[role="alertdialog"]) > .crm-dialog-footer,
 .crm-portal:is([role="dialog"],[role="alertdialog"]) form .crm-dialog-footer,
 .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) :is(form,form > div:last-child) > .flex.justify-end:last-child:has(> button),
-.crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header) > .flex.justify-end:last-child:has(> button) {
+.crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header,.border-t) > .flex.justify-end:last-child:has(> button) {
   position: sticky; bottom: calc(-1 * var(--dialog-pad)); z-index: 6;
   gap: 8px; margin: 0 calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
   padding: 12px max(16px,var(--dialog-pad)) max(12px,env(safe-area-inset-bottom));
   border-top: 1px solid hsl(var(--border)); background: hsl(var(--popover));
 }
 .crm-portal .crm-dialog-footer > * { margin: 0; }
+/* A popover never runs past the bottom of the screen; its own content scrolls. */
+[data-radix-popper-content-wrapper] > .crm-portal[role="dialog"] { max-height: min(var(--radix-popover-content-available-height, 80dvh), 80dvh); overflow-y: auto; }
 @media (min-height: 560px) {
   .crm-portal:is([role="dialog"],[role="alertdialog"]):not(.p-0,.\!p-0) > .crm-dialog-header:not(.sr-only) {
     position: sticky; top: calc(-1 * var(--dialog-pad)); z-index: 5; background: hsl(var(--popover));
@@ -1045,15 +1049,15 @@ body > .crm-backdrop:has(~ .crm-backdrop[data-state="open"]) { visibility: hidde
   .crm-portal .crm-dialog-footer { flex-direction: row; flex-wrap: wrap; justify-content: stretch; }
   .crm-portal .crm-dialog-footer > :is(button,a),
   .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) :is(form,form > div:last-child) > .flex.justify-end:last-child:has(> button) > button,
-  .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header) > .flex.justify-end:last-child:has(> button) > button { flex: 1 1 auto; }
+  .crm-portal:is([role="dialog"],[role="alertdialog"]):not(:has(.crm-dialog-footer)) > div:not(.crm-dialog-close,.crm-dialog-header) > .flex.justify-end:last-child:has(> button) > button,
+  .crm-portal:is([role="dialog"],[role="alertdialog"]) .flex.justify-end.border-t > button { flex: 1 1 auto; }
 }
 
 /* Account notices: one slim line however many notices are open. */
 .liberty-alerts { display: flex; align-items: stretch; gap: 0; min-width: 0; overflow: hidden; border: 1px solid hsl(35 85% 45% / .32); border-radius: 8px; background: hsl(40 95% 55% / .09); margin: 0 0 12px; }
-.liberty-alerts:empty { display: none; }
+.liberty-alerts:not(:has(.liberty-notice)) { display: none; }
 .crm-theme main:has(> .crm-page) > .liberty-alerts { width: calc(100% - 2 * var(--crm-gutter)); margin: 8px auto 0; }
 .liberty-notice { display: flex; flex: 1 1 auto; min-width: 0; min-height: 36px; align-items: center; gap: 8px; padding-left: 12px; color: hsl(var(--foreground)); font-size: 13px; line-height: 18px; }
-.liberty-notice + .liberty-notice { border-left: 1px solid hsl(35 85% 45% / .32); }
 .liberty-notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .liberty-notice-short { display: none; }
 .liberty-notice > a { display: inline-flex; flex: none; align-items: center; min-height: 36px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
@@ -1109,11 +1113,12 @@ body > .crm-backdrop:has(~ .crm-backdrop[data-state="open"]) { visibility: hidde
   .crm-theme .liberty-settings-tabs .liberty-tabs { margin-bottom: 0; padding-inline: 14px; }
   .liberty-subtabs a { min-height: 44px; }
 }
-@media (max-width: 767px) {
-  .liberty-notice { gap: 6px; padding-left: 8px; }
+@media (max-width: 1023px) {
   .liberty-notice-more { display: none; }
   .liberty-notice-short { display: inline; }
-  .liberty-notice > svg { display: none; }
+}
+@media (max-width: 767px) {
+  .liberty-notice { gap: 6px; padding-left: 8px; }
 }
 
 /* A single quiet line for a standing condition on a list (unassigned work), never a card of its own. */

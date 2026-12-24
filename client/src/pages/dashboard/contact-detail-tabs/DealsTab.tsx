@@ -1,24 +1,29 @@
-import { formatMoney } from "@shared/crm-format";
 import React from "react";
-import { useQueryClient, useMutation } from "@tanstack/react-query";
-import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Loader2, Link2, Copy, Mail, ChevronDown, Eye, FileText, CheckCircle2, Send, ExternalLink, ClipboardList, BarChart2, AlertCircle, Clock, RefreshCw } from "lucide-react";
-import type { Deal, Agent } from "@shared/schema";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { Copy, ExternalLink, Mail, MoreHorizontal, RefreshCw } from "lucide-react";
+import { formatAge, formatBusinessDate, formatMoney, plural } from "@shared/crm-format";
+import { dealNextStep, dealOwnerSummary, dealVolume } from "@shared/deal-summary";
+import type { Agent, Deal } from "@shared/schema";
 import BoardingPanel from "@/components/BoardingPanel";
-import { DealAgentAssignment } from "./DealAgentAssignment";
-import { formatDate } from "./shared";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useStaffNames } from "@/hooks/use-staff-names";
 import { useToast } from "@/hooks/use-toast";
+import { humanErrorMessage } from "@/lib/api-error";
 import { apiRequest, getCsrfToken } from "@/lib/queryClient";
-import { formatTimeAgo } from "@/lib/utils";
+import { DealAgentAssignment } from "./DealAgentAssignment";
+import { Chip, EmptyPanel, FactItem, Facts, sectionButton, words, type Tone } from "./shared";
+
+/** Copies a link for the rep to send. Where the browser blocks copying, the link itself is shown so it is not lost. */
+async function copyLink(url: string, toast: ReturnType<typeof useToast>["toast"], title: string) {
+  try { await navigator.clipboard.writeText(url); toast({ title, description: "Paste it into an email or text to the merchant." }); }
+  catch { toast({ title: "Copy this link", description: url }); }
+}
+const stageTone = (stage: string | null | undefined): Tone => stage === "Closed Won" ? "good" : stage === "Closed Lost" ? "bad" : "plain";
+const subheading = "text-sm font-semibold";
 
 interface CoBrandedProposal {
   id: number;
@@ -38,6 +43,8 @@ interface DealWithPartner extends Deal {
 interface DealsTabProps {
   deals: DealWithPartner[];
   contactId: number;
+  /** Why this contact cannot be emailed, or null when they can. */
+  emailStop?: string | null;
   isManagerOrAdmin: boolean;
   agentsList: Agent[] | undefined;
   setLocation: (path: string) => void;
@@ -65,7 +72,7 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
   const queryClient = useQueryClient();
   const [reanalyzeCooledDown, setReanalyzeCooledDown] = React.useState(false);
 
-  const { data, isLoading, isError, refetch } = useQuery<AnalysisData>({
+  const { data, isError, refetch } = useQuery<AnalysisData>({
     queryKey: ["/api/deals", dealId, "analysis"],
     queryFn: async () => {
       const res = await fetch(`/api/deals/${dealId}/analysis`);
@@ -88,12 +95,12 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? "Failed to queue re-analysis");
+        throw new Error(body.message ?? "The statement was not sent for another check.");
       }
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Re-analysis queued", description: "Results will appear shortly." });
+      toast({ title: "Checking the statement again", description: "New results appear here when they are ready." });
       setReanalyzeCooledDown(true);
       // Refresh analysis status after queuing
       queryClient.invalidateQueries({ queryKey: ["/api/deals", dealId, "analysis"] });
@@ -101,168 +108,55 @@ function StatementAnalysisSection({ dealId, analysisStatus }: { dealId: number; 
       setTimeout(() => setReanalyzeCooledDown(false), 5 * 60 * 1000);
     },
     onError: (err: Error) => {
-      toast({ title: "Re-analysis failed", description: err.message, variant: "destructive" });
+      toast({ title: "Statement not checked again", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
   const proposal = data?.proposal;
   const currentStatus = data?.analysisStatus ?? analysisStatus ?? "none";
 
-  // Don't show spinner unless there's likely something to show (pending deal status)
-  if (isError) return <div role="alert" className="text-sm rounded border p-3">Deal analysis unavailable; no absent-proposal conclusion. <button className="min-h-11 px-3" onClick={()=>void refetch()}>Retry</button></div>;
-  if (isLoading && currentStatus === "none") return <p role="status" className="text-sm">Reading deal analysis…</p>;
-
+  if (isError) return <div role="alert" className="flex flex-wrap items-center gap-3 border-t pt-4 text-sm"><p>The statement review for this deal could not be loaded.</p><Button size="sm" variant="outline" className={sectionButton} onClick={() => void refetch()}>Try again</Button></div>;
   if (currentStatus === "none" && !proposal && !hasStatementDoc) return null;
 
-  const statusBadge = () => {
-    if (currentStatus === "pending" || currentStatus === "processing") {
-      return (
-        <Badge variant="outline" className="h-4 px-1 text-xs bg-yellow-50 text-yellow-700 border-yellow-200" data-testid={`badge-analysis-status-${dealId}`}>
-          <Clock className="w-2.5 h-2.5 mr-0.5" /> {currentStatus === "pending" ? "Queued" : "Analyzing..."}
-        </Badge>
-      );
-    }
-    if (currentStatus === "failed") {
-      return (
-        <Badge variant="outline" className="h-4 px-1 text-xs bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
-          <AlertCircle className="w-2.5 h-2.5 mr-0.5" /> Analysis Failed
-        </Badge>
-      );
-    }
-    if (proposal?.status === "analyzed") {
-      return (
-        <Badge variant="outline" className="h-4 px-1 text-xs bg-green-50 text-green-700 border-green-200" data-testid={`badge-analysis-status-${dealId}`}>
-          <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" /> Analyzed
-        </Badge>
-      );
-    }
-    if (proposal?.status === "failed") {
-      return (
-        <Badge variant="outline" className="h-4 px-1 text-xs bg-red-50 text-red-700 border-red-200" data-testid={`badge-analysis-status-${dealId}`}>
-          <AlertCircle className="w-2.5 h-2.5 mr-0.5" /> Analysis Failed
-        </Badge>
-      );
-    }
-    return (
-      <Badge variant="outline" className="h-4 px-1 text-xs" data-testid={`badge-analysis-status-${dealId}`}>
-        Draft
-      </Badge>
-    );
-  };
+  const working = currentStatus === "pending" || currentStatus === "processing";
+  const failed = currentStatus === "failed" || proposal?.status === "failed";
+  const analyzed = proposal?.status === "analyzed";
+  const [status, tone]: [string, Tone] = working ? ["Being read", "warn"] : failed ? ["Could not be read", "bad"] : analyzed ? ["Ready", "good"] : ["Not started", "plain"];
 
-  let parsedExtraction: any = null;
+  let extraction: { processorName?: string; monthlyVolume?: number; totalFees?: number; topCostDrivers?: string[] } | null = null;
+  let plainReason: string | null = null;
   if (proposal?.notes) {
-    try { parsedExtraction = JSON.parse(proposal.notes); } catch { /* ignore */ }
+    try { extraction = JSON.parse(proposal.notes)?.extraction ?? null; } catch { plainReason = proposal.notes.slice(0, 200); }
   }
+  const drivers = Array.isArray(extraction?.topCostDrivers) ? extraction.topCostDrivers : [];
 
   return (
-    <div className="mt-4 pt-4 border-t space-y-2" data-testid={`section-statement-analysis-${dealId}`}>
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <BarChart2 className="w-4 h-4 text-indigo-600" />
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Statement Analysis</h4>
-          {statusBadge()}
-        </div>
-        {hasStatementDoc && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-            disabled={reanalyzeMutation.isPending || reanalyzeCooledDown}
-            onClick={() => reanalyzeMutation.mutate()}
-            data-testid={`button-reanalyze-statement-${dealId}`}
-          >
-            {reanalyzeMutation.isPending ? (
-              <Loader2 className="w-3 h-3 animate-spin mr-1" />
-            ) : (
-              <RefreshCw className="w-3 h-3 mr-1" />
-            )}
-            Re-analyze
-          </Button>
-        )}
+    <div className="space-y-3 border-t pt-4" data-testid={`section-statement-analysis-${dealId}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2"><h4 className={subheading}>Statement review</h4><Chip tone={tone} testId={`badge-analysis-status-${dealId}`}>{status}</Chip></div>
+        {hasStatementDoc && <Button size="sm" variant="outline" className={sectionButton} disabled={working || reanalyzeMutation.isPending || reanalyzeCooledDown} onClick={() => reanalyzeMutation.mutate()} data-testid={`button-reanalyze-statement-${dealId}`}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />{reanalyzeMutation.isPending ? "Starting…" : "Read it again"}</Button>}
       </div>
-
-      {(currentStatus === "pending" || currentStatus === "processing") && (
-        <p className="text-xs text-muted-foreground italic">
-          AI is analyzing the statement. This page will refresh automatically.
-        </p>
-      )}
-
-      {proposal?.status === "analyzed" && (
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            {proposal.effectiveRate && (
-              <div className="p-2 rounded-md bg-muted/30 border text-xs" data-testid={`text-effective-rate-${dealId}`}>
-                <div className="text-muted-foreground mb-0.5">Effective Rate (Estimated)</div>
-                <div className="font-semibold">{proposal.effectiveRate}</div>
-              </div>
-            )}
-            {proposal.savingsEstimate && (
-              <div className="p-2 rounded-md bg-muted/30 border text-xs" data-testid={`text-savings-estimate-${dealId}`}>
-                <div className="text-muted-foreground mb-0.5">Est. Savings (Draft)</div>
-                <div className="font-semibold text-green-700 dark:text-green-400">
-                  {proposal.savingsEstimate.includes("No clear") || proposal.savingsEstimate.includes("No estimate")
-                    ? proposal.savingsEstimate
-                    : proposal.savingsEstimate}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {parsedExtraction?.extraction && (
-            <div className="p-2 rounded-md bg-muted/30 border text-xs space-y-1">
-              {parsedExtraction.extraction.processorName && parsedExtraction.extraction.processorName !== "Unknown" && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Processor</span>
-                  <span className="font-medium">{parsedExtraction.extraction.processorName}</span>
-                </div>
-              )}
-              {parsedExtraction.extraction.monthlyVolume > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Monthly Volume</span>
-                  <span className="font-medium">{formatMoney(parsedExtraction.extraction.monthlyVolume)}</span>
-                </div>
-              )}
-              {parsedExtraction.extraction.totalFees > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Fees</span>
-                  <span className="font-medium">{formatMoney(parsedExtraction.extraction.totalFees)}</span>
-                </div>
-              )}
-              {parsedExtraction.extraction.topCostDrivers?.length > 0 && (
-                <div>
-                  <span className="text-muted-foreground block mb-0.5">Top Cost Drivers</span>
-                  <ul className="space-y-0.5">
-                    {parsedExtraction.extraction.topCostDrivers.map((driver: string, i: number) => (
-                      <li key={i} className="flex items-start gap-1">
-                        <span className="text-muted-foreground shrink-0">•</span>
-                        <span>{driver}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-
-          <p className="text-xs text-muted-foreground italic">
-            All figures are estimated and for internal rep review only. Rep verification required before sharing with merchant.
-          </p>
-        </div>
-      )}
-
-      {(proposal?.status === "failed") && (
-        <p className="text-xs text-muted-foreground">
-          Analysis could not be completed automatically. Rep review required.
-          {parsedExtraction ? "" : proposal.notes ? ` Reason: ${proposal.notes.slice(0, 100)}` : ""}
-        </p>
-      )}
+      {working && <p className="text-sm text-muted-foreground">The statement is being read. The numbers appear here when it is done.</p>}
+      {analyzed && proposal && <>
+        <Facts>
+          {proposal.effectiveRate && <FactItem label="Rate they pay now" testId={`text-effective-rate-${dealId}`}>{proposal.effectiveRate}</FactItem>}
+          {proposal.savingsEstimate && <FactItem label="Possible savings" testId={`text-savings-estimate-${dealId}`}>{proposal.savingsEstimate}</FactItem>}
+          {extraction?.processorName && extraction.processorName !== "Unknown" && <FactItem label="Current provider">{extraction.processorName}</FactItem>}
+          {!!extraction?.monthlyVolume && extraction.monthlyVolume > 0 && <FactItem label="Volume on the statement">{formatMoney(extraction.monthlyVolume)}</FactItem>}
+          {!!extraction?.totalFees && extraction.totalFees > 0 && <FactItem label="Fees on the statement">{formatMoney(extraction.totalFees)}</FactItem>}
+        </Facts>
+        {drivers.length > 0 && <div className="text-sm"><p className="text-muted-foreground">Biggest costs</p><ul className="list-disc space-y-1 pl-5">{drivers.map((driver, index) => <li key={index}>{driver}</li>)}</ul></div>}
+        <p className="text-sm text-muted-foreground">These are estimates for you. Check them against the statement before you share them.</p>
+      </>}
+      {failed && <p className="text-sm text-muted-foreground">The statement could not be read automatically. Open the file and work out the numbers yourself.{plainReason ? ` What went wrong: ${plainReason}` : ""}</p>}
     </div>
   );
 }
 
-function CoBrandedProposalsSection({ dealId }: { dealId: number }) {
+function CoBrandedProposalsSection({ dealId, emailStop }: { dealId: number; emailStop: string | null }) {
   const { toast } = useToast();
+  const [sending, setSending] = React.useState<CoBrandedProposal | null>(null);
   const { data: proposals, isLoading, isError, refetch } = useQuery<CoBrandedProposal[]>({
     queryKey: ["/api/deals", dealId, "co-branded-proposals"],
     queryFn: async () => {
@@ -271,78 +165,44 @@ function CoBrandedProposalsSection({ dealId }: { dealId: number }) {
       return res.json();
     }
   });
+  const send = useMutation({
+    mutationFn: async (id: number) => { await apiRequest("POST", `/api/co-branded-proposals/${id}/send`, {}); },
+    onSuccess: () => { toast({ title: "Proposal emailed" }); void refetch(); },
+    onError: (error: Error) => toast({ title: "Proposal not emailed", description: humanErrorMessage(error), variant: "destructive" }),
+  });
 
-  if (isError) return <p role="alert" className="text-sm">Co-branded proposals unavailable. <button className="min-h-11 px-3" onClick={()=>void refetch()}>Retry</button></p>;
-  if (isLoading) return <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" /> Loading proposals...</div>;
-  if (!proposals || proposals.length === 0) return null;
+  if (isError) return <div role="alert" className="flex flex-wrap items-center gap-3 border-t pt-4 text-sm"><p>Partner proposals for this deal could not be loaded.</p><Button size="sm" variant="outline" className={sectionButton} onClick={() => void refetch()}>Try again</Button></div>;
+  if (isLoading) return <p role="status" className="border-t pt-4 text-sm text-muted-foreground">Loading partner proposals…</p>;
+  if (!proposals?.length) return null;
 
   return (
-    <div className="mt-4 pt-4 border-t space-y-2">
-      <div className="flex items-center gap-2 mb-2">
-        <FileText className="w-4 h-4 text-blue-600" />
-        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Co-Branded Proposals</h4>
-      </div>
-      <div className="space-y-2">
-        {proposals.map(p => (
-          <div key={p.id} className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/30 border text-xs">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-medium truncate">{p.merchantName}</span>
-                {p.acceptedAt ? (
-                  <Badge variant="outline" className="h-4 px-1 text-xs bg-green-50 text-green-700 border-green-200">
-                    <CheckCircle2 className="w-2.5 h-2.5 mr-0.5" /> Accepted
-                  </Badge>
-                ) : p.viewCount > 0 ? (
-                  <Badge variant="outline" className="h-4 px-1 text-xs bg-blue-50 text-blue-700 border-blue-200">
-                    Viewed {p.viewCount}×
-                  </Badge>
-                ) : p.deliveredAt ? (
-                  <Badge variant="outline" className="h-4 px-1 text-xs bg-sky-50 text-sky-700 border-sky-200">
-                    <Send className="w-2.5 h-2.5 mr-0.5" /> Sent
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="h-4 px-1 text-xs">Draft</Badge>
-                )}
-              </div>
+    <div className="space-y-1 border-t pt-4">
+      <h4 className={subheading}>Partner proposals</h4>
+      {emailStop && <p className="text-sm text-muted-foreground">These cannot be emailed. {emailStop}.</p>}
+      <ul className="divide-y text-sm">
+        {proposals.map(p => {
+          const [label, tone]: [string, Tone] = p.acceptedAt ? ["Accepted", "good"] : p.viewCount > 0 ? [`Viewed ${plural(p.viewCount, "time")}`, "plain"] : p.deliveredAt ? ["Sent, not opened", "plain"] : ["Not sent", "plain"];
+          return <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="break-words font-medium">{p.merchantName}</span><Chip tone={tone}>{label}</Chip></div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" className={sectionButton} disabled={send.isPending || !!emailStop} title={emailStop ?? undefined} onClick={() => setSending(p)} data-testid={`button-send-ghl-deal-proposal-${p.id}`}><Mail className="h-4 w-4" aria-hidden="true" />Email</Button>
+              <Button size="sm" variant="outline" className={sectionButton} onClick={() => void copyLink(p.viewerUrl, toast, "Proposal link copied")}><Copy className="h-4 w-4" aria-hidden="true" />Copy link</Button>
+              <Button asChild size="sm" variant="outline" className={sectionButton}><a href={p.viewerUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" />Open</a></Button>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                onClick={() => {
-                  apiRequest("POST", `/api/co-branded-proposals/${p.id}/send`, {})
-                    .then(() => toast({ title: "Proposal sent via GHL!" }))
-                    .catch((err) => toast({ title: "Failed to send", description: err.message, variant: "destructive" }));
-                }}
-                title="Send via GHL"
-                data-testid={`button-send-ghl-deal-proposal-${p.id}`}
-              >
-                <Send className="w-3 h-3" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                onClick={() => { navigator.clipboard.writeText(p.viewerUrl); toast({ title: "Link copied!" }); }}
-                title="Copy link"
-              >
-                <Copy className="w-3 h-3" />
-              </Button>
-              <a href={p.viewerUrl} target="_blank" rel="noopener noreferrer">
-                <Button variant="ghost" size="icon" className="h-6 w-6" title="Open">
-                  <ExternalLink className="w-3 h-3" />
-                </Button>
-              </a>
-            </div>
-          </div>
-        ))}
-      </div>
+          </li>;
+        })}
+      </ul>
+      <AlertDialog open={!!sending} onOpenChange={open => { if (!open) setSending(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Email this proposal?</AlertDialogTitle><AlertDialogDescription>The proposal for {sending?.merchantName} goes to the email address saved on it.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel className="min-h-11 lg:min-h-9">Cancel</AlertDialogCancel><AlertDialogAction className="min-h-11 lg:min-h-9" onClick={() => { if (sending) send.mutate(sending.id); }}>Email proposal</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
 
-export function DealsTab({ deals, contactId, isManagerOrAdmin, agentsList, setLocation, requestedDealId = null }: DealsTabProps) {
+export function DealsTab({ deals, contactId, emailStop = null, isManagerOrAdmin, agentsList, requestedDealId = null }: DealsTabProps) {
   const queryClient = useQueryClient();
   // A requested deal that is not one of this contact's authorized, loaded deals is ignored (never fetched or revealed).
   const selectedDealId = requestedDealId != null && deals.some((d) => d.id === requestedDealId) ? requestedDealId : null;
@@ -352,22 +212,17 @@ export function DealsTab({ deals, contactId, isManagerOrAdmin, agentsList, setLo
     selectedRef.current?.scrollIntoView({ block: "center" });
   }, [selectedDealId]);
   const { toast } = useToast();
+  const nameOf = useStaffNames();
+  const [emailing, setEmailing] = React.useState<DealWithPartner | null>(null);
 
   const shareLinkMutation = useMutation({
     mutationFn: async (dealId: number) => {
       const res = await apiRequest("POST", `/api/deals/${dealId}/generate-share-link`);
       return res.json();
     },
-    onSuccess: async (data: { shareUrl: string }) => {
-      try {
-        await navigator.clipboard.writeText(data.shareUrl);
-        toast({ title: "Share link copied!", description: "Send it to the merchant." });
-      } catch {
-        toast({ title: "Share link generated", description: data.shareUrl });
-      }
-    },
+    onSuccess: (data: { shareUrl: string }) => copyLink(data.shareUrl, toast, "Savings link copied"),
     onError: (err: Error) => {
-      toast({ title: "Failed to generate link", description: err.message, variant: "destructive" });
+      toast({ title: "Link not created", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -377,10 +232,10 @@ export function DealsTab({ deals, contactId, isManagerOrAdmin, agentsList, setLo
       return res.json();
     },
     onSuccess: (data: { email: string }) => {
-      toast({ title: "Email sent!", description: `Savings results link sent to ${data.email}.` });
+      toast({ title: "Savings link emailed", description: `Sent to ${data.email}.` });
     },
     onError: (err: Error) => {
-      toast({ title: "Email failed", description: err.message, variant: "destructive" });
+      toast({ title: "Savings link not emailed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -392,211 +247,90 @@ export function DealsTab({ deals, contactId, isManagerOrAdmin, agentsList, setLo
       });
       return res.json() as Promise<{ token: string; url: string }>;
     },
-    onSuccess: async (data: { token: string; url: string }) => {
-      try {
-        await navigator.clipboard.writeText(data.url);
-        toast({ title: "Application link copied!", description: "Send this link to the merchant to pre-fill their application." });
-      } catch {
-        toast({ title: "Application link ready", description: data.url });
-      }
-    },
+    onSuccess: (data: { token: string; url: string }) => copyLink(data.url, toast, "Application link copied"),
     onError: (err: Error) => {
-      toast({ title: "Failed to generate link", description: err.message, variant: "destructive" });
+      toast({ title: "Link not created", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
-  if (deals.length === 0) {
-    return <Card><CardContent className="py-8 text-center text-muted-foreground">No deals yet</CardContent></Card>;
-  }
-
-  // Eligible deals for application link: not onboarding pipeline, not closed
-  const eligibleDeals = deals.filter(
-    d => d.pipeline !== "onboarding" && d.stage !== "Closed Won" && d.stage !== "Closed Lost",
-  );
+  if (deals.length === 0) return <EmptyPanel title="No deals yet">To start one, choose Create deal under More actions at the top of the page.</EmptyPanel>;
 
   return (
-    <div className="space-y-3">
-      {/* Application CTA — explicit 0/1/many selector */}
-      {eligibleDeals.length === 0 && deals.length > 0 && (
-        <p className="text-sm text-muted-foreground text-right" data-testid="text-no-eligible-deals">
-          No open deals eligible for application link
-        </p>
-      )}
-      {eligibleDeals.length === 1 && (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => appLinkMutation.mutate({ dealId: eligibleDeals[0].id })}
-            disabled={appLinkMutation.isPending}
-            data-testid="button-share-app-link-single"
-          >
-            {appLinkMutation.isPending ? (
-              <Loader2 className="w-3 h-3 animate-spin mr-1" />
-            ) : (
-              <ClipboardList className="w-3 h-3 mr-1" />
-            )}
-            Share Application Link
-          </Button>
-        </div>
-      )}
-      {eligibleDeals.length > 1 && (
-        <div className="flex justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={appLinkMutation.isPending}
-                data-testid="button-share-app-link-multi"
-              >
-                {appLinkMutation.isPending ? (
-                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
-                ) : (
-                  <ClipboardList className="w-3 h-3 mr-1" />
-                )}
-                Share Application Link
-                <ChevronDown className="w-3 h-3 ml-1" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {eligibleDeals.map(d => (
-                <DropdownMenuItem
-                  key={d.id}
-                  onClick={() => appLinkMutation.mutate({ dealId: d.id })}
-                  data-testid={`menu-app-link-deal-${d.id}`}
-                >
-                  <ClipboardList className="w-3 h-3 mr-2" />
-                  Deal #{d.id} — {d.stage}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
+    <div className="space-y-4">
       {requestedDealId != null && selectedDealId == null && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="text-requested-deal-unavailable">
-          The deal you opened is not available on this contact's record, so no deal is selected.
+        <p role="status" className="text-sm" data-testid="text-requested-deal-unavailable">
+          The deal you opened is not on this contact, or you do not have access to it.
         </p>
       )}
-      {deals.map(deal => (
-        <Card
-          key={deal.id}
-          id={`deal-${deal.id}`}
-          ref={deal.id === selectedDealId ? selectedRef : undefined}
-          className={`hover-elevate${deal.id === selectedDealId ? " ring-2 ring-primary scroll-mt-24" : ""}`}
-          aria-current={deal.id === selectedDealId ? "true" : undefined}
-          data-selected={deal.id === selectedDealId ? "true" : undefined}
-          data-testid={`card-deal-${deal.id}`}
-        >
-          <CardContent className="py-4 space-y-3">
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 cursor-pointer"
-              onClick={() => setLocation("/dashboard/pipeline")}
-            >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium" data-testid={`text-deal-pipeline-${deal.id}`}>
-                    {deal.pipeline}
-                  </span>
-                  {deal.id === selectedDealId && (
-                    <Badge data-testid={`badge-deal-selected-${deal.id}`}>Selected from MID Registry</Badge>
-                  )}
-                  <Badge variant="outline" data-testid={`badge-deal-stage-${deal.id}`}>
-                    {deal.stage}
-                  </Badge>
-                  {deal.mid && (
-                    <Badge variant="outline" className="font-mono text-xs text-green-700 dark:text-green-400 border-green-300" data-testid={`badge-deal-mid-${deal.id}`}>
-                      MID: {deal.mid}
-                    </Badge>
-                  )}
+      {deals.map(deal => {
+        const next = dealNextStep(deal), volume = dealVolume(deal), closed = next.state === "closed", archived = !!deal.archivedAt;
+        // An application link belongs to an open sales deal: onboarding deals and closed deals already have theirs.
+        const canApply = deal.pipeline !== "onboarding" && !closed;
+        const sharing = (shareLinkMutation.isPending && shareLinkMutation.variables === deal.id) || (emailShareLinkMutation.isPending && emailShareLinkMutation.variables === deal.id);
+        const named = nameOf(deal.owner);
+        return (
+          <section
+            key={deal.id}
+            id={`deal-${deal.id}`}
+            ref={deal.id === selectedDealId ? selectedRef : undefined}
+            className={`space-y-4 rounded-lg border bg-card p-4${deal.id === selectedDealId ? " scroll-mt-24 ring-2 ring-primary" : ""}`}
+            aria-current={deal.id === selectedDealId ? "true" : undefined}
+            aria-label={deal.name || `${words(deal.pipeline) ?? "Sales"} deal`}
+            data-selected={deal.id === selectedDealId ? "true" : undefined}
+            data-testid={`card-deal-${deal.id}`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+              <div className="min-w-0 flex-1 basis-60 space-y-1">
+                <h3 className="text-base font-semibold"><Link href={`/dashboard/pipeline?id=${deal.id}`} className="break-words underline-offset-4 hover:underline">{deal.name || `${words(deal.pipeline) ?? "Sales"} deal`}</Link></h3>
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  <Chip tone={stageTone(deal.stage)} testId={`badge-deal-stage-${deal.id}`}>{deal.stage ?? "No stage"}</Chip>
+                  <span data-testid={`text-deal-pipeline-${deal.id}`}>{words(deal.pipeline) ?? "Sales"}</span>
+                  <span data-testid={`text-deal-date-${deal.id}`}>Added {formatBusinessDate(deal.createdAt)}</span>
+                  {archived && <Chip>Archived</Chip>}
                 </div>
-                {deal.offerPath && (
-                  <p className="text-sm text-muted-foreground" data-testid={`text-deal-offer-${deal.id}`}>
-                    Offer: {deal.offerPath}
-                  </p>
-                )}
-                {deal.shareToken && (
-                  <div className="flex items-center gap-1 text-xs" data-testid={`text-share-views-${deal.id}`}>
-                    <Eye className="w-3 h-3 text-muted-foreground" />
-                    {(deal.shareViewCount ?? 0) > 0 ? (
-                      <span className="text-blue-600 dark:text-blue-400 font-medium">
-                        Viewed {deal.shareViewCount} {deal.shareViewCount === 1 ? "time" : "times"}
-                        {deal.shareLastViewedAt ? `, last seen ${formatTimeAgo(deal.shareLastViewedAt)}` : ""}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">Not yet viewed</span>
-                    )}
-                  </div>
-                )}
               </div>
-              <div className="flex items-center gap-2">
-                <div className="text-sm text-muted-foreground" data-testid={`text-deal-date-${deal.id}`}>
-                  Created {formatDate(deal.createdAt)}
-                </div>
-                {!!deal.savingsProposal && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={(e) => e.stopPropagation()}
-                        disabled={
-                          (shareLinkMutation.isPending && shareLinkMutation.variables === deal.id) ||
-                          (emailShareLinkMutation.isPending && emailShareLinkMutation.variables === deal.id)
-                        }
-                        data-testid={`button-share-deal-contact-${deal.id}`}
-                      >
-                        {(shareLinkMutation.isPending && shareLinkMutation.variables === deal.id) ||
-                        (emailShareLinkMutation.isPending && emailShareLinkMutation.variables === deal.id) ? (
-                          <Loader2 className="w-3 h-3 animate-spin mr-1" />
-                        ) : (
-                          <Link2 className="w-3 h-3 mr-1" />
-                        )}
-                        Share Results
-                        <ChevronDown className="w-3 h-3 ml-1" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          shareLinkMutation.mutate(deal.id);
-                        }}
-                        data-testid={`menu-copy-link-contact-${deal.id}`}
-                      >
-                        <Copy className="w-3 h-3 mr-2" />
-                        Copy Link
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          emailShareLinkMutation.mutate(deal.id);
-                        }}
-                        data-testid={`menu-email-merchant-contact-${deal.id}`}
-                      >
-                        <Mail className="w-3 h-3 mr-2" />
-                        Email to Merchant
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm" variant="outline" className={sectionButton}><Link href={`/dashboard/pipeline?id=${deal.id}`} data-testid={`link-open-deal-${deal.id}`}>Open deal</Link></Button>
+                {(canApply || !!deal.savingsProposal) && <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className={sectionButton} disabled={sharing || appLinkMutation.isPending} data-testid={`button-share-deal-contact-${deal.id}`}><MoreHorizontal className="h-4 w-4" aria-hidden="true" />Share</Button></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {canApply && <DropdownMenuItem className="min-h-11" onSelect={() => appLinkMutation.mutate({ dealId: deal.id })} data-testid={`menu-app-link-deal-${deal.id}`}><Copy className="h-4 w-4" aria-hidden="true" />Copy application link</DropdownMenuItem>}
+                    {!!deal.savingsProposal && <>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => shareLinkMutation.mutate(deal.id)} data-testid={`menu-copy-link-contact-${deal.id}`}><Copy className="h-4 w-4" aria-hidden="true" />Copy savings link</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" disabled={!!emailStop} onSelect={() => { window.setTimeout(() => setEmailing(deal), 0); }} data-testid={`menu-email-merchant-contact-${deal.id}`}><Mail className="h-4 w-4" aria-hidden="true" />{emailStop ? `Cannot email: ${emailStop.toLowerCase()}` : "Email savings link"}</DropdownMenuItem>
+                    </>}
+                  </DropdownMenuContent>
+                </DropdownMenu>}
               </div>
             </div>
-            {isManagerOrAdmin && agentsList && (
-              <DealAgentAssignment dealId={deal.id} agents={agentsList} />
-            )}
+
+            <Facts>
+              {!closed && <FactItem label="Next step" testId={`text-deal-next-${deal.id}`}>{next.step}{next.due && <span title={next.dueAt ?? undefined} className={`block font-normal ${next.state === "overdue" ? "text-destructive" : "text-muted-foreground"}`}>{next.due}</span>}</FactItem>}
+              <FactItem label={volume.label}>{volume.text}</FactItem>
+              <FactItem label="Owner">{/^(Former owner|Name unavailable|Loading…)$/.test(named) ? dealOwnerSummary(deal).name : named}</FactItem>
+              {deal.offerPath && deal.offerPath !== "Not Sure" && <FactItem label="Offer" testId={`text-deal-offer-${deal.id}`}>{deal.offerPath}</FactItem>}
+              {deal.mid && <FactItem label="Merchant ID (MID)" testId={`badge-deal-mid-${deal.id}`}>{deal.mid}</FactItem>}
+              {deal.shareToken && <FactItem label="Savings link" testId={`text-share-views-${deal.id}`}>{(deal.shareViewCount ?? 0) > 0 ? `Viewed ${plural(deal.shareViewCount ?? 0, "time")}${deal.shareLastViewedAt ? `, last ${formatAge(deal.shareLastViewedAt).toLowerCase()} ago` : ""}` : "Not opened yet"}</FactItem>}
+            </Facts>
+
+            {isManagerOrAdmin && agentsList && <DealAgentAssignment dealId={deal.id} agents={agentsList} />}
             <BoardingPanel
               dealId={deal.id}
               dealStage={deal.stage || ""}
               dealPipeline={deal.pipeline || ""}
               onStatusChange={() => queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] })}
             />
-            {deal.partnerOrgId && <CoBrandedProposalsSection dealId={deal.id} />}
+            {deal.partnerOrgId && <CoBrandedProposalsSection emailStop={emailStop} dealId={deal.id} />}
             <StatementAnalysisSection dealId={deal.id} analysisStatus={(deal as any).analysisStatus ?? null} />
-          </CardContent>
-        </Card>
-      ))}
+          </section>
+        );
+      })}
+      <AlertDialog open={!!emailing} onOpenChange={open => { if (!open) setEmailing(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Email the savings link?</AlertDialogTitle><AlertDialogDescription>The merchant gets an email with a link to their savings results.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel className="min-h-11 lg:min-h-9">Cancel</AlertDialogCancel><AlertDialogAction className="min-h-11 lg:min-h-9" onClick={() => { if (emailing) emailShareLinkMutation.mutate(emailing.id); }}>Email link</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

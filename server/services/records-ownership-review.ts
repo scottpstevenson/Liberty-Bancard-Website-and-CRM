@@ -9,13 +9,14 @@ import {db} from '../db';
 import {WorkCommandError,type WorkActor} from './work-item-command';
 import { ownerEmailSql, sameOwnerEmail } from "./owner-email";
 /** Bounded staff directory for name pickers. Agents learn staff identity only, never their record counts or ownership. */
+/** A search returns its first 25 matches. Without a search it is the whole staff list, which screens use to put a name to every owner. */
 export async function searchRecordsStaff(actor:WorkActor,q:string,reviewersOnly=false){
  return db.transaction(async tx=>{
   await recordsActor(tx,actor);
   const pattern='%'+q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%';
   return recordRows(await tx.execute(sql`SELECT id,concat_ws(' ',first_name,last_name) AS name,email,role FROM users
    WHERE account_state='active' AND role IN ('admin','manager','agent') ${reviewersOnly?sql`AND role IN ('admin','manager')`:sql``}
-   AND (lower(concat_ws(' ',first_name,last_name)) LIKE ${pattern} OR lower(email) LIKE ${pattern}) ORDER BY email,id LIMIT 25`));
+   AND (lower(concat_ws(' ',first_name,last_name)) LIKE ${pattern} OR lower(email) LIKE ${pattern}) ORDER BY email,id LIMIT ${q.trim()?25:500}`));
  });
 }
 export async function requestOwnershipReview(actor:WorkActor,input:z.infer<typeof ownershipReview>){

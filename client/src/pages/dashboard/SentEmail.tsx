@@ -1,7 +1,10 @@
 import {Link} from 'wouter';
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUpRight, Check, CircleAlert, Reply, Search } from "lucide-react";
+import { ArrowDown, CircleAlert, Reply, Search, X } from "lucide-react";
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { mailTime } from "@/lib/mail-format";
+import { MailTag } from "@/components/communications/MailParts";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,43 +37,40 @@ type Receipt = {
 
 type ReceiptPage = { items: Receipt[]; nextPage: string | null };
 const filters = [
-  { id: "all", label: "All email" },
-  { id: "opened", label: "Open signal" },
-  { id: "clicked", label: "Click signal" },
+  { id: "all", label: "All" },
+  { id: "opened", label: "Opened" },
+  { id: "clicked", label: "Clicked" },
   { id: "replied", label: "Replied" },
   { id: "bounced", label: "Bounced" },
   { id: "failed", label: "Failed" },
 ] as const;
 
-const absoluteTime = new Intl.DateTimeFormat("en-US", {
-  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "numeric",
-  timeZone: "America/New_York", timeZoneName: "short",
-});
-
-function displayTime(value: string) {
-  return absoluteTime.format(new Date(value));
-}
+const displayTime = (value: string) => formatBusinessDateTime(value);
 function ReplyLink({ id }: { id?: string | null }) {
   if (!id) return null;
   const folder = id.startsWith("j:") ? "&salesFolder=junk" : "";
-  return <Link className="inline-flex min-h-9 items-center gap-1 text-xs font-medium text-primary underline underline-offset-4"
-    href={`/dashboard/comms-hub?view=sales${folder}&salesMessage=${encodeURIComponent(id)}`}>Read reply <ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>;
+  return <Link className="relative z-10 inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4 md:min-h-0"
+    href={`/dashboard/comms-hub?view=sales${folder}&salesMessage=${encodeURIComponent(id)}`}>Read reply</Link>;
 }
 
-function DeliveryState({ receipt }: { receipt: Receipt }) {
-  if (receipt.status === "dispatching") {
-    return <span className="text-muted-foreground">Awaiting confirmation</span>;
-  }
-  const bounced = receipt.status === "bounced" || !!receipt.bouncedAt;
-  const failed = receipt.status === "failed";
-  if (bounced || failed || receipt.status === "complained") {
-    return <span className="inline-flex items-center gap-1.5 font-medium text-destructive"><CircleAlert className="size-3.5" aria-hidden="true" />{bounced ? (receipt.rejection ? `Bounced · ${receipt.rejection}` : "Bounced") : failed ? "Failed" : "Complaint"}</span>;
-  }
-  if (receipt.deliveredAt || receipt.status === "delivered") {
-    return <span className="inline-flex items-center gap-1.5 font-medium"><Check className="size-3.5 text-emerald-600" aria-hidden="true" /> Delivered</span>;
-  }
-  const accepted = receipt.sentAt || ["sent", "opened", "clicked", "replied"].includes(receipt.status);
-  return <span className="text-muted-foreground">{accepted ? "Accepted" : "Unknown"}</span>;
+/** The latest thing known about one email, in one line. */
+function outcome(receipt: Receipt): { words: string; at: string | null; tone: "bad" | "good" | "plain" } {
+  if (receipt.status === "bounced" || receipt.bouncedAt) return { words: receipt.rejection ? `Bounced · ${receipt.rejection}` : "Bounced", at: receipt.bouncedAt, tone: "bad" };
+  if (receipt.status === "failed") return { words: "Failed", at: null, tone: "bad" };
+  if (receipt.status === "complained") return { words: "Marked as spam", at: null, tone: "bad" };
+  if (receipt.repliedAt) return { words: "Replied", at: receipt.repliedAt, tone: "good" };
+  if (receipt.clickedAt) return { words: "Clicked", at: receipt.clickedAt, tone: "plain" };
+  if (receipt.openedAt) return { words: "Opened", at: receipt.openedAt, tone: "plain" };
+  if (receipt.status === "dispatching") return { words: "Waiting for confirmation", at: null, tone: "plain" };
+  if (receipt.deliveredAt || receipt.status === "delivered") return { words: "Delivered", at: receipt.deliveredAt, tone: "plain" };
+  return { words: receipt.sentAt || ["sent", "opened", "clicked", "replied"].includes(receipt.status) ? "Sent" : "No result yet", at: null, tone: "plain" };
+}
+function Outcome({ receipt }: { receipt: Receipt }) {
+  const { words, at, tone } = outcome(receipt);
+  return <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-x-1.5", tone === "bad" ? "font-medium text-destructive" : tone === "good" ? "font-medium text-foreground" : "text-muted-foreground")}>
+    {tone === "bad" ? <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" /> : tone === "good" ? <Reply className="size-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
+    <span className="break-words">{words}</span>{at && <time dateTime={at} title={displayTime(at)} className="font-normal text-muted-foreground">{mailTime(at)}</time>}
+  </span>;
 }
 
 type ReceiptProps = {
@@ -78,88 +78,53 @@ type ReceiptProps = {
   onOpen: (receipt: Receipt, button: HTMLButtonElement) => void;
 };
 
+/** Opens the saved message. Campaign mail has no saved text, so its subject is plain. */
 function ReceiptSubject({ receipt, onOpen }: ReceiptProps) {
   const subject = receipt.subject || "(No subject)";
-  if (receipt.source === "campaign") return <span>{subject} · {receipt.visibility??'Team'}</span>;
-  return (
-    <button
-      type="button"
-      className="min-h-8 break-words rounded-sm text-left text-primary underline decoration-primary/35 underline-offset-4 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      aria-label={`Read sent email: ${subject}${receipt.recipient ? ` to ${receipt.recipient}` : ""}`}
-      onClick={event => onOpen(receipt, event.currentTarget)}
-    >
-      {subject} · {receipt.visibility??'Team'}
-    </button>
-  );
+  const tag = receipt.visibility === "Restricted" ? <MailTag>Private</MailTag> : null;
+  if (receipt.source === "campaign") return <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 truncate">{subject}</span>{tag}</span>;
+  return <button
+    type="button"
+    className="flex w-full min-w-0 items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:after:absolute max-md:after:inset-0"
+    aria-label={`Read sent email: ${subject}${receipt.recipient ? ` to ${receipt.recipient}` : ""}`}
+    onClick={event => onOpen(receipt, event.currentTarget)}
+  ><span className="min-w-0 truncate">{subject}</span>{tag}</button>;
 }
+const contactHref = (receipt: Receipt) => receipt.contactId ? `/dashboard/contacts/${receipt.contactId}?area=conversations&section=${receipt.repliedAt ? "comm-timeline" : "delivery-log"}` : null;
+const groupWords = (receipt: Receipt) => receipt.groupName ? `${receipt.groupName}${receipt.step != null ? `, step ${receipt.step}` : ""}` : null;
 
 function ReceiptRow({ receipt, onOpen }: ReceiptProps) {
-  const contactHref = receipt.contactId ? `/dashboard/contacts/${receipt.contactId}?area=conversations` : null;
+  const href = contactHref(receipt);
   return (
-    <tr className="border-t align-top hover:bg-muted/30">
-      <td className="min-w-56 max-w-[21rem] px-4 py-3 sm:px-5">
-        <span className="block break-words text-sm font-semibold">{receipt.recipient || "Recipient unavailable"}</span>
-        {receipt.sender && <span className="mt-0.5 block break-words text-xs text-muted-foreground">From {receipt.sender}</span>}
+    <tr className={cn("border-t hover:bg-muted/50", receipt.source !== "campaign" && "cursor-pointer")} onClick={event => { if (!(event.target as Element).closest("a,button")) event.currentTarget.querySelector("button")?.click(); }}>
+      <td className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-sm">
+        <span className="block truncate font-medium" title={receipt.recipient ?? undefined}>{receipt.recipient || "Recipient not recorded"}</span>
+        {receipt.sender && <span className="block truncate text-xs text-muted-foreground">From {receipt.sender}</span>}
       </td>
-      <td className="min-w-56 max-w-[27rem] px-4 py-3">
-        <div className="break-words text-sm font-medium"><ReceiptSubject receipt={receipt} onOpen={onOpen} /></div>
-        {receipt.groupName && <span className="mt-0.5 block text-xs text-muted-foreground">{receipt.groupName}{receipt.step != null && <> · Step {receipt.step}</>}</span>}
+      <td className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-sm">
+        <ReceiptSubject receipt={receipt} onOpen={onOpen} />
+        {groupWords(receipt) && <span className="block truncate text-xs text-muted-foreground">{groupWords(receipt)}</span>}
       </td>
-      <td className="whitespace-nowrap px-4 py-3 text-sm tabular-nums">
-        {receipt.sentAt ? <time dateTime={receipt.sentAt}>{displayTime(receipt.sentAt)}</time> : <span className="text-muted-foreground">Unknown</span>}
+      <td className="whitespace-nowrap px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-sm tabular-nums">
+        {receipt.sentAt ? <time dateTime={receipt.sentAt} title={displayTime(receipt.sentAt)}>{mailTime(receipt.sentAt)}</time> : <span className="text-muted-foreground">Not recorded</span>}
       </td>
-      <td className="whitespace-nowrap px-4 py-3 text-sm">
-        <DeliveryState receipt={receipt} />
-        {receipt.bouncedAt && <time dateTime={receipt.bouncedAt} className="mt-0.5 block text-xs text-muted-foreground">{displayTime(receipt.bouncedAt)}</time>}
-        {receipt.openedAt && <time dateTime={receipt.openedAt} className="mt-0.5 block text-xs text-muted-foreground">Open signal · {displayTime(receipt.openedAt)}</time>}
-        {receipt.clickedAt && <time dateTime={receipt.clickedAt} className="mt-0.5 block text-xs text-muted-foreground">Click signal · {displayTime(receipt.clickedAt)}</time>}
-      </td>
-      <td className="whitespace-nowrap px-4 py-3 text-sm">
-        {receipt.repliedAt ? (
-          <>
-            <span className="inline-flex items-center gap-1.5 font-medium"><Reply className="size-3.5 text-primary" aria-hidden="true" /> Replied</span>
-            <time className="mt-0.5 block text-xs text-muted-foreground" dateTime={receipt.repliedAt}>{displayTime(receipt.repliedAt)}</time>
-            <ReplyLink id={receipt.salesMessageId} />
-          </>
-        ) : <span className="text-muted-foreground">—</span>}
-      </td>
-      <td className="whitespace-nowrap px-4 py-3 text-right text-sm sm:px-5">
-        {contactHref && (
-          <Link className="inline-flex items-center gap-1 font-medium text-primary hover:underline" href={`${contactHref}&section=${receipt.repliedAt ? "comm-timeline" : "delivery-log"}`} aria-label={`Open contact record for ${receipt.recipient || "recipient"}`}>
-            Contact <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        )}
+      <td className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-sm"><Outcome receipt={receipt} /></td>
+      <td className="whitespace-nowrap px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-right text-sm"><span className="inline-flex flex-col items-end gap-x-4 xl:flex-row"><ReplyLink id={receipt.salesMessageId} />
+        {href && <Link className="relative z-10 font-medium text-primary underline-offset-4 hover:underline" href={href} aria-label={`Open contact record for ${receipt.recipient || "recipient"}`}>Contact</Link>}</span>
       </td>
     </tr>
   );
 }
 
 function ReceiptCard({ receipt, onOpen }: ReceiptProps) {
-  const section = receipt.repliedAt ? "comm-timeline" : "delivery-log";
+  const href = contactHref(receipt);
   return (
-    <li className="border-t px-4 py-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="break-words text-sm font-semibold">{receipt.recipient || "Recipient unavailable"}</p>
-          <div className="mt-0.5 break-words text-sm"><ReceiptSubject receipt={receipt} onOpen={onOpen} /></div>
-          {receipt.sender && <p className="mt-1 break-words text-xs text-muted-foreground">From {receipt.sender}</p>}
-          {receipt.groupName && <p className="mt-1 text-xs text-muted-foreground">{receipt.groupName}{receipt.step != null && <> · Step {receipt.step}</>}</p>}
-        </div>
-        {receipt.contactId && (
-          <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-primary" href={`/dashboard/contacts/${receipt.contactId}?area=conversations&section=${section}`}>
-            Contact <ArrowUpRight className="size-3" aria-hidden="true" />
-          </Link>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        <DeliveryState receipt={receipt} />
-        {receipt.bouncedAt && <time dateTime={receipt.bouncedAt} className="text-muted-foreground">{displayTime(receipt.bouncedAt)}</time>}
-        {receipt.sentAt && <time dateTime={receipt.sentAt} className="text-muted-foreground">{displayTime(receipt.sentAt)}</time>}
-        {receipt.openedAt && <time dateTime={receipt.openedAt} className="text-muted-foreground">Open signal · {displayTime(receipt.openedAt)}</time>}
-        {receipt.clickedAt && <time dateTime={receipt.clickedAt} className="text-muted-foreground">Click signal · {displayTime(receipt.clickedAt)}</time>}
-        {receipt.repliedAt && <time dateTime={receipt.repliedAt} className="inline-flex items-center gap-1 text-primary"><Reply className="size-3.5" aria-hidden="true" /> Replied {displayTime(receipt.repliedAt)}</time>}
-        <ReplyLink id={receipt.salesMessageId} />
-      </div>
+    <li className="relative px-3 py-2.5 hover:bg-muted/50">
+      <div className="flex items-baseline gap-2"><p className="min-w-0 flex-1 truncate text-[15px] font-medium">{receipt.source === "campaign" && href ? <Link href={href} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">{receipt.recipient || "Recipient not recorded"}</Link> : receipt.recipient || "Recipient not recorded"}</p>
+        {receipt.sentAt && <time dateTime={receipt.sentAt} title={displayTime(receipt.sentAt)} className="shrink-0 text-xs text-muted-foreground">{mailTime(receipt.sentAt)}</time>}</div>
+      <div className="mt-0.5 text-sm"><ReceiptSubject receipt={receipt} onOpen={onOpen} /></div>
+      <div className="mt-0.5 flex min-w-0 items-center justify-between gap-3 text-[13px]"><Outcome receipt={receipt} />
+        <ReplyLink id={receipt.salesMessageId} /></div>
     </li>
   );
 }
@@ -196,56 +161,49 @@ export default function SentEmail() {
   };
 
   return (
-    <section className="mx-auto max-w-[100rem] px-3 py-3 md:px-6" aria-labelledby="sent-email-title">
-      <header>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <PageTitle id="sent-email-title" className="sr-only">Sent emails</PageTitle>
-          {receipt && <Button variant="outline" className="ml-auto min-h-11" onClick={() => setReceipt("")}>Show all sent email</Button>}
+    <section className="crm-page !pt-3 pb-4" aria-labelledby="sent-email-title">
+      <PageTitle id="sent-email-title" className="sr-only">Sent emails</PageTitle>
+      <div className="!mt-0 flex flex-wrap items-center gap-2">
+        <form onSubmit={submitSearch} role="search" aria-label="Search sent email" className="relative w-full md:max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input aria-label="Recipient, sender, or subject" type="search" enterKeyHint="search" maxLength={160} className="min-h-11 pl-9 pr-10 text-base md:min-h-10 md:text-sm [&::-webkit-search-cancel-button]:hidden" value={draft}
+            onChange={event => { setDraft(event.target.value); if (!event.target.value) setSearch(""); }} placeholder="Search recipient or subject" />
+          {draft && <button type="button" aria-label="Clear search" className="absolute right-0 top-0 grid h-full w-11 place-items-center text-muted-foreground hover:text-foreground" onClick={() => { setDraft(""); setSearch(""); }}><X className="size-4" aria-hidden="true" /></button>}
+        </form>
+        <div className="-mx-3 flex max-w-[100vw] gap-1 overflow-x-auto px-3 md:mx-0 md:px-0" role="group" aria-label="Filter by outcome">
+          {filters.map(filter => <button type="button" key={filter.id} aria-pressed={filter.id === status} onClick={() => setStatus(filter.id)}
+            className={cn("min-h-11 shrink-0 border-b-2 px-2.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-10", filter.id === status ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{filter.label}</button>)}
         </div>
-      </header>
+        {receipt && <Button variant="outline" className="min-h-11 md:ml-auto md:min-h-10" onClick={() => setReceipt("")}>Show all sent email</Button>}
+      </div>
 
-      <div className="mt-3 overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3">
-          <form onSubmit={submitSearch} role="search" aria-label="Search sent email" className="flex w-full gap-2 sm:max-w-md">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input aria-label="Recipient, sender, or subject" type="search" maxLength={160} className="min-h-11 pl-9" value={draft}
-                onChange={event => { setDraft(event.target.value); if (!event.target.value) setSearch(""); }} placeholder="Email, subject or queue ID" />
-            </div>
-            <Button variant="outline" size="sm" className="min-h-11" type="submit">Search</Button>
-          </form>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by outcome">
-            {filters.map(filter => <Button key={filter.id} variant={filter.id === status ? "secondary" : "ghost"}
-              className={cn("min-h-11 md:min-h-9", filter.id === status && "text-primary")} size="sm" aria-pressed={filter.id === status} onClick={() => setStatus(filter.id)}>{filter.label}</Button>)}
-          </div>
-        </div>
-
+      <div className="mt-2 overflow-hidden border-y bg-card max-md:-mx-3 md:rounded-lg md:border-x">
         {query.isPending ? <CrmDataState state="loading" message="Loading sent email…" />
           : query.isError && !query.data ? <CrmDataState state="unavailable" message="Sent email could not be loaded." onRetry={() => void query.refetch()} />
           : !receipts.length ? <CrmDataState state={search || status !== "all" ? "no-match" : "empty"} message={search ? "No sent email matches your search." : status === "all" ? "No email has been sent yet." : "Nothing is recorded for this filter. Some mail providers do not report every result."} />
           : <>
-            <ul className="md:hidden" aria-label="Sent email receipts">
+            <ul className="divide-y md:hidden" aria-label="Sent email receipts">
               {receipts.map(receipt => <ReceiptCard key={`${receipt.source}:${receipt.id}`} receipt={receipt} onOpen={openMessage} />)}
             </ul>
             <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-left" aria-label="Sent email receipts">
-              <thead className="border-y bg-muted/50 text-xs font-medium text-muted-foreground">
+            <table className="w-full table-fixed text-left" aria-label="Sent email receipts">
+              <colgroup><col className="w-[26%] xl:w-[20%]" /><col /><col className="w-20 xl:w-28" /><col className="w-[21%] xl:w-[17%]" /><col className="w-[4.75rem] xl:w-44" /></colgroup>
+              <thead className="text-sm text-muted-foreground">
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 sm:px-5">Recipient</th>
-                  <th scope="col" className="px-4 py-2.5">Subject</th>
-                  <th scope="col" aria-sort="descending" className="whitespace-nowrap px-4 py-2.5">Sent <ArrowDown className="inline size-3" aria-hidden="true" /></th>
-                  <th scope="col" className="px-4 py-2.5">Delivery</th>
-                  <th scope="col" className="px-4 py-2.5">Reply</th>
-                  <th scope="col" className="px-4 py-2.5 text-right sm:px-5">CRM record</th>
+                  <th scope="col" className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4">To</th>
+                  <th scope="col" className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4">Subject</th>
+                  <th scope="col" aria-sort="descending" className="whitespace-nowrap px-2 py-2 first:pl-4 last:pr-4 xl:px-4">Sent <ArrowDown className="inline size-3" aria-hidden="true" /></th>
+                  <th scope="col" className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4">Result</th>
+                  <th scope="col" className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4"><span className="sr-only">Links</span></th>
                 </tr>
               </thead>
               <tbody>{receipts.map(receipt => <ReceiptRow key={`${receipt.source}:${receipt.id}`} receipt={receipt} onOpen={openMessage} />)}</tbody>
             </table>
             </div>
           </>}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <p>Accepted means the sending provider accepted the email. Mail apps and security scanners can trigger open and click signals.</p>
-          {query.hasNextPage && <Button size="sm" variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : query.isFetchNextPageError ? "Retry loading more" : "Load more"}</Button>}
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-2 py-2 first:pl-4 last:pr-4 xl:px-4 text-sm text-muted-foreground">
+          <p className="max-w-[80ch]">“Sent” does not prove delivery. Mail apps and security scanners can count as opens and clicks.</p>
+          {query.hasNextPage && <Button className="min-h-11 max-md:w-full" variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : query.isFetchNextPageError ? "Try again" : "Load more"}</Button>}
         </footer>
       </div>
       {selected && (
@@ -256,6 +214,7 @@ export default function SentEmail() {
           subject={selected.subject || "(No subject)"}
           recipient={selected.recipient}
           sender={selected.sender}
+          contactHref={contactHref(selected)}
           sentAt={selected.sentAt ? displayTime(selected.sentAt) : null}
           onClose={() => setSelected(null)}
           restoreFocus={() => opener.current?.focus()}

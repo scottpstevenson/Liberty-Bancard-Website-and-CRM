@@ -1,13 +1,9 @@
-import { formatBusinessDateTime, formatBusinessDate } from "@shared/crm-format";
 // #460 + #1475 — Call Log & Voicemails tab on contact detail
+import { Phone, PhoneMissed, Voicemail } from "lucide-react";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Phone, PhoneMissed, PhoneCall, Voicemail, CheckCircle,
-  CalendarClock, ExternalLink, MessageSquare,
-} from "lucide-react";
+import { useStaffNames } from "@/hooks/use-staff-names";
+import { Chip, durationText, EmptyPanel, LoadProblem, Panel, SectionLoading, textLink, words, type Tone } from "./shared";
 
 interface CallLog {
   id: number;
@@ -39,79 +35,25 @@ interface VoicemailEvent {
   } | null;
 }
 
-function outcomeColor(outcome: string | null) {
-  if (!outcome) return "outline";
-  const lc = outcome.toLowerCase();
-  if (lc.includes("connected") || lc.includes("answered")) return "default";
-  if (lc.includes("no answer") || lc.includes("no show")) return "secondary";
-  if (lc.includes("vm") || lc.includes("voicemail")) return "outline";
-  if (lc.includes("scheduled") || lc.includes("callback")) return "secondary";
-  return "outline";
+const outcomeText = (outcome: string) => /^left vm$/i.test(outcome) ? "Left voicemail" : /^not now/i.test(outcome) ? "Not now" : words(outcome) ?? outcome;
+function outcomeTone(outcome: string): Tone {
+  if (/not a fit|no.?show/i.test(outcome)) return "bad";
+  if (/connected|answered/i.test(outcome) && !/no.?answer/i.test(outcome)) return "good";
+  return /no.?answer|busy|missed/i.test(outcome) ? "warn" : "plain";
 }
 
-function outcomeIcon(outcome: string | null) {
-  if (!outcome) return <Phone className="h-3.5 w-3.5 text-muted-foreground" />;
-  const lc = outcome.toLowerCase();
-  if (lc.includes("connected")) return <CheckCircle className="h-3.5 w-3.5 text-green-500" />;
-  if (lc.includes("no answer") || lc.includes("no show")) return <PhoneMissed className="h-3.5 w-3.5 text-yellow-500" />;
-  if (lc.includes("vm") || lc.includes("voicemail")) return <Voicemail className="h-3.5 w-3.5 text-blue-500" />;
-  if (lc.includes("scheduled") || lc.includes("callback")) return <CalendarClock className="h-3.5 w-3.5 text-purple-500" />;
-  return <Phone className="h-3.5 w-3.5 text-muted-foreground" />;
-}
-
-function formatDuration(seconds: number) {
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
-function VoicemailCard({ vm }: { vm: VoicemailEvent }) {
-  const meta = vm.metadata || {};
-  const receivedAt = meta.receivedAt || vm.createdAt;
-  const dur = meta.duration;
-
+function VoicemailRow({ vm }: { vm: VoicemailEvent }) {
+  const meta = vm.metadata || {}, said = meta.transcript || vm.body;
   return (
-    <div
-      className="flex items-start gap-3 px-4 py-3 border-b last:border-0 bg-blue-50/30 dark:bg-blue-950/10"
-      data-testid={`voicemail-event-${vm.id}`}
-    >
-      <div className="mt-0.5 shrink-0">
-        <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-900/40">
-          <Voicemail className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-        </div>
+    <li className="flex gap-3 py-3 text-sm first:pt-0 last:pb-0" data-testid={`voicemail-event-${vm.id}`}>
+      <Voicemail className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="font-medium">Voicemail{meta.callerName ? ` from ${meta.callerName}` : ""}</p>
+        {said && <p className="max-w-[75ch] whitespace-pre-line break-words">{said}</p>}
+        <p className="text-muted-foreground">{formatBusinessDateTime(meta.receivedAt || vm.createdAt)}{meta.duration ? `, ${durationText(meta.duration)}` : ""}</p>
+        {meta.mediaUrl && <a href={meta.mediaUrl} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 items-center lg:min-h-9 ${textLink}`} data-testid={`link-voicemail-play-${vm.id}`}>Play recording</a>}
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium text-blue-700 dark:text-blue-300">Voicemail</span>
-          {meta.callerName && (
-            <span className="text-xs text-muted-foreground">from {meta.callerName}</span>
-          )}
-          {dur != null && (
-            <Badge variant="outline" className="text-xs px-1.5 py-0">
-              {formatDuration(dur)}
-            </Badge>
-          )}
-        </div>
-        {(meta.transcript || vm.body) && (
-          <p className="text-xs text-muted-foreground mt-1 line-clamp-3">
-            {meta.transcript || vm.body}
-          </p>
-        )}
-        {meta.mediaUrl && (
-          <a
-            href={meta.mediaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline mt-1"
-            data-testid={`link-voicemail-play-${vm.id}`}
-          >
-            <ExternalLink className="h-3 w-3" /> Play recording
-          </a>
-        )}
-      </div>
-      <div className="text-xs text-muted-foreground shrink-0">
-        {formatBusinessDateTime(receivedAt)}
-      </div>
-    </div>
+    </li>
   );
 }
 
@@ -134,120 +76,41 @@ export function CallLogsTab({ contactId }: { contactId: number }) {
     },
   });
 
-  const isLoading = loadingCalls && loadingVms;
+  const nameOf = useStaffNames();
+  if (loadingCalls && loadingVms) return <SectionLoading label="Loading calls" />;
+  const nothing = !callLogs?.length && !voicemails?.length;
+  if (nothing && !callsError && !vmsError && !loadingCalls && !loadingVms) return <EmptyPanel title="No calls yet" testId="call-logs-empty">After a call, choose Log call at the top of the page to save how it went.</EmptyPanel>;
 
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="pt-6 space-y-3">
-          {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const totalCalls = callLogs?.length ?? 0;
-  const totalVms = voicemails?.length ?? 0;
-
-  if (!callsError && !vmsError && !loadingCalls && !loadingVms && totalCalls === 0 && totalVms === 0) {
-    return (
-      <Card>
-        <CardContent className="py-10 text-center text-muted-foreground" data-testid="call-logs-empty">
-          <Phone className="h-8 w-8 mx-auto mb-2 opacity-30" />
-          <p>No calls or voicemails yet</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  // Merge and sort by date (newest first)
-  type MergedItem =
-    | { kind: "call"; item: CallLog; date: Date }
-    | { kind: "voicemail"; item: VoicemailEvent; date: Date };
-
-  const merged: MergedItem[] = [
-    ...(callLogs || []).map(c => ({
-      kind: "call" as const,
-      item: c,
-      date: new Date(c.calledAt || c.createdAt),
-    })),
-    ...(voicemails || []).map(v => ({
-      kind: "voicemail" as const,
-      item: v,
-      date: new Date((v.metadata as any)?.receivedAt || v.createdAt),
-    })),
-  ].sort((a, b) => b.date.getTime() - a.date.getTime());
+  const at = (value: string) => new Date(value).getTime();
+  const entries = [
+    ...(callLogs ?? []).map(call => ({ kind: "call" as const, item: call, time: at(call.calledAt || call.createdAt) })),
+    ...(voicemails ?? []).map(vm => ({ kind: "voicemail" as const, item: vm, time: at(vm.metadata?.receivedAt || vm.createdAt) })),
+  ].sort((a, b) => b.time - a.time);
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2">
-          <PhoneCall className="h-4 w-4" />
-          Calls &amp; Voicemails
-          <span className="text-muted-foreground font-normal text-sm">
-            ({callsError || loadingCalls ? "Calls unavailable/unloaded" : `${totalCalls} calls`} · {vmsError || loadingVms ? "Voicemails unavailable/unloaded" : `${totalVms} voicemails`})
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-0 p-0" data-testid="call-log-list">
-        {callsError && <p role="alert" className="p-4 text-sm">Call logs unavailable. <button className="min-h-11 px-3" onClick={()=>void retryCalls()}>Retry calls</button></p>}
-        {vmsError && <p role="alert" className="p-4 text-sm">Voicemails unavailable. <button className="min-h-11 px-3" onClick={()=>void retryVms()}>Retry voicemails</button></p>}
-        {(loadingCalls || loadingVms) && <p role="status" className="p-4 text-sm">Remaining source loading; displayed source is independent.</p>}
-        {merged.map((entry) => {
-          if (entry.kind === "voicemail") {
-            return <VoicemailCard key={`vm-${entry.item.id}`} vm={entry.item} />;
-          }
-
-          const log = entry.item;
-          return (
-            <div
-              key={`call-${log.id}`}
-              className="flex items-start gap-3 px-4 py-3 border-b last:border-0"
-              data-testid={`call-log-${log.id}`}
-            >
-              <div className="mt-0.5 shrink-0">
-                {outcomeIcon(log.outcome)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-medium capitalize">{log.direction || "outbound"}</span>
-                  {log.outcome && (
-                    <Badge
-                      variant={outcomeColor(log.outcome)}
-                      className="text-xs px-1.5 py-0"
-                    >
-                      {log.outcome}
-                    </Badge>
-                  )}
-                  {log.duration != null && log.duration > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      {formatDuration(log.duration)}
-                    </span>
-                  )}
+    <div className="space-y-4">
+      {callsError && <LoadProblem what="Calls" onRetry={() => void retryCalls()} />}
+      {vmsError && <LoadProblem what="Voicemails" onRetry={() => void retryVms()} />}
+      {!nothing && <Panel title="Calls and voicemails">
+        <ul className="divide-y" data-testid="call-log-list">
+          {entries.map(entry => {
+            if (entry.kind === "voicemail") return <VoicemailRow key={`vm-${entry.item.id}`} vm={entry.item} />;
+            const log = entry.item, missed = /no.?answer|busy|missed/i.test(log.outcome ?? ""), Icon = missed ? PhoneMissed : Phone;
+            return (
+              <li key={`call-${log.id}`} className="flex gap-3 py-3 text-sm first:pt-0 last:pb-0" data-testid={`call-log-${log.id}`}>
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{log.direction === "inbound" ? "They called us" : "We called them"}</p>{log.outcome && <Chip tone={outcomeTone(log.outcome)}>{outcomeText(log.outcome)}</Chip>}</div>
+                  {(log.summary || log.notes) && <p className="max-w-[75ch] whitespace-pre-line break-words">{log.summary || log.notes}</p>}
+                  {log.nextSteps && <p className="break-words"><span className="font-medium">Next:</span> {log.nextSteps}</p>}
+                  <p className="text-muted-foreground">{formatBusinessDateTime(log.calledAt || log.createdAt)}{log.duration ? `, ${durationText(log.duration)}` : ""}{log.agentEmail ? `, ${nameOf(log.agentEmail)}` : ""}</p>
                 </div>
-                {(log.summary || log.notes) && (
-                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                    {log.summary || log.notes}
-                  </p>
-                )}
-                {log.nextSteps && (
-                  <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
-                    → {log.nextSteps}
-                  </p>
-                )}
-                {log.agentEmail && (
-                  <p className="text-xs text-muted-foreground/60 mt-0.5">
-                    Rep: {log.agentEmail.split("@")[0]}
-                  </p>
-                )}
-              </div>
-              <div className="text-xs text-muted-foreground shrink-0">
-                {formatBusinessDate(log.calledAt || log.createdAt)}
-              </div>
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>}
+      {(loadingCalls || loadingVms) && <p role="status" className="text-sm text-muted-foreground">{loadingCalls ? "Still loading calls…" : "Still loading voicemails…"}</p>}
+    </div>
   );
 }

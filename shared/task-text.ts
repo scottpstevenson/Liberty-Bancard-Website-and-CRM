@@ -6,9 +6,14 @@ import { formatDurationMinutes } from "./crm-format";
  */
 const REASONS: Record<string, string> = {
   CONTACT_CLASS_REVIEW_REQUIRED: "a manager needs to confirm the contact type",
+  UNASSIGNED_POLICY_MISSING: "no default owner is set for this kind of request",
   REVIEW_REQUIRED_NO_ASSIGNEE: "no owner is set, so a manager needs to choose one",
   NON_PRODUCTION_CONTACT: "the contact is not marked as a live record",
   EXISTING_BUSINESS_ASSIGNMENT: "the business already has an owner",
+  NO_CURRENT_ELIGIBLE_REP: "no rep is available to take it",
+  OWNERSHIP_HANDOFF_REQUIRED: "a manager needs to choose the owner",
+  OWNER_PRESERVED: "the current owner was kept",
+  POLICY_DETERMINISTIC_MATCH: "assigned by the owner rules",
   DEFAULT_OWNER_ASSIGNED: "the default owner was assigned",
   IDENTITY_REVIEW_REQUIRED: "the person or business needs to be confirmed",
   NO_USABLE_IDENTITY: "there is not enough detail to identify the person",
@@ -43,6 +48,11 @@ export function reasonInWords(code: string): string {
 export function requestTypeInWords(type: string): string {
   const plain = REQUESTS[type] ?? words(type);
   return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+/** The words for a form's own code, or null when the text is not one of ours. */
+export function knownRequestType(code: string): string | null {
+  return Object.hasOwn(REQUESTS, code) ? REQUESTS[code] : null;
 }
 
 /** The stored description as a person would write it: no address, no internal code. Null when nothing is left to read. */

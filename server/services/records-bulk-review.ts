@@ -12,10 +12,11 @@ import {revenuePredicateSql} from './revenue-read-authority';
 import {taskReadPredicate} from './task-read-authority';
 import {commandWorkItems,resolveWorkAssignee,validateLinks,WorkCommandError,type WorkActor} from './work-item-command';
 import { sameOwnerEmail } from "./owner-email";
+import {lastContactChoices,nextStepChoices,type LastContactChoice,type NextStepChoice} from '../../shared/crm-list-filters';
 
 /** The contacts list filters a person can have on screen, so "all matching" freezes the list they are looking at. */
 const text=z.string().trim().min(1).max(200).optional(),on=z.literal(true).optional();
-export const contactListFilter=z.object({status:text,emailHealth:text,vertical:text,tag:text,leadSource:text,lifecycle:text,churnRisk:z.literal('high').optional(),noOutreach:z.literal('24h').optional(),blocked:on,contactedToday:on,hasAssignee:on,stale:on,recentlyUpdated:on,neverContacted:on,notContactedIn30:on,noDeal:on,createdThisWeek:on}).strict();
+export const contactListFilter=z.object({status:text,emailHealth:text,vertical:text,tag:text,leadSource:text,lifecycle:text,churnRisk:z.literal('high').optional(),noOutreach:z.literal('24h').optional(),blocked:on,contactedToday:on,hasAssignee:on,stale:on,recentlyUpdated:on,neverContacted:on,notContactedIn30:on,noDeal:on,createdThisWeek:on,owner:text,nextStep:z.enum(Object.keys(nextStepChoices) as [NextStepChoice,...NextStepChoice[]]).optional(),lastContact:z.enum(Object.keys(lastContactChoices) as [LastContactChoice,...LastContactChoice[]]).optional()}).strict();
 export const bulkRecordPlan=z.object({kind:z.enum(['contact','deal','task','ticket']),action:z.enum(['edit','reassign','unlink_company']),ids:z.array(z.number().int().positive().max(2147483647)).max(1000).default([]),allMatching:z.boolean().default(false),filterSnapshot:z.object({q:z.string().max(200).default(''),owner:z.string().max(254).default(''),pipeline:z.enum(['sales','onboarding','partner_recruitment']).optional(),contact:contactListFilter.optional()}).strict().default({q:'',owner:''}),patch:z.record(z.string(),z.string().max(10000)).default({}),newOwner:z.string().min(1).max(254).optional(),companyId:z.number().int().positive().optional(),reason:z.string().trim().min(10).max(2000),commandId:z.string().uuid()}).strict();
 type Input=z.infer<typeof bulkRecordPlan>;
 type Item={id:number;rowCommandId:string;authorityCommandId:string;preview:any;fingerprint:string};

@@ -8,6 +8,8 @@
 import { formatBusinessDateTime } from "@shared/business-time";
 import { taskSelectionHref } from "./crm-destination-state";
 
+import { contactReach, type ReachFacts } from "@shared/contact-reach";
+
 export type HeaderContactIdentity = {
   firstName?: string | null; lastName?: string | null; companyName?: string | null; email?: string | null; phone?: string | null;
 };
@@ -43,7 +45,7 @@ export function businessIdentity(contact: HeaderContactIdentity, fact: BusinessR
   return { ...view, relationshipTitle: view.relationshipLabel === ENTERED_NAME_SHORT_LABEL ? ENTERED_NAME_TITLE : view.relationshipLabel };
 }
 
-const ENTERED_NAME_SHORT_LABEL = "As entered, not verified";
+const ENTERED_NAME_SHORT_LABEL = "not linked to a company yet";
 
 function businessIdentityFacts(contact: HeaderContactIdentity, fact: BusinessRelationshipFact): Omit<BusinessIdentityView, "relationshipTitle"> {
   const enteredName = contact.companyName?.trim() || null;
@@ -68,28 +70,15 @@ function businessIdentityFacts(contact: HeaderContactIdentity, fact: BusinessRel
 
 export type ConsentChannel = "email" | "sms";
 export type ConsentState = "recorded" | "denied" | "not_recorded";
-export type ConsentSubject = {
-  consentEmail?: boolean | null; consentSms?: boolean | null; doNotContact?: boolean | null; emailStatus?: string | null;
-};
-const EMAIL_DENIED_STATUSES = new Set(["opted_out", "unsubscribed"]);
+export type ConsentSubject = ReachFacts & { consentEmail?: boolean | null; consentSms?: boolean | null };
 
+/** A refusal always wins over an older recorded yes. An address that merely stopped working is not a refusal. */
 export function consentState(contact: ConsentSubject, channel: ConsentChannel): { state: ConsentState; label: string } {
   if (contact.doNotContact) return { state: "denied", label: "Denied (do not contact)" };
-  if (channel === "email" && EMAIL_DENIED_STATUSES.has(String(contact.emailStatus ?? "").toLowerCase())) {
-    return { state: "denied", label: "Denied (unsubscribed)" };
-  }
+  const stop = contactReach(contact)[channel === "email" ? "email" : "text"];
+  if (stop?.refused) return { state: "denied", label: `Denied (${stop.reason.charAt(0).toLowerCase()}${stop.reason.slice(1)})` };
   const recorded = channel === "email" ? contact.consentEmail : contact.consentSms;
-  return recorded ? { state: "recorded", label: "Recorded" } : { state: "not_recorded", label: "Not recorded (unknown, not a refusal)" };
-}
-
-/**
- * When neither channel has a recorded decision, the explanation is stated once instead of repeated under each channel, which
- * keeps the compact header's essential facts above the fold on a phone. Mixed states keep their full per-channel labels.
- */
-export function sharedNotRecordedNote(email: { state: ConsentState }, sms: { state: ConsentState }): { short: string; note: string } | null {
-  return email.state === "not_recorded" && sms.state === "not_recorded"
-    ? { short: "Not recorded", note: "(unknown, not a refusal)" }
-    : null;
+  return recorded ? { state: "recorded", label: "Recorded" } : { state: "not_recorded", label: "Not recorded" };
 }
 
 export type HeaderNextAction = { text: string; href: string | null };

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  businessIdentity, consentState, contactDisplayName, headerNextAction, personName, sharedNotRecordedNote,
+  businessIdentity, consentState, contactDisplayName, headerNextAction, personName,
 } from "../client/src/lib/contact-header-presentation";
 import { expectedDocumentsFor } from "../client/src/lib/contact-documents-stage";
 import { applicationStatuses } from "../client/src/lib/crm-destination-state";
@@ -29,7 +29,7 @@ const verified = businessIdentity({ companyName: "Acme" }, { state: "verified", 
 ok(verified.tone === "verified" && verified.verifiedName === "Acme LLC" && verified.enteredName === "Acme", "a verified link shows the recorded business beside the entered name");
 for (const state of ["missing", "none", "legacy_unknown"] as const) {
   const view = businessIdentity({ companyName: "Acme" }, { state });
-  ok(view.tone === "neutral" && view.verifiedName === null && view.relationshipLabel.includes("not verified"), `${state}: an entered name is never presented as verified`);
+  ok(view.tone === "neutral" && view.verifiedName === null && view.relationshipLabel.includes("not linked"), `${state}: an entered name is never presented as verified`);
 }
 eq(businessIdentity({}, { state: "none" }).relationshipLabel, "No business recorded", "no business and no link says so");
 ok(businessIdentity({ companyName: "Acme" }, { state: "conflicted", businessName: "Other Co" }).relationshipLabel.includes("candidate: Other Co"), "a conflict names the candidate and needs review");
@@ -40,15 +40,10 @@ eq(businessIdentity({ companyName: "Acme" }, undefined).relationshipLabel, "Busi
 
 eq(consentState({ consentEmail: true }, "email").state, "recorded", "recorded email consent");
 eq(consentState({}, "email").state, "not_recorded", "no consent value is not recorded, not denied");
-ok(consentState({}, "sms").label.includes("not a refusal"), "the not-recorded label says it is not a refusal");
+eq(consentState({}, "sms").label, "Not recorded", "the not-recorded label never reads as a refusal");
 {
-  // Compact header: the explanation is said once only when both channels are not recorded; mixed states keep their own labels.
-  const both = sharedNotRecordedNote(consentState({}, "email"), consentState({}, "sms"));
-  ok(both?.note.includes("not a refusal") === true && both?.short === "Not recorded", "both channels not recorded: one shared 'unknown, not a refusal' note");
-  eq(sharedNotRecordedNote(consentState({ consentEmail: true }, "email"), consentState({}, "sms")), null, "a recorded channel next to a not-recorded one keeps full per-channel labels");
-  eq(sharedNotRecordedNote(consentState({ doNotContact: true }, "email"), consentState({ doNotContact: true }, "sms")), null, "a denial is never folded into the shared note");
   const entered = businessIdentity({ companyName: "Acme" }, { state: "none" });
-  ok(entered.relationshipLabel.includes("not verified") && /no reviewed business link verifies it/.test(entered.relationshipTitle), "the short entered-name label keeps its full explanation as the title");
+  ok(/not linked to a company yet/.test(entered.relationshipLabel) && /no reviewed business link verifies it/.test(entered.relationshipTitle), "the short entered-name label keeps its full explanation as the title");
 }
 eq(consentState({ doNotContact: true, consentEmail: true }, "email").state, "denied", "do-not-contact wins over a recorded consent");
 eq(consentState({ emailStatus: "Unsubscribed", consentEmail: true }, "email").state, "denied", "an unsubscribed address is denied for email");

@@ -336,7 +336,7 @@ export default function TerminalROI() {
               {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
             </div>
           ) : filteredRows.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm" data-testid="text-no-terminal-data">
+            <div className="px-4 text-center py-12 text-muted-foreground text-sm" data-testid="text-no-terminal-data">
               <Monitor className="w-8 h-8 mx-auto mb-2 opacity-40" />
               {filterTier === "all" ? "No deal has a recommended terminal yet. Add one on the deal to see its payback." : "No deals on this page match this filter."}
             </div>

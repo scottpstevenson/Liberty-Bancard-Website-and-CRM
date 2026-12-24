@@ -59,7 +59,7 @@ export async function checkCompanyEntries(b:Browser,h:Fixture,companyId:number,p
     try{
       await zoomed.call("Page.addScriptToEvaluateOnNewDocument",{source:"localStorage.setItem('prefer_desktop','true')"});
       await zoomed.navigate(target);
-      await zoomed.waitFor(/Related work/);
+      await zoomed.waitFor(/Next steps/);
       await zoomed.click(edit);
       await zoomed.waitFor(/Edit company details/);
       await zoomed.set("#company-edit-dba","Zoomed working draft");

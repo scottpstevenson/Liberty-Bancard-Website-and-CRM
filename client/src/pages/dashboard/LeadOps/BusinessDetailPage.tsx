@@ -1,728 +1,245 @@
-import { plainLabel } from "@/lib/plain-label";
-import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
-import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
-import {SearchRecordSelection} from "@/components/crm/SearchRecordSelection";
 /**
- * MI-08: Full-screen Business Detail Page
- * Route: /dashboard/lead-ops/business/:id
- *
- * Replaces the cramped slide-over with a proper 2-column layout.
- * Left column: Provenance, Operating Status, Evidence & Enrichment, Duplicate Check, Staging
- * Right column: Qualification, Next Provider Plan, Email Status, Safe Next Action, Field Activity
+ * One business from the inventory, before it is a contact. Route: /dashboard/lead-ops/business/:id
+ * The one thing to do next is first, then anything to check before doing it, then what is known. Lookup internals stay closed.
  */
-import { PageTitle } from "@/components/ui/page-header";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useParams, useLocation } from "wouter";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
-import {
-  X, Link2, Shield, TrendingUp, Mail, Users, Zap, ArrowRight,
-  Navigation, Database, AlertTriangle, CheckCircle, Clock,
-  XCircle, ChevronLeft, ExternalLink, Play, RefreshCw,
-} from "lucide-react";
-import { apiRequest } from "@/lib/queryClient";
-import { readReturnUrl } from "@/lib/crm-return-context";
-import { useAuth } from "@/hooks/use-auth";
+import type { ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useParams } from "wouter";
+import { AlertTriangle, ArrowLeft, ChevronDown } from "lucide-react";
+import { formatBusinessDate, formatBusinessDateTime, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
+import { CrmPage, RecordHeader } from "@/components/crm/CrmPresentation";
+import { SearchRecordSelection } from "@/components/crm/SearchRecordSelection";
 import { WebsiteProvenanceNotice } from "@/components/crm/WebsiteProvenanceNotice";
-
-// ─── Types (mirror BusinessDetailPanel) ───────────────────────────────────────
-
-interface SourceLink {
-  id: string; source_system: string; source_type: string; stable_key: string;
-  registry_id: string | null; first_seen_at: string; last_confirmed_at: string;
-  last_import_status: string | null; last_import_completed_at: string | null;
-  adapter_source_name: string | null; adapter_source_type: string | null;
-}
-
-interface QualificationDecision {
-  id: string; disposition: string; score: number;
-  reason_codes: string[] | unknown; fit_components: unknown;
-  missing_field_classes: string[] | unknown; created_at: string;
-  source_type: string | null; source_system: string | null;
-}
-
-interface FieldClaim {
-  status: string; claimedAt: string | null;
-  claimedByUserId: string | null; claimedByEmail: string | null;
-}
-
-interface MasterLead {
-  id: string; status: string; fit_tier: string | null; quality_score: number | null;
-  email_type: string | null; email_valid: boolean | null; suppression_reason: string | null;
-  promoted_at: string | null; created_at: string; openConflictCount: number; county_fips?: string | null;
-}
-
-interface BusinessDetail {
-  id: number; canonical_name: string | null; vertical: string | null;
-  city: string | null; state: string | null; website_domain: string | null;
-  email_discovery_status: string | null; free_enrichment_status: string | null;
-  free_enrichment_attempt_count: number | null; free_enrichment_last_error_code: string | null;
-  fit_tier: string | null; field_claim_status: string | null;
-  record_class: string | null; status: string | null;
-  main_email: string | null; main_phone: string | null;
-  email_outreach_catch_all_approved_at: string | null;
-  email_outreach_approved_by: string | null;
-}
+import { Button } from "@/components/ui/button";
+import { PageTitle } from "@/components/ui/page-header";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useOwnedToast } from "@/hooks/use-owned-toast";
+import { useStaffNames } from "@/hooks/use-staff-names";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { readReturnUrl } from "@/lib/crm-return-context";
+import { plainLabel } from "@/lib/plain-label";
+import { apiRequest } from "@/lib/queryClient";
+import { Chip, LoadProblem, Panel, sectionButton, SectionLoading, textLink } from "../contact-detail-tabs/shared";
+import { businessEmailStatus } from "./MobileBusinessCard";
 
 interface BusinessDetailResponse {
-  business: BusinessDetail;
+  business: {
+    id: number; canonical_name: string | null; vertical: string | null; street_address: string | null; city: string | null; state: string | null; website_domain: string | null;
+    free_enrichment_status: string | null; free_enrichment_attempt_count: number | null; free_enrichment_last_error_code: string | null;
+    record_class: string | null; main_email: string | null; main_phone: string | null; email_selected_candidate_hash: string | null; email_outreach_catch_all_approved_at: string | null;
+  };
   processorSignals: Array<{ id: number; signal_type: string; vendor_name: string; confidence_score: number; detected_at: string | null }>;
   emailDiscoveryStatus: string | null;
   emailValidationUpdatedAt: string | null;
   isStale: boolean;
-  winnerSelection: { source: string; confidence: number; masked_value: string | null } | null;
+  winnerSelection: { masked_value: string | null } | null;
   pendingIntent: { state: string; approval_required: boolean; attempt_count: number } | null;
-  sourceLinks: SourceLink[];
-  qualificationDecision: QualificationDecision | null;
-  fieldClaim: FieldClaim | null;
-  masterLead: MasterLead | null;
+  emailEvidenceDisplay?: { candidateCount: number } | null;
+  sourceLinks: Array<{ id: string; source_system: string; source_type: string; adapter_source_type: string | null; adapter_source_name: string | null; stable_key: string; registry_id: string | null; last_confirmed_at: string | null; last_import_status: string | null }>;
+  qualificationDecision: { disposition: string; score: number | null; reason_codes: unknown; missing_field_classes: unknown; created_at: string } | null;
+  fieldClaim: { claimedAt: string | null; claimedByEmail: string | null } | null;
+  masterLead: { status: string; fit_tier: string | null; quality_score: number | null; suppression_reason: string | null; promoted_at: string | null; created_at: string } | null;
   safeNextAction: string;
   contactMatchAvailable?: boolean;
-  existingContactMatch?: { id: number; emailStatus: string | null; lifecycleState: string | null } | null;
+  existingContactMatch?: { id: number; emailStatus: string | null } | null;
   conflictCount: number;
   conflictEvidenceAvailable: boolean;
-  sourceObservations: Array<{
-    id: string; observed_at: string; observed_by_actor_type: string; provenance: unknown;
-    payload_hash: string; source_observed_at: string; timestamp_provenance: string;
-    source_event_key: string; source_system: string; subject_type: string; subject_key: string;
-  }>;
+  sourceObservations: Array<{ id: string; source_observed_at: string; provenance: unknown; source_system: string }>;
 }
+interface RoutingPreview { routePlan: { stopReasons: string[]; recipes: Array<{ provider: string; operation: string; requiresPaidEligibility: boolean }> } }
 
-interface RoutingPreview {
-  routePlan: {
-    providers: string[];
-    stopReasons: string[];
-    recipes: Array<{ provider: string; operation: string; requiresPaidEligibility: boolean }>;
-  };
-}
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const SAFE_ACTION_LABELS: Record<string, { label: string; actionLabel?: string; actionable: boolean }> = {
-  ready_to_promote:                           { label: "Ready to promote",                           actionable: false },
-  resolve_conflicts_before_promotion:         { label: "Resolve conflicts first",                    actionable: false },
-  resolve_duplicate_contact_before_promotion: { label: "Resolve duplicate contact before promotion", actionable: false },
-  staged_awaiting_review:                     { label: "Staged — verify conflicts in detail view",   actionable: false },
-  run_email_discovery:                        { label: "Run email discovery",   actionLabel: "Run Discovery",    actionable: true },
-  approve_catch_all_for_outreach:             { label: "Approve catch-all for outreach", actionLabel: "Approve Catch-All", actionable: true },
-  run_free_enrichment:                        { label: "Run free enrichment",   actionLabel: "Run Enrichment",   actionable: true },
-  already_promoted:                           { label: "Already promoted",                           actionable: false },
-  suppressed_no_action:                       { label: "Suppressed — no action",                     actionable: false },
-  monitor:                                    { label: "Monitor",                                    actionable: false },
+type NextStep = { title: string; help: string; run?: "lookup" | "approve"; button?: string; review?: boolean };
+/** What the server says is safe to do next, in words. A step added later still reads as words and offers no button. */
+const NEXT: Record<string, NextStep> = {
+  ready_to_promote: { title: "Ready to add as a contact", help: "The email works and nothing is in the way. Add it from the review list.", review: true },
+  resolve_conflicts_before_promotion: { title: "Clear the open problems first", help: "This business cannot become a contact until the problems below are settled." },
+  resolve_duplicate_contact_before_promotion: { title: "Check the matching contact first", help: "A contact may already exist for this business. Open it below before adding another." },
+  staged_awaiting_review: { title: "Waiting for review", help: "Somebody needs to look at it in the review list before it becomes a contact.", review: true },
+  run_email_discovery: { title: "Find an email address", help: "There is no working email address yet. The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
+  approve_catch_all_for_outreach: { title: "Decide whether to use this email", help: "The mail server accepts every address, so nobody can confirm this one reaches a person. Approving records your decision and sends nothing.", run: "approve", button: "Approve this email" },
+  run_free_enrichment: { title: "Look up more details", help: "The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
+  already_promoted: { title: "Already a contact", help: "This business was added to contacts. Work on it there." },
+  suppressed_no_action: { title: "Do not contact", help: "This business is on the do-not-contact list. Leave it as it is." },
+  monitor: { title: "Nothing to do right now", help: "The details are up to date. Come back when something changes." },
 };
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function SectionHeader({ icon: Icon, title }: { icon: React.ComponentType<any>; title: string }) {
-  return (
-    <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground pb-2 border-b mb-3">
-      <Icon className="h-4 w-4" aria-hidden />
-      {title}
-    </div>
-  );
+const DISPOSITION: Record<string, string> = { selected: "Good fit", review: "Needs a person to decide", terminal: "Ruled out" };
+const PLACES: Record<string, string> = { sunbiz: "Florida business registry", sunbiz_entities: "Florida business registry", dbpr_hr: "Florida license records", crm: "This CRM", google_places: "Google Maps", serper: "Web search", dbpr: "Florida license records", outscraper: "Google Maps", csv: "Imported list", first_party_web: "Their website" };
+const placeName = (system: string, name?: string | null) => name?.trim() || (PLACES[system.toLowerCase()] ?? plainLabel(system));
+const list = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(item => plainLabel(item)) : []);
+/** A registry's own word for the business, such as "Active". */
+function recordedStatus(provenance: unknown): string | null {
+  const own = provenance && typeof provenance === "object" ? provenance as Record<string, unknown> : {}, meta = own.metadata && typeof own.metadata === "object" ? own.metadata as Record<string, unknown> : {};
+  const value = [own.entityStatus, own.entity_status, own.status, meta.entityStatus, meta.entity_status, meta.status].find(item => item !== undefined && item !== null);
+  return value === undefined ? null : plainLabel(String(value));
 }
 
-function Row({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {
-  return (
-    <div className="flex justify-between gap-3 py-1.5 border-b border-muted/30 last:border-0 text-sm">
-      <span className="text-muted-foreground shrink-0 min-w-[120px]">{label}</span>
-      <span className={`text-right min-w-0 truncate font-medium ${mono ? "font-mono text-xs" : ""}`}>
-        {value ?? <span className="text-muted-foreground font-normal">—</span>}
-      </span>
-    </div>
-  );
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex items-baseline justify-between gap-4 py-2.5"><dt className="shrink-0 text-muted-foreground">{label}</dt><dd className="min-w-0 break-words text-right font-medium">{children}</dd></div>;
+}
+function Warning({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <li className="flex items-start gap-2 py-3 first:pt-0 last:pb-0"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" /><div className="min-w-0 space-y-1">{children}{action}</div></li>;
 }
 
-function emailStatusBadge(s: string | null) {
-  if (!s) return <Badge variant="outline" className="bg-gray-100 text-gray-600">None</Badge>;
-  const cls =
-    s === "provider_valid"     ? "bg-green-100 text-green-800" :
-    s === "provider_catch_all" ? "bg-amber-100 text-amber-800" :
-    s === "provider_invalid"   ? "bg-red-100 text-red-800" :
-    s === "discovered"         ? "bg-blue-100 text-blue-800" : "bg-gray-100 text-gray-600";
-  return <Badge variant="outline" className={cls}>{s.replace(/_/g, " ")}</Badge>;
-}
-
-function dispositionBadge(d: string | null) {
-  if (!d) return null;
-  const cls =
-    d === "selected" ? "bg-green-100 text-green-800" :
-    d === "review"   ? "bg-amber-100 text-amber-800" :
-    d === "terminal" ? "bg-red-100 text-red-800" : "bg-gray-100 text-gray-600";
-  return <Badge variant="outline" className={cls}>{d}</Badge>;
-}
-
-// ─── Main Page ────────────────────────────────────────────────────────────────
-
-export function BusinessDetailPage() {
-  const params = useParams<{ id: string }>();
-  const [, navigate] = useLocation();
-  const { toast } = useToast();
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const businessId = Number(params.id);
-
-  const detailQuery = useQuery<BusinessDetailResponse>({
-    queryKey: [`/api/lead-ops/businesses/${businessId}`],
-    queryFn: async () => {
-      const r = await fetch(`/api/lead-ops/businesses/${businessId}`, { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: !!businessId,
-  });
-
-  const routingQuery = useQuery<RoutingPreview>({
-    queryKey: [`/api/lead-ops/businesses/${businessId}/routing-preview`],
-    queryFn: async () => {
-      const r = await fetch(`/api/lead-ops/businesses/${businessId}/routing-preview`, { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: !!businessId,
-  });
-
-  const enrichMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", `/api/lead-ops/businesses/${businessId}/enrich-free`),
-    onSuccess: () => {
-      toast({ title: "Generic free enrichment requested", description: "The request was accepted for the shared free-enrichment queue. It does not run the specific provider operations listed in the plan, and acceptance is not completion." });
-      queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/businesses/${businessId}`] });
-    },
-    onError: (e: any) => {
-      toast({ variant: "destructive", title: "Enrichment failed", description: humanErrorMessage(e) });
-    },
-  });
-
-  const catchAllMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", `/api/lead-ops/businesses/${businessId}/approve-catch-all`),
-    onSuccess: () => {
-      toast({ title: "Catch-all email approved", description: "This records an approval only. It does not dispatch anything; sending still needs every send check and the outbound pause applies." });
-      queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/businesses/${businessId}`] });
-    },
-    onError: (e: any) => {
-      toast({ variant: "destructive", title: "Approval failed", description: humanErrorMessage(e) });
-    },
-  });
-
-  const handleSafeAction = (action: string) => {
-    if (action === "run_email_discovery" || action === "run_free_enrichment") {
-      enrichMutation.mutate();
-    } else if (action === "approve_catch_all_for_outreach") {
-      catchAllMutation.mutate();
-    }
+/** The record itself, used by the page and by the side panel. */
+export function BusinessRecord({ businessId, header }: { businessId: number; header: (business: BusinessDetailResponse["business"] | undefined) => ReactNode }) {
+  const { user } = useAuth(), { toast } = useOwnedToast(), queryClient = useQueryClient(), staffName = useStaffNames();
+  const key = `/api/lead-ops/businesses/${businessId}`, valid = Number.isSafeInteger(businessId) && businessId > 0;
+  const read = <T,>(url: string) => async ({ signal }: { signal: AbortSignal }): Promise<T> => {
+    const response = await fetch(url, { credentials: "include", signal });
+    if (!response.ok) throw new ApiRequestError(response.status, await response.text());
+    return response.json();
   };
+  const detail = useQuery<BusinessDetailResponse>({ queryKey: [key], queryFn: read<BusinessDetailResponse>(key), enabled: valid });
+  const plan = useQuery<RoutingPreview>({ queryKey: [`${key}/routing-preview`], queryFn: read<RoutingPreview>(`${key}/routing-preview`), enabled: valid });
+  const lookup = useMutation({
+    mutationFn: () => apiRequest("POST", `${key}/enrich-free`),
+    onSuccess: () => { toast({ title: "Free lookup requested", description: "It is waiting its turn. Nothing has been found yet, and no paid service was used." }); void queryClient.invalidateQueries({ queryKey: [key] }); },
+    onError: (error) => toast({ variant: "destructive", title: "Lookup not started", description: humanErrorMessage(error) }),
+  });
+  const approve = useMutation({
+    mutationFn: () => apiRequest("POST", `${key}/approve-catch-all`),
+    onSuccess: () => { toast({ title: "Email approved", description: "Nothing was sent. Every sending check still applies, and so does the pause on outgoing messages." }); void queryClient.invalidateQueries({ queryKey: [key] }); },
+    onError: (error) => toast({ variant: "destructive", title: "Email not approved", description: humanErrorMessage(error) }),
+  });
 
-  const d = detailQuery.data;
-  const b = d?.business;
-  const isLoading = detailQuery.isLoading;
+  if (!valid) return <p role="alert" className="text-sm">This link does not point to a business.</p>;
+  if (detail.isLoading) return <div className="space-y-4">{header(undefined)}<SectionLoading label="Loading this business" /><SectionLoading label="Loading details" /></div>;
+  const data = detail.data;
+  if (detail.isError || !data) return <div className="space-y-4">{header(undefined)}<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-card p-4 text-sm"><p>This business could not be loaded. {humanErrorMessage(detail.error)}</p><Button size="sm" variant="outline" className={sectionButton} onClick={() => void detail.refetch()}>Try again</Button></div></div>;
 
-  const websiteHref = b?.website_domain
-    ? b.website_domain.startsWith("http") ? b.website_domain : `https://${b.website_domain}`
-    : null;
+  const { business, masterLead, qualificationDecision: decision } = data;
+  const next = NEXT[data.safeNextAction] ?? { title: plainLabel(data.safeNextAction), help: "Read the details below before you do anything else." };
+  const busy = lookup.isPending || approve.isPending;
+  // The server refuses these; saying why beats a button that fails.
+  const lookupBlock = business.record_class === "canonical" ? null : "Lookups only run for businesses that have been checked and added to the inventory.";
+  const approveBlock = user?.role !== "admin" ? "An administrator has to approve it." : !business.email_selected_candidate_hash ? "It cannot be approved yet, because the lookup has not settled on one address." : null;
+  const block = next.run === "lookup" ? lookupBlock : next.run === "approve" ? approveBlock : null;
+  const conflicts = data.conflictCount ?? 0, suppressed = masterLead?.suppression_reason, unchecked = business.record_class !== "canonical" && business.record_class !== "production";
+  const planned = plan.data?.routePlan.recipes ?? [];
+  const warnings = [
+    suppressed || masterLead?.status === "suppressed" ? <Warning key="stop"><p className="font-medium">Do not contact this business.</p>{suppressed && <p className="text-muted-foreground">{plainLabel(suppressed)}</p>}</Warning> : null,
+    data.existingContactMatch ? <Warning key="match" action={<Link href={`/dashboard/contacts/${data.existingContactMatch.id}`} className={`${textLink} inline-flex min-h-11 items-center lg:min-h-8`} data-testid="link-possible-contact">Open the contact</Link>}>
+      <p className="font-medium">A contact may already exist for this business.</p><p className="text-muted-foreground">Nobody has confirmed that they are the same. Compare the names and details before you treat them as linked.</p>{data.existingContactMatch.emailStatus && <p className="text-muted-foreground">That contact's email: {data.existingContactMatch.emailStatus === "unvalidated" ? "not checked" : plainLabel(data.existingContactMatch.emailStatus).toLowerCase()}.</p>}</Warning>
+      : data.contactMatchAvailable !== true ? <Warning key="match-unknown"><p className="font-medium">We could not check for a matching contact.</p><p className="text-muted-foreground">Search contacts yourself before adding this business.</p></Warning> : null,
+    data.conflictEvidenceAvailable === false ? <Warning key="conflict-unknown"><p className="font-medium">We could not check for open problems.</p><p className="text-muted-foreground">There may be some. Reload the page before you go on.</p></Warning>
+      : conflicts > 0 ? <Warning key="conflicts"><p className="font-medium">{plural(conflicts, "open problem")} with this record.</p><p className="text-muted-foreground">Its details disagree with another business. Settle this before it becomes a contact.</p></Warning> : null,
+    data.isStale ? <Warning key="stale"><p className="font-medium">The email was checked more than 180 days ago.</p><p className="text-muted-foreground">Check it again before anyone uses it.</p></Warning> : null,
+    data.fieldClaim ? <Warning key="field"><p className="font-medium">{data.fieldClaim.claimedByEmail ? staffName(data.fieldClaim.claimedByEmail) : "Somebody"} is visiting this business.</p><p className="text-muted-foreground">{data.fieldClaim.claimedAt ? `Since ${formatBusinessDateTime(data.fieldClaim.claimedAt)}. ` : ""}Every other check still applies.</p></Warning> : null,
+    unchecked ? <Warning key="class"><p className="font-medium">{!business.record_class || business.record_class === "unknown" ? "Nobody has checked that this is a real business yet." : "This is a test record, not a real business."}</p></Warning> : null,
+  ].filter(Boolean);
+  // Only the partly hidden address goes on screen, never the full one.
+  const email = data.winnerSelection?.masked_value, onFile = !!business.main_email;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Top bar */}
-      <div className="sticky top-0 z-20 bg-background border-b px-4 md:px-6 py-3 flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="gap-1.5 text-muted-foreground"
-          onClick={() => {
-            // Return to the inventory list with its remembered search, filters and page. A direct entrance has no
-            // remembered list and opens the default inventory; Back never depends on browser history.
-            navigate(readReturnUrl("inventory", user?.id) ?? "/dashboard/lead-ops?tab=businesses");
-          }}
-          aria-label="Back to the company inventory"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          Back
-        </Button>
+    <div className="space-y-4">
+      {header(business)}
+      <SearchRecordSelection type="location" businessId={businessId} />
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]" data-testid="business-detail-layout">
+        <div className="min-w-0 space-y-4" data-testid="business-detail-main">
+          <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4 text-sm" aria-label="What to do next" data-testid="business-next-step">
+            <p className="text-muted-foreground">What to do next</p>
+            <h2 className="text-lg font-semibold">{next.title}</h2>
+            <p className="mt-1 max-w-[70ch]">{next.help}</p>
+            {block && <p className="mt-2 font-medium" data-testid="business-next-blocked">{block}</p>}
+            {next.run && !block && <Button className="mt-3 min-h-11" disabled={busy} onClick={() => (next.run === "approve" ? approve : lookup).mutate()} data-testid={next.run === "approve" ? "button-approve-business-email" : "button-business-lookup"}>{busy ? "Working…" : next.button}</Button>}
+            {next.review && <Button asChild variant="outline" className="mt-3 min-h-11"><Link href="/dashboard/lead-ops?tab=staging">Open the review list</Link></Button>}
+          </section>
 
-        <div className="h-4 w-px bg-border" />
+          {warnings.length > 0 ? <Panel title="Check first" testId="business-check-first"><ul className="divide-y text-sm">{warnings}</ul></Panel>
+            : <p className="rounded-lg border bg-card p-4 text-sm" data-testid="business-check-first">No matching contact and no open problems were found.</p>}
+          <WebsiteProvenanceNotice website={business.website_domain} sourceTypes={data.sourceLinks.map(link => link.source_type)} />
 
-        <div className="flex-1 min-w-0">
-          {isLoading ? (
-            <Skeleton className="h-6 w-48" />
-          ) : (
-            <div className="flex items-center gap-2 flex-wrap">
-              <PageTitle className="text-base font-semibold truncate">{b?.canonical_name ?? `Business #${businessId}`}</PageTitle>
-              {b?.vertical && (
-                <Badge variant="outline" className="text-xs shrink-0">{b.vertical}</Badge>
-              )}
-              {b?.fit_tier && (
-                <Badge variant="outline" className={`text-xs font-bold shrink-0 ${
-                  b.fit_tier === "A" ? "bg-emerald-100 text-emerald-800" :
-                  b.fit_tier === "B" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-700"
-                }`}>Tier {b.fit_tier}</Badge>
-              )}
-            </div>
-          )}
+          <Panel title="Email" testId="business-email">
+            <dl className="divide-y text-sm">
+              <Fact label={email ? "Address, partly hidden" : "Address"}><span className="break-all">{email || (onFile ? "On file, not chosen yet" : NOT_RECORDED)}</span></Fact>
+              <Fact label="Result">{businessEmailStatus({ email_discovery_status: data.emailDiscoveryStatus })}</Fact>
+              {data.emailValidationUpdatedAt && <Fact label="Last checked">{formatBusinessDate(data.emailValidationUpdatedAt)}</Fact>}
+              {business.email_outreach_catch_all_approved_at && <Fact label="Approved for outreach">{formatBusinessDate(business.email_outreach_catch_all_approved_at)}</Fact>}
+              {(data.emailEvidenceDisplay?.candidateCount ?? 0) > 0 && <Fact label="Other addresses found">{plural(data.emailEvidenceDisplay!.candidateCount, "address", "addresses")}, not checked, so none can be used</Fact>}
+              {data.pendingIntent && <Fact label="Email check">{plainLabel(data.pendingIntent.state)}{data.pendingIntent.approval_required ? ", waiting for approval" : ""}</Fact>}
+            </dl>
+          </Panel>
+
+          <Panel title="Card processors seen" note={data.processorSignals.length ? "Clues from their website. Ask before you rely on them." : undefined} testId="business-processors">
+            {data.processorSignals.length ? <ul className="divide-y text-sm">{data.processorSignals.map(signal => <li key={signal.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2.5">
+              <span className="font-medium">{signal.vendor_name}</span><span className="text-muted-foreground">{Math.round(signal.confidence_score * 100)}% sure{signal.detected_at ? `, seen ${formatBusinessDate(signal.detected_at)}` : ""}</span></li>)}</ul>
+              : <p className="text-sm text-muted-foreground">None found yet.</p>}
+          </Panel>
         </div>
 
-        {websiteHref && (
-          <a
-            href={websiteHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-800 shrink-0"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            {b?.website_domain}
-          </a>
-        )}
-
-        {/* Safe Action button in header for quick access */}
-        {d && SAFE_ACTION_LABELS[d.safeNextAction]?.actionable && (
-          <Button
-            size="sm"
-            className="gap-1.5 shrink-0"
-            onClick={() => handleSafeAction(d.safeNextAction)}
-            disabled={enrichMutation.isPending || catchAllMutation.isPending}
-          >
-            <Play className="h-3.5 w-3.5" />
-            {SAFE_ACTION_LABELS[d.safeNextAction]?.actionLabel ?? d.safeNextAction}
-          </Button>
-        )}
+        <aside className="grid min-w-0 content-start items-start gap-4 md:grid-cols-2 xl:grid-cols-1" aria-label="Fit and where this came from" data-testid="business-detail-rail">
+          <Panel title="Fit" testId="business-fit">
+            {decision || masterLead ? <dl className="divide-y text-sm">
+              {decision && <Fact label="Decision"><Chip tone={decision.disposition === "selected" ? "good" : decision.disposition === "terminal" ? "bad" : "warn"}>{DISPOSITION[decision.disposition] ?? plainLabel(decision.disposition)}</Chip></Fact>}
+              {masterLead?.fit_tier && <Fact label="Grade">{masterLead.fit_tier}</Fact>}
+              <Fact label="Score">{decision?.score ?? masterLead?.quality_score ?? NOT_RECORDED}</Fact>
+              {list(decision?.reason_codes).length > 0 && <Fact label="Why">{list(decision?.reason_codes).join(", ")}</Fact>}
+              {list(decision?.missing_field_classes).length > 0 && <Fact label="Still missing">{list(decision?.missing_field_classes).join(", ")}</Fact>}
+              {decision && <Fact label="Decided">{formatBusinessDate(decision.created_at)}</Fact>}
+              {masterLead?.promoted_at && <Fact label="Became a contact">{formatBusinessDate(masterLead.promoted_at)}</Fact>}
+            </dl> : <p className="text-sm text-muted-foreground">Nobody has graded this business yet.</p>}
+          </Panel>
+          <Panel title="Where this came from" testId="business-sources">
+            {data.sourceLinks.length || data.sourceObservations.length ? <ul className="divide-y text-sm">
+              {data.sourceLinks.map(link => <li key={link.id} className="py-2.5 first:pt-0"><p className="font-medium">{placeName(link.source_system, link.adapter_source_name)}</p><p className="text-muted-foreground">{link.last_confirmed_at ? `Last seen ${formatBusinessDate(link.last_confirmed_at)}` : "Date not recorded"}</p></li>)}
+              {data.sourceObservations.filter(seen => recordedStatus(seen.provenance)).map(seen => <li key={seen.id} className="py-2.5 first:pt-0"><p className="font-medium">Listed as {recordedStatus(seen.provenance)}</p><p className="text-muted-foreground">{placeName(seen.source_system)}, {formatBusinessDate(seen.source_observed_at)}</p></li>)}
+            </ul> : <p className="text-sm text-muted-foreground">Not recorded.</p>}
+          </Panel>
+        </aside>
       </div>
 
-      {/* Body */}
-      <div className="p-4 md:p-6 max-w-7xl mx-auto">
-        <SearchRecordSelection type="location" businessId={businessId}/>
-        {isLoading && (
-          <div className="grid md:grid-cols-2 gap-6">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} className="h-40 w-full rounded-xl" />
-            ))}
+      <details className="group rounded-lg border bg-card text-sm" data-testid="business-lookup-details">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 font-medium [&::-webkit-details-marker]:hidden">Lookup history and references<ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+        <div className="space-y-4 border-t p-4">
+          <dl className="grid gap-x-8 md:grid-cols-2 [&>div]:border-b">
+            <Fact label="Free lookup">{plainLabel(business.free_enrichment_status, "Not started")}</Fact>
+            <Fact label="Tries">{business.free_enrichment_attempt_count ?? NOT_RECORDED}</Fact>
+            {business.free_enrichment_last_error_code && <Fact label="Last problem">{plainLabel(business.free_enrichment_last_error_code)}</Fact>}
+            <Fact label="On the review list">{masterLead ? `${plainLabel(masterLead.status)}, since ${formatBusinessDate(masterLead.created_at)}` : "No"}</Fact>
+            {data.sourceLinks.map(link => <Fact key={link.id} label={`${placeName(link.source_system, link.adapter_source_name)} reference`}><span className="break-all font-normal">{link.registry_id || link.stable_key}</span></Fact>)}
+          </dl>
+          <div>
+            <h3 className="font-semibold">What a full lookup would use</h3>
+            {plan.isLoading ? <p role="status" className="text-muted-foreground">Loading…</p>
+              : plan.isError ? <LoadProblem what="The lookup plan" onRetry={() => void plan.refetch()} />
+              : planned.length === 0 ? <p className="text-muted-foreground">{plan.data?.routePlan.stopReasons.includes("existing_evidence_sufficient") ? "Nothing. What is already recorded is enough." : "No lookup is planned."}</p>
+              : <ul className="mt-1 divide-y">{planned.map((step, index) => <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2"><span>{plainLabel(step.provider)}: {plainLabel(step.operation).toLowerCase()}</span>{step.requiresPaidEligibility && <span className="text-muted-foreground">Paid</span>}</li>)}</ul>}
+            <p className="mt-1 text-muted-foreground">This is a plan only. Nothing here runs a paid service.</p>
           </div>
-        )}
-
-        {detailQuery.isError && (
-          <div className="flex flex-col items-center justify-center py-20 gap-2 text-destructive">
-            <XCircle className="h-8 w-8" />
-            <p className="font-medium">Failed to load business detail</p>
-            <p className="text-sm text-muted-foreground">{humanErrorMessage(detailQuery.error)}</p>
-          </div>
-        )}
-
-        {b && d && (
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]" data-testid="business-detail-layout">
-            <div className="grid min-w-0 gap-6 md:grid-cols-2 xl:grid-cols-1" data-testid="business-detail-main">
-            <WebsiteProvenanceNotice className="md:col-span-2 xl:col-span-1" website={b.website_domain} sourceTypes={d.sourceLinks.map(sl => sl.source_type)} />
-            {/* 1. Provenance */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Link2} title="1 · Provenance" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4">
-                {d.sourceLinks.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No source links found</p>
-                ) : (
-                  <div className="space-y-3">
-                    {d.sourceLinks.map((sl, i) => (
-                      <div key={i} className="rounded-lg border bg-muted/20 p-3 text-sm space-y-1">
-                        <Row label="Source" value={plainLabel(sl.source_system)} />
-                        <Row label="Source type" value={plainLabel(sl.adapter_source_type ?? sl.source_type)} />
-                        <Row label="Source reference" value={<span className="font-mono text-xs break-all">{sl.stable_key}</span>} />
-                        {sl.registry_id && <Row label="Registry ID" value={<span className="font-mono text-xs">{sl.registry_id}</span>} />}
-                        <Row label="Last confirmed" value={sl.last_confirmed_at ? formatBusinessDate(sl.last_confirmed_at) : null} />
-                        <Row label="Import status" value={plainLabel(sl.last_import_status)} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 2. Operating Status */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Shield} title="2 · Operating Status" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                <Row label="Record class" value={b.record_class} />
-                <Row label="Status" value={b.status} />
-                <Row label="City / State" value={[b.city, b.state].filter(Boolean).join(", ") || null} />
-                <Row label="County FIPS" value={d.masterLead?.county_fips} />
-                <Row
-                  label="Website"
-                  value={
-                    websiteHref ? (
-                      <a
-                        href={websiteHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-blue-600 hover:text-blue-800"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {b.website_domain}
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a>
-                    ) : null
-                  }
-                />
-                {d.sourceObservations.length > 0 && (
-                  <div className="mt-3 pt-3 border-t space-y-2">
-                    <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                      Source Observations ({d.sourceObservations.length})
-                    </div>
-                    {d.sourceObservations.map((obs, i) => {
-                      const p = obs.provenance as Record<string, unknown> | null;
-                      const meta = p?.metadata && typeof p.metadata === "object"
-                        ? p.metadata as Record<string, unknown> : null;
-                      const pick = (...keys: string[]): string | null => {
-                        const k = keys.find((k) =>
-                          (p && p[k] != null) || (meta && meta[k] != null)
-                        );
-                        return k ? String(p?.[k] ?? meta?.[k]) : null;
-                      };
-                      return (
-                        <div key={i} className="rounded border bg-muted/10 px-3 py-2 text-xs space-y-1">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline" className="text-xs px-1 py-0 h-4 bg-green-50 text-green-700 border-green-200">
-                              {obs.source_system}
-                            </Badge>
-                            <span className="text-muted-foreground">{obs.subject_type}</span>
-                          </div>
-                          <Row label="Observed" value={formatBusinessDate(obs.source_observed_at)} />
-                          <Row label="Entity status" value={pick("entityStatus", "entity_status", "status")} />
-                          <Row label="Actor" value={obs.observed_by_actor_type} />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {d.sourceObservations.length === 0 && (
-                  <p className="text-xs text-muted-foreground mt-2">No source observations indexed yet</p>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 4. Evidence & Enrichment */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Database} title="4 · Evidence & Enrichment" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                <Row label="Free lookup" value={plainLabel(b.free_enrichment_status)} />
-                <Row label="Attempts" value={b.free_enrichment_attempt_count} />
-                {b.free_enrichment_last_error_code && (
-                  <Row label="Last problem" value={plainLabel(b.free_enrichment_last_error_code)} />
-                )}
-                <Row label="Processor signals" value={d.processorSignals.length} />
-                <Row label="Email, partly hidden" value={d.winnerSelection?.masked_value} />
-                <Row label="Main phone" value={b.main_phone} />
-                {d.processorSignals.length > 0 && (
-                  <div className="mt-3 pt-3 border-t space-y-1">
-                    <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Processor Signals</div>
-                    {d.processorSignals.map((s, i) => (
-                      <div key={i} className="flex items-center justify-between text-xs border-b border-muted/30 py-1.5 last:border-0">
-                        <span className="font-medium">{s.vendor_name}</span>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="text-xs px-1.5 h-4">{plainLabel(s.signal_type)}</Badge>
-                          <span className="text-muted-foreground">{Math.round(s.confidence_score * 100)}%</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 5. Next Provider Plan — actionable */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Zap} title="5 · Next Provider Plan" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4">
-                {routingQuery.isLoading ? (
-                  <Skeleton className="h-20 w-full" />
-                ) : routingQuery.isError ? (
-                  <p className="text-sm text-red-500">Could not load routing plan</p>
-                ) : routingQuery.data?.routePlan.recipes.length === 0 ? (
-                  <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-3 text-sm text-green-800">
-                    <div className="font-medium">No provider required</div>
-                    <p className="text-xs mt-1 text-green-700">
-                      Existing evidence is sufficient.{" "}
-                      {routingQuery.data.routePlan.stopReasons.map((code) => plainLabel(code)).join(", ")}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {routingQuery.data?.routePlan.recipes.map((r, i) => (
-                      <div
-                        key={i}
-                        className="flex items-center justify-between gap-2 rounded-lg border bg-muted/10 px-3 py-2.5"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <ArrowRight className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium capitalize">{r.provider}</div>
-                            <div className="text-xs text-muted-foreground">{r.operation.replace(/_/g, " ")}</div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {r.requiresPaidEligibility && (
-                            <Badge variant="outline" className="text-xs px-1.5 h-5 text-amber-600 border-amber-300">
-                              paid
-                            </Badge>
-                          )}
-                          {!r.requiresPaidEligibility && (
-                            <Badge variant="outline" className="text-xs px-1.5 h-5">diagnostic only</Badge>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    <div className="pt-2">
-                      <p className="mb-2 text-xs text-muted-foreground">
-                        The rows above describe the planned provider operations and are read-only. The button below requests the
-                        shared generic free-enrichment queue for this business; it does not run a listed operation or any paid provider.
-                      </p>
-                      <Button size="sm" variant="outline" className="h-8 text-xs gap-1"
-                        onClick={() => enrichMutation.mutate()} disabled={enrichMutation.isPending}
-                        data-testid="button-generic-free-enrichment">
-                        <Play className="h-3 w-3" />
-                        Request generic free enrichment
-                      </Button>
-                    </div>
-                    {(routingQuery.data?.routePlan.stopReasons?.length ?? 0) > 0 && (
-                      <p className="text-xs text-muted-foreground pt-1">
-                        Stop reason: {routingQuery.data?.routePlan.stopReasons.map((code) => plainLabel(code)).join(", ")}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 7. Duplicate Check */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Users} title="7 · Duplicate Check" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-3">
-                {d.contactMatchAvailable === false ? (
-                  <div className="flex items-center gap-2 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Contact duplicate check unavailable
-                  </div>
-                ) : d.existingContactMatch ? (
-                  <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                    <div className="font-medium">Potential contact candidate · not a verified link</div>
-                    <div className="text-xs mt-1 space-y-0.5">
-                      <div>Contact #{d.existingContactMatch.id}</div>
-                      {d.existingContactMatch.emailStatus && <div>Email: {d.existingContactMatch.emailStatus}</div>}
-                      {d.existingContactMatch.lifecycleState && <div>Lifecycle: {d.existingContactMatch.lifecycleState}</div>}
-                      <div className="pt-1">
-                        Match evidence and an authoritative identity-review decision are not included in this response.
-                        Do not treat this suggestion or a contact business ID as a verified association.
-                      </div>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-2 h-7 text-xs gap-1"
-                      onClick={() => navigate(`/dashboard/contacts/${d.existingContactMatch!.id}`)}
-                    >
-                      Inspect Candidate <ArrowRight className="h-3 w-3" />
-                    </Button>
-                  </div>
-                ) : d.contactMatchAvailable === true ? (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground rounded bg-muted/40 border px-3 py-2">
-                    No potential contact candidate was returned. This is not a verified-link determination.
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Contact candidate and verification status unavailable
-                  </div>
-                )}
-
-                {d.conflictEvidenceAvailable === false ? (
-                  <div className="flex items-center gap-2 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Conflict evidence check unavailable
-                  </div>
-                ) : (d.conflictCount ?? 0) > 0 ? (
-                  <div className="flex items-center gap-2 text-sm text-red-700 rounded bg-red-50 border border-red-200 px-3 py-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    {d.conflictCount ?? d.masterLead?.openConflictCount} open conflict{(d.conflictCount ?? 1) > 1 ? "s" : ""} — resolve before promotion
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 text-sm text-green-700 rounded bg-green-50 border border-green-200 px-3 py-2">
-                    <CheckCircle className="h-4 w-4 shrink-0" /> No open conflicts
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 10. Staging State */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Database} title="10 · Staging State" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                {d.masterLead ? (
-                  <>
-                    <Row label="Status" value={d.masterLead.status} />
-                    <Row label="Fit tier" value={d.masterLead.fit_tier} />
-                    <Row label="Quality score" value={d.masterLead.quality_score} />
-                    <Row label="Email type" value={d.masterLead.email_type} />
-                    <Row label="Email valid" value={d.masterLead.email_valid == null ? null : d.masterLead.email_valid ? "Yes" : "No"} />
-                    <Row label="Suppression reason" value={d.masterLead.suppression_reason} />
-                    {d.masterLead.promoted_at && (
-                      <Row label="Promoted at" value={formatBusinessDateTime(d.masterLead.promoted_at)} />
-                    )}
-                    <Row label="Staged" value={formatBusinessDate(d.masterLead.created_at)} />
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Not in master leads staging pipeline</p>
-                )}
-              </CardContent>
-            </Card>
-
-            </div>
-            <aside className="grid min-w-0 content-start gap-6 md:grid-cols-2 xl:grid-cols-1" aria-label="Record actions and status" data-testid="business-detail-rail">
-            {/* 8. Safe Next Action — actionable */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={ArrowRight} title="8 · Safe Next Action" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4">
-                {(() => {
-                  const action = SAFE_ACTION_LABELS[d.safeNextAction];
-                  const label = action?.label ?? d.safeNextAction;
-                  const isActionable = action?.actionable ?? false;
-                  const actionLabel = action?.actionLabel ?? "Run";
-
-                  const borderColor =
-                    d.safeNextAction === "ready_to_promote" ? "border-green-200 bg-green-50" :
-                    d.safeNextAction === "already_promoted" ? "border-green-200 bg-green-50" :
-                    d.safeNextAction === "suppressed_no_action" ? "border-gray-200 bg-gray-50" :
-                    isActionable ? "border-blue-200 bg-blue-50" : "border-amber-200 bg-amber-50";
-
-                  const textColor =
-                    d.safeNextAction === "ready_to_promote" ? "text-green-800" :
-                    d.safeNextAction === "already_promoted" ? "text-green-800" :
-                    d.safeNextAction === "suppressed_no_action" ? "text-gray-600" :
-                    isActionable ? "text-blue-800" : "text-amber-800";
-
-                  return (
-                    <div className={`rounded-lg border px-4 py-3 ${borderColor}`}>
-                      <div className={`font-semibold text-sm ${textColor}`}>{label}</div>
-                      {isActionable && (
-                        <Button
-                          className="mt-3 gap-1.5"
-                          size="sm"
-                          onClick={() => handleSafeAction(d.safeNextAction)}
-                          disabled={enrichMutation.isPending || catchAllMutation.isPending}
-                        >
-                          {enrichMutation.isPending || catchAllMutation.isPending
-                            ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                            : <Play className="h-3.5 w-3.5" />
-                          }
-                          {actionLabel}
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })()}
-              </CardContent>
-            </Card>
-
-            {/* 3. Qualification */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={TrendingUp} title="3 · Qualification" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                {d.qualificationDecision ? (
-                  <>
-                    <Row label="Disposition" value={dispositionBadge(d.qualificationDecision.disposition)} />
-                    <Row label="Score" value={d.qualificationDecision.score} />
-                    <Row label="Reasons" value={
-                      Array.isArray(d.qualificationDecision.reason_codes)
-                        ? (d.qualificationDecision.reason_codes as string[]).map((code) => plainLabel(code)).join(", ") || "—"
-                        : "—"
-                    } />
-                    <Row label="Missing fields" value={
-                      Array.isArray(d.qualificationDecision.missing_field_classes)
-                        ? (d.qualificationDecision.missing_field_classes as string[]).map((code) => plainLabel(code)).join(", ") || "None"
-                        : "—"
-                    } />
-                    <Row label="Decided" value={formatBusinessDate(d.qualificationDecision.created_at)} />
-                  </>
-                ) : (
-                  <>
-                    <Row label="Fit tier" value={d.masterLead?.fit_tier} />
-                    <Row label="Quality score" value={d.masterLead?.quality_score} />
-                    <p className="text-xs text-muted-foreground mt-2">No formal qualification decision found</p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 6. Email Status */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Mail} title="6 · Email Status" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                <Row label="Discovery status" value={emailStatusBadge(d.emailDiscoveryStatus)} />
-                <Row label="Validation updated" value={
-                  d.emailValidationUpdatedAt
-                    ? formatBusinessDate(d.emailValidationUpdatedAt)
-                    : null
-                } />
-                {b.email_outreach_catch_all_approved_at && (
-                  <Row label="Catch-all approved" value={formatBusinessDate(b.email_outreach_catch_all_approved_at)} />
-                )}
-                {d.isStale && (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2">
-                    <Clock className="h-3.5 w-3.5 shrink-0" /> Validation is stale (&gt;180 days)
-                  </div>
-                )}
-                {d.pendingIntent && (
-                  <div className="mt-2 rounded border bg-muted/10 px-3 py-2 text-xs space-y-0.5">
-                    <Row label="Pending intent" value={d.pendingIntent.state} />
-                    <Row label="Approval required" value={d.pendingIntent.approval_required ? "Yes" : "No"} />
-                    <Row label="Attempts" value={d.pendingIntent.attempt_count} />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* 9. Field Activity */}
-            <Card>
-              <CardHeader className="pb-2 pt-4 px-4">
-                <SectionHeader icon={Navigation} title="9 · Field Activity" />
-              </CardHeader>
-              <CardContent className="px-4 pb-4 space-y-0">
-                {d.fieldClaim ? (
-                  <>
-                    <div className="flex items-center gap-2 text-sm text-amber-700 rounded bg-amber-50 border border-amber-200 px-3 py-2 mb-3">
-                      <Navigation className="h-3.5 w-3.5 shrink-0" /> Active field claim
-                    </div>
-                    <Row label="Claimed at" value={d.fieldClaim.claimedAt ? formatBusinessDateTime(d.fieldClaim.claimedAt) : null} />
-                    {d.fieldClaim.claimedByEmail && (
-                      <Row label="Claimed by" value={d.fieldClaim.claimedByEmail} />
-                    )}
-                    <p className="text-xs text-muted-foreground mt-2">
-                      A field claim does not make a business ready to promote. The usual checks still apply.
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No active field claim</p>
-                )}
-              </CardContent>
-            </Card>
-
-            </aside>
-          </div>
-        )}
-      </div>
+          {next.run !== "lookup" && (lookupBlock ? <p className="text-muted-foreground">{lookupBlock}</p> : <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => lookup.mutate()} data-testid="button-generic-free-enrichment">Start free lookup</Button>)}
+        </div>
+      </details>
     </div>
+  );
+}
+
+/** Name, place and how to reach them: what somebody needs to know they are on the right record. */
+export function BusinessFacts({ business }: { business: BusinessDetailResponse["business"] }) {
+  const site = business.website_domain?.trim(), href = site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : null;
+  const address = [business.street_address, business.city, business.state].filter(Boolean).join(", ");
+  return <dl className="mt-3 flex flex-wrap gap-x-10 gap-y-3 text-sm">
+    {([["Industry", business.vertical && plainLabel(business.vertical)], ["Phone", business.main_phone && formatPhone(business.main_phone)], ["Website", href && <a href={href} target="_blank" rel="noopener noreferrer" className={`${textLink} -my-3 inline-block break-all py-3`}>{site!.replace(/^https?:\/\//i, "")}</a>], ["Address", address]] as Array<[string, ReactNode]>)
+      .map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium">{value || <span className="font-normal text-muted-foreground">{NOT_RECORDED}</span>}</dd></div>)}
+  </dl>;
+}
+
+export function BusinessDetailPage() {
+  const params = useParams<{ id: string }>(), [, navigate] = useLocation(), { user } = useAuth();
+  // Return to the inventory list with its remembered search, filters and page. A direct entrance has no
+  // remembered list and opens the default inventory; Back never depends on browser history.
+  const back = () => navigate(readReturnUrl("inventory", user?.id) ?? "/dashboard/lead-ops?tab=businesses");
+  return (
+    <CrmPage>
+      <BusinessRecord businessId={Number(params.id)} header={business => (
+        <RecordHeader>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" className="h-11 w-11 shrink-0 p-0 md:w-auto md:px-3" aria-label="Back to the business list" onClick={back}><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">Back</span></Button>
+            <PageTitle className="min-w-0 break-words text-xl font-semibold leading-tight">{business ? business.canonical_name || "Unnamed business" : "Business"}</PageTitle>
+          </div>
+          {business && <BusinessFacts business={business} />}
+        </RecordHeader>
+      )} />
+    </CrmPage>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Columns3, Plus, Search, SlidersHorizontal, UserCheck, X } from "lucide-react";
+import { Columns3, Plus, Search, UserCheck } from "lucide-react";
 import { Link, useLocation, useSearch } from "wouter";
 import { z } from "zod";
 import SavedFilterBar from "@/components/SavedFilterBar";
@@ -14,6 +14,7 @@ import { ContactMessageDrawer } from "@/components/crm/ContactMessageDrawer";
 import { ContactProfileEditor } from "@/components/crm/ContactProfileEditor";
 import { ContactSearchInput } from "@/components/crm/ContactSearchInput";
 import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { FilterButton, FilterChips, NextStep, ownerLabel, sortValue, useOwnerOptions, type NextStepFacts, type SortChoice } from "@/components/crm/ListControls";
 import { Line, RecordTable, type RecordColumn } from "@/components/crm/RecordTable";
 import { RowMenu } from "@/components/crm/RowMenu";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
@@ -21,32 +22,34 @@ import { useTour } from "@/components/tour/TourContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToastAction } from "@/components/ui/toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batch";
 import { useContacts, useContactsFacets } from "@/hooks/use-contacts";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useCrmActorIdentity, useCrmQuery } from "@/hooks/use-crm-query";
 import { useRecoveryReview } from "@/hooks/use-recovery-review";
 import { retentionLabel, useRecoveryStates } from "@/hooks/use-recovery-states";
 import { publishSavedViewLayout, useSavedViewLayout } from "@/hooks/use-saved-view-layout";
 import { useToast } from "@/hooks/use-toast";
+import { PhoneLink } from "@/components/crm/ReachLinks";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
-import { destinationUrl, peopleState, taskSelectionHref } from "@/lib/crm-destination-state";
+import { destinationUrl, peopleState } from "@/lib/crm-destination-state";
 import { exportToCSV } from "@/lib/export-csv";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { contactStatuses, readableCode, recordedEmail } from "@/lib/record-text";
-import { formatAge, formatBusinessDate, formatPhone, plural } from "@shared/crm-format";
+import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
+import { contactSortFields, readColumnSort, type ColumnSort } from "@shared/crm-list-filters";
 import { savedContactKeys } from "@shared/liberty-saved-view";
 
 type ContactRow = {
   id: number; firstName: string | null; lastName: string | null; companyName: string | null; email: string | null; phone: string | null; status: string | null;
   vertical: string | null; rawVertical?: string | null; tags: string[] | null; leadScore: number | null; leadSource: string | null; lifecycleState: string | null; emailStatus: string | null;
-  doNotContact?: boolean; assignedTo: string | null; assignedToName?: string | null; archivedAt: string | null; editVersion: number; lifecycleVersion: number; recordClass: string;
+  doNotContact?: boolean; optOutStatus?: string | null; optOutChannel?: string | null; assignedTo: string | null; assignedToName?: string | null; archivedAt: string | null; editVersion: number; lifecycleVersion: number; recordClass: string;
   updatedAt: string | null; lastContactedAt: string | null; lastCommunicationAt?: string | null; nextAllowedContactDate?: string | null; createdAt: string | null;
-  nextStep?: { followUpAt: string | null; dealId: number | null; task: { id: number; title: string; dueAt: string | null } | null } | null;
+  nextStep?: NextStepFacts;
 };
 const scoreReceipt = z.object({ scored: z.number().int().nonnegative(), contactIds: z.array(z.number().int().positive()), replayed: z.boolean() });
 
@@ -57,34 +60,22 @@ function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?:
 const none = (text: string) => <span className="block truncate text-muted-foreground">{text}</span>;
 const age = (value: string | null | undefined) => (value ? <Line title={formatBusinessDate(value)}>{`${formatAge(value)} ago`}</Line> : none("None recorded"));
 
-/** Same order as the contact page: a dated follow-up on the deal, then the next open task. */
-function NextStep({ step }: { step: ContactRow["nextStep"] }) {
-  const link = (href: string | null, text: string, title = text) => (href
-    ? <Link href={href} title={title} className="block truncate hover:underline max-md:whitespace-normal">{text}</Link> : <Line title={title}>{text}</Line>);
-  if (step?.followUpAt) {
-    const late = Date.parse(step.followUpAt) < Date.now(), text = `Follow up ${formatBusinessDate(step.followUpAt)}`;
-    return <>{link(step.dealId ? `/dashboard/pipeline?id=${step.dealId}` : null, text)}{late && <Line className="text-xs text-destructive">Overdue</Line>}</>;
-  }
-  if (step?.task) return <>{link(taskSelectionHref(step.task.id), step.task.title)}{step.task.dueAt && <Line muted className={Date.parse(step.task.dueAt) < Date.now() ? "text-destructive" : undefined}>{`Due ${formatBusinessDate(step.task.dueAt)}`}</Line>}</>;
-  return none("No next step");
-}
-
 type ColumnKey = "phone" | "email" | "owner" | "status" | "next" | "lifecycle" | "industry" | "tags" | "score" | "source" | "contacted" | "touch" | "updated";
 /** Everything except the name, which is always first and carries the company under it. Weights share the width, so the table never scrolls sideways. */
-const optionalColumns: Record<ColumnKey, { name: string; weight: number; cell: (row: ContactRow) => ReactNode; empty?: (row: ContactRow) => boolean }> = {
-  phone: { name: "Phone", weight: 15, empty: (c) => !c.phone, cell: (c) => (c.phone ? <a href={`tel:${c.phone}`} className="block truncate tabular-nums hover:underline max-md:py-3">{formatPhone(c.phone)}</a> : none("Not recorded")) },
-  email: { name: "Email", weight: 20, empty: (c) => !recordedEmail(c.email), cell: (c) => { const email = recordedEmail(c.email); return email ? <Line className="max-md:whitespace-normal max-md:break-all">{email}</Line> : none("Not recorded"); } },
-  owner: { name: "Owner", weight: 13, cell: (c) => (c.assignedTo ? <Line>{c.assignedToName ?? "Name not available"}</Line> : none("No owner")) },
-  status: { name: "Status", weight: 12, cell: (c) => (c.status ? <Badge variant="outline" className="max-w-full"><span className="truncate">{c.status}</span></Badge> : none("Not set")) },
-  next: { name: "Next step", weight: 20, cell: (c) => <NextStep step={c.nextStep} /> },
-  lifecycle: { name: "Lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
-  industry: { name: "Industry", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{c.vertical}</Line> : none("Not recorded")) },
+const optionalColumns: Record<ColumnKey, { name: string; weight: number; sort?: (typeof contactSortFields)[number]; cell: (row: ContactRow) => ReactNode; empty?: (row: ContactRow) => boolean }> = {
+  phone: { name: "Phone", sort: "phone", weight: 18, empty: (c) => !c.phone, cell: (c) => (c.phone ? <PhoneLink phone={c.phone} person={c} /> : none("Not recorded")) },
+  email: { name: "Email", sort: "email", weight: 20, empty: (c) => !recordedEmail(c.email), cell: (c) => { const email = recordedEmail(c.email); return email ? <Line className="max-md:whitespace-normal max-md:break-all">{email}</Line> : none("Not recorded"); } },
+  owner: { name: "Owner", sort: "owner", weight: 13, cell: (c) => (c.assignedTo ? <Line>{c.assignedToName ?? "Name not available"}</Line> : none("No owner")) },
+  status: { name: "Status", sort: "status", weight: 12, cell: (c) => (c.status ? <Badge variant="outline" className="max-w-full"><span className="truncate">{c.status}</span></Badge> : none("Not set")) },
+  next: { name: "Next step", sort: "nextStep", weight: 20, cell: (c) => <NextStep step={c.nextStep} /> },
+  lifecycle: { name: "Lifecycle", sort: "lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
+  industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{c.vertical}</Line> : none("Not recorded")) },
   tags: { name: "Tags", weight: 13, empty: (c) => !c.tags?.length, cell: (c) => (c.tags?.length ? <Line>{c.tags.join(", ")}</Line> : none("None")) },
-  score: { name: "Lead score", weight: 9, empty: (c) => c.leadScore === null, cell: (c) => (c.leadScore === null || c.leadScore === undefined ? none("Not scored") : <Line>{`${c.leadScore} of 100`}</Line>) },
-  source: { name: "Source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
-  contacted: { name: "Last contacted", weight: 13, empty: (c) => !c.lastContactedAt, cell: (c) => age(c.lastContactedAt) },
+  score: { name: "Lead score", sort: "score", weight: 9, empty: (c) => c.leadScore === null, cell: (c) => (c.leadScore === null || c.leadScore === undefined ? none("Not scored") : <Line>{`${c.leadScore} of 100`}</Line>) },
+  source: { name: "Source", sort: "source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
+  contacted: { name: "Last contacted", sort: "lastContacted", weight: 13, empty: (c) => !c.lastContactedAt, cell: (c) => age(c.lastContactedAt) },
   touch: { name: "Last message or call", weight: 14, empty: (c) => !c.lastCommunicationAt, cell: (c) => age(c.lastCommunicationAt) },
-  updated: { name: "Last updated", weight: 13, cell: (c) => age(c.updatedAt) },
+  updated: { name: "Last updated", sort: "lastActivity", weight: 13, cell: (c) => age(c.updatedAt) },
 };
 /** Dropped first when the page is too narrow for every chosen column. */
 const narrowOrder: ColumnKey[] = ["email", "touch", "contacted", "updated", "source", "tags", "industry", "owner", "score", "lifecycle", "phone", "status", "next"];
@@ -115,7 +106,10 @@ function useContactColumns() {
   return { columns, choose, layout, clearSort: () => { if (layout.sorts.length) publishSavedViewLayout("contact", actor, { ...layout, sorts: [] }); } };
 }
 
-const sorts: Record<string, string> = { "": "Newest first", activity_desc: "Recently contacted", activity_asc: "Longest since contact", score_desc: "Highest lead score", alpha: "Name, A to Z" };
+const sorts: SortChoice[] = [["", "Newest first"], ["name.asc", "Name, A to Z"], ["name.desc", "Name, Z to A"], ["nextStep.asc", "Next step due first"], ["lastContacted.desc", "Contacted most recently"],
+  ["lastContacted.asc", "Longest since contact"], ["owner.asc", "Owner, A to Z"], ["status.asc", "Status, A to Z"], ["score.desc", "Highest lead score"], ["lastActivity.desc", "Updated most recently"]];
+/** Order names from older links and saved views, in today's words. */
+const olderSorts: Record<string, string> = { activity_desc: "lastContacted.desc", activity_asc: "lastContacted.asc", score_desc: "score.desc", leadScore: "score.desc", alpha: "name.asc", name: "name.asc", updatedAt: "lastActivity.desc", createdAtAsc: "created.asc" };
 const exportColumns = [
   { key: "firstName", label: "First Name" }, { key: "lastName", label: "Last Name" }, { key: "email", label: "Email" }, { key: "phone", label: "Phone" }, { key: "companyName", label: "Company" },
   { key: "status", label: "Status" }, { key: "emailStatus", label: "Email Status" }, { key: "leadScore", label: "Lead Score" }, { key: "createdAt", label: "Created At" },
@@ -165,7 +159,7 @@ export default function Contacts() {
     });
   };
 
-  const searchTerm = peopleParams.get("search") ?? "", sort = peopleParams.get("sort") ?? "", showArchived = peopleParams.get("archived") === "true", statusFilter = peopleParams.get("status") ?? "";
+  const searchTerm = peopleParams.get("search") ?? "", sortParam = peopleParams.get("sort") ?? "", sort = olderSorts[sortParam] ?? sortParam, showArchived = peopleParams.get("archived") === "true", statusFilter = peopleParams.get("status") ?? "";
   // Real contacts only, unless an administrator picks another type. "all" removes the filter.
   const recordClassFilter = peopleParams.get("recordClass") ?? "production";
   const text = (key: string) => peopleParams.get(key) || undefined, flag = (key: string) => peopleParams.get(key) === "true";
@@ -174,9 +168,12 @@ export default function Contacts() {
     churnRisk: text("churnRisk"), noOutreach: text("noOutreach"), blocked: flag("blocked") ? "true" : undefined, search: searchTerm || undefined, archived: showArchived ? "true" : undefined,
     recordClass: recordClassFilter === "all" ? undefined : recordClassFilter || undefined, status: statusFilter || undefined, emailHealth: text("emailHealth"), assignedToMe, vertical: text("vertical"), tag: text("tag"),
     contactedToday: flag("contactedToday"), hasAssignee: flag("hasAssignee"), leadSource: text("leadSource"), lifecycle: text("lifecycle"), stale: flag("stale"), recentlyUpdated: flag("recentlyUpdated"),
-    neverContacted: flag("neverContacted"), notContactedIn30: flag("notContactedIn30"), noDeal: flag("noDeal"), createdThisWeek: flag("createdThisWeek"),
+    neverContacted: flag("neverContacted"), notContactedIn30: flag("notContactedIn30"), noDeal: flag("noDeal"), createdThisWeek: flag("createdThisWeek"), owner: text("owner"), nextStep: text("nextStep"), lastContact: text("lastContact"),
   };
   const view = useContactColumns(), savedOrder = view.layout.sorts.map((s) => `${s.field}.${s.direction}`).join(",");
+  const firstSaved = view.layout.sorts[0], columnSort: ColumnSort | null = firstSaved ? { field: firstSaved.field, direction: firstSaved.direction } : readColumnSort(sort, contactSortFields);
+  const changeSort = (next: string) => { view.clearSort(); updatePeopleParam("sort", next); };
+  const owners = useOwnerOptions(isManagerOrAdmin);
   const { data: contactsResult, isLoading, isError, refetch } = useContacts({ limit: pageSize, offset, sort: savedOrder ? `saved:${savedOrder}` : sort || undefined, ...shared });
   const contacts: ContactRow[] = contactsResult?.data ?? [];
   // Counts load on their own, so a slow count never holds back the rows.
@@ -187,7 +184,7 @@ export default function Contacts() {
   const retentionStates = useRecoveryStates("contact", contacts.filter((c) => !!c.archivedAt).map((c) => c.id), isManagerOrAdmin);
   const { failedMap: confirmationFailedMap } = useConfirmationFailedBatch(useMemo(() => contacts.map((c) => c.id), [contactsResult]));
 
-  const [searchReset, setSearchReset] = useState(0), [filtersOpen, setFiltersOpen] = useState(false), [viewsOpen, setViewsOpen] = useState(false);
+  const mobile = useIsMobile(), [searchReset, setSearchReset] = useState(0), [filtersOpen, setFiltersOpen] = useState(false), [viewsOpen, setViewsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false), [duplicatesOpen, setDuplicatesOpen] = useState(false), [editingProfile, setEditingProfile] = useState<ContactRow | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set()), lastSelectedId = useRef<number | null>(null);
   const [changing, setChanging] = useState<{ contacts: ChangeableContact[]; changes: ContactChange[] } | null>(null);
@@ -271,7 +268,8 @@ export default function Contacts() {
   };
   const changeable = (rows: ContactRow[]) => rows.map((c) => ({ id: c.id, label: contactLinkLabel(c), editVersion: c.editVersion, status: c.status, rawVertical: c.rawVertical, assignedTo: c.assignedTo }));
   const ticked = contacts.filter((c) => selectedIds.has(c.id)), openContact = (c: ContactRow) => setLocation(`/dashboard/contacts/${c.id}`);
-  const filterText = [searchTerm && `search “${searchTerm}”`, ...activeFilters.map((key) => filterLabel(key, peopleParams.get(key) ?? ""))].filter(Boolean).join(", ");
+  const chipLabel = (key: string) => (key === "owner" ? ownerLabel(peopleParams.get("owner") ?? "", owners) : filterLabel(key, peopleParams.get(key) ?? "") ?? "");
+  const filterText = [searchTerm && `search “${searchTerm}”`, ...activeFilters.map(chipLabel)].filter(Boolean).join(", ");
   // "Everything in this list" repeats these exact filters on the server. It covers real, active contacts only, so other lists do not offer it.
   const listFilter: BulkListFilter | undefined = isManagerOrAdmin && recordClassFilter === "production" && !showArchived ? {
     label: filterText || "every active contact", total: totalContacts,
@@ -279,13 +277,13 @@ export default function Contacts() {
   } : undefined;
   const columns: RecordColumn<ContactRow>[] = useMemo(() => {
     const narrow = wideOnly(view.columns), share = 24 + view.columns.reduce((sum, key) => sum + optionalColumns[key].weight, 0), width = (weight: number) => `${((weight / share) * 100).toFixed(2)}%`;
-    return [{ key: "name", label: "Name", name: "Name", width: width(24), cell: (c) => {
+    return [{ key: "name", sortKey: "name", label: "Name", name: "Name", width: width(24), cell: (c) => {
       const label = contactLinkLabel(c), company = c.companyName?.trim() && c.companyName.trim() !== label ? c.companyName.trim() : null;
       const notes = [c.archivedAt && isManagerOrAdmin && retentionLabel(retentionStates[c.id]), c.doNotContact && "Do not contact", c.emailStatus && c.emailStatus !== "active" && emailMarks[c.emailStatus] && `Email ${emailMarks[c.emailStatus].toLowerCase()}`].filter(Boolean).join(", ");
-      return <><Link href={`/dashboard/contacts/${c.id}`} title={label} data-testid={`link-contact-${c.id}`} className="block truncate font-medium hover:underline max-md:whitespace-normal max-md:break-words">{label}</Link>
+      return <><Link href={`/dashboard/contacts/${c.id}`} title={label} data-testid={`link-contact-${c.id}`} className="block truncate font-medium hover:underline max-md:flex max-md:min-h-11 max-md:items-center max-md:whitespace-normal max-md:break-words">{label}</Link>
         {(company || notes || confirmationFailedMap.has(c.id)) && <span className="flex min-w-0 gap-2 text-xs font-normal max-md:flex-wrap max-md:text-sm">{company && <span className="truncate text-muted-foreground" title={company}>{company}</span>}{notes && <span className="shrink-0 text-destructive">{notes}</span>}
           {confirmationFailedMap.has(c.id) && <Link href={`/dashboard/contacts/${c.id}#confirmation-status`} className="shrink-0 text-destructive underline" data-testid={`badge-confirmation-failed-${c.id}`}>Confirmation not sent</Link>}</span>}</>;
-    } }, ...view.columns.map((key) => ({ key, label: optionalColumns[key].name, name: optionalColumns[key].name, wideOnly: narrow.has(key), width: width(optionalColumns[key].weight), cell: optionalColumns[key].cell, cardHidden: optionalColumns[key].empty }))];
+    } }, ...view.columns.map((key) => ({ key, sortKey: optionalColumns[key].sort, label: optionalColumns[key].name, name: optionalColumns[key].name, wideOnly: narrow.has(key), width: width(optionalColumns[key].weight), cell: optionalColumns[key].cell, cardHidden: optionalColumns[key].empty }))];
   }, [view.columns.join(), retentionStates, confirmationFailedMap, isManagerOrAdmin]);
   const rowMenu = (c: ContactRow) => <RowMenu label={`Actions for ${contactLinkLabel(c)}`} testId={`button-actions-${c.id}`}>
     <DropdownMenuItem onSelect={() => openContact(c)} data-testid={`button-view-${c.id}`}>Open</DropdownMenuItem>
@@ -303,7 +301,10 @@ export default function Contacts() {
     for (const [key, value] of Object.entries(facetsParams)) if (value !== undefined && value !== false && value !== "") params.set(key, String(value));
     download(`/api/contacts/export-csv${params.size ? `?${params}` : ""}`, "contacts");
   };
-  const showViews = viewsOpen || new URLSearchParams(search).has("savedView"), drawerFilters = activeFilters.filter((key) => key !== "status" && key !== "assignedToMe");
+  const showViews = viewsOpen || new URLSearchParams(search).has("savedView");
+  const cardFacts = <fieldset><legend className="mb-1 text-sm font-medium">Columns</legend><p className="text-sm text-muted-foreground">Name and company are always shown. Up to {mostColumns} more fit.</p>
+    {(Object.keys(optionalColumns) as ColumnKey[]).map((key) => { const shown = view.columns.includes(key); return <label key={key} className="flex min-h-9 items-center gap-2 text-sm max-md:min-h-11"><input type="checkbox" className="!min-h-0 h-4 w-4 shrink-0" checked={shown} disabled={!shown && view.columns.length >= mostColumns} onChange={() => view.choose(shown ? view.columns.filter((name) => name !== key) : [...view.columns, key])} data-testid={`contact-column-${key}`} />{optionalColumns[key].name}</label>; })}
+    <Button type="button" variant="outline" className="mt-2 min-h-11 w-full" onClick={() => view.choose(null)}>Use the standard columns</Button></fieldset>;
   const scopeText: Record<string, string> = { production: "test records not counted", all: "every record type", unknown: "not classified yet" };
 
   return <CrmPage className="space-y-3">
@@ -333,27 +334,21 @@ export default function Contacts() {
       </RowMenu>}
       <Button variant="ghost" className="min-h-11" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">Clear</Button>
     </div> : <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 flex-1 basis-full md:max-w-sm md:basis-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><ContactSearchInput key={searchReset} searchTerm={searchTerm} peoplePath={peoplePath} search={search} /></div>
-      <select aria-label="Status" className="h-11 min-w-0 rounded-md border bg-background px-3 text-sm max-md:flex-1" value={statusFilter} onChange={(event) => updatePeopleParam("status", event.target.value)} data-testid="select-status-filter-advanced"><option value="">All statuses</option>{contactStatuses.map((status) => <option key={status}>{status}</option>)}</select>
-      {assignmentFilterSupported && <Button variant={assignedToMe ? "secondary" : "outline"} className="min-h-11" aria-pressed={assignedToMe} onClick={() => updatePeopleParam("assignedToMe", assignedToMe ? "" : "true")} data-testid="preset-people-mine"><UserCheck className="h-4 w-4" aria-hidden="true" />Mine</Button>}
-      <Button variant="outline" className="min-h-11" onClick={() => setFiltersOpen(true)} aria-expanded={filtersOpen} data-testid="button-advanced-filters"><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />Filters{drawerFilters.length > 0 && ` (${drawerFilters.length})`}</Button>
-      <Popover><PopoverTrigger asChild><Button variant="outline" className="min-h-11" aria-label="Columns and order" data-testid="contact-columns"><Columns3 className="h-4 w-4" aria-hidden="true" /><span className="max-xl:sr-only">Columns and order</span></Button></PopoverTrigger>
-        <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-72 space-y-4 overflow-y-auto">
-          <div className="space-y-1.5"><Label htmlFor="contact-order">Order</Label><select id="contact-order" className="h-11 w-full rounded-md border bg-background px-3 text-sm" value={savedOrder ? "saved" : sort} onChange={(event) => { view.clearSort(); updatePeopleParam("sort", event.target.value); }} data-testid="select-contact-sort">{savedOrder && <option value="saved">From the saved view</option>}{!Object.hasOwn(sorts, sort) && <option value={sort}>{readableCode(sort)}</option>}{Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
-          <fieldset><legend className="mb-1 text-sm font-medium">Columns</legend><p className="text-sm text-muted-foreground">Name and company are always shown. Up to {mostColumns} more fit.</p>
-            {(Object.keys(optionalColumns) as ColumnKey[]).map((key) => { const shown = view.columns.includes(key); return <label key={key} className="flex min-h-9 items-center gap-2 text-sm max-md:min-h-11"><input type="checkbox" className="!min-h-0 h-4 w-4 shrink-0" checked={shown} disabled={!shown && view.columns.length >= mostColumns} onChange={() => view.choose(shown ? view.columns.filter((name) => name !== key) : [...view.columns, key])} data-testid={`contact-column-${key}`} />{optionalColumns[key].name}</label>; })}</fieldset>
-          <Button variant="outline" className="min-h-11 w-full" onClick={() => view.choose(null)}>Use the standard columns</Button>
-        </PopoverContent></Popover>
-      {(activeFilters.length > 0 || searchTerm) && <Button variant="ghost" className="min-h-11" onClick={clearFilters} data-testid="preset-people-all">Clear</Button>}
+      <div className="relative min-w-0 flex-1 max-md:!basis-0 md:max-w-sm md:basis-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><ContactSearchInput key={searchReset} searchTerm={searchTerm} peoplePath={peoplePath} search={search} /></div>
+      <select aria-label="Status" className="h-11 min-w-0 rounded-md border bg-background px-3 text-sm max-md:hidden" value={statusFilter} onChange={(event) => updatePeopleParam("status", event.target.value)} data-testid="select-status-filter-advanced"><option value="">All statuses</option>{contactStatuses.map((status) => <option key={status}>{status}</option>)}</select>
+      {assignmentFilterSupported && <Button variant={assignedToMe ? "secondary" : "outline"} className="min-h-11 max-md:hidden" aria-pressed={assignedToMe} onClick={() => updatePeopleParam("assignedToMe", assignedToMe ? "" : "true")} data-testid="preset-people-mine"><UserCheck className="h-4 w-4" aria-hidden="true" />Mine</Button>}
+      <FilterButton count={activeFilters.length} open={filtersOpen} onClick={() => setFiltersOpen(true)} testId="button-advanced-filters" />
+      <Popover><PopoverTrigger asChild><Button variant="outline" className="min-h-11 max-md:hidden" data-testid="contact-columns"><Columns3 className="h-4 w-4" aria-hidden="true" /><span className="max-xl:sr-only">Columns</span></Button></PopoverTrigger>
+        <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto">{cardFacts}</PopoverContent></Popover>
     </div>}
-    {drawerFilters.length > 0 && <ul className="flex flex-wrap items-center gap-2" aria-label="Selected filters" data-testid="people-selected-filters">{drawerFilters.map((key) => { const label = filterLabel(key, peopleParams.get(key) ?? ""); return <li key={key}><button type="button" onClick={() => updatePeopleParam(key, "")} aria-label={`Remove filter ${label}`} className="inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm max-md:min-h-11" data-testid={`selected-filter-${key}`}>{label}<X className="h-3 w-3" aria-hidden="true" /></button></li>; })}</ul>}
+    <FilterChips items={activeFilters.map((key) => [key, chipLabel(key)] as const)} onRemove={(key) => updatePeopleParam(key, "")} onClear={clearFilters} testId="people-selected-filters" clearTestId="preset-people-all" />
     {/* Stays mounted while hidden: it also applies the saved view named in a shared link. */}
     <div hidden={!showViews} aria-label="Saved views"><SavedFilterBar entityType="contact" currentFilters={Object.fromEntries(Array.from(peopleParams).filter(([key]) => savedContactKeys.has(key)))} onApplyFilter={handleApplySavedFilter} /></div>
 
     {isLoading ? <div role="status" className="space-y-2"><span className="sr-only">Loading contacts</span>{[1, 2, 3, 4, 5, 6].map((n) => <Skeleton key={n} className="h-14 w-full" />)}</div>
       : isError || !contactsResult ? <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={() => void refetch()} />
       : !contacts.length ? <EmptyContacts filtered={!!searchTerm || activeFilters.length > 0} past={offset > 0} manager={isManagerOrAdmin} mine={activeFilters.length === 1 && assignedToMe && !searchTerm} onClear={clearFilters} onFirstPage={() => setPage(0)} onArchived={() => updatePeopleParam("archived", "true")} onAdd={() => setIsDialogOpen(true)} />
-      : <RecordTable caption="Contacts" columns={columns} rows={contacts} testId="contacts-table" rowTestId={(c) => `contacts-table-row-${c.id}`} onOpen={openContact} actions={rowMenu}
+      : <RecordTable caption="Contacts" columns={columns} rows={contacts} testId="contacts-table" sort={columnSort} onSort={(next) => changeSort(sortValue(next))} rowTestId={(c) => `contacts-table-row-${c.id}`} onOpen={openContact} actions={rowMenu}
         selection={{ selected: (c) => selectedIds.has(c.id), onToggle: toggleSelect, allSelected: selectedIds.size === contacts.length, onToggleAll: () => setSelectedIds(selectedIds.size === contacts.length ? new Set() : new Set(contacts.map((c) => c.id))), label: contactLinkLabel, testId: (c) => `checkbox-contact-${c.id}`, allTestId: "checkbox-select-all" }} />}
     <nav aria-label="Contact pages" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="contacts-pagination">
       <p className="text-muted-foreground" role="status"><span data-testid="text-contacts-total">{contacts.length ? `${offset + 1} to ${offset + contacts.length}, ` : ""}</span><span data-testid="text-filtered-count">{facetsLoading ? "counting…" : totalContacts === undefined ? "total not available" : `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"}, ${scopeText[recordClassFilter] ?? `${recordClassFilter} records`}`}</span></p>
@@ -362,7 +357,8 @@ export default function Contacts() {
         <Button variant="outline" className="min-h-11" disabled={isLoading || (totalPages !== undefined ? page >= totalPages - 1 : contacts.length < pageSize)} onClick={() => setPage(page + 1)} data-testid="button-contacts-next">Next</Button></div>
     </nav>
 
-    <ContactListFilters open={filtersOpen} onOpenChange={setFiltersOpen} params={peopleParams} onChange={updatePeopleParam} onClear={clearFilters} facets={facets} classCounts={classCounts} manager={isManagerOrAdmin} admin={user?.role === "admin"} />
+    <ContactListFilters open={filtersOpen} onOpenChange={setFiltersOpen} params={peopleParams} onChange={updatePeopleParam} onClear={clearFilters} facets={facets} classCounts={classCounts} manager={isManagerOrAdmin} admin={user?.role === "admin"}
+      owners={owners} mine={assignmentFilterSupported} sort={savedOrder || sort} sorts={sorts} onSort={changeSort}>{mobile && cardFacts}</ContactListFilters>
     <ContactCreateDrawer open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog} />
     {editingProfile && <ContactProfileEditor contact={editingProfile} open onOpenChange={(open) => { if (!open) setEditingProfile(null); }} />}
     {changing && <ContactChangeDrawer {...changing} onClose={() => setChanging(null)} onSaved={(notSaved) => { if (changing.contacts.length > 1) setSelectedIds(new Set(notSaved)); refreshContactWork(); }} />}

@@ -1,4 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
+import { businessZoneAbbreviation } from "@shared/business-time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,7 +50,7 @@ interface Props {
   showCompanyDialog: boolean;
   setShowCompanyDialog: Dispatch<SetStateAction<boolean>>;
   companyMode: "existing" | "new";
-  setCompanyMode: Dispatch<SetStateAction<"existing" | "new">>;
+  setCompanyMode: (mode: "existing" | "new") => void;
   companySearch: string;
   setCompanySearch: Dispatch<SetStateAction<string>>;
   selectedCompanyId: string;
@@ -144,7 +145,7 @@ export function CreateDialogs(p: Props) {
         <div className="space-y-1.5">
           <Label htmlFor="task-due">Due</Label>
           <Input id="task-due" type="datetime-local" className="min-h-11" value={p.taskForm.dueDate} onChange={e => p.setTaskForm(prev => ({ ...prev, dueDate: e.target.value }))} aria-describedby="task-due-help" data-testid="input-task-duedate" />
-          <p id="task-due-help" className="text-sm text-muted-foreground">In your own time zone.</p>
+          <p id="task-due-help" className="text-sm text-muted-foreground">Eastern time ({businessZoneAbbreviation()}).</p>
         </div>
       </RecordEditDrawer>
 

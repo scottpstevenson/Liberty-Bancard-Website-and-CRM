@@ -29,7 +29,7 @@ export default function LocalArchive(){
   const current=available.find(([key])=>key===(search.get("section")??(search.get("state")==="archive"?"records":"all")))??available[0];
   return <section className="mx-auto max-w-6xl space-y-5 min-w-0">
     <header className="space-y-2"><PageTitle className="text-2xl font-semibold">Archive and Trash</PageTitle>
-      <p className="max-w-3xl text-sm text-muted-foreground">Delete moves a record to Trash. Archive keeps it separately. Restore brings it back to Liberty without restarting outreach or changing connected systems.</p>
+      <p className="max-w-3xl text-sm text-muted-foreground">Deleted records go to Trash. Archived records are kept apart from Trash. Restore puts a record back; emails and texts that were stopped do not start again.</p>
     </header>
     {staff&&<nav aria-label="Recovery by record type" className="flex flex-wrap gap-2">
       {available.map(([key,name])=><Link key={key} href={"/dashboard/trash?section="+key} data-testid={"trash-"+key} aria-current={current[0]===key?"page":undefined}

@@ -6,8 +6,7 @@ import {apiRequest,queryClient} from '@/lib/queryClient';
 import {readSaveProblem} from '@/lib/record-save-error';
 import {recordChangeFields,type RecordChangeKind} from '@shared/record-change-fields';
 import {Button} from '@/components/ui/button';
-import {Label} from '@/components/ui/label';
-import {Textarea} from '@/components/ui/textarea';
+import {NO_REASON} from '@shared/trash-note';
 import {BulkRecordImpactReview} from './BulkRecordImpactReview';
 import {RecordEditDrawer} from './RecordEditDrawer';
 import {RecordFieldPatch,patchIncomplete,type PatchFields} from './RecordFieldPatch';
@@ -33,9 +32,9 @@ export const canChangeRecords=(kind:RecordChangeKind,role?:string|null)=>managem
 
 /** Change one or more records: choose fields, read exactly what will change, then save. Nothing is written before the last step. */
 export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onChanged}:{kind:RecordChangeKind;ids:number[];open:boolean;onOpenChange:(open:boolean)=>void;masterAction?:MasterAction;onChanged?:()=>void}){
- const {user}=useAuth(),[patch,setPatch]=useState<Record<string,string>>({}),[preview,setPreview]=useState<Preview|null>(null),[error,setError]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[owners,setOwners]=useState(false);
+ const {user}=useAuth(),[patch,setPatch]=useState<Record<string,string>>({}),[preview,setPreview]=useState<Preview|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[owners,setOwners]=useState(false);
  const command=useRef(crypto.randomUUID()),generation=useRef(0),selection=JSON.stringify([kind,[...ids].sort((a,b)=>a-b),masterAction]);
- const clear=()=>{generation.current++;setPreview(null);setPatch({});setReason('');setError('');setBusy(false);setOwners(false);command.current=crypto.randomUUID()};
+ const clear=()=>{generation.current++;setPreview(null);setPatch({});setError('');setBusy(false);setOwners(false);command.current=crypto.randomUUID()};
  useEffect(clear,[selection,open]);
  // Close only when the signed-in account changes. The shared reset also runs on mount, which would shut a drawer that mounts open.
  const identity=useCrmActorIdentity(),opened=useRef(identity);
@@ -43,12 +42,14 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
  const {retention:_retention,...fields}=recordChangeFields[kind] as PatchFields;
  const step=masterAction?master[masterAction]:null,noun=nounFor(kind,ids.length),many=ids.length===1?noun:`${ids.length} ${noun}`;
  const governed=['contact','deal','task','ticket'].includes(kind)&&management(user?.role);
+ // Archive, Trash and Restore can all be undone, so they are checked as soon as the drawer opens and need one confirmation.
+ useEffect(()=>{if(open&&masterAction)void run(false)},[open,masterAction,selection]);
  if(governed&&!masterAction&&(owners||ids.length>1))return <BulkRecordImpactReview kind={kind as 'contact'|'deal'|'task'|'ticket'} ids={ids} open={open} onOpenChange={onOpenChange} onChanged={onChanged}/>;
  const edit=(next:()=>void)=>{next();setPreview(null);setError('');command.current=crypto.randomUUID()};
  async function run(confirm:boolean){
   if(!user||busy)return;const version=generation.current;setBusy(true);setError('');
   try{
-   const result=await(await apiRequest('POST',`/api/records/local-changes/${confirm?'confirm':'preview'}`,{kind,ids,patch:step?{retention:step.state}:patch,...(step?{reason}:{}),expectedActorId:user.id,expectedAccountVersion:user.accountVersion,...(confirm?{fingerprint:preview!.fingerprint,commandId:command.current,confirmed:true}:{})})).json();
+   const result=await(await apiRequest('POST',`/api/records/local-changes/${confirm?'confirm':'preview'}`,{kind,ids,patch:step?{retention:step.state}:patch,...(step?{reason:NO_REASON}:{}),expectedActorId:user.id,expectedAccountVersion:user.accountVersion,...(confirm?{fingerprint:preview!.fingerprint,commandId:command.current,confirmed:true}:{})})).json();
    if(version!==generation.current)return;
    if(!confirm){setPreview(result);command.current=crypto.randomUUID();return}
    toast({title:`${result.changed} ${nounFor(kind,result.changed)} ${masterAction==='trash'?'moved to Trash':masterAction==='archive'?'archived':masterAction?'restored':'saved'}`});
@@ -56,14 +57,13 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
    await queryClient.invalidateQueries({predicate:q=>/^\/api\/(contacts|deals|tasks|tickets|records|companies|merchant-documents|documents|home|search)/.test(String(q.queryKey[0]))});
   }catch(e){if(version===generation.current)setError(readSaveProblem(e,nouns[kind][0]).message)}finally{if(version===generation.current)setBusy(false)}
  }
- const ready=step?reason.trim().length>=10:!patchIncomplete(fields,patch);
+ const ready=step?true:!patchIncomplete(fields,patch);
  return <RecordEditDrawer open={open} onOpenChange={onOpenChange} title={step?step.title(many):`Edit ${many}`} description={step?.explain??hints[kind]} testId="record-change-drawer"
-  dirty={!!reason||Object.keys(patch).length>0} saving={busy} cancelTestId="cancel-record-change" submitTestId="confirm-record-change"
-  onSubmit={()=>void run(!!preview)} submitLabel={!preview?'Review':step?step.button:`Save ${many}`} submitDisabled={!ready||!!preview?.blocked}
-  extraActions={preview&&<Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={()=>edit(()=>{})}>Back</Button>}>
+  dirty={Object.keys(patch).length>0} saving={busy} cancelTestId="cancel-record-change" submitTestId="confirm-record-change"
+  onSubmit={()=>void run(!!preview)} submitLabel={step&&!preview&&busy?'Checking…':step&&!preview?'Check again':!preview?'Review':step?step.button:`Save ${many}`} submitDisabled={!ready||!!preview?.blocked}
+  extraActions={preview&&!step&&<Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={()=>edit(()=>{})}>Back</Button>}>
   {error&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{error}</p>}
-  {!preview&&(step?<div className="space-y-1.5"><Label htmlFor="master-retention-reason">Reason</Label><Textarea id="master-retention-reason" rows={3} maxLength={2000} disabled={busy} value={reason} onChange={event=>edit(()=>setReason(event.target.value))}/><p className="text-sm text-muted-foreground">At least 10 characters. It is saved in the record history.</p></div>
-   :<RecordFieldPatch id="local-change-field" fields={fields} patch={patch} disabled={busy} onChange={next=>edit(()=>setPatch(next))}/>)}
+  {!preview&&!step&&<RecordFieldPatch id="local-change-field" fields={fields} patch={patch} disabled={busy} onChange={next=>edit(()=>setPatch(next))}/>}
   {!preview&&!step&&governed&&<Button type="button" variant="outline" className="min-h-11" onClick={()=>setOwners(true)}>{kind==='contact'?'Change owner or remove a company link':'Change owner'}</Button>}
   {preview&&<><p className="text-sm font-medium">{preview.blocked?`${preview.blocked} of ${preview.matched} cannot change, so nothing will be saved.`:step?`Ready: ${many}.`:`${preview.eligible} ${nounFor(kind,preview.eligible)} will change.`}</p>
    <ul className="divide-y text-sm">{preview.results.map(row=><li key={row.id} className="space-y-1 py-3"><p className="break-words font-medium">{row.label}</p>

@@ -1,6 +1,7 @@
 /** URL authority shared by C1 and later workspace owners. Metadata does not
  * authorize rendering; mounted wrappers retain their existing role guards. */
 import { safeWorkReturn } from "@shared/task-evidence";
+import { contactSortFields, lastContactChoices, nextStepChoices } from "@shared/crm-list-filters";
 export const financialViews = ["revenue", "forecasting", "terminal-roi"] as const;
 // C4-owned nested extensions. They are separate from outer Reporting.tab and
 // Financial.financialTab; existing six legacy report values do not change.
@@ -754,7 +755,7 @@ export function prospectingState(search: string) {
 export const peopleQueryKeys = ["tab","search","sort","archived","status","recordClass","limit","offset",
   "churnRisk","noOutreach","blocked","emailHealth","assignedToMe","vertical","tag","contactedToday",
   "hasAssignee","leadSource","lifecycle","stale","recentlyUpdated","neverContacted","notContactedIn30",
-  "noDeal","createdThisWeek",...safeContextKeys] as const;
+  "noDeal","createdThisWeek","owner","nextStep","lastContact",...safeContextKeys] as const;
 /** Match the registered People parser; do not send an archived read which the
  * actor is forbidden to request. URL presets have no persistent ownerless CRUD. */
 export function peopleState(search: string, privileged: boolean, assignmentFilterSupported = false) {
@@ -765,7 +766,8 @@ export function peopleState(search: string, privileged: boolean, assignmentFilte
   }
   const enums:Record<string,{values:readonly string[];fallback:string;permitted?:readonly string[]}>={
     limit:{values:["25","50","100"],fallback:"50"},
-    sort:{values:["activity_desc","activity_asc","score_desc","alpha","name","createdAtAsc","updatedAt","leadScore"],fallback:""},
+    nextStep:{values:Object.keys(nextStepChoices),fallback:""},lastContact:{values:Object.keys(lastContactChoices),fallback:""},
+    sort:{values:[...contactSortFields.flatMap(field=>[`${field}.asc`,`${field}.desc`]),"activity_desc","activity_asc","score_desc","alpha","name","createdAtAsc","updatedAt","leadScore"],fallback:""},
     recordClass:{values:["production","test","demo","synthetic","unknown","all"],fallback:"production"},
     churnRisk:{values:["high"],fallback:""},noOutreach:{values:["24h"],fallback:""},
     archived:{values:["true","false"],fallback:"false",permitted:privileged?["true","false"]:["false"]},
@@ -780,6 +782,8 @@ export function peopleState(search: string, privileged: boolean, assignmentFilte
     issues.push(...selection.issues);
     if(selection.value && selection.value!=="false")params.set(key,selection.value);else params.delete(key);
   }
+  // A rep already sees only their own contacts, so an owner filter means nothing there.
+  if(!privileged||(params.get("owner")??"").length>200)params.delete("owner");
   if(input.has("offset")){
     const values=[...new Set(input.getAll("offset"))],value=Number(values[0]);
     if(values.length===1 && /^[0-9]+$/.test(values[0]) && Number.isSafeInteger(value)){

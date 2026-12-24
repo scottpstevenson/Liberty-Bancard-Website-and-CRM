@@ -11,7 +11,7 @@ import { DateValidationError } from "../utils/date-coerce";
 import { pool, db } from "../db";
 import { effectiveContactVerticalSql, effectiveContactVerticalStatusSql } from "@shared/effective-vertical";
 import { sdrLeadState, insertCompanySchema, insertContactSchema, contacts as contactsTable, users } from "@shared/schema";
-import { eq, inArray, isNull, and, gte, count as drizzleCount, asc, sql } from "drizzle-orm";
+import { eq, inArray, isNull, and, gte, count as drizzleCount, asc, desc, sql } from "drizzle-orm";
 import crypto from "crypto";
 import {
   approveContactMerge,
@@ -34,6 +34,7 @@ import { ingestBusinessFromContact } from "../services/sdr/dedupe";
 import { isGhlConfigured } from "../services/ghl";
 import { normalizeGhlId } from "../utils/normalize";
 import { syncContactToGhl } from "../services/ghl-sync";
+import { contactReach } from "@shared/contact-reach";
 import { readContactNextSteps } from "../services/contact-next-step";
 import { lifecycleForContactStatus } from "../services/contact-status-lifecycle";
 import { changedSinceLoaded, ContactFieldConflictError } from "../services/contact-edit-conflict";
@@ -48,6 +49,7 @@ import { LifecycleService, adminOverrideTransition, LIFECYCLE_STATES } from "../
 import type { LifecycleState } from "../services/lifecycle-service";
 import { applyConsentCommand } from "../services/consent-authority";
 import { agentOwnershipEmail, invalidPagination, parseStrictPagination } from "../services/crm-object-access";
+import { isLastContactChoice, isNextStepChoice } from "@shared/crm-list-filters";
 import { savedPeopleOrder, contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
 import { createCro03Batch } from "../services/cro03/enrichment-factory";
 import { enrichContactBatch, isContactEnrichRunning, getContactIdsNeedingEnrichment, getEnrichmentBacklogCount } from "../services/enrichment";
@@ -300,6 +302,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     if (recordClass && !allowedClasses.has(String(recordClass))) {
       return { error: { code: "INVALID_RECORD_CLASS", message: `Invalid recordClass: '${String(recordClass)}'. Allowed: production, test, demo, synthetic, unknown` } };
     }
+    // Column filters. An unknown value is refused instead of quietly showing the whole list.
+    const nextStep = req.query.nextStep, lastContact = req.query.lastContact, owner = req.query.owner;
+    if ((nextStep !== undefined && !isNextStepChoice(nextStep)) || (lastContact !== undefined && !isLastContactChoice(lastContact)) || (owner !== undefined && (typeof owner !== "string" || !owner || owner.length > 200))) {
+      return { error: { code: "INVALID_LIST_FILTER", message: "Unsupported owner, next step or last contact filter" } };
+    }
     const blockedFilter = req.query.blocked ? String(req.query.blocked) : undefined;
     return {
       filters: {
@@ -328,6 +335,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         notContactedIn30: req.query.notContactedIn30 === "true",
         noDeal: req.query.noDeal === "true",
         createdThisWeek: req.query.createdThisWeek === "true",
+        owner, nextStep, lastContact,
       },
     };
   }
@@ -1579,7 +1587,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       const locations = await storage.getChildLocations(contactId);
-      res.json(locations);
+      // A location can belong to someone else's book, so only the ones this person may open are listed.
+      res.json(locations.filter(location => canAccessOwner(req.user as any, location.assignedTo, true)));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1606,8 +1615,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         return res.status(400).json({ message: "The parent contact is already a child location of another account. Nested hierarchies are not supported." });
       }
 
-      const child = await storage.getContact(childId);
-      if (!child) return res.status(404).json({ message: "Child contact not found" });
+      // The address names the parent and the body names the location, so both are checked: linking a contact shows its record.
+      const child = await authorizeContactAccess(req, res, childId);
+      if (!child) return;
 
       // Prevent child that is itself a parent (would create a fan-out hierarchy)
       const existingChildren = await storage.getChildLocations(childId);
@@ -1665,8 +1675,9 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const parentId = Number(req.params.id);
       const locationId = Number(req.params.locationId);
 
-      const child = await storage.getContact(locationId);
-      if (!child || child.parentContactId !== parentId) {
+      const child = await authorizeContactAccess(req, res, locationId);
+      if (!child) return;
+      if (child.parentContactId !== parentId) {
         return res.status(404).json({ message: "Location not linked to this parent" });
       }
 
@@ -1704,7 +1715,10 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       const parent = await storage.getParentAccount(contactId);
-      res.json(parent ?? null);
+      if (!parent) return res.json(null);
+      // The name says which business this location belongs to; the rest of the record is for people who may open it.
+      if (!canAccessOwner(req.user as any, parent.assignedTo, true)) return res.json({ id: parent.id, companyName: parent.companyName, firstName: null, lastName: null, restricted: true });
+      res.json(parent);
     } catch (err: any) {
       serverError(res, err);
     }
@@ -2016,6 +2030,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         preferredChannel: contact.preferredChannel ?? null,
         doNotAutoContact: contact.doNotAutoContact ?? false,
         allChannelsFailed,
+        reach: contactReach(contact),
         nextRecommendedAction,
         recentEvents: recentEvents.map(e => ({
           id: e.id,
@@ -2443,8 +2458,15 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   app.get("/api/contacts/:id/suppression-status", isDashboardUser, async (req, res) => {
     try {
       const contactId = Number(req.params.id);
-      const contact = await storage.getContact(contactId) as any;
-      if (!contact) return res.status(404).json({ message: "Contact not found" });
+      const contact = await authorizeContactAccess(req, res, contactId) as any;
+      if (!contact) return;
+
+      // How each refusal got on the record: the newest opt-out per channel. The address it was sent to and the evidence stay in the audit.
+      const { consentAuditLogs } = await import("../../shared/schema");
+      const optOuts = await db.selectDistinctOn([consentAuditLogs.channel], { channel: consentAuditLogs.channel, source: consentAuditLogs.source, at: consentAuditLogs.createdAt,
+        method: sql<string | null>`${consentAuditLogs.details}->>'method'` })
+        .from(consentAuditLogs).where(and(eq(consentAuditLogs.contactId, contactId), eq(consentAuditLogs.action, "opt_out")))
+        .orderBy(consentAuditLogs.channel, desc(consentAuditLogs.createdAt), desc(consentAuditLogs.id));
 
       const suppressionReasons: string[] = [];
       if (contact.doNotContact) suppressionReasons.push("do_not_contact");
@@ -2459,10 +2481,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         isSuppressed: suppressionReasons.length > 0,
         suppressionReasons,
         suppressionReason: contact.suppressionReason || null,
+        optOuts,
         doNotContact: contact.doNotContact,
         dncReason: contact.dncReason,
         dncDate: contact.dncDate,
         dncSource: contact.dncSource,
+        smsStatus: contact.smsStatus,
+        optedOutEmail: contact.optedOutEmail === true,
         optOutStatus: contact.optOutStatus || "active",
         optOutDate: contact.optOutDate,
         optOutChannel: contact.optOutChannel,
@@ -2488,6 +2513,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       if (isNaN(contactId)) return res.status(400).json({ message: "Invalid contact ID" });
+      if (!await authorizeContactAccess(req, res, contactId)) return;
 
       const { db } = await import("../db");
       const { sql } = await import("drizzle-orm");

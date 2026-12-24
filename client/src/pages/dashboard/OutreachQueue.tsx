@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
-import { formatBusinessDate, formatPhone, NOT_RECORDED } from "@shared/crm-format";
+import { formatBusinessDate, NOT_RECORDED } from "@shared/crm-format";
+import type { ReachFacts } from "@shared/contact-reach";
+import { EmailLink, PhoneLink } from "@/components/crm/ReachLinks";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { plainLabel } from "@/lib/plain-label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -18,7 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-interface QueueContact {
+interface QueueContact extends ReachFacts {
   id: number;
   firstName: string | null;
   lastName: string | null;
@@ -144,8 +146,8 @@ export default function OutreachQueue() {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const phoneLink = (c: QueueContact, cls = "") => c.phone && <a href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()} className={`text-blue-600 hover:underline dark:text-blue-400 ${cls}`}>{formatPhone(c.phone)}</a>;
-  const emailLink = (c: QueueContact, cls = "") => c.email && <a href={`mailto:${c.email}`} title={c.email} onClick={(e) => e.stopPropagation()} className={`text-blue-600 hover:underline dark:text-blue-400 ${cls}`}>{c.email}</a>;
+  const phoneLink = (c: QueueContact, cls = "") => c.phone && <span className="block min-w-0" onClick={(e) => e.stopPropagation()}><PhoneLink phone={c.phone} person={c} className={cls} /></span>;
+  const emailLink = (c: QueueContact, cls = "") => c.email && <span className="block min-w-0" onClick={(e) => e.stopPropagation()}><EmailLink email={c.email} person={c} className={cls} /></span>;
 
   const trigger = "h-11 md:h-9";
   return (

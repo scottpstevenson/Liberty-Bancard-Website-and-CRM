@@ -16,7 +16,7 @@ const fingerprint=(v:unknown)=>createHash("sha256").update(JSON.stringify(stable
 async function graph(tx:OperationsTx,kind:Kind,ids:number[]){
  const list=sql.join(ids.map(id=>sql`${id}`),sql`,`);
  await tx.execute(sql`SELECT id FROM users WHERE email IN (${kind==="contact"?sql`SELECT assigned_to FROM contacts WHERE id IN (${list})`:sql`SELECT owner FROM deals WHERE id IN (${list})`}) ORDER BY id FOR SHARE`);
- const rows=kind==="contact"?(await tx.execute(sql`SELECT c.id,concat_ws(' ',c.first_name,c.last_name,c.company_name) AS label,c.assigned_to AS owner,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',first_name,last_name)),'')) END FROM users WHERE lower(trim(email))=lower(trim(c.assigned_to)) OR id=c.assigned_to) AS "ownerName",c.record_class AS "recordClass",c.lifecycle_version AS version,c.archived_at AS "archivedAt",c.email,
+ const rows=kind==="contact"?(await tx.execute(sql`SELECT c.id,coalesce(nullif(concat_ws(', ',nullif(trim(concat_ws(' ',c.first_name,c.last_name)),''),nullif(trim(c.company_name),'')),''),'Unnamed contact') AS label,c.assigned_to AS owner,(SELECT CASE WHEN count(*)=1 THEN max(nullif(trim(concat_ws(' ',first_name,last_name)),'')) END FROM users WHERE lower(trim(email))=lower(trim(c.assigned_to)) OR id=c.assigned_to) AS "ownerName",c.record_class AS "recordClass",c.lifecycle_version AS version,c.archived_at AS "archivedAt",c.email,
   (SELECT jsonb_agg(other.id ORDER BY other.id) FROM contacts other WHERE other.id<>c.id AND other.archived_at IS NULL AND nullif(trim(c.email),'') IS NOT NULL AND lower(other.email)=lower(c.email)) AS "duplicateContactIds",
   (SELECT account_state FROM users WHERE email=c.assigned_to) AS "ownerAccountState",(SELECT account_version FROM users WHERE email=c.assigned_to) AS "ownerAccountVersion",
   (SELECT jsonb_agg(jsonb_build_array(id,updated_at,archived_at) ORDER BY id) FROM deals WHERE contact_id=c.id) AS deals,
@@ -56,13 +56,13 @@ export async function freezeRecoverySelection(actor:WorkActor,b:{kind:Kind;opera
   if(ids.length!==requested.length)throw new WorkCommandError("Select each record once.",400);
   const rows=await graph(tx,b.kind,ids);
   const results=ids.map(id=>{
-   const r=rows.find(r=>r.id===id);let reason=!r?"Record unavailable or excluded by production policy":null;
+   const r=rows.find(r=>r.id===id);let reason=!r?"This record is not available, or it is a test record.":null;
    if(r){
-    if(b.operation==="restore"&&r.state==="active")reason="Record is already active";
-    if(b.operation!=="restore"&&r.state!=="active")reason="Record is already retained; restore it before changing its state";
-    if(b.operation==="restore"&&r.owner&&r.ownerAccountState!=="active")reason="Previous owner login is inactive or unavailable; review an ownership handoff first";
-    if(b.operation==="restore"&&r.duplicateContactIds?.length)reason="An active contact uses this email. Review the duplicate before restoring.";
-    if(b.operation==="restore"&&r.linkedContactArchived)reason="Linked contact is archived; restore that contact first";
+    if(b.operation==="restore"&&r.state==="active")reason="It is already in the working lists.";
+    if(b.operation!=="restore"&&r.state!=="active")reason="It is already archived or in Trash. Restore it first.";
+    if(b.operation==="restore"&&r.owner&&r.ownerAccountState!=="active")reason="Its owner no longer has a login. Give it a new owner first.";
+    if(b.operation==="restore"&&r.duplicateContactIds?.length)reason="Another contact already uses this email. Sort out the duplicate first.";
+    if(b.operation==="restore"&&r.linkedContactArchived)reason="Its contact is archived. Restore the contact first.";
    }
    return {id,label:r?.label??"Unavailable record",eligible:!reason,reason,record:r??null};
   });

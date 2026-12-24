@@ -1,7 +1,10 @@
 import type { Express } from "express";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { invalidPagination, parseStrictPagination } from "../services/crm-object-access";
-import { readRevenueLeads, readRevenueReconciliation, readResidualGroupScope } from "../services/revenue-read-authority";
+import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
+import { isLastContactChoice, isNextStepChoice } from "@shared/crm-list-filters";
+import { readContactNextSteps } from "../services/contact-next-step";
+import { leadOrder, readRevenueLeads, readRevenueReconciliation, readResidualGroupScope } from "../services/revenue-read-authority";
 import { authorizeContactAccess } from "../services/crm-object-access";
 import { serverError } from "../utils/server-error";
 
@@ -30,8 +33,13 @@ export function registerRevenueRoutes(app: Express) {
       const pagination = parseStrictPagination(req.query as Record<string, unknown>, { defaultLimit: 100, maxLimit: 500 });
       if ("error" in pagination) return invalidPagination(res);
       const sort = req.query.sort ? String(req.query.sort) : undefined;
-      if (sort && sort !== "primaryDeal") {
+      if (sort && sort !== "primaryDeal" && !leadOrder(sort)) {
         return res.status(400).json({ code: "INVALID_LEAD_SORT", message: "Unsupported Lead sort" });
+      }
+      const { owner, stage, nextStep, lastContact } = req.query;
+      if ((owner !== undefined && (typeof owner !== "string" || !owner || owner.length > 200)) || (stage !== undefined && !(OPEN_SALES_LEAD_STAGES as readonly unknown[]).includes(stage))
+        || (nextStep !== undefined && !isNextStepChoice(nextStep)) || (lastContact !== undefined && !isLastContactChoice(lastContact))) {
+        return res.status(400).json({ code: "INVALID_LIST_FILTER", message: "Unsupported Lead filter" });
       }
       const result = await readRevenueLeads(req.user as any, {
         ...pagination,
@@ -40,8 +48,14 @@ export function registerRevenueRoutes(app: Express) {
         emailHealth: req.query.emailHealth ? String(req.query.emailHealth) : undefined,
         assignedTo: req.query.assignedTo ? String(req.query.assignedTo) : undefined,
         sort,
+        owner: owner as string | undefined, leadStage: stage as string | undefined, nextStep, lastContact,
       });
-      return res.json(result);
+      // The next step is context. If it cannot be read, the leads still load without it.
+      const steps = await readContactNextSteps(req.user as any, result.data.map((row: { id: number }) => Number(row.id))).catch((error: Error) => {
+        console.error("Lead next steps unavailable:", error.message);
+        return null;
+      });
+      return res.json({ ...result, data: result.data.map((row: { id: number }) => ({ ...row, nextStep: steps?.get(Number(row.id)) ?? null })) });
     } catch (error) {
       return serverError(res, error);
     }

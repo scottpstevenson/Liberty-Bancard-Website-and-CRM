@@ -12,7 +12,7 @@ const WORDS:Record<string,string>={
  CR06_PROMOTIONAL_EXECUTION_DISABLED:'Promotional sequences are turned off',AUTHORITY_UNREADABLE:'The release approval could not be read',
  RELEASE_REVOKED:'The release was withdrawn',RELEASE_NOT_FOUND:'No approved release was found',NO_RELEASE_MARKER:'The member is not part of an approved release',
  NOT_IN_RELEASE:'The member is not part of the approved release',NOT_CANONICAL_SEQUENCE:'The sequence is not part of an approved package',BINDING_MISSING:'The approved release is incomplete',
- release_not_admitted:'The release does not allow this member',DO_NOT_CONTACT:'The contact asked not to be contacted',EXISTING_CUSTOMER:'The contact is already a customer',
+ release_not_admitted:'The release does not allow this member',DO_NOT_CONTACT:'The contact is marked do not contact',EXISTING_CUSTOMER:'The contact is already a customer',
  CONTACT_NOT_FOUND:'The contact is archived or no longer available',JOURNEY_EXPIRED:'The follow-up window has ended',JOURNEY_ENDED:'The follow-up has ended',
  ADMISSION_WINDOW_CLOSED:'The time to start this follow-up has passed',WARM_DAILY_LIMIT:'The daily limit for follow-ups is used up',
  UNCERTAIN_DELIVERY:'An earlier email may have been sent and needs a decision',UNCERTAIN_DELIVERY_REQUIRES_DECISION:'An earlier email may have been sent and needs a decision',

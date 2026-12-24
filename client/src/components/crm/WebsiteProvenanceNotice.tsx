@@ -19,10 +19,10 @@ export function WebsiteProvenanceNotice({ website, sourceTypes, className = "" }
       className={`flex gap-2 rounded-md border border-amber-500/50 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200 ${className}`}>
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="space-y-1">
-        <p className="font-medium">{kind === "government" ? "Government website" : "Directory or profile website"}: {website}</p>
+        <p className="font-medium">{kind === "government" ? "Government website" : "Not their own website"}: {website}</p>
         <p>{WEBSITE_SOURCE_REVIEW_COPY[kind]}</p>
         <p>{independent
-          ? "An independent registry or CRM organization link exists, so this website alone does not block the business."
+          ? "A business registry or a linked company confirms this business, so the website alone does not hold it back."
           : WEBSITE_SOURCE_REVIEW_COPY.action}</p>
       </div>
     </div>

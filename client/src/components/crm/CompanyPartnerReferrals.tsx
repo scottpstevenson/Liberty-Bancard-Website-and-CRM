@@ -1,7 +1,13 @@
 import {Link} from 'wouter';
 import {useCrmQuery} from '@/hooks/use-crm-query';
 import {Button} from '@/components/ui/button';
+import {Panel,sectionButton} from '@/pages/dashboard/contact-detail-tabs/shared';
+/** Shown only for a company that is a partner or is becoming one; for everyone else there is nothing to say. */
 export function CompanyPartnerReferrals({companyId}:{companyId:number}){
- const read=useCrmQuery<{items:{id:number;name:string|null;stage:string;type:string}[];hasMore:boolean;policy:string}>({queryKey:[`/api/records/companies/${companyId}/partner-referrals`]});
- return <details className="rounded-xl border p-4"><summary className="cursor-pointer min-h-11 font-medium">Partner recruitment and referred merchants</summary>{read.isLoading?<p role="status">Loading recorded relationships…</p>:read.isError?<div role="alert"><p>Partner relationships could not be loaded.</p><Button variant="outline" onClick={()=>void read.refetch()}>Retry partner relationships</Button></div>:<><p className="text-sm text-muted-foreground">{read.data?.policy}</p><ul className="divide-y">{read.data?.items.map(item=><li key={item.id} className="py-3 text-sm"><Link className="underline" href={item.type==='partner_recruitment'?`/dashboard/partner-recruitment?opportunityId=${item.id}`:`/dashboard/pipeline?id=${item.id}`}>{item.name||'Unnamed opportunity'}</Link> · {item.type==='partner_recruitment'?'Recruitment':'Referred merchant'} · {item.stage}</li>)}</ul>{!read.data?.items.length&&<p className="text-sm">No recruitment or reviewed partner referrals are recorded for this company.</p>}{read.data?.hasMore&&<p className="text-sm">First 25 relationships. Review further records in Recruitment and Partner organizations.</p>}</>}</details>;
+ const read=useCrmQuery<{items:{id:number;name:string|null;stage:string;type:string}[];hasMore:boolean}>({queryKey:[`/api/records/companies/${companyId}/partner-referrals`]});
+ if(read.isLoading||(!read.isError&&!read.data?.items.length))return null;
+ return <Panel title="Partner work" testId="company-partner-referrals">
+  {read.isError?<div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm"><p>Partner work could not be loaded.</p><Button size="sm" variant="outline" className={sectionButton} onClick={()=>void read.refetch()}>Try again</Button></div>
+  :<><ul className="divide-y text-sm">{read.data!.items.map(item=><li key={item.id}><Link className="block py-2.5 underline-offset-4 hover:underline" href={item.type==='partner_recruitment'?`/dashboard/partner-recruitment?opportunityId=${item.id}`:`/dashboard/pipeline?id=${item.id}`}><span className="block break-words font-medium">{item.name||'Unnamed deal'}</span><span className="text-muted-foreground">{item.type==='partner_recruitment'?'Joining as a partner':'Business they referred'}, {item.stage}</span></Link></li>)}</ul>{read.data!.hasMore&&<p className="border-t pt-2 text-sm text-muted-foreground">Only the 25 most recent are shown.</p>}</>}
+ </Panel>;
 }

@@ -16,7 +16,7 @@ const reply=z.object({at:z.string(),direction:z.string()});
 const deal=z.object({id:z.number(),name:z.string()});
 const crmRow=z.object({id:z.string().min(1),channel:z.string(),contactName:z.string(),companyName:z.string().optional(),
   receivedAt:z.string(),isRead:z.boolean().nullable(),subject:z.string().optional(),preview:z.string().optional(),deal:deal.nullable().optional(),lastReply:reply.nullable().optional(),visibility:z.enum(['Team','Restricted']).optional()});
-const nativeRow=z.object({id:z.string().min(1),from:z.string().nullable(),subject:z.string(),receivedAt:z.string().nullable(),
+const nativeRow=z.object({id:z.string().min(1),from:z.string().nullable(),fromName:z.string().nullable().optional(),subject:z.string(),receivedAt:z.string().nullable(),
   unread:z.boolean(),snippet:z.string().optional(),context:z.object({company:z.string().nullable().optional(),dealId:z.number().nullable().optional(),lastReplyAt:z.string().nullable().optional(),lastReplyDirection:z.string().nullable().optional()}).nullable().optional()});
 export function decodeQueuePage(mailbox:QueueMailbox,body:unknown):QueuePage{
   if(mailbox==='crm'){
@@ -31,7 +31,7 @@ export function decodeQueuePage(mailbox:QueueMailbox,body:unknown):QueuePage{
   }
   const page=z.object({items:z.array(nativeRow),nextPage:z.string().nullable(),lastSyncAt:z.string().nullable().optional()}).parse(body);
   return {items:page.items.map(row=>({key:JSON.stringify([mailbox,row.id]),nativeId:row.id,mailbox,channel:'email',
-    subject:row.subject,sender:row.from??'Sender unavailable',company:row.context?.company||null,receivedAt:row.receivedAt,unread:row.unread,
+    subject:row.subject,sender:row.fromName?`${row.fromName} <${row.from??''}>`:row.from??'Sender unavailable',company:row.context?.company||null,receivedAt:row.receivedAt,unread:row.unread,
     preview:row.snippet??'',deal:row.context?.dealId?{id:row.context.dealId,name:'Linked opportunity'}:null,lastReply:row.context?.lastReplyAt&&row.context.lastReplyDirection?{at:row.context.lastReplyAt,direction:row.context.lastReplyDirection}:null,visibility:'Restricted' as const,href:'/dashboard/comms-hub?'+new URLSearchParams({view:mailbox,[mailbox==='gmail'?'gmailMessage':'salesMessage']:row.id})})),
     next:page.nextPage,complete:true,failures:[],sources:[],lastSyncAt:page.lastSyncAt??null};
 }

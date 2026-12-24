@@ -342,7 +342,7 @@ function ApplicationDetailBody({ id, canDecide, onChanged }: { id: string; canDe
           <Field label="Partner record display name">{d.partner.company}</Field>
           <Field label="Email">{d.partner.email ?? "—"}</Field>
           <Field label="Phone">{d.partner.phone ?? "—"}</Field>
-          <Field label="Path">{PATH_LABEL[d.application.path] ?? d.application.path}</Field>
+          <Field label="Partner type">{PATH_LABEL[d.application.path] ?? d.application.path}</Field>
           <Field label="Profession">{d.application.profession ? PROFESSION_LABEL[d.application.profession] ?? d.application.profession : "—"}</Field>
         </dl>
       </section>
@@ -407,7 +407,7 @@ export function PartnerApplicationsPanel() {
     { id: "received", label: "Received", render: (r) => fmt(r.receivedAt) },
     { id: "applicant", label: "Applicant", render: (r) => <span className="font-medium">{r.applicantName ?? "—"}</span> },
     { id: "company", label: "Company", render: (r) => r.company ?? NO_COMPANY },
-    { id: "path", label: "Path", render: (r) => PATH_LABEL[r.path] ?? r.path },
+    { id: "path", label: "Partner type", render: (r) => PATH_LABEL[r.path] ?? r.path },
     { id: "profession", label: "Profession / region", render: (r) => [r.profession ? PROFESSION_LABEL[r.profession] ?? r.profession : null, r.region].filter(Boolean).join(" · ") || "—" },
     { id: "status", label: "Review status", render: (r) => <StatusBadge status={r.reviewStatus} /> },
     { id: "owner", label: "Assigned owner", render: (r) => ownerText(r) },
@@ -431,7 +431,7 @@ export function PartnerApplicationsPanel() {
             A submitted application is pending review. It is not an approval, a signed agreement or an active account. An administrator decides each one.
           </p>
           <form className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(e) => e.preventDefault()} aria-label="Application filters">
-            <label className="text-xs text-muted-foreground">Review state
+            <label className="text-xs text-muted-foreground">Status
               <select className={selectClass} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} data-testid="filter-application-status">
                 {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>

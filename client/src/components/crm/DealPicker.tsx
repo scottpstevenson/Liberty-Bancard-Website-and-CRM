@@ -29,7 +29,7 @@ export function DealPicker({ value, onChange, label = "Deal", testId = "deal-pic
   if (value) return (
     <div className="space-y-2"><Label>{label}</Label>
       <div className="flex min-h-11 items-center justify-between gap-2 rounded-md border px-3">
-        <span className="min-w-0 truncate" title={chosen?.name}>{chosen?.name ?? "Selected deal"}</span>
+        <span className="min-w-0 break-words py-1" title={chosen?.name}>{chosen?.name ?? "Selected deal"}</span>
         <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange(null)} data-testid={`${testId}-clear`}>Change</Button>
       </div>
     </div>);
@@ -43,7 +43,7 @@ export function DealPicker({ value, onChange, label = "Deal", testId = "deal-pic
         : <div className="max-h-48 overflow-y-auto rounded-md border">
           {matches.length === 0 ? <p className="p-3 text-sm text-muted-foreground">No deal has that name.</p> : matches.slice(0, 30).map(d => (
             <button key={d.id} type="button" className="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm hover:bg-muted" onClick={() => onChange(d.id)} data-testid={`${testId}-option-${d.id}`}>
-              <span className="min-w-0 truncate">{d.name}</span><span className="shrink-0 text-xs text-muted-foreground">{d.stage}</span>
+              <span className="min-w-0 break-words py-1">{d.name}</span><span className="shrink-0 text-xs text-muted-foreground">{d.stage}</span>
             </button>))}
           {matches.length > 30 && <p className="border-t p-3 text-xs text-muted-foreground">Showing 30 of {matches.length.toLocaleString("en-US")}. Type more of the name.</p>}
         </div>}

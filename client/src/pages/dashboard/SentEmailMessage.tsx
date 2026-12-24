@@ -1,4 +1,5 @@
 import { DeliveryTrace } from "./DeliveryEvidence";
+import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useMemo, useState } from "react";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
@@ -42,7 +43,7 @@ function MessageContent({ content }: { content: SavedContent }) {
         </div>
       )}
       {plain ? (
-        <pre className="max-h-[55dvh] overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/35 p-4 font-sans text-sm">
+        <pre className="max-h-[55dvh] overflow-auto whitespace-pre-wrap break-words border-l-2 pl-4 font-sans text-[15px] leading-relaxed">
           {content.text}
         </pre>
       ) : (
@@ -61,13 +62,14 @@ function MessageContent({ content }: { content: SavedContent }) {
   );
 }
 
-export function SentEmailMessage({ id, staffTest, subject, recipient, sender, sentAt, onClose, restoreFocus }: {
+export function SentEmailMessage({ id, staffTest, subject, recipient, sender, sentAt, contactHref, onClose, restoreFocus }: {
   id: number;
   staffTest: boolean;
   subject: string;
   recipient: string | null;
   sender: string | null;
   sentAt: string | null;
+  contactHref: string | null;
   onClose: () => void;
   restoreFocus: () => void;
 }) {
@@ -83,35 +85,36 @@ export function SentEmailMessage({ id, staffTest, subject, recipient, sender, se
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto w-[calc(100vw-2rem)] max-w-[min(46rem,calc(100vw-2rem))]" onCloseAutoFocus={event => {
+      <DialogContent className="overflow-y-auto max-md:!h-[100dvh] max-md:!max-h-[100dvh] max-md:!w-screen max-md:!max-w-none max-md:!rounded-none max-md:content-start md:max-h-[90dvh] md:w-[calc(100vw-2rem)] md:max-w-[min(46rem,calc(100vw-2rem))]" onCloseAutoFocus={event => {
         event.preventDefault();
         restoreFocus();
       }}>
         <DialogHeader className="pr-10 text-left">
           <DialogTitle className="break-words text-xl leading-snug">{subject}</DialogTitle>
-          <DialogDescription>Sent email</DialogDescription>
+          <DialogDescription className="sr-only">The email as it was sent</DialogDescription>
         </DialogHeader>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border bg-muted/35 px-4 py-3 text-sm [&>dd]:break-all [&>dt]:text-muted-foreground">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b pb-3 text-sm [&>dd]:break-all [&>dt]:text-muted-foreground">
           {sender && <><dt>From</dt><dd>{sender}</dd></>}
           {recipient && <><dt>To</dt><dd>{recipient}</dd></>}
           {sentAt && <><dt>Sent</dt><dd>{sentAt}</dd></>}
+          {contactHref && <><dt>Contact</dt><dd><Link className="font-medium text-primary underline underline-offset-4" href={contactHref}>Open contact</Link></dd></>}
         </dl>
+        {query.isPending ? <CrmDataState state="loading" message="Loading the sent email…" />
+          : query.isError ? <CrmDataState state="unavailable" message="The sent email could not be loaded." onRetry={() => void query.refetch()} />
+          : query.data.content ? <MessageContent content={query.data.content} />
+          : <CrmDataState state="empty" message="No message body was saved for this send." />}
         {query.data?.smtpReceipt && (
-          <details open className="rounded-lg border px-4 py-3 text-sm">
-            <summary className="cursor-pointer font-medium">{sender === "support@libertybancard.com" ? "SMTP acceptance details" : "Mailforge acceptance details"}</summary>
-            <dl className="mt-3 space-y-1">
-              <dt className="text-muted-foreground">Queue ID</dt>
-              <dd className="break-all font-mono text-xs">{query.data.smtpReceipt.queueId ?? "Unavailable"}</dd>
-              <dt className="pt-2 text-muted-foreground">SMTP response</dt>
+          <details className="border-t text-sm">
+            <summary className="min-h-11 cursor-pointer py-3 font-medium">Delivery details</summary>
+            <dl className="space-y-1">
+              <dt className="text-muted-foreground">Tracking number</dt>
+              <dd className="break-all font-mono text-xs">{query.data.smtpReceipt.queueId ?? "Not recorded"}</dd>
+              <dt className="pt-2 text-muted-foreground">Answer from the mail server</dt>
               <dd className="whitespace-pre-wrap break-all font-mono text-xs">{query.data.smtpReceipt.response}</dd>
             </dl>
           {user?.role==="admin" && <DeliveryTrace url={url}/>}
           </details>
         )}
-        {query.isPending ? <CrmDataState state="loading" message="Loading the sent email…" />
-          : query.isError ? <CrmDataState state="unavailable" message="The sent email could not be loaded." onRetry={() => void query.refetch()} />
-          : query.data.content ? <MessageContent content={query.data.content} />
-          : <CrmDataState state="empty" message="No message body was saved for this send." />}
       </DialogContent>
     </Dialog>
   );

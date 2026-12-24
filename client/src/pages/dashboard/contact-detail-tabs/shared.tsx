@@ -1,6 +1,77 @@
+import type { ReactNode } from "react";
 import { formatBusinessDate } from "@shared/crm-format";
-import { File, FileImage, FileText, Activity, Mail, MessageSquare, UserPlus, TrendingUp, ArrowRight, Ticket, Sparkles, AlertTriangle, Zap, PhoneIncoming } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { readableCode } from "@/lib/record-text";
+import { cn } from "@/lib/utils";
+import { File, FileImage, FileText, Activity, Mail, MessageSquare, UserPlus, TrendingUp, ArrowRight, Pencil, Phone, StickyNote, Ticket, AlertTriangle, Zap, PhoneIncoming } from "lucide-react";
 import type { Contact, Deal, Ticket as TicketType, Task as TaskType, Note } from "@shared/schema";
+
+/* One look for every contact section: a titled card, divided rows, one line when it is empty, one way to say it did not load. */
+export const sectionButton = "min-h-11 gap-2 lg:min-h-9";
+export const textLink = "text-blue-700 underline-offset-4 hover:underline dark:text-blue-400";
+
+export function Panel({ title, note, action, children, testId, className }: { title?: ReactNode; note?: ReactNode; action?: ReactNode; children?: ReactNode; testId?: string; className?: string }) {
+  return (
+    <section className={cn("rounded-lg border bg-card p-4", className)} aria-label={typeof title === "string" ? title : undefined} data-testid={testId}>
+      {(title || action) && <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">{title && <h3 className="text-base font-semibold">{title}</h3>}{note && <p className="text-sm text-muted-foreground">{note}</p>}</div>
+        {action && <div className="flex flex-wrap gap-2">{action}</div>}
+      </div>}
+      {children}
+    </section>
+  );
+}
+
+export function EmptyPanel({ title, children, action, testId }: { title: string; children?: ReactNode; action?: ReactNode; testId?: string }) {
+  return (
+    <section className="rounded-lg border bg-card p-4" data-testid={testId}>
+      <p className="text-base font-semibold">{title}</p>
+      {children && <p className="mt-1 max-w-[70ch] text-sm text-muted-foreground">{children}</p>}
+      {action && <div className="mt-3 flex flex-wrap gap-2">{action}</div>}
+    </section>
+  );
+}
+
+/** A section that did not load never looks like an empty one. */
+export function LoadProblem({ what, onRetry, testId, retryTestId }: { what: string; onRetry: () => void; testId?: string; retryTestId?: string }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-card p-4 text-sm" data-testid={testId}>
+      <p>{what} could not be loaded. There may be some you cannot see here.</p>
+      <Button size="sm" variant="outline" className={sectionButton} onClick={onRetry} data-testid={retryTestId}>Try again</Button>
+    </div>
+  );
+}
+
+export function SectionLoading({ label, testId }: { label: string; testId?: string }) {
+  return (
+    <div role="status" className="space-y-3 rounded-lg border bg-card p-4" data-testid={testId}>
+      <span className="sr-only">{label}</span>
+      {[0, 1, 2].map(row => <div key={row} className="space-y-2" aria-hidden="true"><div className="h-4 w-2/5 animate-pulse rounded bg-muted" /><div className="h-3 w-3/5 animate-pulse rounded bg-muted" /></div>)}
+    </div>
+  );
+}
+
+export type Tone = "good" | "warn" | "bad" | "plain";
+const chipTone: Record<Tone, string> = {
+  good: "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200", warn: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  bad: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200", plain: "bg-muted text-foreground",
+};
+export function Chip({ tone = "plain", children, testId }: { tone?: Tone; children: ReactNode; testId?: string }) {
+  return <span className={cn("inline-flex items-center rounded px-2 py-0.5 text-xs font-medium", chipTone[tone])} data-testid={testId}>{children}</span>;
+}
+
+export function Facts({ children, className }: { children: ReactNode; className?: string }) {
+  return <dl className={cn("grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:gap-x-6 lg:grid-cols-4", className)}>{children}</dl>;
+}
+export function FactItem({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
+  return <div className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium" data-testid={testId}>{children}</dd></div>;
+}
+
+/** Stored codes such as "in_progress" as words; nothing recorded stays null. */
+export const words = (value: string | null | undefined): string | null => value?.trim() ? readableCode(value.trim()) : null;
+
+/** 312 seconds as "5 min 12 sec". */
+export const durationText = (seconds: number) => { const minutes = Math.floor(seconds / 60), rest = Math.round(seconds % 60); return [minutes ? `${minutes} min` : null, rest || !minutes ? `${rest} sec` : null].filter(Boolean).join(" "); };
 
 export interface ActivityEvent {
   id: string;
@@ -48,55 +119,31 @@ export interface ContactDetailData {
   headerTaskFacts?: { state: "known"; task: { id: number; title: string } | null } | { state: "unavailable" };
 }
 
-export function formatRelativeTime(dateStr: string | Date): string {
-  const now = Date.now();
-  const date = new Date(dateStr).getTime();
-  const diffMs = now - date;
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-  const diffWeek = Math.floor(diffDay / 7);
-  const diffMonth = Math.floor(diffDay / 30);
-
-  if (diffSec < 60) return "just now";
-  if (diffMin < 60) return `${diffMin} minute${diffMin !== 1 ? "s" : ""} ago`;
-  if (diffHr < 24) return `${diffHr} hour${diffHr !== 1 ? "s" : ""} ago`;
-  if (diffDay < 7) return `${diffDay} day${diffDay !== 1 ? "s" : ""} ago`;
-  if (diffWeek < 5) return `${diffWeek} week${diffWeek !== 1 ? "s" : ""} ago`;
-  return `${diffMonth} month${diffMonth !== 1 ? "s" : ""} ago`;
-}
-
 export function formatDate(dateStr: string | Date | null | undefined): string {
   if (!dateStr) return "—";
   return formatBusinessDate(dateStr);
 }
 
 const INTENT_DISPLAY: Record<string, string> = {
-  booking_intent: "Booking Intent",
-  positive_reply: "Positive Reply",
+  booking_intent: "Wants to book",
+  positive_reply: "Positive reply",
   interested: "Interested",
-  meeting_intent: "Meeting Intent",
-  unsubscribe: "Unsubscribe",
-  stop: "Opt-Out",
-  opt_out: "Opt-Out",
-  not_interested: "Not Interested",
-  angry: "Hostile",
+  meeting_intent: "Wants to meet",
+  unsubscribe: "Asked to unsubscribe",
+  stop: "Asked us to stop",
+  opt_out: "Asked us to stop",
+  not_interested: "Not interested",
+  angry: "Upset",
   objection: "Objection",
   question: "Question",
-  later: "Not Now",
+  later: "Not now",
   unclear: "Unclear",
-  support: "Support",
-  pricing_question: "Pricing Question",
+  support: "Needs support",
+  pricing_question: "Pricing question",
 };
 
-function intentColorClass(intent: string): string {
-  const green = ["booking_intent", "positive_reply", "interested", "meeting_intent"];
-  const red = ["unsubscribe", "stop", "opt_out", "not_interested", "angry"];
-  if (green.includes(intent)) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
-  if (red.includes(intent)) return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
-  return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
-}
+const intentTone = (intent: string): Tone => ["booking_intent", "positive_reply", "interested", "meeting_intent"].includes(intent) ? "good"
+  : ["unsubscribe", "stop", "opt_out", "not_interested", "angry"].includes(intent) ? "bad" : "warn";
 
 export function getIntentFromEvent(event: ActivityEvent): string | null {
   if (!event.details) return null;
@@ -111,70 +158,50 @@ export function getIntentFromEvent(event: ActivityEvent): string | null {
   return null;
 }
 
-export function getTriggeredWorkflowName(event: ActivityEvent): string | null {
-  if (event.action === "workflow_auto_triggered" && event.details.workflowName) {
-    return event.details.workflowName as string;
-  }
-  return null;
-}
-
+export function intentLabel(intent: string): string { return INTENT_DISPLAY[intent] ?? words(intent) ?? "Unclear"; }
 export function ClassificationBadge({ intent }: { intent: string }) {
-  const label = INTENT_DISPLAY[intent] || intent.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-  const colorClass = intentColorClass(intent);
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${colorClass}`}
-      data-testid={`classification-badge-${intent}`}
-    >
-      {label}
-    </span>
-  );
+  return <Chip tone={intentTone(intent)} testId={`classification-badge-${intent}`}>{intentLabel(intent)}</Chip>;
 }
 
+const messageKind = (channel: unknown) => channel === "sms" ? "Text" : channel === "email" ? "Email" : "Message";
+/** An event as a person would say it. An action added later still reads as words, never as its code. */
 export function getActionMeta(event: ActivityEvent): { icon: typeof Activity; label: string } {
-  if (event.type === "ghl") {
-    if (event.action === "email") {
-      const dir = event.details?.direction === "inbound" ? "Received" : "Sent";
-      return { icon: Mail, label: `Email ${dir}` };
-    }
-    if (event.action === "sms") {
-      const dir = event.details?.direction === "inbound" ? "Received" : "Sent";
-      return { icon: MessageSquare, label: `SMS ${dir}` };
-    }
-  }
+  const inbound = event.details?.direction === "inbound";
+  if (event.type === "ghl" && event.action === "email") return { icon: Mail, label: inbound ? "Email received" : event.details?.status === "failed" ? "Email not sent" : event.details?.status === "bounced" ? "Email bounced" : "Email sent" };
+  if (event.type === "ghl" && event.action === "sms") return { icon: MessageSquare, label: inbound ? "Text received" : "Text sent" };
   switch (event.action) {
-    case "contact_created": return { icon: UserPlus, label: "Contact Created" };
-    case "deal_created": return { icon: TrendingUp, label: "Deal Created" };
-    case "deal_updated":
-    case "deal_auto_progressed": return { icon: ArrowRight, label: "Deal Updated" };
-    case "ticket_created": return { icon: Ticket, label: "Ticket Created" };
-    case "ticket_ai_classified": return { icon: Sparkles, label: "AI Classified" };
-    case "sla_breach": return { icon: AlertTriangle, label: "SLA Breach" };
+    case "contact_created": return { icon: UserPlus, label: "Contact added" };
+    case "contact_updated": return { icon: Pencil, label: "Contact details changed" };
+    case "note_added": case "note_create": return { icon: StickyNote, label: "Note added" };
+    case "note_edit": case "note_update": return { icon: StickyNote, label: "Note changed" };
+    case "note_pin": return { icon: StickyNote, label: "Note pinned or unpinned" };
+    case "note_delete": return { icon: StickyNote, label: "Note removed" };
+    case "call_logged": return { icon: Phone, label: "Call logged" };
+    case "lifecycle_transition": return { icon: ArrowRight, label: "Relationship stage changed" };
+    case "deal_created": return { icon: TrendingUp, label: "Deal added" };
+    case "deal_updated": return { icon: ArrowRight, label: "Deal changed" };
+    case "deal_auto_progressed": return { icon: ArrowRight, label: "Deal moved forward automatically" };
+    case "ticket_created": return { icon: Ticket, label: "Support ticket opened" };
+    case "ticket_ai_classified": return { icon: Ticket, label: "Support ticket sorted automatically" };
+    case "sla_breach": return { icon: AlertTriangle, label: "Support ticket passed its deadline" };
     case "workflow_triggered":
-    case "workflow_auto_triggered": return { icon: Zap, label: "Workflow Triggered" };
-    case "inbound_message_processed": {
-      const channel = event.details?.channel;
-      if (channel === "sms") return { icon: PhoneIncoming, label: "Inbound SMS Classified" };
-      if (channel === "email") return { icon: Mail, label: "Inbound Email Classified" };
-      return { icon: PhoneIncoming, label: "Inbound Message Classified" };
-    }
-    default: return { icon: Activity, label: event.action };
+    case "workflow_auto_triggered": return { icon: Zap, label: "Automatic steps started" };
+    case "inbound_message_processed": return { icon: PhoneIncoming, label: `${messageKind(event.details?.channel)} received` };
+    default: return { icon: Activity, label: words(event.action) ?? "Change recorded" };
   }
 }
 
 export function getDetailText(event: ActivityEvent): string | null {
-  if (!event.details) return null;
-  if (event.action === "inbound_message_processed") {
-    return event.details.messagePreview ? String(event.details.messagePreview) : null;
+  const details = event.details;
+  if (!details) return null;
+  switch (event.action) {
+    case "inbound_message_processed": return details.messagePreview ? String(details.messagePreview) : null;
+    case "workflow_auto_triggered": return details.workflowName ? String(details.workflowName) : null;
+    case "note_added": return details.content ? String(details.content) : null;
+    case "call_logged": return [words(details.outcome), details.notes].filter(Boolean).join(". ") || null;
+    case "lifecycle_transition": return details.toState ? (details.fromState ? `${words(details.fromState)} to ${words(details.toState)}` : `Now ${words(details.toState)}`) : null;
   }
-  if (event.action === "workflow_auto_triggered") {
-    return event.details.workflowName ? `Rule: ${event.details.workflowName}` : null;
-  }
-  if (event.details.subject) return event.details.subject;
-  if (event.details.name) return event.details.name;
-  if (event.details.stageName) return `Stage: ${event.details.stageName}`;
-  if (event.details.category) return event.details.category;
-  return null;
+  return details.subject || details.name || (details.stageName && `Stage: ${details.stageName}`) || words(details.category) || null;
 }
 
 export function statusColor(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" {
@@ -185,38 +212,6 @@ export function statusColor(status: string | null | undefined): "default" | "sec
     case "won":
     case "closed": return "default";
     default: return "secondary";
-  }
-}
-
-export function priorityVariant(priority: string | null | undefined): "default" | "secondary" | "destructive" | "outline" {
-  switch (priority?.toLowerCase()) {
-    case "urgent": return "destructive";
-    case "high": return "destructive";
-    case "normal": return "default";
-    case "low": return "secondary";
-    default: return "outline";
-  }
-}
-
-export function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
-  return (
-    <div className="flex justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium text-right">{value || "—"}</span>
-    </div>
-  );
-}
-
-export function getDocCategoryColor(category: string | null | undefined): string {
-  switch (category) {
-    case "Application": return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-    case "Voided Check": return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
-    case "Photo ID": return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
-    case "Bank Statement": return "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
-    case "EIN Letter": return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
-    case "Signed Proposal": return "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200";
-    case "Processing Statement": return "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200";
-    default: return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200";
   }
 }
 

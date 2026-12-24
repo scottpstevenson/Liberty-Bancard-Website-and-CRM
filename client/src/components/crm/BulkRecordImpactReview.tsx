@@ -5,6 +5,7 @@ import {apiRequest,queryClient} from '@/lib/queryClient';
 import {readSaveProblem} from '@/lib/record-save-error';
 import {recordChangeFields} from '@shared/record-change-fields';
 import {plural} from '@shared/crm-format';
+import {NO_REASON} from '@shared/trash-note';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
@@ -55,7 +56,7 @@ export function BulkRecordImpactReview({kind,ids,open,onOpenChange,onChanged,lis
   try{
    if(mode==='preview'){
     const snapshot=!allMatching?{q:'',owner:''}:listFilter?listFilter.snapshot:{q,owner:filterOwner,...(kind==='deal'?{pipeline}:{})};
-    const next=await request('preview',{kind,action,ids:allMatching?[]:ids,allMatching,filterSnapshot:snapshot,patch:action==='edit'?patch:{},...(action==='reassign'?{newOwner}:{}),...(action==='unlink_company'?{companyId:Number(companyId)}:{}),reason,commandId:freezeCommand.current});
+    const next=await request('preview',{kind,action,ids:allMatching?[]:ids,allMatching,filterSnapshot:snapshot,patch:action==='edit'?patch:{},...(action==='reassign'?{newOwner}:{}),...(action==='unlink_company'?{companyId:Number(companyId)}:{}),reason:reason.trim()||NO_REASON,commandId:freezeCommand.current});
     if(version===generation.current)retain(next);
    }else if(mode==='failed'){const next=await request('failed',{runId:run!.runId,commandId:failedCommand.current});if(version===generation.current)retain(next)}
    else{
@@ -67,6 +68,7 @@ export function BulkRecordImpactReview({kind,ids,open,onOpenChange,onChanged,lis
   }catch(e){if(version===generation.current)setError(readSaveProblem(e,'selection').message)}finally{if(version===generation.current)setBusy(false)}
  }
  const incomplete=action==='edit'?patchIncomplete(fields,patch):action==='reassign'?!newOwner:!(Number.isSafeInteger(Number(companyId))&&Number(companyId)>0);
+ const shortNote=reason.trim().length>0&&reason.trim().length<10;
  const queued=background?.state==='queued',step=result?'result':run?'review':'choose';
  const label=(key:string)=>fields[key]?.label??({owner:'Owner',company:'Company'} as Record<string,string>)[key]??key,said=(value:unknown)=>value===null||value===undefined||value===''?'Empty':String(value);
  const rows=run?[...run.results].sort((a,b)=>Number(a.eligible)-Number(b.eligible)):[],shown=showAll?rows:rows.slice(0,firstRows);
@@ -76,7 +78,7 @@ export function BulkRecordImpactReview({kind,ids,open,onOpenChange,onChanged,lis
   description={step==='choose'?'Nothing is saved until you have reviewed every row.':undefined}
   dirty={step==='choose'&&(reason!==initialReason||action==='edit'&&JSON.stringify(patch)!==JSON.stringify(initialPatch??{}))} saving={busy} cancelTestId="cancel-record-change" cancelLabel={step==='result'||queued?'Close':'Cancel'}
   onSubmit={step==='choose'?()=>void perform('preview'):step==='review'&&!queued?()=>void perform('confirm'):undefined}
-  submitLabel={step==='choose'?'Review':`Save ${count(run?.eligible??0)}`} submitTestId="confirm-record-change" submitDisabled={step==='choose'?incomplete||reason.trim().length<10||(!allMatching&&!ids.length):!run?.eligible}
+  submitLabel={step==='choose'?'Review':`Save ${count(run?.eligible??0)}`} submitTestId="confirm-record-change" submitDisabled={step==='choose'?incomplete||shortNote||(!allMatching&&!ids.length):!run?.eligible}
   extraActions={step==='review'&&!queued?<Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={fresh}>Back</Button>:result&&result.failed>0?<Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={()=>void perform('failed')}>Review rows not saved</Button>:null}>
   {error&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{error}</p>}
   {restore.isError&&!run&&<p role="alert" className="text-sm">Your last review has expired. <Button type="button" variant="outline" className="min-h-11" onClick={fresh}>Start again</Button></p>}
@@ -92,7 +94,7 @@ export function BulkRecordImpactReview({kind,ids,open,onOpenChange,onChanged,lis
    {action==='edit'&&<RecordFieldPatch fields={fields} patch={patch} disabled={busy} onChange={setPatch}/>}
    {action==='reassign'&&<div className="space-y-1.5"><Label htmlFor="bulk-impact-staff-query">New owner</Label><Input id="bulk-impact-staff-query" placeholder="Search staff by name or email" value={ownerQuery} disabled={busy} onChange={e=>{setOwnerQuery(e.target.value);setNewOwner('')}}/><select aria-label="New owner" className="h-11 w-full rounded-md border bg-background px-3 text-sm" value={newOwner} disabled={busy} onChange={e=>setNewOwner(e.target.value)}><option value="">Choose a person…</option>{staff.data?.filter(u=>!canFilter||u.role==='agent').map(u=><option key={u.id} value={u.id}>{u.name?`${u.name} (${u.email})`:u.email}</option>)}</select>{staff.isError&&<p role="alert" className="text-sm">Staff could not be loaded. <Button type="button" variant="outline" size="sm" onClick={()=>void staff.refetch()}>Try again</Button></p>}<p className="text-sm text-muted-foreground">Open tasks and tickets keep their own assignee.</p></div>}
    {action==='unlink_company'&&<div className="space-y-1.5"><Label htmlFor="bulk-impact-company-query">Company to unlink</Label><Input id="bulk-impact-company-query" placeholder="Search companies" disabled={busy} value={companyQuery} onChange={e=>setCompanyQuery(e.target.value)}/><select aria-label="Company to unlink" className="h-11 w-full rounded-md border bg-background px-3 text-sm" disabled={busy} value={companyId} onChange={e=>setCompanyId(e.target.value)}><option value="">Choose a company…</option>{companies.data?.items.map(c=><option key={c.id} value={c.id}>{c.legalName}{c.dba?` (${c.dba})`:''}</option>)}</select><p className="text-sm text-muted-foreground">The contact and the company both stay. Only the link between them is removed.</p></div>}
-   <div className="space-y-1.5"><Label htmlFor="bulk-impact-reason">Reason</Label><Textarea id="bulk-impact-reason" rows={3} maxLength={2000} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/><p className="text-sm text-muted-foreground">At least 10 characters. It is saved in the record history.</p></div>
+   <div className="space-y-1.5"><Label htmlFor="bulk-impact-reason">Note (optional)</Label><Textarea id="bulk-impact-reason" rows={2} maxLength={2000} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/><p className="text-sm text-muted-foreground">{shortNote?'Write at least 10 characters, or leave it empty.':'Saved in the history of every record you change.'}</p></div>
   </>}
   {step==='review'&&run&&<>
    <p className="text-sm font-medium">{count(run.eligible)} will change.{run.blocked>0&&` ${count(run.blocked)} will be skipped.`}</p>

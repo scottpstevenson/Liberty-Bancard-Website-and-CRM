@@ -1,6 +1,7 @@
 /** Independent, bounded acceptance run. Private DB/Redis, clean environment, no live providers. */
 import {spawn} from 'node:child_process';
-import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,writeFileSync,readFileSync} from 'node:fs';
+import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import os from 'node:os';
 import pg from 'pg';
@@ -59,6 +60,8 @@ try{
   await admin.query(`CREATE DATABASE "${name}"`);
   const url=`postgresql://${os.userInfo().username}@localhost/${name}?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
   Object.assign(env,{DATABASE_URL:url,TEST_DATABASE_URL:url});
+  // The default suite refuses to write its evidence inside the repository.
+  env.PR17_QA_OUTPUT=mkdtempSync(path.join(os.tmpdir(),'crm-qa-evidence-'));
   if(operationsJourney)env.OPERATIONS_JOURNEY_OUTPUT=process.cwd()+'/'+output;
   if(cold)Object.assign(env,{CRM_COLD_CASE:coldCase,CRM_COLD_RESULT_DIR:output});
   if(pairedSuppression){if(!cold||coldCase!=='suppression')throw Error('PAIRED_SUPPRESSION_REQUIRES_SUPPRESSION_CASE');env.CRM_COLD_SUPPRESSION_COMPANION='1';}

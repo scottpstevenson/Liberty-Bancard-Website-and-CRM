@@ -130,7 +130,7 @@ interface AppointmentRead {
 
 type SourceFilter = "all" | "sales" | "account" | "local";
 const SOURCE_FILTERS: Array<{ value: SourceFilter; label: string; hint: string }> = [
-  { value: "all", label: "Sales + local", hint: "Sales-calendar appointments, local events and deal follow-ups. The account calendar is a separate source; choose it to see those appointments." },
+  { value: "all", label: "Sales + local", hint: "Sales appointments, local events and deal follow-ups. Choose Account calendar to see account appointments." },
   { value: "sales", label: "Sales calendar", hint: "GoHighLevel sales calendar appointments only" },
   { value: "account", label: "Account calendar", hint: "GoHighLevel account-management calendar appointments only" },
   { value: "local", label: "Local", hint: "Events and deal follow-ups saved in this CRM only" },
@@ -499,10 +499,10 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
           <CalendarIcon className="h-6 w-6 text-muted-foreground" />
           {embedded ? <h2 className="text-lg font-semibold" data-testid="text-calendar-title">Calendar</h2> : <PageTitle className="text-2xl font-bold" data-testid="text-calendar-title">Calendar</PageTitle>}
           <span className="text-xs text-muted-foreground" data-testid="text-calendar-timezone">
-            Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}
+            {(Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop() ?? "").replace(/_/g, " ")} time
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-3 max-sm:[&_svg]:hidden sm:w-auto">
           {canUseProviderCreate && (
             <Button variant="outline" className="min-h-11" onClick={() => setShowProviderCreate(true)} data-testid="button-create-provider-appointment">
               <CalendarIcon className="h-4 w-4 mr-1" /> New provider appointment
@@ -517,7 +517,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
       <AppointmentWindowPanel />
 
       <div className="space-y-1" data-testid="calendar-source-filter">
-        <p className="text-xs font-medium text-muted-foreground" id="calendar-source-filter-label">Source</p>
+        <p className="text-xs font-medium text-muted-foreground" id="calendar-source-filter-label">Show</p>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -562,7 +562,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
           <Card data-testid="calendar-grid-card">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
               <Button variant="outline" size="icon" aria-label="Previous month" onClick={prevMonth} data-testid="button-prev-month">
                 <ChevronLeft className="h-4 w-4" />
               </Button>
@@ -578,7 +578,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
                 <ol className="space-y-2" data-testid="calendar-agenda" aria-label={`${MONTH_NAMES[currentMonth]} ${currentYear} agenda`}>
                   {[...eventsByDate.entries()].filter(([key]) => key !== INVALID_DATE_KEY).sort(([x], [y]) => x.localeCompare(y)).map(([dateKey, items]) => (
                     <li key={dateKey}>
-                      <button type="button" onClick={() => setSelectedDate(dateKey)}
+                      <button type="button" onClick={() => { setSelectedDate(dateKey); document.getElementById("calendar-selected-day")?.scrollIntoView({ block: "start" }); }}
                         className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left ${dateKey === selectedDate ? "ring-2 ring-primary bg-primary/5" : ""}`}
                         data-testid={`calendar-agenda-day-${dateKey}`}>
                         <span className="text-sm font-medium">{new Date(`${dateKey}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</span>
@@ -746,7 +746,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
         </div>
 
         <div className="space-y-4">
-          <Card data-testid="selected-day-events">
+          <Card id="calendar-selected-day" className="scroll-mt-3" data-testid="selected-day-events">
             <CardHeader className="pb-2">
               <CardTitle className="text-base" data-testid="text-selected-date">
                 {new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, {
@@ -1011,7 +1011,7 @@ function AppointmentDrawerBody({ item, contactName, contactLookupFailed, provide
       <dl className="mt-4 space-y-4">
         <DetailRow label="When" testId="drawer-when">
           {formatStamp(item.startTime)}{item.endTime && item.endTime !== item.startTime ? ` – ${formatTime(item.endTime)}` : ""}
-          <span className="block text-xs text-muted-foreground">{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+          <span className="block text-xs text-muted-foreground">{(Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop() ?? "").replace(/_/g, " ")} time</span>
         </DetailRow>
         <DetailRow label="Type">{item.type}{item.noShow ? " · no-show" : ""}</DetailRow>
         {item.contactId && (

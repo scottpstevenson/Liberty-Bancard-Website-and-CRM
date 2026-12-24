@@ -31,7 +31,7 @@ function check(name: string, test: () => void) { test(); checks++; console.log(`
 check("Partial provider acceptance renders without crashing and shows held fields", () => {
   const html = render(base);
   assert.match(html, /Partly accepted by GHL/);
-  assert.match(html, /held, not installed in GHL: lb_can_email, lb_can_sms/);
+  assert.match(html, /not sent to GHL: lb_can_email, lb_can_sms/);
   assert.match(html, /We have not checked the saved copy in GHL/);
 });
 check("Every server receipt level has a label", () => {
@@ -41,30 +41,30 @@ check("Every server receipt level has a label", () => {
 });
 check("Unrecognized level is shown as unrecognized, not healthy, and does not crash", () => {
   const html = render({ ...base, receiptLevel: "brand_new_level" as any });
-  assert.match(html, /Unrecognized state/);
+  assert.match(html, /does not recognize the answer about GHL/);
   assert.doesNotMatch(html, /[Aa]ccepted by GHL/);
 });
 check("Page no longer claims outgoing writes are unavailable", () => {
   const html = render(base);
   assert.doesNotMatch(html, /incoming-only|Writes to GHL are unavailable/);
-  assert.match(html, /Manual re-sync is unavailable/);
-  assert.match(html, /<button[^>]*disabled=""[^>]*data-testid="button-resync-ghl"/);
+  // A resend was never available here, so the page offers no button for it.
+  assert.doesNotMatch(html, /<button/);
 });
 check("Paused/released outgoing control says paused and never claims it runs automatically", () => {
   const html = render(base, { state: "paused", epoch: 16, ownerSelected: false });
-  assert.match(html, /currently paused, so nothing is being sent/);
+  assert.match(html, /is paused, so nothing is being sent now/);
   assert.doesNotMatch(html, /runs automatically/);
 });
 check("Enabled/current outgoing control uses capability language", () => {
   const html = render(base, { state: "enabled", epoch: 17, ownerSelected: true });
-  assert.match(html, /enabled and runs through the guarded sync worker when it is selected/);
-  assert.doesNotMatch(html, /currently paused/);
+  assert.match(html, /Sending contacts to GHL is on\. Changes go out when this contact&#x27;s turn comes/);
+  assert.doesNotMatch(html, /is paused/);
 });
 check("Unknown/unavailable control makes no claim either way", () => {
   for (const c of [undefined, { state: "unknown" }]) {
     const html = render(base, c);
-    assert.match(html, /control state is unknown/);
-    assert.doesNotMatch(html, /currently paused|runs automatically|is enabled and/);
+    assert.match(html, /We do not know whether contacts are being sent to GHL right now/);
+    assert.doesNotMatch(html, /is paused|runs automatically|GHL is on/);
   }
 });
 check("Local link is labelled as locally recorded with native existence unverified", () => {

@@ -170,13 +170,15 @@ try{
     assert.equal(a.status,200,JSON.stringify(a.body));assert.equal(b.status,200);
     assert.ok(a.body.closingIds.includes(deal.id));assert.ok(!b.body.closingIds.includes(deal.id));assert.equal(a.body.reconciles,true);
     const saved=await h.request('agent','POST','/api/department-reports/requests',{definition,cadence:'weekly'},true,{'X-Operations-Actor':h.userId('agent'),'X-Operations-Version':'1'});
-    assert.equal(saved.status,201,JSON.stringify(saved.body));assert.equal(saved.body.schedulerEnabled,false);
+    assert.equal(saved.status,201,JSON.stringify(saved.body));assert.equal(saved.body.schedulerEnabled,true);assert.equal(saved.body.delivery,'in_app');
+    const once=await h.request('agent','POST','/api/department-reports/requests',{definition,cadence:'once'},true,{'X-Operations-Actor':h.userId('agent'),'X-Operations-Version':'1'});
+    assert.equal(once.status,201,JSON.stringify(once.body));assert.equal(once.body.schedulerEnabled,false);
     await one('UPDATE users SET account_version=account_version+1 WHERE id=$1',[h.userId('agent')]);
     for(const suffix of ['', '/export']){
       const r=await h.originalFetch(h.base+'/api/department-reports/requests/'+saved.body.id+suffix,{headers:{Cookie:h.sessions.get('agent')!.cookie}});
       assert.ok([401,403,404].includes(r.status),'stale report access denied: '+r.status);
     }
-    return 'Report authorized IDs differ between reps; movement reconciles; in-app weekly request reports worker offline in this workers-off fixture; account-version change denies execution/read and download.';
+    return 'Report authorized IDs differ between reps; movement reconciles; a weekly in-app request is on the report schedule and a one-time request is not; account-version change denies execution/read and download.';
   });
   await check('Q06-provider-effects',async()=>{
     assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);

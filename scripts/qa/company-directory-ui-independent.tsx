@@ -48,14 +48,14 @@ export async function exerciseCompanyDirectoryActions(h:Awaited<ReturnType<typeo
   assert.ok(![...document.querySelectorAll('button')].some(b=>/Delete to Trash|Edit record/.test(b.textContent??'')),'no change button sits on the row');pass('Active Company row exposes one menu and no destructive button');
   const {RecordChangeDrawer}=await import('../../client/src/components/crm/RecordChangeActions');
   const drawer=(open:boolean)=>act(async()=>root.render(<QueryClientProvider client={queryClient}><CompanyDirectory/><RecordChangeDrawer kind="company" ids={[company.id]} masterAction="trash" open={open} onOpenChange={next=>{if(!next)void drawer(false)}}/></QueryClientProvider>));
-  window.confirm=()=>true;await drawer(true);await wait(()=>document.getElementById('master-retention-reason'),'actual named master Trash review opens');
-  assert.equal(button('Review').disabled,true);
-  const reason=document.getElementById('master-retention-reason') as HTMLTextAreaElement;
-  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(reason,'Review exact retained company row');reason.dispatchEvent(new Event('input',{bubbles:true}))});await flush();
-  await click(button('Review'));await wait(()=>text().includes('Ready:')&&text().includes('Mounted row action company'),'real named impact');captures.namedImpact=text();
+  window.confirm=()=>true;await drawer(true);await wait(()=>text().includes('Ready:')&&text().includes('Mounted row action company'),'the check runs on its own and names the real company');captures.namedImpact=text();
+  // No reason is typed: the drawer shows the exact impact and leaves one confirmation, which this test does not press.
+  assert.equal(document.querySelectorAll('[data-testid=record-change-drawer] input,[data-testid=record-change-drawer] textarea').length,0,'no typed reason is asked for');
+  assert.equal((document.querySelector('[data-testid=confirm-record-change]') as HTMLButtonElement).textContent,'Delete to Trash');
+  assert.ok(requests.some(r=>r.url==='/api/records/local-changes/preview'&&r.status===200));assert.ok(!requests.some(r=>r.url==='/api/records/local-changes/confirm'),'reading the impact changes nothing');
   await click(button('Cancel'));await wait(()=>!document.querySelector('[role="dialog"]'),'trash cancelled');
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM crm_master_record_retention WHERE kind='company' AND record_id=$1",[company.id])).rows[0].n,0);
-  assert.deepEqual((await h.pool.query('SELECT * FROM companies WHERE id=$1',[company.id])).rows[0],company);pass('Row Trash uses real named HTTP impact, mandatory reason and cancel leaves exact source/state unchanged');
+  assert.deepEqual((await h.pool.query('SELECT * FROM companies WHERE id=$1',[company.id])).rows[0],company);pass('Row Trash uses real named HTTP impact, one unpressed confirmation and cancel leaves exact source/state unchanged');
   await act(async()=>root.render(null));
   session=h.sessions.get('agent')!;await transitionProtectedActor(agentUser);queryClient.setQueryData(['/api/auth/user'],agentUser);
   await act(async()=>root.render(<QueryClientProvider client={queryClient}><CompanyDirectory key="agent"/></QueryClientProvider>));

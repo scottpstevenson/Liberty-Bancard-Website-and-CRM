@@ -12,13 +12,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Mail, MessageSquare, Phone, Voicemail, Globe, RefreshCw, Loader2, AlertTriangle, Search, Send, ArrowLeft, CheckCircle2, Link2, Volume2, User, Inbox, Info } from "lucide-react";
+import { Mail, MessageSquare, Phone, Voicemail, Globe, RefreshCw, Loader2, AlertTriangle, Reply, Send, CheckCircle2, Link2, Inbox } from "lucide-react";
 import { apiRequest, protectedContextToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { INBOX_FEED_REFRESH_MS, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
@@ -34,7 +31,9 @@ import { InternalConversationWork } from "@/components/communications/InternalCo
 import { ConversationFilterBar, useConversationSourceFilters } from "@/components/communications/ConversationSourceFilters";
 import { InboxRecordPanel, UnknownSenderPanel } from "@/components/communications/InboxRecordPanel";
 import { MailboxReadStatus, type MailboxStatus } from "@/components/communications/MailboxReadStatus";
-import { backOnly, InboxPanes, RecordSheet } from "@/components/communications/InboxPanes";
+import { InboxPanes, inboxPage, inboxTools, RecordSheet } from "@/components/communications/InboxPanes";
+import { MailList, MailTag, MessageHeading, messageText, MessageToolbar, NothingOpen, type MailRow } from "@/components/communications/MailParts";
+import { mailPreview, mailSender, mailSubject, mailTimeFull, splitQuoted } from "@/lib/mail-format";
 import { conversationFilterParams, encodeConversationFilter, type ConversationFilter } from "@/lib/conversation-source-filter";
 import { inboxSourceLabel, inboxSourceLabels } from "@/lib/inbox-source-labels";
 import { readSource } from "@/lib/communication-queue";
@@ -42,7 +41,7 @@ import { formatAge, formatBusinessDateTime, formatPhone, plural } from "@shared/
 import { UnifiedConversationQueue } from "@/components/communications/UnifiedConversationQueue";
 import SentEmail from "./SentEmail";
 import SalesInbox from "./SalesInbox";
-import ScottGmail from "./ScottGmail";
+import ScottGmail, { MessageText } from "./ScottGmail";
 import { SCOTT_GMAIL_ADDRESS } from "@shared/scott-gmail";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -98,50 +97,25 @@ interface ThreadEvent {
 
 // ─── Channel metadata ───────────────────────────────────────────────────────
 
-const CHANNEL_META: Record<string, { label: string; icon: React.ReactNode; color: string; pillColor: string }> = {
-  email: {
-    label: "Email",
-    icon: <Mail className="w-3.5 h-3.5" />,
-    color: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400",
-    pillColor: "bg-blue-500",
-  },
-  sms: {
-    label: "SMS",
-    icon: <Phone className="w-3.5 h-3.5" />,
-    color: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400",
-    pillColor: "bg-green-500",
-  },
-  ghl_chat: {
-    label: "Web chat",
-    icon: <MessageSquare className="w-3.5 h-3.5" />,
-    color: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400",
-    pillColor: "bg-purple-500",
-  },
-  voicemail: {
-    label: "Voicemail",
-    icon: <Voicemail className="w-3.5 h-3.5" />,
-    color: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-    pillColor: "bg-orange-500",
-  },
-  site: {
-    label: "Website chat",
-    icon: <Globe className="w-3.5 h-3.5" />,
-    color: "bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-400",
-    pillColor: "bg-teal-500",
-  },
+const CHANNEL_META: Record<string, { label: string; icon: React.ReactNode }> = {
+  email: { label: "Email", icon: <Mail className="size-3.5" aria-hidden="true" /> },
+  sms: { label: "SMS", icon: <Phone className="size-3.5" aria-hidden="true" /> },
+  ghl_chat: { label: "Web chat", icon: <MessageSquare className="size-3.5" aria-hidden="true" /> },
+  voicemail: { label: "Voicemail", icon: <Voicemail className="size-3.5" aria-hidden="true" /> },
+  site: { label: "Website chat", icon: <Globe className="size-3.5" aria-hidden="true" /> },
 };
 
-const INTENT_META: Record<string, { label: string; color: string }> = {
-  interested: { label: "Interested", color: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" },
-  meeting_intent: { label: "Meeting", color: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200" },
-  pricing_question: { label: "Pricing", color: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200" },
-  call_me: { label: "Call requested", color: "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200" },
-  not_interested: { label: "Not interested", color: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
-  stop: { label: "Opt-out", color: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200" },
-  angry: { label: "Escalated tone", color: "bg-red-200 text-red-900 dark:bg-red-950 dark:text-red-100" },
-  send_info: { label: "Information requested", color: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200" },
-  booked: { label: "Booked", color: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200" },
-  unclear: { label: "Unclear", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400" },
+const INTENT_META: Record<string, { label: string; tone: "quiet" | "good" | "problem" }> = {
+  interested: { label: "Interested", tone: "good" },
+  meeting_intent: { label: "Meeting", tone: "good" },
+  pricing_question: { label: "Pricing", tone: "good" },
+  call_me: { label: "Call requested", tone: "good" },
+  not_interested: { label: "Not interested", tone: "quiet" },
+  stop: { label: "Opt-out", tone: "problem" },
+  angry: { label: "Upset", tone: "problem" },
+  send_info: { label: "Wants information", tone: "good" },
+  booked: { label: "Booked", tone: "good" },
+  unclear: { label: "Unclear", tone: "quiet" },
 };
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -159,119 +133,44 @@ function formatDuration(seconds: number | null | undefined): string {
 
 const isUnlinked = (item: Pick<InboxItem, "detailAccess">) => item.detailAccess?.startsWith("unlinked_") === true;
 
-// ─── Item Card ──────────────────────────────────────────────────────────────
+// ─── List rows ──────────────────────────────────────────────────────────────
 
-function ItemCard({ item, selected, onClick }: { item: InboxItem; selected: boolean; onClick: () => void }) {
-  const meta = CHANNEL_META[item.channel] || CHANNEL_META.email;
-  const intentMeta = item.intentLabel ? INTENT_META[item.intentLabel] : null;
-  const openState = inboxRowOpenState(item);
-
-  return (
-    <button
-      className={cn(
-        "w-full text-left px-4 py-3 border-b border-border/60 hover:bg-muted/60 transition-colors",
-        selected && "bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary/10",
-        !item.isRead && "bg-primary/[0.03]",
-        !openState.openable && "cursor-not-allowed opacity-80 hover:bg-transparent"
-      )}
-      onClick={openState.openable ? onClick : undefined}
-      aria-disabled={!openState.openable}
-      aria-describedby={openState.openable ? undefined : `inbox-unmapped-${item.id}`}
-      data-open-state={openState.openable ? "openable" : "unmapped"}
-      data-testid={`inbox-item-${item.id}`}
-    >
-      <div className="flex items-start gap-2.5">
-        {/* Unread dot */}
-        <div className="mt-1.5 shrink-0">
-          {!item.isRead ? (
-            <span className="flex h-2 w-2 rounded-full bg-primary" />
-          ) : (
-            <span className="flex h-2 w-2" />
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          {/* Header row */}
-          <div className="flex items-center justify-between gap-1 mb-0.5">
-            <span className={cn("text-sm font-medium truncate", !item.isRead && "font-semibold")}>
-              {item.contactName}
-            </span>
-            <time className="text-xs text-muted-foreground shrink-0 ml-1" dateTime={item.receivedAt} title={formatBusinessDateTime(item.receivedAt)}>{formatTime(item.receivedAt)}</time>
-          </div>
-
-          {/* Channel badge + company */}
-          <div className="flex items-center gap-1.5 mb-1">
-            <Badge className={cn("text-xs px-1.5 py-0 gap-0.5 font-normal", meta.color)}>
-              {meta.icon}
-              {meta.label}
-            </Badge>
-            {item.companyName && (
-              <span className="text-xs text-muted-foreground truncate">{item.companyName}</span>
-            )}
-            {isUnlinked(item) && (
-              <span className="text-xs text-muted-foreground">No CRM contact</span>
-            )}
-          </div>
-
-          {!openState.openable && (
-            <p id={`inbox-unmapped-${item.id}`} className="mb-1 text-xs font-medium text-amber-700 dark:text-amber-400"
-              data-testid={`inbox-unmapped-${item.id}`}>
-              Not linked to a contact. Cannot be opened here.
-            </p>
-          )}
-          {/* Preview text */}
-          {item.channel === "voicemail" ? (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Volume2 className="w-3 h-3 shrink-0" />
-              <span className="truncate">
-                Voicemail{item.durationSeconds ? ` · ${formatDuration(item.durationSeconds)}` : ""}
-                {item.body ? ` · ${item.body.slice(0, 80)}` : ""}
-              </span>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground truncate">
-              {item.subject ? <><span className="text-foreground">{item.subject}</span> · </> : null}{item.preview || item.body}
-            </p>
-          )}
-
-          {/* AI intent badge */}
-          {intentMeta && (
-            <div className="mt-1">
-              <Badge className={cn("text-xs px-1.5 py-0 font-normal", intentMeta.color)}>
-                {intentMeta.label}
-              </Badge>
-            </div>
-          )}
-
-          {/* Assigned to chip */}
-          {item.assignedTo && (
-            <div className="flex items-center gap-0.5 mt-0.5 text-xs text-muted-foreground">
-              <User className="w-2.5 h-2.5" />
-              {item.assignedTo}
-            </div>
-          )}
-        </div>
-      </div>
-    </button>
-  );
+function inboxRow(item: InboxItem): MailRow {
+  const intent = item.intentLabel ? INTENT_META[item.intentLabel] : null, sender = mailSender(item.senderAddress ?? null, item.contactName);
+  const said = item.preview || item.body, channel = CHANNEL_META[item.channel] ?? CHANNEL_META.email;
+  const openable = inboxRowOpenState(item).openable;
+  return {
+    id: item.id, sender: item.contactName || sender.name, org: item.companyName, at: item.receivedAt, unread: item.isRead === false, automated: sender.automated,
+    subject: item.channel === "email" ? mailSubject(item.subject) : item.channel === "voicemail" && item.durationSeconds ? `Voicemail, ${formatDuration(item.durationSeconds)}` : channel.label,
+    preview: item.channel === "email" ? mailPreview(item.subject ?? "", said, sender.automated) : said || (item.channel === "voicemail" ? "No transcript was saved" : ""),
+    tag: isUnlinked(item) ? <MailTag>No CRM contact</MailTag> : intent ? <MailTag tone={intent.tone}>{intent.label}</MailTag> : null,
+    testId: `inbox-item-${item.id}`, blocked: openable ? undefined : "Not linked to a contact. Cannot be opened here.",
+  };
 }
 
 // ─── Thread Panel ───────────────────────────────────────────────────────────
+
+// Typed replies that were not saved yet, by person signed in and message. Opening another message and coming back keeps them.
+const unsavedReplies = new Map<string, string>();
 
 function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) {
   const outbound=useOutboundPauseObservation();
   const { toast } = useToast();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [replyText, setReplyText] = useState("");
+  const replyKey = JSON.stringify([user?.id, item.id, item.channel]);
+  const [replyText, setReplyText] = useState(() => unsavedReplies.get(replyKey) ?? "");
+  const typeReply = (text: string) => { unsavedReplies.set(replyKey, text); setReplyText(text); };
   const [linkSearch, setLinkSearch] = useState("");
+  const [allOthers, setAllOthers] = useState(false);
   const draftChannel = item.channel;
   const draft = useMessageDraft(
     { contextType: "inbox", contextId: item.id, channel: draftChannel },
     !!item.contactId && item.channel !== "voicemail",
-    loaded => setReplyText(loaded.body),
+    loaded => { if (!unsavedReplies.has(replyKey)) setReplyText(loaded.body); },
   );
-  const meta = CHANNEL_META[item.channel] || CHANNEL_META.email;
+  const channel = CHANNEL_META[item.channel] || CHANNEL_META.email;
+  const replyBox = useRef<HTMLTextAreaElement>(null);
 
   // Fetch cross-channel thread (only when contactId available)
   const { data: threadData, isLoading: threadLoading, isError: threadError, refetch: retryThread } = useQuery<{
@@ -352,66 +251,36 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
 
   const canReply = !!item.contactId && item.channel !== "voicemail";
 
+  const intent = item.intentLabel ? INTENT_META[item.intentLabel] : null;
+  const sender = { ...mailSender(item.senderAddress ?? null, item.contactName), name: item.contactName };
+  const others = (threadData?.timeline ?? []).filter(event => event.body !== item.body);
+  const parts = splitQuoted(item.body);
+
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-border shrink-0">
-        <Button variant="ghost" className={cn("-ml-2 min-h-11 gap-1.5 px-2", backOnly)} onClick={onBack} aria-label="Back to messages" data-testid="button-inbox-back">
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" /><span className="hidden sm:inline">Messages</span>
-        </Button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-sm">{item.contactName}</span>
-            <Badge className={cn("text-xs px-1.5 py-0 gap-0.5 font-normal", meta.color)}>
-              {meta.icon}
-              {meta.label}
-            </Badge>
-            {item.intentLabel && INTENT_META[item.intentLabel] && (
-              <Badge className={cn("text-xs px-1.5 py-0 font-normal", INTENT_META[item.intentLabel].color)}>
-                {INTENT_META[item.intentLabel].label}
-              </Badge>
-            )}
-          </div>
-          {item.phone && <p className="text-xs text-muted-foreground">{formatPhone(item.phone)}</p>}
-          {item.companyName && <p className="text-xs text-muted-foreground">{item.companyName}</p>}
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {(item.contactId || isUnlinked(item)) && <RecordSheet label={item.contactId ? "Record" : "Link sender"} title={item.contactName}><RecordAside item={item} /></RecordSheet>}
-          {item.channel === "site" && item.liveChatStatus === "active" && (
-            <Badge className="text-xs bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
-              Active
-            </Badge>
-          )}
-        </div>
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <MessageToolbar onBack={onBack} backTestId="button-inbox-back">
+        {canReply && <Button type="button" className="min-h-11 md:min-h-9" onClick={() => { replyBox.current?.scrollIntoView({ block: "center" }); replyBox.current?.focus({ preventScroll: true }); }}><Reply aria-hidden="true" /> Reply</Button>}
+        {(item.contactId || isUnlinked(item)) && <RecordSheet label={item.contactId ? "Contact" : "Link sender"} title={item.contactName}><RecordAside item={item} /></RecordSheet>}
+      </MessageToolbar>
+      <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
+        <MessageHeading subject={item.channel === "email" ? mailSubject(item.subject) : channel.label} sender={sender} at={item.receivedAt}>
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground empty:hidden">
+            {item.companyName && <span>{item.companyName}</span>}
+            {item.phone && <span>{formatPhone(item.phone)}</span>}
+            {intent && <MailTag tone={intent.tone}>{intent.label}</MailTag>}
+            {item.channel === "site" && item.liveChatStatus === "active" && <MailTag tone="good">Active now</MailTag>}
+          </p>
+        </MessageHeading>
 
-      {/* Voicemail card */}
-      {item.channel === "voicemail" && (
-        <div className="p-4 border-b border-border bg-orange-50/50 dark:bg-orange-950/20 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center shrink-0">
-              <Voicemail className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium">Voicemail from {item.contactName}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatTime(item.receivedAt)}
-                {item.durationSeconds ? ` · ${formatDuration(item.durationSeconds)}` : ""}
-              </p>
-            </div>
-          </div>
-          {item.body ? (
-            <div className="mt-3 rounded-lg border border-border bg-background p-3">
-              <p className="mb-1 text-xs font-medium text-muted-foreground">Transcript</p>
-              <p className="text-sm leading-relaxed" data-testid="selected-source-message">{item.body}</p>
-            </div>
-          ) : <p className="mt-2 text-sm text-muted-foreground">No transcript was saved.</p>}
-          {item.hasRecording && <p className="mt-2 text-xs text-muted-foreground">Listen to the recording in HighLevel.</p>}
-        </div>
-      )}
+        <div className="border-t pt-5">
+        {item.channel === "voicemail" && <div className="max-w-[68ch]">
+          {item.durationSeconds ? <p className="text-sm text-muted-foreground">{formatDuration(item.durationSeconds)} long</p> : null}
+          {item.body ? <><h3 className="mt-2 text-sm font-semibold">Transcript</h3>
+            <p className={cn(messageText, "mt-1")} data-testid="selected-source-message">{item.body}</p></>
+            : <p className="text-sm text-muted-foreground">No transcript was saved.</p>}
+          {item.hasRecording && <p className="mt-3 text-sm text-muted-foreground">Listen to the recording in HighLevel.</p>}
+        </div>}
 
-      {/* Thread / message history */}
-      <ScrollArea className="min-h-[10rem] flex-1 p-4 [@container_(max-width:960px)]:min-h-0 [@container_(max-width:960px)]:flex-none">
         {/* SMS thread */}
         {item.channel === "sms" && (
           <>
@@ -492,99 +361,64 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
           </>
         )}
 
-        {/* Cross-channel thread (email / ghl_chat / or when contactId is available) */}
+        {/* The open message, then the rest of what was said with this contact */}
         {(item.channel === "email" || item.channel === "ghl_chat") && (
           <>
-            {!item.contactId ? (
-              <div className="py-2">
-              <p className="mb-3 text-xs text-muted-foreground">{item.channel === "email" ? "Email" : "Chat message"} from a sender without a CRM contact · {formatBusinessDateTime(item.receivedAt)}</p>
-              {item.body ? <p className="whitespace-pre-wrap break-words text-left text-sm" data-testid="selected-source-message">{item.body}</p>
-                : <p className="text-sm text-muted-foreground">{item.channel === "email" ? "No email text was saved." : "No message text was saved."}</p>}
-              </div>
-            ) : threadLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-              </div>
+            {item.body ? <div className={messageText} data-testid="selected-source-message"><MessageText body={parts.text} /></div>
+              : <p className="text-sm text-muted-foreground">{item.channel === "email" ? "No email text was saved." : "No message text was saved."}</p>}
+            {parts.quoted && <details className="mt-4 max-w-[68ch]"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">Show the earlier message</summary>
+              <div className={cn(messageText, "border-l-2 pl-4 text-muted-foreground")}><MessageText body={parts.quoted} /></div></details>}
+            {!item.contactId ? null : threadLoading ? (
+              <p className="mt-6 flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />Loading earlier messages…</p>
             ) : threadError ? (
-              <div className="py-4">
-                {item.body && <p className="mb-4 whitespace-pre-wrap break-words text-sm" data-testid="selected-source-message">{item.body}</p>}
-                <div role="alert"><p className="text-sm text-destructive">Earlier messages couldn’t be loaded.</p><Button variant="outline" className="mt-3" onClick={() => void retryThread()}>Retry history</Button></div>
-              </div>
-            ) : (threadData?.timeline || []).length === 0 ? (
-              <div className="text-center py-8">
-                <Inbox className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                {item.body ? <div className="min-w-0 text-left">
-                  <p className="mb-2 text-xs text-muted-foreground">Selected message · no earlier messages saved</p>
-                  <p className="whitespace-pre-wrap break-all text-sm" data-testid="selected-source-message">{item.body}</p>
-                </div> : <p className="text-sm text-muted-foreground">No message text was saved.</p>}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {item.body && !threadData?.timeline.some(event => event.body === item.body) && (
-                  <div className="rounded-xl border bg-card p-3">
-                    <p className="mb-1 text-xs font-medium text-muted-foreground">Selected message</p>
-                    <p className="whitespace-pre-wrap break-words text-sm" data-testid="selected-source-message">{item.body}</p>
-                  </div>
-                )}
-                {(threadData?.timeline || []).map((event) => {
-                  const isOut = event.direction === "outbound";
-                  const chMeta = CHANNEL_META[event.channel as string] || CHANNEL_META.email;
-                  return (
-                    <div key={event.id} className={cn("flex", isOut ? "justify-end" : "justify-start")}>
-                      <div className={cn(
-                        "max-w-[80%] rounded-xl px-3 py-2.5 text-sm",
-                        isOut ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
-                      )}>
-                        <div className={cn("flex items-center gap-1.5 mb-1 text-xs", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                          <span>{chMeta.icon}</span>
-                          <span className="capitalize">{event.channel.replace("_", " ")}</span>
-                          {event.subject && <span>· {event.subject}</span>}
-                        </div>
-                        <p className="whitespace-pre-wrap break-words leading-relaxed">{event.body || "(no content)"}</p>
-                        <p className={cn("text-xs mt-1.5", isOut ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                          {formatTime(event.createdAt)}
-                          {event.intent && ` · ${event.intent}`}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <div className="mt-6 flex flex-wrap items-center gap-3" role="alert"><p className="text-sm text-destructive">Earlier messages couldn’t be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void retryThread()}>Try again</Button></div>
+            ) : others.length > 0 && (
+              <section className="mt-8 max-w-[68ch]" aria-label="Other messages">
+                <h3 className="text-sm font-semibold">Other messages with {item.contactName}</h3>
+                <ul className="mt-2 divide-y border-y">{(allOthers ? others : others.slice(0, 3)).map(event => {
+                  const kind = CHANNEL_META[event.channel] ?? CHANNEL_META.email;
+                  return <li key={event.id}><details className="group"><summary className="flex min-h-11 cursor-pointer list-none flex-col justify-center gap-0.5 py-2.5 text-sm hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+                    <span className="flex items-center gap-2"><span className="shrink-0 text-muted-foreground">{kind.icon}<span className="sr-only">{kind.label}</span></span>
+                      <span className="min-w-0 flex-1 truncate font-medium">{event.direction === "outbound" ? "Liberty Bancard" : item.contactName}</span>
+                      <time className="shrink-0 text-xs text-muted-foreground" dateTime={event.createdAt} title={mailTimeFull(event.createdAt)}>{formatTime(event.createdAt)}</time></span>
+                    <span className="truncate pl-[1.375rem] text-[13px] text-muted-foreground group-open:hidden">{[event.subject, event.body].filter(Boolean).join(": ") || "No text was saved"}</span>
+                  </summary>
+                  <div className="pb-4 pl-[1.375rem]">{event.subject && <p className="mb-2 text-sm font-medium">{event.subject}</p>}
+                    <div className={messageText}>{event.body ? <MessageText body={event.body} /> : "No text was saved."}</div></div></details></li>;
+                })}</ul>
+                {!allOthers && others.length > 3 && <Button type="button" variant="ghost" className="mt-1 min-h-11" onClick={() => setAllOthers(true)}>Show {others.length - 3} more</Button>}
+              </section>
             )}
           </>
         )}
+        </div>
 
-      </ScrollArea>
-
-      {item.contactId && <InternalConversationWork key={item.id} sourceKey={item.id}/>}
+      {item.contactId && <div className="mt-6 max-w-[68ch]"><InternalConversationWork key={item.id} sourceKey={item.id}/></div>}
       {/* Reply input */}
       {canReply && (
-        <div className="p-3 border-t border-border shrink-0">
-          <p className="mb-1.5 text-xs text-muted-foreground"><span className="font-medium text-foreground">Reply by {item.channel === "email" ? "email" : item.channel === "sms" ? "SMS" : "chat"}.</span> The customer sees this text once it is sent.</p>
-          <div className="mb-1.5 rounded-md px-2.5 py-1 text-xs" data-crm-paused="true" role="status">
+        <section aria-label="Reply" className="mt-6 max-w-[68ch] border-t pt-4">
+          <h3 className="mb-2 text-sm font-semibold">Reply by {item.channel === "email" ? "email" : item.channel === "sms" ? "SMS" : "chat"}</h3>
+          <div className="mb-3 rounded-md px-3 py-2 text-sm" data-crm-paused="true" role="status">
             {outbound.reason.replace(/[.\s]*$/, ".")} Choose Save draft to keep your text.
           </div>
           <div className="flex gap-2">
             <Textarea
-              rows={2}
-              placeholder={
-                item.channel === "sms" ? "Reply via SMS…"
-                : item.channel === "site" ? "Reply to visitor…"
-                : "Reply via email…"
-              }
+              ref={replyBox}
+              rows={4}
+              placeholder="Write your reply…"
               value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              className="resize-none !min-h-[60px] text-base md:text-sm"
+              onChange={(e) => typeReply(e.target.value)}
+              className="!min-h-[96px] text-base md:text-[15px]"
               aria-label={`Draft reply for ${CHANNEL_META[item.channel]?.label ?? item.channel}`}
               data-testid="thread-reply-input"
             />
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
-              {draft.error ? `Draft issue: ${draft.error}` : draft.savedAt ? `Saved ${formatDistanceToNow(new Date(draft.savedAt), { addSuffix: true })}` : "Not sent · Enter adds a line"}
+              {draft.error ? `Draft issue: ${draft.error}` : draft.savedAt ? `Saved ${formatDistanceToNow(new Date(draft.savedAt), { addSuffix: true })}` : "Not sent yet"}
             </p>
             <Button variant="outline" className="min-h-11" disabled={!replyText.trim() || !draft.ready || draft.loading || draft.save.isPending}
-              onClick={() => draft.save.mutate({ subject: item.subject || `Re: Your inquiry`, body: replyText })}
+              onClick={() => draft.save.mutate({ subject: item.subject || `Re: Your inquiry`, body: replyText }, { onSuccess: () => { if (unsavedReplies.get(replyKey) === replyText) unsavedReplies.delete(replyKey); } })}
               data-testid="thread-save-draft">
               {draft.save.isPending ? "Saving…" : "Save draft"}
             </Button>
@@ -599,11 +433,11 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
               : draft.reopen()}>
             {draft.ready ? "Retry saving draft" : "Reopen saved draft"}
           </Button>}
-        </div>
+        </section>
       )}
 
       {item.channel === "site" && (
-        <div className="px-4 pb-3 shrink-0">
+        <div className="mt-4">
           <div className="flex gap-2 flex-wrap">
             {canLinkAnonymousChat && (
               <div className="w-full rounded-md border border-amber-200 bg-amber-50 p-3 space-y-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="live-chat-link-contact">
@@ -661,6 +495,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -676,7 +511,7 @@ function RecordAside({ item }: { item: InboxItem }) {
 
 const CHANNEL_SOURCE: Record<string, string> = { sms: "ghl_sms", ghl_chat: "ghl_chat", voicemail: "ghl_voicemail", site: "live_chat" };
 const INBOX_SOURCES = { all: "All sources", email: "All email", ...inboxSourceLabels };
-const MESSAGE_STATES = { all: "All messages", unread: "Unread", needs_reply: "Needs reply" };
+const MESSAGE_STATES = { all: "All", unread: "Unread", needs_reply: "Needs reply" };
 
 export default function CommsHub() {
   const locationSearch = useSearch();
@@ -709,7 +544,7 @@ export default function CommsHub() {
       <nav ref={mailboxTabs} aria-label="Communications" className="mx-auto flex max-w-[100rem] overflow-x-auto gap-1 border-b px-2 md:px-6">
           {tabs.filter(tab => tab.view !== "sent" || showSent).map(tab => <Link key={tab.view} href={tab.view === "sent" ? tab.href : carry(tab.href)} aria-current={tab.view === view ? "page" : undefined}
             className={cn("inline-flex shrink-0 min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-semibold", tab.view === view ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
-            <tab.icon className="size-4" aria-hidden="true" /> {tab.label}
+            <tab.icon className="size-4 max-md:hidden" aria-hidden="true" /> {tab.label}
           </Link>)}
       </nav>
       {view === "queue" ? <UnifiedConversationQueue /> : view === "sent" ? <SentEmail /> : view === "sales" ? <SalesInbox /> : view === "gmail" ? <ScottGmail /> : <ContactInbox />}
@@ -856,29 +691,25 @@ function ContactInbox() {
     : go({ channel: "all", thread: "" }, { filters: { ...filters, source: next as ConversationFilter["source"] } });
 
   return (
-    <div className="crm-page crm-inbox-workspace flex flex-col !pt-2" data-testid="comms-hub">
+    <div className={inboxPage(showPanel)} data-testid="comms-hub">
       {/* One header row, then one filter row. On phones and tablets an open message takes the whole screen. */}
-      <div className={cn("!mb-2 !block shrink-0", showPanel && "max-lg:!hidden")}>
+      <div className={inboxTools(showPanel)}>
         <PageTitle className="sr-only">Inbox</PageTitle>
         <ConversationFilterBar value={work} onChange={next => go({ filter: next.filter, thread: "" }, { filters: { ...next, filter: "all" } })}
           search={search} onSearch={value => { setSearchAll(""); go({ search: value, thread: "" }, { replace: true }); }} instantSearch searchLabel="Search loaded messages" searchTestId="input-search-inbox"
           source={{ value: sourceChoice, options: INBOX_SOURCES, onChange: chooseSource }}
-          state={{ value: messageState, options: MESSAGE_STATES, onChange: next => go({ filter: next as SmartFilter, thread: "" }, { filters: { ...filters, filter: "all" } }) }} />
+          state={{ value: messageState, options: MESSAGE_STATES, onChange: next => go({ filter: next as SmartFilter, thread: "" }, { filters: { ...filters, filter: "all" } }) }}>
+          <Button variant="ghost" className="size-11 shrink-0 p-0 md:size-10" aria-label="Refresh messages" title="Refresh messages" onClick={() => void refetch()} disabled={isFetching} data-testid="button-refresh-inbox">
+            <RefreshCw className={cn(isFetching && "motion-safe:animate-spin")} aria-hidden="true" /></Button>
+        </ConversationFilterBar>
         <MailboxReadStatus sources={statuses} onRetry={() => void refetch()}
-          lead={unreadCount > 0 ? <Badge variant="secondary" className="mt-3 text-xs md:mt-2" data-testid="badge-unread-count">{unreadCount} unread on page</Badge> : null}
-          actions={<>
-            <details className="liberty-inbox-sources min-w-0 text-sm open:order-last open:w-full">
-              <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-1.5 text-muted-foreground hover:text-foreground md:min-h-9 [&::-webkit-details-marker]:hidden"><Info className="size-4" aria-hidden="true" /><span className="sr-only sm:not-sr-only">About this inbox</span></summary>
-              {lastPage?.resultScope === "retained_local_messages" && <StoredInboxScope />}
-              <p className="pb-2 text-sm text-muted-foreground" data-testid="text-site-scope">
-                Website chat shows conversations visitors start in the chat box. Website forms and statement uploads are not chat messages. Review them in Intake or your review tasks.
-                {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
-              </p>
-            </details>
-            <Button variant="ghost" className="min-h-11 min-w-11 px-2 md:min-h-9 md:px-3" onClick={() => void refetch()} disabled={isFetching} data-testid="button-refresh-inbox">
-              <RefreshCw className={cn("size-4 sm:mr-1.5", isFetching && "motion-safe:animate-spin")} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Refresh</span>
-            </Button>
-          </>} />
+          note={<div className="max-w-[70ch] space-y-1 pb-2 text-sm">
+            {lastPage?.resultScope === "retained_local_messages" && <StoredInboxScope />}
+            <p data-testid="text-site-scope">
+              Website chat shows conversations visitors start in the chat box. Website forms and statement uploads are not chat messages. Review them in Intake or your review tasks.
+              {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
+            </p>
+          </div>} />
         {failedSources.length > 0 && (
           <p className="text-sm text-destructive" role="alert" data-testid="inbox-failed-sources">
             Not available right now: {failedSources.join(", ")}. This is not an all-clear: messages may be missing.{" "}
@@ -890,7 +721,7 @@ function ContactInbox() {
       </div>
 
       <InboxPanes open={showPanel} list={<>
-          <ScrollArea className="flex-1 min-h-0">
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
             {isLoading ? (
               <div className="flex items-center justify-center py-12" role="status">
                 <Loader2 className="w-5 h-5 motion-safe:animate-spin text-muted-foreground" aria-hidden="true" /><span className="sr-only">Loading messages</span>
@@ -912,18 +743,13 @@ function ContactInbox() {
                 {inboxDegraded && <Button variant="outline" className="mt-3 ml-2 min-h-11" onClick={() => void refetch()} data-testid="button-inbox-retry">Try again</Button>}
               </div>
             ) : (
-              <div>
-                {items.map((item) => (
-                  <ItemCard key={item.id} item={item} selected={workspace.thread === item.id} onClick={() => go({ thread: item.id })} />
-                ))}
-              </div>
+              <MailList label="Messages" rows={items.map(inboxRow)} selected={workspace.thread} onOpen={id => go({ thread: id })} />
             )}
-          </ScrollArea>
-
           {!isLoading && items.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-1.5 border-t border-border shrink-0">
               <p className="text-xs text-muted-foreground">
                 {search ? `${plural(items.length, "match", "matches")}${wholeInbox ? "" : " in loaded messages"}` : `${items.length} of ${plural(lastPage?.knownFilteredCount ?? items.length, "message")}`}
+                {unreadCount > 0 && <span data-testid="badge-unread-count">, {unreadCount} unread on page</span>}
               </p>
               {search && !wholeInbox && <button type="button" className="min-h-11 text-xs font-medium text-primary hover:underline md:min-h-8" onClick={() => setSearchAll(search.trim())} data-testid="button-search-all">Search all messages</button>}
             </div>
@@ -934,28 +760,23 @@ function ContactInbox() {
               {isFetchingNextPage ? "Loading messages…" : isFetchNextPageError ? "Retry loading more" : "Load more messages"}
             </Button>
           </div>}
+          </div>
+
         </>} reader={<>
           {workspace.thread && workspace.issues.length === 0 && selectedSource.isError ? (
-            <div className="p-4">
+            <><MessageToolbar onBack={handleBack} /><div className="p-4">
               <CrmDataState state="unavailable"
                 message="This message couldn’t be opened. Refresh the Inbox and try again."
                 onRetry={() => void selectedSource.refetch()} />
-              <Button variant="outline" className="mt-3 min-h-11" onClick={handleBack}>Back to messages</Button>
-            </div>
+            </div></>
           ) : workspace.thread && workspace.issues.length === 0 && !selected ? (
-            <div className="p-4"><CrmDataState state="loading" message="Opening message…" /></div>
+            <><MessageToolbar onBack={handleBack} /><div className="p-4"><CrmDataState state="loading" message="Opening message…" /></div></>
           ) : !selected ? (
-            <div className="flex-1 flex items-center justify-center p-6">
-              <div className="text-center">
-                <Inbox className="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" aria-hidden="true" />
-                <p className="text-sm text-muted-foreground font-medium">{workspace.thread ? "This message is not available to you." : "Select a message to read it"}</p>
-                {workspace.thread && <Button variant="outline" className="mt-3 min-h-11" onClick={handleBack}>Back to messages</Button>}
-              </div>
-            </div>
+            workspace.thread ? <><MessageToolbar onBack={handleBack} /><NothingOpen>This message is not available to you.</NothingOpen></> : <NothingOpen />
           ) : (
             <ThreadPanel key={`${protectedContextToken()}:${selected.id}:${selected.channel}`} item={selected} onBack={handleBack} />
           )}
-        </>} record={selected ? <RecordAside item={selected} /> : null} />
+        </>} record={selected && (selected.contactId || isUnlinked(selected)) ? <RecordAside item={selected} /> : undefined} />
     </div>
   );
 }

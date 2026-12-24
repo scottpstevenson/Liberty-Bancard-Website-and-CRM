@@ -56,7 +56,7 @@ export default function OperationsReport() {
       if (!parsed.success || parsed.data.days !== Number(days) || parsed.data.adSpend !== applied) throw new Error("The operations report could not be read.");
       return parsed.data;
     },
-  });
+  }, 20_000);
   const apply = () => {
     try { const value = parseOperationsSpend(adSpend || "0"); setSpendError(null); if (value === applied) void refetch(); else setApplied(value); }
     catch (error) { setSpendError(plainError(error, "Enter an amount such as 4500 or 4500.50.")); }

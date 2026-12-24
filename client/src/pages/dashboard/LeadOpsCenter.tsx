@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Sparkles, RefreshCw, Trash2, Search, ChevronLeft, ChevronRight,
+  Sparkles, RefreshCw, Trash2, Search, ChevronDown, ChevronLeft, ChevronRight,
   AlertTriangle, CheckCircle, Clock, Zap, Users, Mail, Phone,
   TrendingUp, Brain, Target, ArrowRight, Download, Activity,
   X, ShieldAlert, Cpu, RotateCcw, ListTodo, XCircle, RotateCw,
@@ -1786,7 +1786,6 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
         </div>
       </div>
 
-      {failed && <ReadProblem error={error} subject="The business list" onRetry={() => void refetch()} retrying={isFetching} testId="business-list-problem" />}
 
       {/* Mobile card list (≤768px) */}
       <div className="md:hidden space-y-3">
@@ -2344,7 +2343,7 @@ export default function LeadOpsCenter() {
             their role checks and their server routes are unchanged; only where they are offered moved. */}
         <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
           <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
-            Maintenance tools
+            Maintenance tools<ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </summary>
           <div className="space-y-2 pb-3">
             <p className="text-xs text-muted-foreground">Occasional repair actions. They change records, so they are kept out of the daily view.</p>

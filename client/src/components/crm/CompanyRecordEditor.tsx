@@ -33,7 +33,7 @@ export function CompanyRecordEditor({company}:{company:EditableCompany}){
    }},
   onSuccess:saved=>{if(!saved)return;setStatus('Company details saved.');setOpen(false);void queryClient.invalidateQueries({predicate:q=>/^\/api\/(companies|records\/companies)/.test(String(q.queryKey[0]))})},
   onError:error=>setProblem(readSaveProblem(error,'company'))});
- return <><span role="status" aria-live="polite" className="sr-only" data-testid="company-save-status">{status}</span><Button data-testid="edit-company-details" className="min-h-11" disabled={away} title={away?'Restore this company before editing it':undefined} onClick={start}>Edit details</Button>
+ return <><span role="status" aria-live="polite" className="sr-only" data-testid="company-save-status">{status}</span><Button variant="outline" data-testid="edit-company-details" className="min-h-11" disabled={away} title={away?'Restore this company before editing it':undefined} onClick={start}>Edit details</Button>
   <RecordEditDrawer open={open} onOpenChange={setOpen} wide title="Edit company details" dirty={edited.length>0} saving={save.isPending} submitLabel="Save" submitDisabled={!edited.length||!named||conflicts.some(item=>!choices[item.key])} submitTestId="save-company-details" cancelTestId="cancel-company-details" onSubmit={()=>{setProblem(null);save.mutate()}}>
    <FieldConflictChoice conflicts={conflicts} choices={choices} onChoose={(key,choice)=>setChoices(current=>({...current,[key]:choice}))}/>
    <SaveProblemNotice problem={problem}/>

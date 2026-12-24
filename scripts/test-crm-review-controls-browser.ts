@@ -30,9 +30,9 @@ try{
  for(const [area,url] of [['Work','/dashboard/tasks-appointments?tab=tasks'],['Records','/dashboard/contacts-leads?tab=people'],['Inbox','/dashboard/comms-hub'],['Sales','/dashboard/pipeline'],['Merchants','/dashboard/portfolio']]){
   await b.navigate(url);for(let n=0;n<80&&!await b.evaluate('!!document.querySelector("[data-testid=button-tour-help]")');n++)await new Promise(r=>setTimeout(r,25));assert.ok(await b.evaluate('!!document.querySelector("[data-testid=button-tour-help]")'));
   await b.evaluate('document.querySelector("[data-testid=button-tour-help]").focus()');await enter();await b.waitFor(/Workflow guides/);
-  assert.equal(await b.evaluate(`!![...document.querySelectorAll('[role=dialog] details')].find(d=>d.open&&d.innerText.includes('Content reviewed December 23, 2026'))`),true);
+  assert.equal(await b.evaluate(`!![...document.querySelectorAll('[role=dialog] details')].find(d=>d.open&&/Guide owner: \\S.* Updated December 23, 2026/.test(d.innerText)&&d.innerText.includes(${JSON.stringify({Work:'Handle an inquiry',Records:'Work with a company',Inbox:'Send or log a reply',Sales:'Move an opportunity',Merchants:'Onboard a merchant'}[area])}))`),true);
   const links=await b.evaluate(`(()=>{const d=[...document.querySelectorAll('[role=dialog] details')].find(d=>d.open);return [...d.querySelectorAll('a')].map(a=>a.getAttribute('href'))})()`);assert.ok(links.length>=3);assert.ok(links.every((href:string)=>href.startsWith('/dashboard/')));
-  evidence.push({area,nativeEnterOpensContextualGuide:true,contentVersion:2,links,departmentApproval:'not claimed'});
+  evidence.push({area,nativeEnterOpensContextualGuide:true,contentVersion:3,links,departmentApproval:'not claimed'});
  }
  assert.deepEqual(b.exceptions,[]);assert.equal(b.requests.length,0);console.log('PASS actual KnowledgeBase native Enter and five contextual guide components; no DB/API/provider requests');
 }finally{await mkdir(output,{recursive:true});await writeFile(output+'/evidence.json',JSON.stringify({scope:'Actual component interaction only; synthetic auth/query fixtures; lightweight styles are not product visual evidence',evidence,exceptions:b?.exceptions},null,2));await b?.close();await new Promise<void>(resolve=>server.close(()=>resolve()))}

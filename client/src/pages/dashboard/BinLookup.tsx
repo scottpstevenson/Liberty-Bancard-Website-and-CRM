@@ -72,8 +72,8 @@ export default function BinLookup() {
 
       <Card data-testid="card-bin-input">
         <CardContent className="pt-6">
-          <div className="flex gap-3">
-            <div className="flex-1">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1 basis-56">
               <Label htmlFor="bin-input" className="text-sm font-medium mb-1.5 block">
                 Card BIN (first 6–8 digits)
               </Label>
@@ -94,7 +94,7 @@ export default function BinLookup() {
                 Enter only the first 6–8 digits — never the full card number
               </p>
             </div>
-            <div className="flex items-end">
+            <div className="sm:pt-[26px]">
               <Button
                 onClick={handleLookup}
                 disabled={capability.blocked || bin.replace(/\D/g, "").length < 6 || isLoading}
