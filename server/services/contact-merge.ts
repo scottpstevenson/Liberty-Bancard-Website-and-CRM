@@ -5,7 +5,7 @@ import { IDENTITY_NORMALIZATION_VERSION } from "./contact-identity";
 import { sanitizeAuditPayload } from "./audit-sanitizer";
 import { lockCommercialGraph } from "./commercial-graph-locks";
 
-export const CONTACT_MERGE_MANIFEST_VERSION = 5;
+export const CONTACT_MERGE_MANIFEST_VERSION = 6;
 export type Disposition = "transfer" | "immutable_retain" | "terminalize" | "authority_handoff" | "manual_block";
 export type ManifestEntry = {
   key: string;
@@ -22,6 +22,10 @@ export type ManifestEntry = {
 export const CONTACT_MERGE_MANIFEST: readonly ManifestEntry[] = [
   // Historical conversion/provider observations keep the original recipient;
   // a contact merge must never rewrite who an event actually described.
+  { key: "crm_communication_native_links", table: "crm_communication_native_links", column: "contact_id", rowIdColumn: "observation_id", disposition: "immutable_retain" },
+  { key: "crm_finance_reviews", table: "crm_finance_reviews", column: "contact_id", rowIdColumn: "line_id", disposition: "immutable_retain" },
+  // Last-touch undo requires the original xmin and updated_at. Archiving the deprecated contact invalidates it.
+  { key: "crm_communication_upkeep_receipts", table: "crm_communication_upkeep_receipts", column: "contact_id", rowIdColumn: "command_id", disposition: "immutable_retain" },
   { key: "contact_lead_scoring_jobs", table: "contact_lead_scoring_jobs", column: "contact_id", disposition: "immutable_retain" },
   { key: "conversion_journey_evidence", table: "conversion_journey_evidence", column: "contact_id", disposition: "immutable_retain" },
   // Retain the contact who supplied ad consent and the contact identified at call capture.
