@@ -1,9 +1,13 @@
+import { tasks } from "@shared/schema";
+import { strictRecordId } from "@shared/work-item-commands";
+import { taskReadPredicate, underwritingTaskPredicate } from "../services/task-read-authority";
+import { bindWorkActor, commandWorkItems, WorkCommandError } from "../services/work-item-command";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { statementProposals, documents } from "@shared/schema";
-import { eq, desc, and, isNull } from "drizzle-orm";
+import { eq, desc, and, isNull, asc } from "drizzle-orm";
 import { z } from "zod";
 import { users, contacts, deals, insertDealCompetitorSchema, insertDealSchema, insertPipelineStageSchema, insertStageAutomationRuleSchema } from "@shared/schema";
 import { autoEnrollFromTrigger } from "../services/sequence-worker";
@@ -1007,82 +1011,49 @@ export function registerDealsRoutes(app: Express) {
     }
   });
 
-  /**
-   * GET /api/deals/:id/underwriting-tasks
-   * #1445 — Return all underwriting checklist tasks for a deal.
-   * Tasks are auto-created by initUnderwritingChecklist when a deal enters an underwriting stage.
-   * Applies the same agent-ownership guard as GET /api/deals/:id.
-   */
+  // Pipeline is a projection of Tasks. A deal ID alone never grants authority
+  // over a related task, and retained rows must stay hidden even on replay.
   app.get("/api/deals/:id/underwriting-tasks", isDashboardUser, async (req, res) => {
     try {
-      const dealId = Number(req.params.id);
-      if (!Number.isFinite(dealId) || dealId <= 0) {
-        return res.status(400).json({ message: "Invalid deal ID" });
-      }
-      // Ownership guard: agents may only view tasks for their own deals.
-      const deal = await storage.getDeal(dealId);
-      if (!deal || deal.archivedAt) return res.status(404).json({ message: "Not found" });
-      const role = (req.user as any)?.role;
-      const userEmail = (req.user as any)?.email;
-      if (role === "agent" && deal.owner && deal.owner !== userEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_DEAL" });
-      }
-      const { db: dbConn } = await import("../db");
-      const { tasks: tasksTable } = await import("../../shared/schema");
-      const { eq, and, asc } = await import("drizzle-orm");
-      const rows = await dbConn
-        .select()
-        .from(tasksTable)
-        .where(and(eq(tasksTable.dealId, dealId), eq((tasksTable as any).source, "underwriting")))
-        .orderBy(asc(tasksTable.dueDate));
-      res.json(rows);
-    } catch (err: any) {
-      serverError(res, err);
+      const dealId = strictRecordId.parse(req.params.id);
+      if (!await authorizeDealAccess(req,res,dealId)) return;
+      const rows = await db.select({id:tasks.id,title:tasks.title,dueDate:tasks.dueDate,
+        status:tasks.status,authorityFence:tasks.authorityFence,terminalReason:tasks.terminalReason})
+        .from(tasks).where(and(underwritingTaskPredicate(dealId),taskReadPredicate({
+          actor:req.user as Parameters<typeof taskReadPredicate>[0]["actor"],asOf:new Date(),timezone:"UTC",
+        }))).orderBy(asc(tasks.dueDate),asc(tasks.id));
+      res.set("Cache-Control","private, no-store").json(rows.map(({terminalReason,...row}) =>
+        ({...row,status:row.status==="cancelled" && terminalReason==="underwriting_skipped" ? "skipped" : row.status})));
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({message:"Invalid deal ID"});
+      serverError(res,err);
     }
   });
 
-  /**
-   * PATCH /api/deals/:id/underwriting-tasks/:taskId
-   * #1445 — Toggle the status of an underwriting checklist task (pending ↔ completed).
-   * Applies the same agent-ownership guard as PUT /api/deals/:id.
-   */
+  const checklistChange = z.object({
+    status:z.enum(["pending","completed","skipped"]),commandId:z.string().uuid(),
+    expectedFence:z.number().int().nonnegative().safe(), expectedActorId:z.string().min(1),
+    expectedAccountVersion:z.number().int().positive().safe(),
+  }).strict();
   app.patch("/api/deals/:id/underwriting-tasks/:taskId", isDashboardUser, async (req, res) => {
     try {
-      const dealId = Number(req.params.id);
-      const taskId = Number(req.params.taskId);
-      if (!Number.isFinite(dealId) || !Number.isFinite(taskId)) {
-        return res.status(400).json({ message: "Invalid ID" });
-      }
-      // Ownership guard: agents may only modify tasks on their own deals.
-      const deal = await storage.getDeal(dealId);
-      if (!deal || deal.archivedAt) return res.status(404).json({ message: "Not found" });
-      const role = (req.user as any)?.role;
-      const userEmail = (req.user as any)?.email;
-      if (role === "agent" && deal.owner && deal.owner !== userEmail) {
-        return res.status(403).json({ message: "Forbidden", code: "NOT_YOUR_DEAL" });
-      }
-      const { status } = req.body as { status?: string };
-      const allowed = ["pending", "completed", "skipped"];
-      if (!status || !allowed.includes(status)) {
-        return res.status(400).json({ message: `status must be one of: ${allowed.join(", ")}` });
-      }
-      const { db: dbConn } = await import("../db");
-      const { tasks: tasksTable } = await import("../../shared/schema");
-      const { eq, and } = await import("drizzle-orm");
-      const [updated] = await dbConn
-        .update(tasksTable)
-        .set({
-          status,
-          ...(status === "completed"
-            ? { completedAt: new Date() }
-            : { completedAt: null }),
-        } as any)
-        .where(and(eq(tasksTable.id, taskId), eq(tasksTable.dealId, dealId)))
-        .returning();
-      if (!updated) return res.status(404).json({ message: "Task not found on this deal" });
-      res.json(updated);
-    } catch (err: any) {
-      serverError(res, err);
+      const dealId = strictRecordId.parse(req.params.id);
+      const taskId = strictRecordId.parse(req.params.taskId);
+      const body = checklistChange.parse(req.body);
+      if (!await authorizeDealAccess(req,res,dealId)) return;
+      const skipped = body.status==="skipped";
+      const command = await commandWorkItems({
+        kind:"task",underwritingDealId:dealId,items:[{id:taskId,expectedFence:body.expectedFence}],
+        actor:bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion),
+        commandId:body.commandId,updates:{status:skipped?"cancelled":body.status},
+        terminalReason:skipped?"underwriting_skipped":body.status==="completed"?"underwriting_completed":null,
+      });
+      const item = command.results[0].item;
+      res.json({id:item.id,status:body.status,authorityFence:item.authorityFence,replayed:command.replayed});
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({message:"Reload the checklist and submit a valid task change."});
+      if (err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
+      serverError(res,err);
     }
   });
 

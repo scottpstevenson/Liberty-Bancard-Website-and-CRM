@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { users, agents, tasks, tickets, contacts, deals, taskAuthorityEvents, ticketAuthorityEvents, ticketComments, notifications } from "@shared/schema";
 import { db } from "../db";
 import { auditChange } from "./audit-change";
-import { taskReadPredicate } from "./task-read-authority";
+import { taskReadPredicate, underwritingTaskPredicate } from "./task-read-authority";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus, legacyTicketStatusToAuthorityState } from "@shared/work-item-commands";
 import { ticketStatusMessage } from "./ticket-status-message";
 
@@ -104,6 +104,7 @@ export async function commandWorkItems(input: {
   operation?: "edit" | "soft_delete" | "delete" | "native_dispatch" | "native_finalize"; updates: Record<string, any>;
   terminalReason?: string | null;
   context?: Record<string, unknown>;
+  underwritingDealId?: number;
   eligible?: (tx: Tx, before: any) => Promise<boolean>;
   afterWrite?: (tx: Tx, before: any, after: any) => Promise<void>;
 }, existingTx?: Tx) {
@@ -126,7 +127,9 @@ export async function commandWorkItems(input: {
     } else if (!input.producer) throw unavailable();
     const ids = input.items.map(i => i.id).sort((a,b) => a-b);
     const rows: any[] = input.kind === "task"
-      ? await tx.select().from(tasks).where(and(inArray(tasks.id, ids), actor ? taskReadPredicate({
+      ? await tx.select().from(tasks).where(and(inArray(tasks.id, ids),
+          input.underwritingDealId !== undefined ? underwritingTaskPredicate(input.underwritingDealId) : undefined,
+          actor ? taskReadPredicate({
           actor: { role: actor.role ?? undefined, email: actor.email }, asOf: new Date(), timezone: "UTC", recordClass: scopeClass, includeDeletedForCommand: true,
         }) : undefined)).orderBy(asc(tasks.id)).for("update")
       : await tx.select().from(tickets).where(and(inArray(tickets.id, ids),

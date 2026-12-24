@@ -123,3 +123,9 @@ export async function readTaskDigestFacts(scope: TaskReadScope, completedSince: 
     recordClass: scope.recordClass ?? "production", asOf: scope.asOf.toISOString(), timezone: scope.timezone,
     snapshot: "statement", completedSince: completedSince.toISOString() } };
 }
+/** Narrower than a generic task read. Apply before locking and receipt replay. */
+export function underwritingTaskPredicate(dealId: number) {
+  return and(eq(tasks.dealId,dealId),eq(tasks.source,"underwriting"),
+    sql`${tasks.deletedAt} IS NULL AND crm_work_is_active('task',${tasks.id})
+      AND (${tasks.ticketId} IS NULL OR crm_work_is_active('ticket',${tasks.ticketId}))`);
+}

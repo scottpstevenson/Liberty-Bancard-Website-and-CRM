@@ -21,6 +21,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useSearch, useLocation } from "wouter";
 import { useMutation, type InfiniteData } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
+import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { apiRequest, queryClient, protectedContextToken, protectedScope } from "@/lib/queryClient";
 import { requireDealTransitionObservation, DealTransitionObservationError } from "@/lib/deal-transition-observation";
@@ -1149,6 +1150,25 @@ function PipelineWorkspace() {
   const selectedDealRef = useRef(selectedDeal);
   selectedDealRef.current = selectedDeal;
   const [quickEditDeal, setQuickEditDeal] = useState<Deal | null>(null);
+  const checklistCommands = useWorkCommands("task");
+  const checklistChange = useMutation({
+    mutationFn: async ({ dealId, task }: { dealId: number; task: {id:number;authorityFence:number;status:string} }) => {
+      const status = task.status === "completed" ? "pending" : "completed";
+      const change = checklistCommands.edit(task, { status });
+      const result = await (await apiRequest("PATCH", `/api/deals/${dealId}/underwriting-tasks/${task.id}`,change)).json();
+      if (result?.id !== task.id || result.status !== status || !Number.isInteger(result.authorityFence)) {
+        throw new Error("Checklist update was not confirmed.");
+      }
+    },
+    onError: (_error, {dealId}) => {
+      if (selectedDealRef.current?.id === dealId) toast({
+        title:"Checklist update was not confirmed",
+        description:"Check the refreshed task before trying again.",
+        variant:"destructive",
+      });
+    },
+    onSettled: () => invalidateWorkFacts(),
+  });
   // #1445 — Underwriting checklist tasks for the currently open deal
   const { data: uwTasks = [], isError: uwTasksError, isLoading: uwTasksLoading, refetch: refetchUwTasks } = useQuery<any[]>({
     queryKey: ["/api/deals", selectedDeal?.id, "underwriting-tasks"],
@@ -1157,7 +1177,8 @@ function PipelineWorkspace() {
       const res = await fetch(`/api/deals/${selectedDeal.id}/underwriting-tasks`, { credentials: "include", signal });
       if (!res.ok) throw new Error("Underwriting work unavailable");
       const tasks: unknown = await res.json();
-      if (!Array.isArray(tasks)) throw new Error("Invalid underwriting work response");
+      if (!Array.isArray(tasks) || tasks.some(row => !Number.isInteger(row?.id) || !Number.isInteger(row.authorityFence)
+        || typeof row.title !== "string" || typeof row.status !== "string")) throw new Error("Invalid underwriting work response");
       return tasks;
     },
     enabled: !!selectedDeal?.id && !!selectedDeal?.stage?.toLowerCase().includes("underwriting"),
@@ -3270,24 +3291,21 @@ function PipelineWorkspace() {
                         <div key={task.id} className="flex items-start gap-2 text-sm">
                           <button
                             type="button"
-                            className={`mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
+                            className={`size-11 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
                               task.status === "completed"
                                 ? "bg-green-500 border-green-500 text-white"
                                 : "border-muted-foreground/40 hover:border-primary"
                             }`}
-                            onClick={() => {
-                              const newStatus = task.status === "completed" ? "pending" : "completed";
-                              apiRequest("PATCH", `/api/deals/${selectedDeal!.id}/underwriting-tasks/${task.id}`, { status: newStatus })
-                                .then(() => refetchUwTasks())
-                                .catch(() => {});
-                            }}
+                            aria-label={`${task.status === "completed" ? "Reopen" : "Complete"} ${task.title}`}
+                            disabled={checklistChange.isPending}
+                            onClick={() => checklistChange.mutate({dealId:selectedDeal.id,task})}
                             data-testid={`uw-task-toggle-${task.id}`}
                           >
                             {task.status === "completed" && <CheckCircle2 className="w-3 h-3" />}
                           </button>
                           <div className="min-w-0 flex-1">
                             <span className={task.status === "completed" ? "line-through text-muted-foreground" : ""}>
-                              {task.title}
+                              {task.title}{task.status === "skipped" ? " (skipped)" : ""}
                             </span>
                             {task.dueDate && (
                               <span className="text-xs text-muted-foreground ml-1.5">
