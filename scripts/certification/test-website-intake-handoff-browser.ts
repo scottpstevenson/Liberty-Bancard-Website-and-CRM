@@ -95,6 +95,12 @@ const view = async (width: number, theme: "light" | "dark") => {
   await b!.call("Emulation.setDeviceMetricsOverride", { width, height: width < 500 ? 844 : 900, deviceScaleFactor: 1, mobile: false });
   await b!.evaluate(`localStorage.setItem('liberty-theme',${JSON.stringify(theme)})`);
 };
+const openWebsiteSummary = async () => {
+  const panel = '[data-testid="home-performance-details"]';
+  await until(async () => await present(panel + " > summary"), "Home performance disclosure");
+  if (!(await present(panel + "[open]"))) await b!.click(panel + " > summary");
+  await until(async () => await present(panel + '[open] [data-testid="text-website-statement-attention"]'), "visible website request counts");
+};
 const noPageOverflow = (label: string) => b!.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1").then((ok) => check(ok, `${label}: no horizontal page overflow`));
 const VIEWPORTS = [1280, 768, 390] as const;
 const THEMES = ["light", "dark"] as const;
@@ -210,7 +216,7 @@ try {
     for (const [width, theme] of [[1280, "light"], [768, "dark"], [390, "light"], [390, "dark"]] as const) {
       await view(width, theme);
       await b!.navigate("/dashboard");
-      await until(async () => await present('[data-testid="text-website-statement-attention"]'), `overview summary at ${width}/${theme}`);
+      await openWebsiteSummary();
       const label = `Overview ${width}px ${theme}`;
       const summary = await text('[data-testid="card-website-requests"]');
       check(/Statement processing needs attention/i.test(summary) && !/Unavailable/.test(summary), `${label}: the website-requests card answers every question`);
@@ -384,7 +390,7 @@ try {
     await b!.screenshot("inbound-manager-390-dark");
     await view(1280, "light");
     await b!.navigate("/dashboard");
-    await until(async () => await present('[data-testid="card-website-requests"]'), "manager overview summary");
+    await openWebsiteSummary();
     check(true, "A manager sees the website-requests summary on the Overview");
     check(await b!.evaluate(`fetch('/api/lead-ops/inbound-requests/${pdf.receipt}/statement-recovery',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.cookie.split('; ').find(c=>c.startsWith('csrf_token='))?.split('=')[1]||''},body:'{}'}).then(r=>r.status)`).then((s) => s === 403), "A manager's retry request is refused with 403 by the server");
   });
