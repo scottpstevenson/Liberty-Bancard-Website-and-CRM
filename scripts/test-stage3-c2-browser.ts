@@ -199,7 +199,8 @@ try{
       assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1,page);
       receipts.push({role,page,control:"Contextual shell and accurate denied execution reason",outcome:"passed"});
     }
-    await browser.navigate("/dashboard/chat");await wait();
+    await browser.navigate("/dashboard/chat");
+    await browser.waitFor(/Load from contact/);
     await browser.click('[data-testid="button-load-from-contact"]');
     await browser.set('[data-testid="input-contact-search"]',"C2 Person 601");
     await browser.waitFor(/C2 Person 601/);
