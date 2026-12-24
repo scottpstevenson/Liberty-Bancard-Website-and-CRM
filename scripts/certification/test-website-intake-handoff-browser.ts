@@ -364,6 +364,11 @@ try {
     await b!.click('[data-testid="button-upload-submit"]');
     await until(async () => /PDF, JPEG or PNG/.test(await text('[data-testid="text-submit-error"]')), "unsupported file message");
     check(await count(`SELECT count(*) n FROM contacts WHERE email=$1`, [uiEmail]) === 0 && !(await present('[data-testid="section-upload-success"]')), "A non-statement file is refused with clear copy and leaves no contact, file or request behind");
+    // Sending disables the button, so focus falls back to the page while the cookie box is still showing. Its
+    // "keep the focused field visible" pass (350 ms after the last focus) must not scroll the visitor to the footer.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    check(await b!.evaluate(`(()=>{const r=document.querySelector('[data-testid="button-upload-submit"]').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()`),
+      "The form stays in view after a refused upload while the cookie box is open");
     // The real statement.
     await chooseFile(goodPath);
     await b!.click('[data-testid="button-upload-submit"]');

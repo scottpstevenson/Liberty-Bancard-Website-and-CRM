@@ -105,6 +105,9 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
       const field = document.activeElement, card = box.current?.firstElementChild;
       if (!field || !card || card.contains(field) || field.closest('[role="dialog"]')) return;
       const under = card.getBoundingClientRect(), at = field.getBoundingClientRect();
+      // Focus falls back to <body> when a button is disabled while a form sends. That, or any region too tall to fit
+      // above the box, is not a field to reveal: scrolling to its end would throw the visitor to the page footer.
+      if (field === document.body || at.height > under.top) return;
       const covered = at.bottom > under.top && at.top < under.bottom && at.right > under.left && at.left < under.right;
       if (covered) window.scrollBy({ top: at.bottom - under.top + 16, behavior: "instant" });
     };

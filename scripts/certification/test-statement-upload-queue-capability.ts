@@ -74,6 +74,9 @@ const early = await worker.enqueueStatementUploadCommand(randomUUID());
 check(early.ok === false && early.code === "STATEMENT_QUEUE_PRODUCER_UNAVAILABLE", "Enqueueing with no producer reports a sanitized, specific code instead of throwing");
 
 // ── Real queue manager under that profile ─────────────────────────────────
+// Startup and every finished job re-drive all unleased in-progress commands. One left by an earlier suite in the same
+// database would start before the pause below and, on finishing, re-drive this suite's command too. Hold those leases.
+await pool.query(`UPDATE statement_upload_commands SET lease_expires_at = NOW() + INTERVAL '1 day' WHERE status='in_progress'`);
 const qm = await getQueueManager();
 const statementQueue = qm.getQueue(QUEUE_NAMES.STATEMENT_UPLOAD)!;
 // Nothing may be consumed during this certification.
