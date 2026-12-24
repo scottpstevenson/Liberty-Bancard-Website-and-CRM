@@ -152,7 +152,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   const setStatusFilter=(value:string)=>{if(boardingStatuses.includes(value as typeof statusFilter))statusState.setValue(value as typeof statusFilter);};
   const [search, setSearch] = useState("");
 
-  const { data, isLoading,isError,error,refetch } = useQuery<SubmissionsResponse>({
+  const { data, isLoading,isError,error,refetch,dataUpdatedAt } = useQuery<SubmissionsResponse>({
     queryKey: ["/api/boarding/submissions", statusFilter],
     queryFn: async ({signal}) => {
       const url =
@@ -346,7 +346,10 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         </details>
       </div>}
       <DataState
-        query={{ isLoading,isError,error,refetch, data: filtered }}
+        query={{ isLoading,isError,error,refetch,dataUpdatedAt, data: filtered }}
+        errorTitle="Boarding submissions unavailable"
+        source="Boarding submissions"
+        scope={statusFilter === "all" ? "All authorized statuses" : statusFilter}
         emptyTitle="No boarding submissions found"
         emptyMessage={
           search || statusFilter !== "all"
