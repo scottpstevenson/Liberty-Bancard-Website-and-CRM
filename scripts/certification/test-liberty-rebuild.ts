@@ -555,6 +555,38 @@ try{
       const b=browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,".local/liberty-walkthrough",{reviewCapture:true,realInput:true,startupTimeoutMs:30000});
       await b.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:role==="admin"?"light":"dark"}]});
       await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      // Follow a saved URL as each signed-in user, including portal-only users.
+      const staff=role==="admin"||role==="manager";
+      const portal=role==="merchant"||role==="partner";
+      const expectedPath=role==="merchant"?"/dashboard/merchant-portal":role==="partner"?"/partner-portal":"/dashboard/tasks-appointments";
+      const start=b.requests.length;
+      await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await b.navigate("/dashboard/tasks");
+      let settled=false;
+      for(let attempt=0;attempt<100;attempt++){
+        const ready=await b.evaluate(`location.pathname===${JSON.stringify(expectedPath)} && (${portal
+          ? 'document.querySelectorAll(".liberty-area,[data-testid=tasks-page]").length===0 && /Welcome back, Jordan Parker|Sample Partners|Your next milestone/i.test(document.body.innerText)'
+          : 'new URLSearchParams(location.search).get("tab")==="tasks" && !!document.querySelector("[data-testid=tab-content-tasks] [data-testid=tasks-page]") && document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim().startsWith("Work")'})`);
+        if(ready){settled=true;break;}
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      assert.ok(settled,role+" saved Tasks link resolved to "+await b.evaluate("location.pathname+location.search"));
+      const taskReads=b.requests.slice(start).filter(r=>/\/api\/tasks(?:[/?]|$)/.test(r.url));
+      if(portal)assert.equal(taskReads.length,0,role+" must not load CRM tasks");
+      const scopes:Record<string,number>={};
+      for(const team of ["Sales","Marketing","Finance","Operations","Executive"]){
+        const result=await read(role,departmentUrl+team);
+        assert.equal(result.status,staff?200:403,role+" "+team);
+        if(staff)assert.equal(result.body.department,team);
+        scopes[team]=result.status;
+      }
+      await b.screenshot("saved-tasks-"+role);
+      console.log("AC17",JSON.stringify({role,from:"/dashboard/tasks",to:await b.evaluate("location.pathname+location.search"),scopes,taskReads:taskReads.length,exceptions:b.exceptions.length}));
+      assert.deepEqual(b.exceptions,[]);
+      if(process.argv.includes("--roles-only")){
+        await b.close();browser=undefined;
+        continue;
+      }
       await b.navigate(role==="partner"?"/partner-portal":role==="merchant"?"/dashboard/merchant-portal":"/dashboard/contacts-leads?tab=companies");
       if(role==="partner"){
         await b.waitFor(/Welcome back, Jordan Parker|Sample Partners/);
@@ -866,17 +898,23 @@ try{
           for(const area of nav){
             if(!fullScreens && width!==375 && !["Home","Work","Records","Sales","Service"].includes(area.name))continue;
             await b.navigate(area.items[0].href);
-            for(let i=0;i<50;i++){
-              const ready=await b.evaluate(content+".length>40");
-              if(ready)break;
-              await new Promise(resolve=>setTimeout(resolve,120));
-            }
-            await new Promise(resolve=>setTimeout(resolve,700));
+            const mounted=await b.evaluate(`(async()=>{
+              const until=performance.now()+20000;
+              while(performance.now()<until){
+                const main=document.querySelector("main");
+                const title=document.querySelector(".liberty-area[data-selected=true] a")?.textContent?.trim();
+                if(main?.clientHeight>=115 && title?.startsWith(${JSON.stringify(area.name)}) &&
+                   (${content}).length>40 && !/^loading/i.test(${content}) && document.fonts.status==="loaded")return true;
+                await new Promise(resolve=>setTimeout(resolve,120));
+              }
+              return false;
+            })()`);
+            assert.ok(mounted,width+" "+area.name+" did not mount and settle");
+            if(area.name==="Inbox")await b.waitFor(/Terminal delivery window/);
+            await b.screenshot("screen-"+width+"-"+area.name);
             const audit=await b.evaluate(`(()=>{const m=document.querySelector('main'),h=document.querySelector('.liberty-top');return {width:innerWidth,main:m?.clientHeight??0,overflow:Math.max(document.documentElement.scrollWidth-innerWidth,m?m.scrollWidth-m.clientWidth:0,h?h.scrollWidth-h.clientWidth:0),text:m?.innerText.slice(0,600),path:location.pathname}})()`);
             console.log("DEVICE",width,area.name,audit.main,audit.overflow,audit.path);
             if(!audit.text||audit.main<115||audit.overflow>2||/Something went wrong|Page Not Found|Unexpected Application Error/i.test(audit.text))problems.push(width+" "+area.name);
-            if(area.name==="Inbox")await b.waitFor(/Terminal delivery window/);
-            await b.screenshot("screen-"+width+"-"+area.name);
             if(area.name==="Inbox"&&width===390){
               const panel='[data-testid=conversation-filters]';
               const visible=await b.evaluate(`(()=>{const item=[...document.querySelectorAll("main *")].find(el=>!el.children.length&&el.textContent.includes("Terminal delivery window"));return !!item&&item.getBoundingClientRect().top>0&&item.getBoundingClientRect().bottom<innerHeight-56})()`);
@@ -897,33 +935,6 @@ try{
         }
         assert.deepEqual(problems,[]);
       }
-      // Follow a saved URL as each signed-in user, including portal-only users.
-      const staff=role==="admin"||role==="manager";
-      const portal=role==="merchant"||role==="partner";
-      const expectedPath=role==="merchant"?"/dashboard/merchant-portal":role==="partner"?"/partner-portal":"/dashboard/tasks-appointments";
-      const start=b.requests.length;
-      await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-      await b.navigate("/dashboard/tasks");
-      let settled=false;
-      for(let attempt=0;attempt<100;attempt++){
-        const ready=await b.evaluate(`location.pathname===${JSON.stringify(expectedPath)} && (${portal
-          ? 'document.querySelectorAll(".liberty-area,[data-testid=tasks-page]").length===0 && /Welcome back, Jordan Parker|Sample Partners|Your next milestone/i.test(document.body.innerText)'
-          : 'new URLSearchParams(location.search).get("tab")==="tasks" && !!document.querySelector("[data-testid=tab-content-tasks] [data-testid=tasks-page]") && document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim().startsWith("Work")'})`);
-        if(ready){settled=true;break;}
-        await new Promise(resolve=>setTimeout(resolve,200));
-      }
-      assert.ok(settled,role+" saved Tasks link resolved to "+await b.evaluate("location.pathname+location.search"));
-      const taskReads=b.requests.slice(start).filter(r=>/\/api\/tasks(?:[/?]|$)/.test(r.url));
-      if(portal)assert.equal(taskReads.length,0,role+" must not load CRM tasks");
-      const scopes:Record<string,number>={};
-      for(const team of ["Sales","Marketing","Finance","Operations","Executive"]){
-        const result=await read(role,departmentUrl+team);
-        assert.equal(result.status,staff?200:403,role+" "+team);
-        if(staff)assert.equal(result.body.department,team);
-        scopes[team]=result.status;
-      }
-      await b.screenshot("saved-tasks-"+role);
-      console.log("AC17",JSON.stringify({role,from:"/dashboard/tasks",to:await b.evaluate("location.pathname+location.search"),scopes,taskReads:taskReads.length,exceptions:b.exceptions.length}));
       assert.deepEqual(b.exceptions,[]);
       await b.close();browser=undefined;
       console.log("PASS browser",role);
