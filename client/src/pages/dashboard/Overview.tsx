@@ -466,7 +466,7 @@ export default function Overview() {
     <CrmPage className="liberty-home space-y-5">
       <DepartmentHome role={user?.role??""} />
       <ScopedMetricStrip className="crm-today-metrics" availability={kpi?keys.every(key=>Number.isFinite(metrics[key].value))?"available":"partial":"unknown"}
-        sourceLabel="CRM · last successful refresh" asOf={kpiUpdated?new Date(kpiUpdated).toLocaleTimeString():undefined}>
+        sourceLabel="CRM" asOf={kpiUpdated?new Date(kpiUpdated).toLocaleTimeString():undefined}>
         {keys.filter(key=>key!=="overdue"||!keys.includes("pending")).map(key=>{
           const metric=metrics[key];
           const Icon=icons[key];
@@ -474,7 +474,7 @@ export default function Overview() {
             <span className="mb-2 flex items-center justify-between gap-2 text-sm text-muted-foreground">{metric.label}<Icon size={17} aria-hidden="true"/></span>
             {(key==="volume"||key==="profit")&&metric.value!=null?<strong className="block text-xl tabular-nums break-words">{metric.value.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2})}</strong>:<FactualStat value={metric.value}/>}
           </Link>
-          {key==="pending"?<Link className="liberty-overdue" href={metrics.overdue.href}>{metrics.overdue.value??"—"} overdue <ArrowUpRight size={14}/></Link>:<small>{hints[key]}</small>}
+          {key==="pending"?<Link className="liberty-overdue" data-late={(metrics.overdue.value??0)>0} href={metrics.overdue.href}>{metrics.overdue.value??"—"} overdue <ArrowUpRight size={14}/></Link>:<small>{hints[key]}</small>}
           </div>;
         })}
       </ScopedMetricStrip>

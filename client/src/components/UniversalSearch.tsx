@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/crm/MobileWorkspace";
 import {companyOrigin} from "@/lib/company-return";
 import {actorIdentity} from "@/lib/queryClient";
 import { useState, useEffect, useRef } from "react"
@@ -76,6 +77,7 @@ export default function UniversalSearch() {
   const [advancedResults, setAdvancedResults] = useState<AdvancedResults | null>(null);
   const [advancedLoading, setAdvancedLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
+  const advancedTrigger = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -287,7 +289,7 @@ export default function UniversalSearch() {
           <Input
             ref={inputRef}
             data-testid="input-universal-search"
-            placeholder="Search records, conversations, MIDs…"
+            placeholder="Search the CRM…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={()=>{if(query.trim())setSearchRefresh(value=>value+1);else setIsOpen(true)}}
@@ -313,17 +315,18 @@ export default function UniversalSearch() {
           size="icon"
           aria-label="Advanced search"
           onClick={() => { setShowAdvanced(!showAdvanced); setIsOpen(false); }}
-          data-testid="button-advanced-search"
+          ref={advancedTrigger} aria-expanded={showAdvanced} data-testid="button-advanced-search"
         >
           <SlidersHorizontal className="w-4 h-4" />
         </Button>
       </div>
 
       {showAdvanced && (
+        <MobilePanel trigger={advancedTrigger} title="Advanced search" close={clearAdvanced}>
         <Card
           data-testid="panel-advanced-search"
           className="absolute top-full left-0 right-0 mt-1 z-50 p-4 space-y-3"
-          style={{ minWidth: "320px" }}
+          style={{ minWidth: 0 }}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium">Advanced Search</span>
@@ -332,54 +335,54 @@ export default function UniversalSearch() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs">Date From</Label>
+              <Label htmlFor="advanced-date-from" className="text-xs">Date From</Label>
               <Input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                data-testid="input-advanced-date-from"
+                id="advanced-date-from" data-testid="input-advanced-date-from"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Date To</Label>
+              <Label htmlFor="advanced-date-to" className="text-xs">Date To</Label>
               <Input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                data-testid="input-advanced-date-to"
+                id="advanced-date-to" data-testid="input-advanced-date-to"
               />
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">Assigned To</Label>
+            <Label htmlFor="advanced-assigned-to" className="text-xs">Assigned To</Label>
             <Input
               placeholder="Filter by assignee..."
               value={assignedTo}
               onChange={(e) => setAssignedTo(e.target.value)}
-              data-testid="input-advanced-assigned-to"
+              id="advanced-assigned-to" data-testid="input-advanced-assigned-to"
             />
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">Tags (comma-separated)</Label>
+            <Label htmlFor="advanced-tags" className="text-xs">Tags (comma-separated)</Label>
             <Input
               placeholder="e.g. vip, high-value"
               value={tags}
               onChange={(e) => setTags(e.target.value)}
-              data-testid="input-advanced-tags"
+              id="advanced-tags" data-testid="input-advanced-tags"
             />
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">Entity Type</Label>
+            <Label htmlFor="advanced-entity-type" className="text-xs">Entity Type</Label>
             <Select value={entityType} onValueChange={setEntityType}>
-              <SelectTrigger data-testid="select-advanced-entity-type">
+              <SelectTrigger id="advanced-entity-type" data-testid="select-advanced-entity-type">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="z-[110]">
                 <SelectItem value="all">All Types</SelectItem>
                 <SelectItem value="contact">Contacts</SelectItem>
                 <SelectItem value="deal">Deals</SelectItem>
@@ -437,6 +440,7 @@ export default function UniversalSearch() {
             </div>
           )}
         </Card>
+        </MobilePanel>
       )}
 
       {/* #239 — Show recent searches when query is empty and input is focused */}

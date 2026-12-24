@@ -1,3 +1,4 @@
+import { useWorkspaceViewport } from "@/components/crm/MobileWorkspace";
 import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
@@ -726,6 +727,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
       main.focus({preventScroll:true});
     }
   },[location]);
+  useWorkspaceViewport(isEmployeeCrm);
   if (mobileDestination?.kind === "choose") {
     return <MobileDestinationNotice destination={mobileDestination} onOpenDesktop={() => {
       localStorage.setItem("prefer_desktop", "true");
@@ -736,7 +738,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   return (
     <EmployeeCrmProvider enabled={isEmployeeCrm}>
     <SidebarProvider mobileBreakpoint={isEmployeeRole?1024:768} style={style as React.CSSProperties}>
-      <div className={`flex h-dvh w-full${isEmployeeCrm || role==="merchant" ? " crm-theme" : ""}`}>
+      <div data-workspace={isEmployeeCrm || undefined} className={`flex h-dvh w-full${isEmployeeCrm || role==="merchant" ? " crm-theme" : ""}`}>
         <a className="liberty-skip" href="#liberty-main">Skip to workspace</a>
         <Sidebar className={isEmployeeRole?"liberty-rail":undefined}>
           <SidebarHeader className="p-4 border-b">
@@ -825,10 +827,14 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           </SidebarFooter>
         </Sidebar>
 
-        <div className="flex flex-col flex-1 overflow-hidden">
+        <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
+              {isEmployeeRole && <Link href={role==="agent"?"/dashboard/my-day":"/dashboard"} className="liberty-mobile-logo">
+                <img src={logoBlue} alt="Liberty Bancard" className="dark:hidden"/>
+                <img src={logoWhite} alt="Liberty Bancard" className="hidden dark:block"/>
+              </Link>}
               <WorkspaceTitle role={role} location={location} search={layoutSearch} fallbackLabel={currentLabel} className="font-display font-semibold text-base sm:text-lg truncate" />
             </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-1 lg:w-auto lg:flex-nowrap sm:gap-2 min-w-0">
@@ -890,7 +896,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 )}
                 </HeaderUtilities>
                 {isEmployeeRole && <details className="relative liberty-create">
-                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold">+ New</summary>
+                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold" aria-label="New">+<span> New</span></summary>
                   <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
                     {([["Task","tasks-appointments?tab=tasks&create=task"],["Contact","contacts-leads?tab=people&create=contact"],["Deal","pipeline?create=deal"]]).map(([name,to])=>
                       <Link key={name} className="block rounded p-3 text-sm hover:bg-muted" href={"/dashboard/"+to} onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>{name}</Link>)}

@@ -28,6 +28,17 @@ function errorMessage(error: Error | null, fallback: string) {
   return error ? parseApiRequestError(error.message).reason ?? fallback : fallback;
 }
 
+// Keep plain text escaped. Only exact Liberty contact links become in-app links.
+function MessageText({body}: {body:string}) {
+  const parts = body.split(/(<https:\/\/libertybancard\.com\/dashboard\/contacts\/\d+>|\*[^*\n]+\*)/g);
+  return <>{parts.map((part,index) => {
+    if (index % 2 === 0) return part;
+    if (part.startsWith("*")) return <strong key={index}>{part.slice(1,-1)}</strong>;
+    const path = new URL(part.slice(1,-1)).pathname;
+    return <a className="font-medium underline underline-offset-4" href={path} key={index}>View contact #{path.split("/").pop()}</a>;
+  })}</>;
+}
+
 function GmailMessage({ id, close }: { id: string; close: () => void }) {
   const [draft, setDraft] = useState("");
   const [composing, setComposing] = useState(false);
@@ -68,7 +79,7 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
     {detail.isError && <CrmDataState state="unavailable" message={errorMessage(detail.error, "Gmail could not load this message.")} onRetry={() => void detail.refetch()} />}
     {detail.data && !detail.isError && <article><NativeMessageRecordContext context={detail.data.context}/>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="min-w-0 max-w-full flex-1 break-words text-xl font-semibold text-foreground">{detail.data.subject || "(No subject)"}</h2>
+        <h2 className="min-w-0 max-w-full flex-none w-full md:flex-1 md:w-auto break-words text-xl font-semibold text-foreground">{detail.data.subject || "(No subject)"}</h2>
         <Button asChild size="sm" variant="outline">
           <a href={detail.data.gmailUrl} target="_blank" rel="noopener noreferrer">Open in Gmail <ArrowUpRight className="ml-1.5 size-4" aria-hidden="true" /></a>
         </Button>
@@ -78,7 +89,7 @@ function GmailMessage({ id, close }: { id: string; close: () => void }) {
         {detail.data.receivedAt && <time className="text-xs text-muted-foreground" dateTime={detail.data.receivedAt}>{dateFormat.format(new Date(detail.data.receivedAt))} ET</time>}
       </div>
       <div className="whitespace-pre-wrap break-words py-5 text-[15px] leading-relaxed">
-        {detail.data.body || (detail.data.clipped ? "Open in Gmail to read the message body." : "This message has no text body.")}
+        {detail.data.body ? <MessageText body={detail.data.body}/> : (detail.data.clipped ? "Open in Gmail to read the message body." : "This message has no text body.")}
       </div>
       {detail.data.clipped && detail.data.body && <p className="mb-3 text-sm text-muted-foreground">Open in Gmail to read the complete message.</p>}
       {detail.data.attachments.length > 0 && <div className="mb-4 rounded-lg border bg-muted/25 px-3 py-2 text-sm">
@@ -127,12 +138,12 @@ export default function ScottGmail() {
     staleTime: 30_000,
   });
   const items = [...new Map(page.data?.pages.flatMap(result => result.items).map(item => [item.id, item])).values()];
-  return <div className="mx-auto max-w-[100rem] space-y-4 px-4 py-4 md:px-6">
-    <CrmPageHeader title="Scott’s Gmail" icon={<Mail className="size-5" aria-hidden="true" />} description={SCOTT_GMAIL_ADDRESS}
+  return <div className="liberty-mail mx-auto max-w-[100rem] space-y-4 md:px-6 md:py-4">
+    <div className={selected ? "hidden md:block" : ""}><CrmPageHeader title="Scott’s Gmail" icon={<Mail className="size-5" aria-hidden="true" />} description={SCOTT_GMAIL_ADDRESS}
       secondaryActions={<Button asChild size="sm" variant="outline"><a href={SCOTT_GMAIL_URL} target="_blank" rel="noopener noreferrer">
         Open Gmail <ArrowUpRight className="ml-1.5 size-4" aria-hidden="true" />
       </a></Button>} />
-    <NativeMailboxWorkFilters value={work.value} onChange={value=>{setSelected("");work.set(value);}}/>
+    <NativeMailboxWorkFilters value={work.value} onChange={value=>{setSelected("");work.set(value);}}/></div>
     <div className="grid overflow-hidden rounded-xl border bg-card md:min-h-[39rem] md:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
       <section aria-label="Gmail messages" className={cn("min-w-0 md:border-r", selected && "hidden md:block")}>
         <div className="space-y-3 border-b px-3 py-3">

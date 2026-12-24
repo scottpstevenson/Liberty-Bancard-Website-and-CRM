@@ -189,7 +189,15 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar text-sidebar-foreground w-[var(--sidebar-width)] p-0 [&>button]:hidden"
+          className="bg-sidebar text-sidebar-foreground w-[var(--sidebar-width)] p-0"
+          closeClassName="sidebar-close"
+          onOpenAutoFocus={event => {
+            const close = (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".sidebar-close")
+            if (close) {
+              event.preventDefault()
+              close.focus({ preventScroll: true })
+            }
+          }}
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,

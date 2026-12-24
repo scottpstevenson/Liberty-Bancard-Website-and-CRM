@@ -39,14 +39,14 @@ export function DepartmentHome({role}:{role:string}){
   return <div className="liberty-home-heading">
     <div className="flex items-center justify-between flex-wrap gap-3">
       <div><PageTitle data-testid="text-overview-greeting">{greeting}{user?.firstName?", "+user.firstName:""}</PageTitle>
-        <p className="mt-1 text-sm text-muted-foreground">{now.toLocaleDateString("en-US",{dateStyle:"full",timeZone:BUSINESS_TIMEZONE})} · {current} workspace</p>
+        <p className="mt-1 text-sm text-muted-foreground">{now.toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",timeZone:BUSINESS_TIMEZONE})}{!["admin","manager"].includes(role) && " · "+current}</p>
       </div>
       <div className="flex gap-2 items-center">
         {["admin","manager"].includes(role)&&<select className="h-11 rounded-md border bg-card px-3 text-sm" aria-label="Department" value={current}
           onChange={event=>{const params=new URLSearchParams(search);params.set("department",event.target.value);navigate(path+"?"+params)}}>
           {Object.keys(journeys).map(name=><option key={name}>{name}</option>)}
         </select>}
-        <button className="inline-flex items-center gap-2 rounded-md h-11 px-3 border bg-card text-sm font-medium" onClick={openTour}><Play size={15}/>Start tour</button>
+        <button className="hidden sm:inline-flex items-center gap-2 rounded-md h-11 px-3 border bg-card text-sm font-medium" onClick={openTour}><Play size={15}/>Start tour</button>
       </div>
     </div>
     <WorkspaceTabs role={role}/>
