@@ -273,7 +273,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
 
     res.status(201).json({
       ...(accepted as object),
-      ...(mode === "general_inquiry" || frozen.terminalIndustry ? quoteTicket(accepted) : {}),
+      ...(mode === "general_inquiry" || frozen.terminalIndustry || frozen.offer?.id === "free-terminal" ? quoteTicket(accepted) : {}),
       reference: inboundShortRef(submissionId),
       inquiry: { mode, offerId: frozen.offer?.id ?? null, offerVersion: frozen.offer?.version ?? null },
     });

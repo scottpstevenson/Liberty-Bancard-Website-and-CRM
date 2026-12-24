@@ -91,10 +91,10 @@ function SectionView({ page, section, index }: { page: OverviewPage; section: Ov
  * sections, closing contact action. All wording comes from the OverviewPage record, which is shared with
  * the server renderer, so this component writes no copy of its own.
  */
-export function OverviewPageView({ page, heroAside }: { page: OverviewPage; heroAside?: ReactNode }) {
+export function OverviewPageView({ page, heroAside, hero }: { page: OverviewPage; heroAside?: ReactNode; hero?: ReactNode }) {
   return (
     <>
-      <section className="marketing-surface public-section public-section--light border-b border-border" data-testid="section-overview-hero">
+      {hero ?? <section className="marketing-surface public-section public-section--light border-b border-border" data-testid="section-overview-hero">
         <div className={heroAside ? "public-container grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-12" : "public-container"}>
           <div className="max-w-3xl">
             <h1 className="public-h1 public-h1--page text-foreground" data-testid="text-overview-heading">{page.h1}</h1>
@@ -102,7 +102,7 @@ export function OverviewPageView({ page, heroAside }: { page: OverviewPage; hero
           </div>
           {heroAside}
         </div>
-      </section>
+      </section>}
       {page.sections.map((section, i) => (
         <SectionView key={section.id} page={page} section={section} index={i} />
       ))}

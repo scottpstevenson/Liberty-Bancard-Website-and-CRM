@@ -39,7 +39,7 @@ const PENDING_COPY = "Your terminal inquiry is saved and follow-up is pending re
  * The terminal-specific eligibility inquiry: the offer-specific mode of the existing /get-started intake. Intake bands here
  * are questions for staff review, never approval thresholds. No statement is required, and nothing here promises equipment.
  */
-export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal" | null; industry?: TerminalIndustry }) {
+export function TerminalInquiryForm({ offer, industry, landing = false }: { landing?: boolean; offer: "free-terminal" | null; industry?: TerminalIndustry }) {
   const intake = usePublicIntake(terminalIntentSlot(industry), "/api/public/get-started");
   const [person, setPerson] = useState(EMPTY_PERSON);
   const [selectedType, setBusinessType] = useState("");
@@ -87,7 +87,7 @@ export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal
       // Conversion fires only after a confirmed save, never for a pending, unreadable or failed response, and once per saved request.
       if (outcome.fresh !== false) {
         trackFormSubmission("terminal_inquiry_submission");
-        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, industry && !outcome.pendingReview ? outcome.metaLeadTicket : undefined);
+        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, (industry || offer === "free-terminal") && !outcome.pendingReview ? outcome.metaLeadTicket : undefined);
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {
@@ -160,7 +160,8 @@ export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal
         </div>
         <p id="terminal-terms" className="text-sm leading-snug text-slate-600">Free placement requires approval and active Liberty processing. Fees, minimums and <a href="#conditions" className="underline">return terms</a> apply. Liberty will contact you about your quote. <a className="underline" href="/privacy-policy">Privacy policy</a></p>
       </> : <>
-      <InquiryPersonFields prefix={PREFIX} value={person} onChange={setPerson} errors={errors} />
+      {landing && <h2 id="equipment-inquiry-heading">Check your eligibility</h2>}
+      <InquiryPersonFields showTextConsent={!landing} prefix={PREFIX} value={person} onChange={setPerson} errors={errors} />
       <InquirySelectField prefix={PREFIX} name="businessType" label="Business type" required value={businessType} onChange={setBusinessType} error={errors.businessType}
         options={INQUIRY_BUSINESS_TYPES.map((type) => ({ value: type, label: type }))} />
       <InquirySelectField prefix={PREFIX} name="volumeBand" label="Monthly card-processing volume" required value={volumeBand} onChange={setVolumeBand} error={errors.volumeBand}
@@ -169,10 +170,11 @@ export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal
         options={INQUIRY_LEASE_ANSWERS.map((answer) => ({ value: answer.code, label: answer.label }))} />
 
       <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground" id="terminal-terms" data-testid="terminal-terms">
+        {landing ? <p>Requires approval and active Liberty processing. Monthly minimums and processing fees apply. Liberty or its provider generally retains ownership. Return equipment within 30 days of closing. Early termination, non-use or non-return may incur fees. <a className="underline" href="/terms">Program terms</a> · <a className="underline" href="/privacy-policy">Privacy</a></p> : <>
         <p className="mb-1 font-medium text-foreground">Before you send this</p>
         <p>{FST_EQUIPMENT_TERMS_DISCLOSURE}</p>
         <p className="mt-2">These answers are intake bands for our team’s review. They are not approval thresholds, and sending this does not apply for or guarantee equipment.</p>
-        <p className="mt-2">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p>
+        <p className="mt-2">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p></>}
       </div>
 
       </>}
@@ -190,7 +192,7 @@ export function TerminalInquiryForm({ offer, industry }: { offer: "free-terminal
 
       {intake.sourceField}
       <Button type="submit" size="lg" className="public-cta public-form-action w-full" style={{ minHeight: "var(--public-action-height, 3.25rem)" }} disabled={intake.submitting} data-testid="button-terminal-submit">
-        {intake.submitting ? "Sending your request…" : industry ? "Request my quote" : "Discuss my setup"}
+        {intake.submitting ? "Sending your request…" : industry ? "Request my quote" : landing ? "Request my eligibility review" : "Discuss my setup"}
       </Button>
       {!industry && <p className="text-center text-sm text-muted-foreground">
         Already accepting cards?{" "}
