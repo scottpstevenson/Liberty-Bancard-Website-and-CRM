@@ -151,7 +151,8 @@ try{
     await browser.navigate("/dashboard/comms-hub?tab=live-chat");await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('channel')"),"site");
     receipts.push({role,control:"Contact Back/Forward; Work click preserves context/hash and pushes; exact legacy Inbox channels",outcome:"passed"});
-    await browser.navigate("/dashboard/contacts");await browser.waitFor(/People/);await wait();
+    await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add Contact/);
+    assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");await wait();
     await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Create New Contact/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     const newContactFirst=`C2 header creation ${role} ${randomUUID()}`;
@@ -237,6 +238,9 @@ try{
       await browser.click('[data-testid="button-new-task"]');await wait();
       await browser.set('[data-testid="input-task-title"]',taskTitle);
       for(const [kind,term,id] of [["contact","C2 Person 601",contactId],["owner",h.email("agent"),h.email("agent")]] as const){
+        const selected=`[data-testid="task-${kind}-selection"]`;
+        // Reopening the unpublished draft after Cancel preserves its named choices.
+        if(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selected)})`)) await browser.click(selected);
         await browser.set(`[data-testid="task-${kind}-search"]`,term);
         const option=`[data-testid="task-${kind}-option-${id}"]`;
         await waitForDom(`!!document.querySelector(${JSON.stringify(option)})`);
@@ -468,7 +472,7 @@ try{
       dealId:legacyDealId,recordedStage:"New",outcome:"passed",effects:"Read/view only; no stage normalization or writes"});
     for(const [page,title] of [
       [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My Day":"Today"],
-      ["/dashboard/contacts","People"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
+      ["/dashboard/contacts","Contacts"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],
     ] as const){

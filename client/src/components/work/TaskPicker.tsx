@@ -14,7 +14,7 @@ export function TaskPicker({label,kind,value,choose}:{label:string;kind:"owner"|
   const query=useCrmQuery<Choice[]>({queryKey:["/api/task-options?"+new URLSearchParams({kind,q:value&&selected?.value!==value?value:term})],enabled:open||!!value&&selected?.value!==value});
   return <div className="space-y-2 min-w-0">
     <label className="text-sm font-medium" htmlFor={inputId}>{label}</label>
-    {value ? <Button id={inputId} type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
+    {value ? <Button data-testid={`task-${kind}-selection`} id={inputId} type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
       <span className="truncate">{selected?.value===value?selected.label:query.data?.find(row=>String(row.id)===value)?.title||"Saved selection · name unavailable"}</span> ×</Button> :
     <Input data-testid={`task-${kind}-search`} id={inputId} autoComplete="off" value={text} placeholder={"Find "+kind}
       onFocus={()=>setOpen(true)} onChange={e=>{setText(e.target.value);setOpen(true)}}

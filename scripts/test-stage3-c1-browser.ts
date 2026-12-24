@@ -163,7 +163,8 @@ try {
       receipt(role,"record-header-edit",{realCommand:true,csrf:true,durableReadback:true});
     }
     await browser.click('[data-testid="button-back"]');
-    await browser.waitFor(/People/);
+    await browser.waitFor(/Add Contact/);
+    assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");
     await browser.evaluate("localStorage.setItem('prefer_desktop','true')");
     if(role==="admin"){
       await browser.click('[data-testid="button-add-contact"]');
