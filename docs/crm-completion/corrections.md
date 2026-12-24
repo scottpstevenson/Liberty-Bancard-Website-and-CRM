@@ -10,7 +10,7 @@ These are dispositions for individual changes. The [68 original findings](findin
 4. Done — narrowed child triggers use compatible key-share locks. Trash holds the exclusive parent lock. Concurrent PostgreSQL checks cover both directions. `8f2e9273`
 5. Done — conflicting and unsupported receipts enter review. Receipt writes no longer update account freshness in the hot trigger. `8ce0a722`
 6. Done — contact updates require the loaded version and assigned rep, multi-step errors are surfaced, profile edits share a contract and field history. `c1b4d950`, `ab02d275`, `da065a20`
-7. Partly done — stored Inbox, shared status scans and explicit loading for cold Lead Ops reads. Four concurrent requests used one aggregate instead of four. The observed batch took 172 ms versus 109 ms before, so lower latency is unproven. `41c456d0`, `f5cc4d19`, `1ad295ba`
+7. Partly done — Inbox reads stored messages. At 100,000 synthetic leads, four concurrent outreach reads shared one scan and completed in 2,559 ms cold, then 68 and 157 ms. Lead Ops batches took 626, 53 and 94 ms. Production latency remains unmeasured. `41c456d0`, `f5cc4d19`, `5a426c92`
 8. Done — the isolated walkthrough lacked Portfolio and Knowledge readers. Registered those and other missing routes. Capture guards now reject visible errors and unsettled pages. The 259981da walkthrough passed 82 tools, five roles and 104 workspace captures. `247a9484`, `6e97d300`, `3594bcaa`
 
 ## Bugs
@@ -18,7 +18,7 @@ These are dispositions for individual changes. The [68 original findings](findin
 9. Done — normalized, indexed owner comparisons with unassigned-record exclusion. `bbdb963e`, `e1056508`, `c2473de6`, `d07118d7`
 10. Partly done — SLA and maintenance writes exclude deleted items, and task reassignment enforces authority. Every exceptional bulk writer has not been independently exercised. `c86b39b5`, `13b2cbcb`
 11. Done — wizard contact cleanup archives and retains communications. `69e7bf62`
-12. Done — short-lived Pipeline population counts and processing facts limited to visible records. `4bfea2db`
+12. Done — private counts are rechecked after reassignment. The processing filter uses exact indexed day keys and avoids rejoining the full population. See the [synthetic results](local-review.md). `4bfea2db`, `49eb7162`, `5a426c92`
 13. Done — shared fallback and caller cancellation across nine readers, with missing-API coverage. `9ec8c526`
 14. Done — search stays open on focus and through the old timeout, and refreshes on reopen. `ec145f06`
 15. Done — dedicated Finance route, legacy redirect, return to Reports and preserved drill-through context. `d18c59d3`, `137249c5`

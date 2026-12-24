@@ -147,13 +147,13 @@
     "Tickets": "LB-UX-32, LB-UX-35, LB-UX-42, LB-UX-43, LB-UX-44, LB-UX-45, LB-UX-46",
     "Fixture": "Long labels, validation errors, keyboard-only, zoom and touch",
     "Pass condition": "Readable content, correct tab order, focus return, announced status and saved draft",
-    "Evidence": "Current source/fixture assertions reviewed; executed subset is explicitly distinguished in Remaining.",
-    "Status": "Partly",
-    "Remaining": "sc313-walk verifies long draft, Tab and Enter entry, validation alert, live status markup, Escape, focus return, 44 px controls and 320–1280 px reflow. A 2× device pixel ratio is not browser zoom. Full keyboard-only saving and actual zoom still need proof.",
+    "Evidence": "sc316 ran all five paths with keyboard checks, announced status markup, preserved drafts and focus, trusted touch at 320 px and native 200% Chrome zoom at a 720 px CSS viewport. No overflow. No staff timing or speech output was tested.",
+    "Status": "Passed",
+    "Remaining": "",
     "External verification": "None required for local fake-provider acceptance; live/historical verification remains separate.",
-    "Reviewed revision": "7770c93b",
+    "Reviewed revision": "c8da1f82 (test) and sc310 (compiled editor)",
     "Follow-up": "",
-    "Independent review": "Partly"
+    "Independent review": "Passed"
   },
   {
     "Case": "AC13",
