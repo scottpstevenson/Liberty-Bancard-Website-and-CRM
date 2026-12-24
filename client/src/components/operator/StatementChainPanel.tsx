@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -162,11 +163,11 @@ export default function StatementChainPanel() {
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                   <span data-testid={`text-chain-analysis-${row.shortRef}`}>{ANALYSIS_LABEL[row.analysis]}</span>
-                  <a className="text-blue-600 hover:underline" href={`/dashboard/lead-ops?tab=pipeline&ref=${row.shortRef}`} data-testid={`link-chain-request-${row.shortRef}`}>Open request</a>
+                  <DashboardLink className="text-blue-600 hover:underline" href={`/dashboard/lead-ops?tab=pipeline&ref=${row.shortRef}`} data-testid={`link-chain-request-${row.shortRef}`}>Open request</DashboardLink>
                   {row.documentId != null && (
                     <a className="text-blue-600 hover:underline" href={`/api/documents/download/${row.documentId}`} data-testid={`link-chain-file-${row.shortRef}`}>Open retained file</a>
                   )}
-                  {row.dealId != null && <a className="text-blue-600 hover:underline" href={`/dashboard/pipeline?id=${row.dealId}`}>Open deal</a>}
+                  {row.dealId != null && <DashboardLink className="text-blue-600 hover:underline" href={`/dashboard/pipeline?id=${row.dealId}`}>Open deal</DashboardLink>}
                 </div>
                 {row.steps.length > 0 ? (
                   <details className="text-xs">

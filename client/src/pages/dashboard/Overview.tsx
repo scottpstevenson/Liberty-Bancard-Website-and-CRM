@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1227,7 +1228,7 @@ export default function Overview() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events; no joined conversion cohort. <a className="underline" href="/dashboard/reporting?tab=growth&growthView=conversion-funnel">Open the business journey funnel</a>.</p>
+                <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events; no joined conversion cohort. <DashboardLink className="underline" href="/dashboard/reporting?tab=growth&growthView=conversion-funnel">Open the business journey funnel</DashboardLink>.</p>
                 {funnelLoading?<p role="status">Loading activity observations…</p>:funnelError?<p role="status">Activity source unavailable; no zero counts are inferred.</p>:funnelData?.funnel && funnelData.funnel.length > 0 ? (
                   <div className="space-y-2">
                     {funnelData.funnel.map((step) => (

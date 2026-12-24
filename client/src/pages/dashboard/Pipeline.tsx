@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {formatStaffAge} from "@/lib/staff-time";
 import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
@@ -3012,14 +3013,14 @@ function PipelineWorkspace() {
                         <span className="text-muted-foreground">Contact</span>
                         {/* #503 — Clickable link to contact profile */}
                         {selectedDeal.contactId ? (
-                          <a
+                          <DashboardLink
                             href={`/dashboard/contacts/${selectedDeal.contactId}`}
                             className="font-medium text-primary hover:underline"
                             data-testid="text-detail-contact"
                             onClick={e => { e.preventDefault(); navigatePipeline(`/dashboard/contacts/${selectedDeal.contactId}`); }}
                           >
                             {detailContact?.firstName?.trim() || detailPrimary}
-                          </a>
+                          </DashboardLink>
                         ) : (
                           <div className="font-medium" data-testid="text-detail-contact">{detailPrimary}</div>
                         )}

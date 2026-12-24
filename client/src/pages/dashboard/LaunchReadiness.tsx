@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -889,9 +890,9 @@ function InfraGates() {
               <CardTitle className="text-base flex items-center gap-2">
                 <Activity className="h-4 w-4" /> Deliverability Controls
               </CardTitle>
-              <a href="/dashboard/deliverability-settings" className="text-xs text-primary underline">
+              <DashboardLink href="/dashboard/deliverability-settings" className="text-xs text-primary underline">
                 Configure →
-              </a>
+              </DashboardLink>
             </div>
           </CardHeader>
           <CardContent>

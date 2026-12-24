@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useSearch, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -358,7 +359,7 @@ export default function Chat() {
           <section className="border-b px-4 py-3" aria-label="Sales call guidance">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-sm font-medium text-foreground">Help during a call</p>
-              <a className="text-xs font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">View all scripts</a>
+              <DashboardLink className="text-xs font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">View all scripts</DashboardLink>
             </div>
             <div className="flex flex-wrap gap-2">
               {SALES_CALL_PROMPTS.map(([label, prompt]) => (

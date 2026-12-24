@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
@@ -1873,9 +1874,9 @@ export default function Contacts() {
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold shrink-0">
                           {contact.firstName?.[0] ?? '?'}{contact.lastName?.[0] ?? ''}
                         </div>
-                        <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
+                        <DashboardLink href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
                           title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
-                          data-testid={`link-contact-${contact.id}`}>{contactLinkLabel(contact)}</a>
+                          data-testid={`link-contact-${contact.id}`}>{contactLinkLabel(contact)}</DashboardLink>
                         {confirmationFailedMap.has(contact.id) && (
                           <Badge variant="destructive" className="text-xs gap-1 cursor-pointer no-default-hover-elevate no-default-active-elevate"
                             data-testid={`badge-confirmation-failed-${contact.id}`}
@@ -2164,9 +2165,9 @@ export default function Contacts() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1 flex-wrap">
-                        <a href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
+                        <DashboardLink href={`/dashboard/contacts/${contact.id}`} onClick={e=>e.stopPropagation()}
                           title={contactLinkLabel(contact)} className={`crm-record-name inline-flex min-h-11 items-center font-medium text-sm text-foreground hover:underline ${isArchived ? "line-through" : ""}`}
-                          data-testid={`link-contact-card-${contact.id}`}>{contactLinkLabel(contact)}</a>
+                          data-testid={`link-contact-card-${contact.id}`}>{contactLinkLabel(contact)}</DashboardLink>
                         {(contact as any).isDecisionMaker && <Star className="h-3 w-3 fill-amber-400 text-amber-400" />}
                         {/* #542 — DNC flag */}
                         {(contact as any).doNotContact && (

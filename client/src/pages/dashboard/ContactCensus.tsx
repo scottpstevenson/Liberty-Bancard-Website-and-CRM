@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -963,9 +964,9 @@ function QualityBreakdownPanel({ runId }: { runId: string }) {
                   {membersData.members.map((m) => (
                     <tr key={m.contactId} className="border-b border-border/40 hover:bg-muted/20">
                       <td className="py-1 pr-3">
-                        <a href={`/dashboard/contacts/${m.contactId}`} className="text-blue-600 hover:underline">
+                        <DashboardLink href={`/dashboard/contacts/${m.contactId}`} className="text-blue-600 hover:underline">
                           #{m.contactId}
-                        </a>
+                        </DashboardLink>
                       </td>
                       <td className="py-1 pr-3">{[m.firstName, m.lastName].filter(Boolean).join(" ") || "—"}</td>
                       <td className="py-1 pr-3 text-muted-foreground">{m.companyName || "—"}</td>

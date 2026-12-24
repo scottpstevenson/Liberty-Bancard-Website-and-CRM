@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {PageTitle} from "@/components/ui/page-header";
 import {useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
@@ -63,7 +64,7 @@ function Entry({x}:{x:Merchant}){
         <p>Email status · {x.email_status||"Unknown"} · Checked {date(x.email_validation_updated_at)}</p>
         <p>Last contact · {date(x.last_contacted_at)} {x.last_contact_channel} · Calls {x.call_attempts??"unknown"}</p>
         <p>Record updated · {date(x.evidence_at)}</p>
-        {id&&<a className="inline-block font-semibold underline" href={"/dashboard/contacts/"+id}>Open contact history</a>}
+        {id&&<DashboardLink className="inline-block font-semibold underline" href={"/dashboard/contacts/"+id}>Open contact history</DashboardLink>}
       </div>
       <div><strong>Opportunity {x.score}/100 · Directory {x.identity_score}/100</strong>
         {Object.entries(factors).map(([k,v])=><div className="flex justify-between border-b py-1" key={k}><span>{v}</span><span>{x[k as keyof typeof factors]||"No points"}</span></div>)}
@@ -88,7 +89,7 @@ export default function MerchantOpportunities(){
     .sort((a,b)=>sum(b.groups,"picks")-sum(a.groups,"picks"));
   const control="min-w-0 max-w-full rounded-md border bg-background px-3 py-2";
   return <CrmPage className="space-y-5 text-sm">
-    <a href="/dashboard/contacts-leads?tab=people" className="text-muted-foreground">← People</a>
+    <DashboardLink href="/dashboard/contacts-leads?tab=people" className="text-muted-foreground">← People</DashboardLink>
     <header className="flex flex-wrap items-center justify-between gap-3"><div><PageTitle className="text-2xl font-semibold">Merchant Opportunities</PageTitle>
       <p className="text-muted-foreground">{groups.length?"Saved "+new Date(groups[0].saved).toLocaleString():"CRM inventory"} · Internal review only</p></div>
       {data&&<Button disabled={build.isPending} onClick={()=>build.mutate()}>{build.isPending?"Updating…":data.ready?"Refresh scores":"Build scores"}</Button>}</header>

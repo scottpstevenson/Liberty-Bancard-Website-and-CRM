@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { readDeadline } from "@/lib/read-deadline";
 import {isPreparingLeadHealth,type PreparingLeadHealth} from '@shared/lead-health-read';
 import {ReadStatus} from "@/components/ui/data-state";
@@ -455,14 +456,14 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                             />
                           </TableCell>
                           <TableCell className="min-w-[220px]">
-                            <a href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
+                            <DashboardLink href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
                               Contact #{candidate.contactId}
-                            </a>
+                            </DashboardLink>
                             <div className="text-xs text-muted-foreground">{candidate.contactCompanyName ?? "Company name unavailable"}</div>
                             <div className="font-mono text-[11px]">{maskContactEmail(candidate.contactEmail)}</div>
-                            <div className="mt-1 text-xs">Candidate: <a href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
+                            <div className="mt-1 text-xs">Candidate: <DashboardLink href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
                               {candidate.businessName ?? `Business #${candidate.businessId}`}
-                            </a></div>
+                            </DashboardLink></div>
                             <div className="text-[11px] text-muted-foreground">{candidate.businessDomain ?? "Domain unavailable"}</div>
                           </TableCell>
                           <TableCell className="min-w-[180px] text-xs">

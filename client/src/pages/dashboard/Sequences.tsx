@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import { useState, useEffect, useRef } from "react";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
@@ -1376,7 +1377,7 @@ export default function Sequences() {
                         {supportsABTest(step.actionType) && <div className="mt-3 border-t pt-3 space-y-2">
                           <p className="text-sm font-medium">Governed subject experiments</p>
                           <p className="text-xs text-muted-foreground">Experimental fields and results are managed by the reviewed design. Sequence edits cannot change an arm or select a winner.</p>
-                          <a className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</a>
+                          <DashboardLink className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</DashboardLink>
                           {step.variantBEnabled&&<details><summary className="min-h-11 cursor-pointer text-sm">Legacy variants · read-only history</summary><p className="text-sm whitespace-pre-wrap break-words">{step.variantBSubject}</p><pre className="text-xs whitespace-pre-wrap break-words">{step.variantBBody}</pre></details>}
                         </div>}
                       </CardContent>
@@ -1512,9 +1513,9 @@ export default function Sequences() {
                     <p className="text-xs text-muted-foreground mt-1">
                       No contacts have been classified into verticals yet. Enrich your contacts first.{" "}
                       {canAccessOutreachHub ? (
-                        <a href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
+                        <DashboardLink href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
                           Open Outreach Command Center
-                        </a>
+                        </DashboardLink>
                       ) : (
                         "Ask an admin to run enrichment from the Outreach Command Center."
                       )}
@@ -1899,14 +1900,14 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                 <div key={e.id} className="flex items-center justify-between py-1 text-sm" data-testid={`enrollment-${e.id}`}>
                   <div className="flex items-center gap-2 min-w-0">
                     {/* #546 — Link to contact profile from enrollment */}
-                    <a
+                    <DashboardLink
                       href={`/dashboard/contacts/${e.contactId}`}
                       className="font-medium truncate hover:underline text-primary"
                       data-testid={`link-enrollment-contact-${e.id}`}
                       onClick={ev => { ev.stopPropagation(); }}
                     >
                       {contact ? `${contact.firstName} ${contact.lastName}` : `Contact #${e.contactId}`}
-                    </a>
+                    </DashboardLink>
                     <Badge variant={e.status === "active" ? "default" : e.status === "completed" ? "secondary" : "outline"} className="text-xs">
                       {e.status}
                     </Badge>

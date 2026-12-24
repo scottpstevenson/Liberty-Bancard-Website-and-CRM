@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Badge } from "@/components/ui/badge";
@@ -84,8 +85,8 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-col xl:items-end">
                   <IntakeRecordActions kind={kind} id={row.id} />
-                  {row.task_id && <a className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
-                    href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open assigned task</a>}
+                  {row.task_id && <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
+                    href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open assigned task</DashboardLink>}
                 </div>
               </li>
             );

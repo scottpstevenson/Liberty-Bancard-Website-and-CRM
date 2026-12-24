@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {StoredInboxScope} from '@/components/communications/StoredInboxScope';
 /**
  * CommsHub — Unified Communications Hub
@@ -376,14 +377,14 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {item.contactId && (
-            <a
+            <DashboardLink
               href={`/dashboard/contacts/${item.contactId}`}
               className="text-xs text-sky-600 hover:underline flex items-center gap-0.5"
               data-testid="thread-contact-link"
             >
               <ExternalLink className="w-3 h-3" />
               View Contact
-            </a>
+            </DashboardLink>
           )}
           {item.channel === "site" && item.liveChatStatus === "active" && (
             <Badge className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
@@ -879,12 +880,12 @@ function ContactInbox() {
           <summary className="cursor-pointer font-medium py-2">{inboxDegraded?"Some sources disconnected":"Inbox sources and help"}</summary>
           <p className="text-sm text-muted-foreground">
             View CRM email records, HighLevel messages and site chat.
-            {user?.role === "admin" && <> <a className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</a>{". "}
+            {user?.role === "admin" && <> <DashboardLink className="underline" href="/dashboard/comms-hub?view=sales">Open Sales mailbox</DashboardLink>{". "}
               <a className="underline" href="https://mail.google.com/" target="_blank" rel="noopener noreferrer">Open Gmail</a></>}
           </p>
           <p className="text-xs text-muted-foreground" data-testid="text-site-scope">
             Site chat shows conversations visitors start in the website chat. Website forms and statement uploads are not chat messages; review them in Intake or your review tasks.
-            {(user?.role === "admin" || user?.role === "manager") && <> <a className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</a></>}
+            {(user?.role === "admin" || user?.role === "manager") && <> <DashboardLink className="underline" href="/dashboard/lead-ops?tab=pipeline" data-testid="link-site-scope-inbound-operations">Open Intake</DashboardLink></>}
           </p>
           </details>
           {failedSources.length > 0 && (

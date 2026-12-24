@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {NativeMailboxWorkFilters,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
 import { DeliveryEvidence, reportLabel, type Evidence } from "./DeliveryEvidence";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -229,8 +230,8 @@ function MessageReader({ message, back, draft, setDraft }: {
       <Button variant="ghost" size="sm" className="-ml-2 mb-3 md:hidden" onClick={back}><ArrowLeft className="size-4" aria-hidden="true" /> Sales inbox</Button>
       <div className="flex flex-wrap items-center gap-2"><MessageType delivery={message.delivery} kind={message.kind} />
         {message.receivedAt && <time dateTime={message.receivedAt} className="text-xs text-muted-foreground">{fullDate.format(new Date(message.receivedAt))}</time>}
-        {message.receiptId && <a className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
-          href={`/dashboard/comms-hub?view=sent&sentReceipt=${message.receiptId}`}>View sent email <ArrowUpRight className="size-3.5" aria-hidden="true" /></a>}
+        {message.receiptId && <DashboardLink className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+          href={`/dashboard/comms-hub?view=sent&sentReceipt=${message.receiptId}`}>View sent email <ArrowUpRight className="size-3.5" aria-hidden="true" /></DashboardLink>}
       </div>
       {message.delivery && <DeliveryEvidence events={message.delivery}/>}
       <h2 className="mt-2 break-words text-xl font-semibold tracking-tight">{message.subject || "(No subject)"}</h2>
@@ -242,7 +243,7 @@ function MessageReader({ message, back, draft, setDraft }: {
         <Button size="sm" variant="outline" disabled={!message.replyTo || !!draft} onClick={() => openDraft("reply")}><Reply className="size-4" aria-hidden="true" /> Reply</Button>
         <Button size="sm" variant="outline" disabled={!message.body || message.clipped || !!draft} onClick={() => openDraft("forward")}><Forward className="size-4" aria-hidden="true" /> Forward</Button>
         {message.contactId && <Button size="sm" variant="ghost" asChild>
-          <a href={`/dashboard/contacts/${message.contactId}`}><UserRound className="size-4" aria-hidden="true" /> Open contact</a>
+          <DashboardLink href={`/dashboard/contacts/${message.contactId}`}><UserRound className="size-4" aria-hidden="true" /> Open contact</DashboardLink>
         </Button>}
       </div>
       {message.workSourceKey && <SalesReplyWork sourceKey={message.workSourceKey} />}

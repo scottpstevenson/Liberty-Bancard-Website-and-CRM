@@ -9,6 +9,7 @@
  * Fetches from GET /api/admin/lead-queue-stats (admin/manager only).
  */
 
+import { Link as DashboardLink } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -172,12 +173,12 @@ export function LeadQueuePanel() {
                       {data.overdueLeads.map((lead) => (
                         <tr key={lead.contactId} className="border-b last:border-0 hover:bg-muted/30">
                           <td className="px-4 py-2">
-                            <a
+                            <DashboardLink
                               href={`/dashboard/contacts/${lead.contactId}`}
                               className="font-medium hover:underline text-primary"
                             >
                               {lead.name || lead.email}
-                            </a>
+                            </DashboardLink>
                             <div className="text-xs text-muted-foreground">{lead.email}</div>
                           </td>
                           <td className="px-4 py-2">

@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useEffect } from "react";
@@ -468,7 +469,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
         </div>
       )}
 
-      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign is a content projection of the current SFP package. Review its paired sequence and use <a className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</a> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
+      {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign is a content projection of the current SFP package. Review its paired sequence and use <DashboardLink className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</DashboardLink> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!currentPackage && (campaign.status === "draft" || campaign.status === "paused") && isAdmin && !approvalStatus?.approved && (
           <Button
