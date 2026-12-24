@@ -198,6 +198,9 @@ try {
         // Settings insert the optional Response Rate tab before Close Rate and Contacts.
         // Aiming before that insertion can activate the adjacent metric.
         if(document.querySelector('[data-testid="${control}"]') &&
+          // The campaign cards fill the space above the tab row after the
+          // request finishes. Require that final geometry before pointer input.
+          (${parameter!=="outreachView"} || document.querySelector('[data-testid="text-total-campaigns"]')) &&
           (${parameter!=="metric"} || document.querySelector('[data-testid="tab-metric-responseRate"]')))return true;
         await new Promise(r=>setTimeout(r,50));
       }return false;
