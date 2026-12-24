@@ -27,13 +27,31 @@ export async function probeFutureAdoption(h:any,actor:any){
  // Retained preview fixture; preparation must still refuse its presently unqualified affiliation.
  await h.db.insert(schema.campaignPreviewMembers).values({previewId:preview.id,contactId:person.id,subjectGeneration:0,normalizedEmailTokenHash:hashEmailToken(person.email),eligibilityDecision:'eligible',cr04DecisionId:qualification.id});
  const hash=(await one('SELECT content_hash FROM sfp_campaign_package_versions WHERE id=$1',[future.packageVersionId])).content_hash;
- const review=await h.request('admin','POST','/api/communications/future-revisions/review',{commandId:randomUUID(),revisionId:future.revisionId,expectedContentHash:hash,expectedCampaignRevision:1,previewId:preview.id,confirm:'APPROVE CONTENT ONLY'});
+ // Use a separate authenticated reviewer and ensure approval binds to the edited v2 content only.
+ assert.notEqual(future.sequenceId,sequence.id);
+ assert.notEqual(future.campaignId,campaign.id);
+ assert.notEqual(hash,content);
+ await q("INSERT INTO users(id,email,password_hash,role,auth_provider,email_verified) VALUES($1,$2,$3,'admin','local',NOW())",[h.userId('reviewer'),h.email('reviewer'),h.passwordHash]);
+ await h.login('reviewer');
+ const approval={commandId:randomUUID(),revisionId:future.revisionId,expectedContentHash:hash,expectedCampaignRevision:1,previewId:preview.id,confirm:'APPROVE CONTENT ONLY'};
+ const approve=(body:typeof approval)=>h.request('reviewer','POST','/api/communications/future-revisions/review',body);
+ assert.equal((await approve({...approval,expectedContentHash:content})).status,409);
+ const review=await approve(approval);
  assert.equal(review.status,200,JSON.stringify(review.body));assert.equal(review.body.audienceSize,1);
+ assert.equal(review.body.providerEffects,0);
+ assert.equal(review.body.releaseEligible,false);
+ assert.equal((await approve(approval)).body.replayed,true);
+ assert.deepEqual(await one('SELECT v.actor_id AS author,r.actor_id AS reviewer,v.parent_version_id AS parent,r.content_hash AS hash FROM crm_campaign_future_revisions v JOIN crm_campaign_revision_reviews r ON v.id=r.revision_id WHERE v.id=$1',[future.revisionId]),{author:actor.id,reviewer:h.userId('reviewer'),parent:version,hash});
  const base={revisionId:future.revisionId,expectedContentHash:hash,expectedVersion:0};
  const adoption={...base,operation:'adopt',confirm:'ADOPT EXACT AUDIENCE HELD',commandId:randomUUID()};
  const adopted=await h.request('admin','POST','/api/communications/future-revisions/adoption',adoption);assert.equal(adopted.status,200,JSON.stringify(adopted.body));assert.equal(adopted.body.state,'adopted_held');
  assert.equal((await h.request('admin','POST','/api/communications/future-revisions/adoption',adoption)).body.replayed,true);
  assert.equal((await h.request('agent','POST','/api/communications/future-revisions/adoption',{...adoption,commandId:randomUUID()})).status,403);
+ assert.equal(await computeLivePackageContentHash(h.db,campaign.id,sequence.id),content);
+ assert.deepEqual(await one('SELECT to_jsonb(e) AS value FROM sequence_enrollments e WHERE id=$1',[history.id]),before);
+ assert.equal(Number((await one('SELECT count(*) n FROM outbound_send_log WHERE sequence_id IN ($1,$2)',[sequence.id,future.sequenceId])).n),0);
+ assert.equal(h.externalCalls(),0);
+ console.log('PASS AC06: original v1 content and active enrollment unchanged, separately authenticated v2 reviewer, stale approval rejected, held adoption and replay send nothing');
  const prepared=await h.request('admin','POST','/api/communications/future-revisions/prepare',{...base,expectedVersion:1,offset:0,limit:25});
  assert.equal(prepared.status,200,JSON.stringify(prepared.body));assert.equal(prepared.body.results.length,1);assert.equal(prepared.body.results[0].blocked,true);
  assert.match(prepared.body.results[0].reasonCode,/INDEPENDENT_BUSINESS_AFFILIATION_REQUIRED/);
