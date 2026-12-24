@@ -4,6 +4,7 @@
 import type { InternalTaskInsert } from "../types/task-types";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
 export { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
+import { revenuePredicateSql } from "../services/revenue-read-authority";
 import { taskReadPredicate, taskStateSql, type TaskReadScope } from "../services/task-read-authority";
 import {
   liveChats, liveChatMessages,
@@ -107,7 +108,19 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
 
 export const TASK_AUTHORITY_STATES = ["open", "in_progress", "completed", "cancelled"] as const;
 type TaskReadRow = typeof tasks.$inferSelect & { effectiveState: typeof TASK_AUTHORITY_STATES[number] };
-const taskReadColumns = { ...getTableColumns(tasks), effectiveState: sql<TaskReadRow["effectiveState"]>`${taskStateSql}` };
+// Keep machine consumers unchanged. A related name requires both the task
+// predicate and the corresponding record-list permission, in the same read.
+function taskReadColumns(actor: TaskReadScope["actor"]) {
+  const base = { ...getTableColumns(tasks), effectiveState: sql<TaskReadRow["effectiveState"]>`${taskStateSql}` };
+  if (!actor) return base;
+  return {
+    ...base,
+    contactName: sql<string | null>`(SELECT nullif(trim(concat_ws(' ', contacts.first_name, contacts.last_name)), '')
+      FROM contacts WHERE contacts.id=tasks.contact_id AND ${revenuePredicateSql(actor,"contact")})`,
+    dealName: sql<string | null>`(SELECT nullif(trim(deals.name), '')
+      FROM deals WHERE deals.id=tasks.deal_id AND ${revenuePredicateSql(actor,"deal")})`,
+  };
+}
 // Compatibility status is an output of the existing read authority. Never let
 // a stale legacy column override the effective state in a desktop/mobile row.
 const projectTaskRead = (row: TaskReadRow) => ({
@@ -123,14 +136,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...opts?.scope, source: opts?.source ?? opts?.scope?.source }),
       opts?.taskId !== undefined ? eq(tasks.id, opts.taskId) : undefined,
     );
-    let query = db.select(taskReadColumns).from(tasks).where(whereClause).orderBy(desc(tasks.createdAt)) as any;
+    let query = db.select(taskReadColumns(opts?.scope?.actor)).from(tasks).where(whereClause).orderBy(desc(tasks.createdAt)) as any;
     if (opts?.limit) query = query.limit(opts.limit);
     if (opts?.offset) query = query.offset(opts.offset);
     return (await query as TaskReadRow[]).map(projectTaskRead);
   }
 
   async getTasksByDeal(dealId: number, scope?: TaskReadScope) {
-    const rows = await db.select(taskReadColumns).from(tasks).where(taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...scope, dealId })).orderBy(asc(tasks.createdAt));
+    const rows = await db.select(taskReadColumns(scope?.actor)).from(tasks).where(taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...scope, dealId })).orderBy(asc(tasks.createdAt));
     return rows.map(projectTaskRead);
   }
 
