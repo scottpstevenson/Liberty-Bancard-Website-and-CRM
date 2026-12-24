@@ -641,14 +641,17 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
  const values:unknown[]=[],predicate=dealReadPredicate(user,filters,values),startedAt=new Date().toISOString();
  const {limit:ignoredLimit,offset:ignoredOffset,sort:ignoredSort,...population}=filters;
  const principal=user as RevenueUser&{id?:string;accountVersion?:number};
- const key=JSON.stringify({kind:'pipeline-count:v3',user:{role:principal.role,email:principal.email,id:principal.id,accountVersion:principal.accountVersion},population,revision:await crmFactRevision(),utcDay:startedAt.slice(0,10)});
- const cohort=await readSnapshot(key,10000,async()=>{
+ // Background reassignment may bypass the HTTP revision middleware. Recheck
+ // private counts and membership on every read, just like the page rows.
+ const key=privileged(user)?JSON.stringify({kind:'pipeline-count:v3',user:{role:principal.role,email:principal.email,id:principal.id,accountVersion:principal.accountVersion},population,revision:await crmFactRevision(),utcDay:startedAt.slice(0,10)}):null;
+ const loadCohort=async()=>{
   const signal=filters.processingSignal==='trending_down'?"p.known AND p.total_volume>0 AND p.trend_pct<0":"p.known AND p.total_volume=0";
   const query=filters.processingSignal?`WITH scoped AS MATERIALIZED(SELECT d.* FROM deals d WHERE ${predicate}),${pipelineProcessingCtes},matched AS(SELECT d.id,d.stage,p.trend_pct FROM scoped d JOIN processing_facts p ON p.deal_id=d.id WHERE ${signal})
    SELECT count(*)::int total,(SELECT coalesce(jsonb_object_agg(stage,n),'{}'::jsonb) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s) stages,coalesce(jsonb_agg(jsonb_build_object('id',id,'trend',trend_pct)),'[]'::jsonb) members,CURRENT_TIMESTAMP observed_at FROM matched`:
    `WITH matched AS MATERIALIZED(SELECT d.stage FROM deals d WHERE ${predicate}) SELECT count(*)::int total,(SELECT coalesce(jsonb_object_agg(stage,n),'{}'::jsonb) FROM(SELECT stage,count(*)::int n FROM matched GROUP BY stage)s) stages,NULL::jsonb members,CURRENT_TIMESTAMP observed_at FROM matched`;
   return (await pool.query(query,values)).rows[0] as {total:number;stages:Record<string,number>;members:Array<{id:number;trend:number|null}>|null;observed_at:Date};
- });
+ };
+ const cohort=key?await readSnapshot(key,10000,loadCohort):await loadCohort();
  const pageValues=[...values],value=(v:unknown)=>'$'+pageValues.push(v);
  const members=filters.processingSignal?`JOIN jsonb_to_recordset(${value(JSON.stringify(cohort.members))}::jsonb) membership(id int,trend numeric) ON membership.id=d.id`:'';
  const cohortTrend=filters.processingSignal?'membership.trend':'NULL::numeric';
@@ -665,7 +668,7 @@ export async function readRevenueDeals(user: RevenueUser, filters: RevenueFilter
  await observeRevenueSubjects(user,data.map((item:any)=>({subjectType:'deal',subjectId:Number(item.id)})));
  const asOf=new Date(cohort.observed_at).toISOString();
  return {data,total:cohort.total,stageDistribution:cohort.stages,limit:filters.limit??100,offset:filters.offset??0,filters:{...filters,recordClass:'production'},scope:privileged(user)?'all':'owned',asOf,
-  countSnapshot:{asOf,maxAgeMs:10000,revisionBound:true},pageAsOf:result.rows[0]?.page_as_of??new Date().toISOString(),dataReadWindow:{startedAt,completedAt:new Date().toISOString()},snapshotConsistency:'count_snapshot_and_current_page',
+  countSnapshot:{asOf,maxAgeMs:key?10000:0,revisionBound:Boolean(key)},pageAsOf:result.rows[0]?.page_as_of??new Date().toISOString(),dataReadWindow:{startedAt,completedAt:new Date().toISOString()},snapshotConsistency:'count_snapshot_and_current_page',
   processingContract:{source:'mid_daily_stats',window:'last 30 completed UTC days',timezone:'UTC',requiredObservedDays:30,unknown:'excluded from signal cohorts',cohortAsOf:asOf,pageFacts:'visible page only'}};
 }
 
