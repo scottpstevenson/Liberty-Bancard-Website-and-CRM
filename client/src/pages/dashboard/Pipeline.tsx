@@ -173,13 +173,14 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
       </Badge>
     );
   }
-  const trendUp = (summary.trendPct??0) >= 0;
+  const trend = summary.trendPct;
+  const trendUp = trend != null && trend > 0;
   return (
     <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5" data-testid={`mid-summary-${summary.dealId}`}>
       <div className="flex flex-col min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold tabular-nums" data-testid={`text-deal-volume-${summary.dealId}`}>
-            30d: {new Intl.NumberFormat("en-US",{notation:"compact"}).format(summary.totalVolume)} (source units)
+            30-day volume as reported · {new Intl.NumberFormat("en-US", { notation: "compact" }).format(summary.totalVolume)}
           </span>
           {summary.chargebackCount > 0 && (
             <Badge
@@ -194,16 +195,14 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
           )}
         </div>
         <div className="flex items-center gap-0.5 text-[10px]">
-          {trendUp ? (
-            <TrendingUp className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />
-          ) : (
-            <TrendingDown className="w-2.5 h-2.5 text-red-600 dark:text-red-400" />
-          )}
+          {trendUp && <TrendingUp aria-hidden="true" className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />}
+          {trend != null && trend < 0 && <TrendingDown aria-hidden="true" className="w-2.5 h-2.5 text-red-600 dark:text-red-400" />}
           <span
-            className={trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
+            title="Last 15 days compared with the previous 15 days"
+            className={trend == null || trend === 0 ? "text-muted-foreground" : trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
             data-testid={`text-deal-trend-${summary.dealId}`}
           >
-            {trendUp ? "+" : ""}{summary.trendPct==null?"Unavailable":summary.trendPct.toFixed(0)+"%"}
+            {trend == null ? "Trend unavailable" : new Intl.NumberFormat("en-US", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(trend / 100)}
           </span>
         </div>
       </div>
