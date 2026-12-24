@@ -570,6 +570,13 @@ try{
         await b.waitFor(/Find a tool|No matching companies|[0-9]+ (?:matching )?companies/);
         assert.equal(await b.evaluate('document.querySelectorAll(".liberty-area").length'),libertyNavigation(role).length);
         if(role==="admin"){
+          if(process.argv.includes("--company-paths")){
+            const {checkCompanyEntries}=await import("../fixtures/company-entry-journeys");
+            try{await checkCompanyEntries(b,h,company.id,contact.id,won.id);}
+            catch(error){await b.screenshot("company-path-failure");throw error;}
+            await b.close();browser=undefined;
+            break;
+          }
           await b.screenshot("records");
           await b.click('[data-testid="button-tour-help"]');
           await b.waitFor(/Work with a company/);
