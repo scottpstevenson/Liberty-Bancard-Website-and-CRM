@@ -1,4 +1,3 @@
-import * as cheerio from "cheerio";
 import { db } from "../../db";
 import { sdrLeadEvents } from "@shared/schema";
 import { isChainBusiness } from "./chain-blocklist";
@@ -97,6 +96,49 @@ function normalizePhone(raw: string | null | undefined): string | null {
   return digits.length >= 10 ? digits.slice(-10) : null;
 }
 
+export async function parseYPResults(html: string, searchTerm: string, city: string, state: string, page: number) {
+  const { JSDOM } = await import("jsdom");
+  const document = JSDOM.fragment(html);
+  const businesses: YPBusiness[] = [];
+
+  document.querySelectorAll(".result").forEach((el) => {
+    const nameEl = el.querySelector(".business-name span");
+    const name = (nameEl?.textContent ?? "").trim();
+    if (!name || isChainBusiness(name)) return;
+
+    const phoneRaw = (el.querySelector(".phones.phone.primary")?.textContent ?? "").trim();
+    const phone = normalizePhone(phoneRaw);
+
+    const street = (el.querySelector(".street-address")?.textContent ?? "").trim();
+    const locality = (el.querySelector(".locality")?.textContent ?? "").trim();
+    const zipMatch = locality.match(/,\s*\w{2}\s+(\d{5})/);
+    const zip = zipMatch ? zipMatch[1] : null;
+
+    const websiteEl = el.querySelector("a.track-visit-website");
+    const website = websiteEl?.getAttribute("href") || null;
+
+    const category = (el.querySelector(".categories a")?.textContent ?? "").trim() || null;
+
+    businesses.push({
+      businessName: name,
+      phone,
+      email: null,
+      website,
+      address: street || null,
+      city,
+      state,
+      zip,
+      category,
+      vertical: searchTerm,
+      source: "yellowpages",
+      rawData: { searchTerm, city, state, page },
+    });
+  });
+
+  const hasNextPage = document.querySelector("a.next") !== null;
+  return { businesses, hasNextPage };
+}
+
 async function scrapeYPPage(searchTerm: string, city: string, state: string, page: number): Promise<{
   businesses: YPBusiness[];
   hasNextPage: boolean;
@@ -124,45 +166,7 @@ async function scrapeYPPage(searchTerm: string, city: string, state: string, pag
     }
 
     const html = await response.text();
-    const $ = cheerio.load(html);
-    const businesses: YPBusiness[] = [];
-
-    $(".result").each((_: number, el: any) => {
-      const nameEl = $(el).find(".business-name span");
-      const name = nameEl.text().trim();
-      if (!name || isChainBusiness(name)) return;
-
-      const phoneRaw = $(el).find(".phones.phone.primary").text().trim();
-      const phone = normalizePhone(phoneRaw);
-
-      const street = $(el).find(".street-address").text().trim();
-      const locality = $(el).find(".locality").text().trim();
-      const zipMatch = locality.match(/,\s*\w{2}\s+(\d{5})/);
-      const zip = zipMatch ? zipMatch[1] : null;
-
-      const websiteEl = $(el).find("a.track-visit-website");
-      const website = websiteEl.attr("href") || null;
-
-      const category = $(el).find(".categories a").first().text().trim() || null;
-
-      businesses.push({
-        businessName: name,
-        phone,
-        email: null,
-        website,
-        address: street || null,
-        city,
-        state,
-        zip,
-        category,
-        vertical: searchTerm,
-        source: "yellowpages",
-        rawData: { searchTerm, city, state, page },
-      });
-    });
-
-    const hasNextPage = $("a.next").length > 0;
-    return { businesses, hasNextPage };
+    return await parseYPResults(html, searchTerm, city, state, page);
   } catch (err: any) {
     clearTimeout(timer);
     if (err.name !== "AbortError") {
