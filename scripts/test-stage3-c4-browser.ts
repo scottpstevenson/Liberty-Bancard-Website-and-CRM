@@ -346,7 +346,10 @@ try {
     rowVolume:1,knownStoredRevenue:10.10,sourceCurrency:"not_recorded",USD:"display assumption",
     chartTable:true,fault:{path:"/api/revenue/residual-group-scope",status:503,executed:true},
     outcome:"Unavailable, not zero; export disabled",qualification:"Not all financial children/payee/native or action proof"});
-  const [source]=await h.db.insert(deals).values({contactId:preparationContactId,pipeline:"sales",
+  // Kickoff requires a confirmed merchant relationship, not just a contact's free-text business name.
+  const business=(await h.pool.query("INSERT INTO companies(legal_name,record_class) VALUES ($1,'production') RETURNING id",[h.prefix+" C4 kickoff"])).rows[0];
+  await h.pool.query("INSERT INTO contact_companies(contact_id,company_id) VALUES ($1,$2)",[preparationContactId,business.id]);
+  const [source]=await h.db.insert(deals).values({contactId:preparationContactId,companyId:business.id,pipeline:"sales",
     stage:"Closed Won",owner:h.email("agent"),recordClass:"production",updatedAt:new Date("2026-10-01T13:14:15Z")}).returning();
   const kickoff=`/dashboard/onboarding-kickoff?contactId=${preparationContactId}&dealId=${source.id}`;
   await b.navigate(kickoff);
