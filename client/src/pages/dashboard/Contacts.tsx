@@ -410,6 +410,37 @@ function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?:
   return [c.firstName, c.lastName].map(v => (v ?? "").trim()).filter(Boolean).join(" ") || (c.companyName ?? "").trim() || (c.email ?? "").trim() || `Contact #${c.id}`;
 }
 
+// Keep the draft local so each keystroke does not render the contact table and
+// every row action. The URL remains authoritative once the debounce commits.
+function ContactSearchInput({searchTerm, peoplePath, search}: {
+  searchTerm: string;
+  peoplePath: string;
+  search: string;
+}) {
+  const [, setLocation] = useLocation();
+  const [searchDraft, setSearchTerm] = useState(searchTerm);
+  const latestSearch = useRef(search);
+  latestSearch.current = search;
+  useEffect(() => { setSearchTerm(searchTerm); }, [searchTerm]);
+  useEffect(() => {
+    if (searchDraft === searchTerm) return;
+    const timeout = setTimeout(() => {
+      const next = new URLSearchParams(latestSearch.current);
+      if (searchDraft) next.set("search", searchDraft); else next.delete("search");
+      next.delete("offset");
+      setLocation(destinationUrl(peoplePath, next, window.location.hash), { replace: true });
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [searchDraft, searchTerm, peoplePath, setLocation]);
+  return <Input
+    aria-label="Search contacts" placeholder="Search contacts…"
+    className="pl-9"
+    value={searchDraft}
+    onChange={event => setSearchTerm(event.target.value)}
+    data-testid="input-search-contacts"
+  />;
+}
+
 export default function Contacts() {
   const archiveReview=useArchiveReview();
   const trashReview=useRecoveryReview("contact",n=>{refreshContactWork();toast({title:`${n} contacts changed locally`})});
@@ -474,20 +505,7 @@ export default function Contacts() {
   // Default to "production" so the list shows only real contacts unless the admin
   // explicitly selects another class. "all" is a virtual value that removes the filter.
   const recordClassFilter = peopleParams.get("recordClass") ?? "production";
-  const [searchDraft, setSearchTerm] = useState(searchTerm);
-  const latestSearch = useRef(search);
-  latestSearch.current = search;
-  useEffect(() => { setSearchTerm(searchTerm); }, [searchTerm]);
-  useEffect(() => {
-    if (searchDraft === searchTerm) return;
-    const timeout = setTimeout(() => {
-      const next = new URLSearchParams(latestSearch.current);
-      if (searchDraft) next.set("search", searchDraft); else next.delete("search");
-      next.delete("offset");
-      setLocation(destinationUrl(peoplePath, next, window.location.hash), { replace: true });
-    }, 250);
-    return () => clearTimeout(timeout);
-  }, [searchDraft, searchTerm, peoplePath, setLocation]);
+  const [searchReset, setSearchReset] = useState(0);
   const setActivitySort = (value: string) => updatePeopleParam("sort", value);
   const setShowArchived = (value: boolean) => updatePeopleParam("archived", value ? "true" : "");
   const setStatusFilter = (value: string) => updatePeopleParam("status", value);
@@ -778,7 +796,8 @@ export default function Contacts() {
     const checked=peopleState(next.toString(),isManagerOrAdmin,assignmentFilterSupported);
     if(checked.issues.length){toast({title:checked.issues[0].reason,variant:"destructive"});return}
     setSelectedIds(new Set());
-    setSearchTerm(checked.params.get("search")??"");
+    // An explicit saved view also cancels a pending draft with the same URL query.
+    setSearchReset(version => version + 1);
     setLocation(destinationUrl(peoplePath,checked.params,window.location.hash));
   };
 
@@ -970,13 +989,7 @@ export default function Contacts() {
         <div className="flex min-w-52 flex-1 flex-col gap-1">
           <div className="relative w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <Input 
-              aria-label="Search contacts" placeholder="Search contacts…"
-              className="pl-9"
-              value={searchDraft}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              data-testid="input-search-contacts"
-            />
+            <ContactSearchInput key={searchReset} searchTerm={searchTerm} peoplePath={peoplePath} search={search} />
           </div>
           {/* #592 — Filtered count: shows "—" while loading, "Unavailable" on error, never a stale 0 */}
           {sortedContacts && (
