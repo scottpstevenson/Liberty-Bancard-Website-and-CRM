@@ -195,7 +195,10 @@ try {
     await b.navigate(route);await b.waitFor(ready);
     assert.equal(await b.evaluate(`(async()=>{
       for(let attempt=0;attempt<120;attempt++){
-        if(document.querySelector('[data-testid="${control}"]'))return true;
+        // Settings insert the optional Response Rate tab before Close Rate and Contacts.
+        // Aiming before that insertion can activate the adjacent metric.
+        if(document.querySelector('[data-testid="${control}"]') &&
+          (${parameter!=="metric"} || document.querySelector('[data-testid="tab-metric-responseRate"]')))return true;
         await new Promise(r=>setTimeout(r,50));
       }return false;
     })()`),true,`Conditional retained selector must hydrate from actual settings: ${control}`);
