@@ -890,6 +890,33 @@ try{
         }
         assert.deepEqual(problems,[]);
       }
+      // Follow a saved URL as each signed-in user, including portal-only users.
+      const staff=role==="admin"||role==="manager";
+      const portal=role==="merchant"||role==="partner";
+      const expectedPath=role==="merchant"?"/dashboard/merchant-portal":role==="partner"?"/partner-portal":"/dashboard/tasks-appointments";
+      const start=b.requests.length;
+      await b.call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await b.navigate("/dashboard/tasks");
+      let settled=false;
+      for(let attempt=0;attempt<100;attempt++){
+        const ready=await b.evaluate(`location.pathname===${JSON.stringify(expectedPath)} && (${portal
+          ? 'document.querySelectorAll(".liberty-area,[data-testid=tasks-page]").length===0 && /Welcome back, Jordan Parker|Sample Partners|Your next milestone/i.test(document.body.innerText)'
+          : 'new URLSearchParams(location.search).get("tab")==="tasks" && !!document.querySelector("[data-testid=tab-content-tasks] [data-testid=tasks-page]") && document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim().startsWith("Work")'})`);
+        if(ready){settled=true;break;}
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      assert.ok(settled,role+" saved Tasks link resolved to "+await b.evaluate("location.pathname+location.search"));
+      const taskReads=b.requests.slice(start).filter(r=>/\/api\/tasks(?:[/?]|$)/.test(r.url));
+      if(portal)assert.equal(taskReads.length,0,role+" must not load CRM tasks");
+      const scopes:Record<string,number>={};
+      for(const team of ["Sales","Marketing","Finance","Operations","Executive"]){
+        const result=await read(role,departmentUrl+team);
+        assert.equal(result.status,staff?200:403,role+" "+team);
+        if(staff)assert.equal(result.body.department,team);
+        scopes[team]=result.status;
+      }
+      await b.screenshot("saved-tasks-"+role);
+      console.log("AC17",JSON.stringify({role,from:"/dashboard/tasks",to:await b.evaluate("location.pathname+location.search"),scopes,taskReads:taskReads.length,exceptions:b.exceptions.length}));
       assert.deepEqual(b.exceptions,[]);
       await b.close();browser=undefined;
       console.log("PASS browser",role);
