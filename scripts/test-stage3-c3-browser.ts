@@ -150,7 +150,7 @@ try{
       const fg=parse(cs.color),b=bg(t);const l1=lum(fg),l2=lum(b);const ratio=(Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
       const large=parseFloat(cs.fontSize)>=24||(parseFloat(cs.fontSize)>=18.66&&parseInt(cs.fontWeight)>=700);
       const key=cs.color+'|'+b.join(',')+'|'+cs.fontSize;if(seen.has(key))continue;seen.add(key);
-      out.push({text:t.textContent.trim().slice(0,30),ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
+      out.push({text:t.textContent.trim().slice(0,30),foreground:fg,background:b,ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
     return out;})()`;
   const contrast:Record<string,any[]>={};
   for(const mode of ["light","dark"]) {
@@ -158,6 +158,10 @@ try{
     await b.waitFor(/Total matching/);
     await b.evaluate(mode==="dark"?"document.documentElement.classList.add('dark')":"document.documentElement.classList.remove('dark')");
     await settle(400);
+    // Open the native disclosure in the active theme so the browser paints its children
+    // before measuring their color against the actual card background.
+    await b.click('[data-testid="lead-ops-maintenance-summary"]');
+    await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
     const rows=await b.evaluate(contrastScript) as any[];
     contrast[mode]=rows;
     const failing=rows.filter(r=>!r.pass);

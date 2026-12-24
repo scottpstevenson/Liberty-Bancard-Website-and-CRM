@@ -2455,7 +2455,7 @@ export default function LeadOpsCenter() {
         </div>
         {/* Occasional repair actions live behind a named disclosure so the first screen is for prospecting work. The actions,
             their role checks and their server routes are unchanged; only where they are offered moved. */}
-        <details className="rounded-md border bg-card px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
+        <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
           <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
             Maintenance tools
           </summary>
@@ -2466,7 +2466,7 @@ export default function LeadOpsCenter() {
             variant="outline" size="sm"
             onClick={() => writebackMutation.mutate()}
             disabled={writebackMutation.isPending}
-            className="gap-1.5"
+            className="gap-1.5 bg-card text-card-foreground"
           >
             {writebackMutation.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             Sync Owner Data
