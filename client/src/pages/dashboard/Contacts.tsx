@@ -76,6 +76,8 @@ interface ActivityEvent {
 }
 
 interface BulkMessageResult {
+  denied: number;
+  unavailable: number;
   sent: number;
   skipped: number;
   errors: number;
@@ -813,13 +815,13 @@ export default function Contacts() {
         || receipt.errors !== count("error") || receipt.skipped !== count("skipped")) {
         throw new Error("Incomplete delivery receipt");
       }
-      return receipt;
+      return { ...receipt, denied: count("denied"), unavailable: count("not_configured") };
     },
     onSuccess: (data) => {
       setBulkResults(data);
       toast({
-        title: "Bulk message complete",
-        description: `Sent: ${data.sent}, Skipped: ${data.skipped}, Errors: ${data.errors}`,
+        title: `Sent to ${data.sent} of ${data.total} contacts`,
+        description: `${data.skipped} skipped · ${data.denied} blocked · ${data.unavailable} unavailable · ${data.errors} errors`,
       });
     },
     onError: () => {
@@ -2372,9 +2374,11 @@ export default function Contacts() {
             {bulkResults && (
               <div className="rounded-md border p-3 space-y-1" data-testid="bulk-results-summary">
                 <p className="text-sm font-medium">Results</p>
-                <div className="flex gap-4 text-sm">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   <span className="text-green-600 dark:text-green-400" data-testid="text-bulk-sent">Sent: {bulkResults.sent}</span>
                   <span className="text-yellow-600 dark:text-yellow-400" data-testid="text-bulk-skipped">Skipped: {bulkResults.skipped}</span>
+                  <span data-testid="text-bulk-blocked">Blocked: {bulkResults.denied}</span>
+                  <span data-testid="text-bulk-unavailable">Delivery unavailable: {bulkResults.unavailable}</span>
                   <span className="text-red-600 dark:text-red-400" data-testid="text-bulk-errors">Errors: {bulkResults.errors}</span>
                 </div>
               </div>
