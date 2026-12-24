@@ -176,3 +176,6 @@ externalPort = 3001
 [[ports]]
 localPort = 23636
 externalPort = 80
+
+[deployment.database]
+replitManagedMigrations = false
