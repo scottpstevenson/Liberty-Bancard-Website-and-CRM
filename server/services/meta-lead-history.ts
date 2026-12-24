@@ -86,6 +86,7 @@ export async function readMetaHistory(
       if (!Array.isArray(page?.messages) || typeof page.nextPage !== "boolean")
         throw Error("incomplete_messages");
       const occurrences: any[] = [];
+
       for (const entry of page.messages) {
         if (
           !/^(?:TYPE_)?(?:CAMPAIGN_)?EMAIL$/i.test(
@@ -95,7 +96,7 @@ export async function readMetaHistory(
           continue;
         const ids = entry.meta?.email?.messageIds;
         if (ids == null) {
-          occurrences.push(entry);
+          occurrences.push({ ...entry, singleSent: false });
           continue;
         }
         if (
@@ -109,12 +110,17 @@ export async function readMetaHistory(
           !ids.every(validId)
         )
           throw Error("invalid_thread");
+        // A thread status cannot be attributed to a particular email in a multi-message conversation.
+        const singleSent =
+          ids.length === 1 &&
+          entry.direction === "outbound" &&
+          entry.status === "sent";
         for (const id of new Set(ids)) {
           const result = await read("/conversations/messages/email/" + id);
           const email = result?.emailMessage ?? result;
           if (email?.id !== id || email.threadId !== entry.id)
             throw Error("invalid_email");
-          occurrences.push(email);
+          occurrences.push({ ...email, singleSent });
         }
       }
       for (const m of occurrences) {
@@ -148,6 +154,7 @@ export async function readMetaHistory(
         }
         const status = String(m.status).toLowerCase();
         if (
+          !(status === "pending" && m.singleSent) &&
           ![
             "sent",
             "delivered",

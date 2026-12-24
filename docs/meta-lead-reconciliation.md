@@ -15,3 +15,9 @@ Enable `META_LEAD_HISTORY_ENABLED=true` on the existing intake recovery worker o
 Only matching outbound email metadata is retained. Missing or ambiguous recipient evidence requires review. A sent message does not prove delivery, response or a personal conversation. No messages are sent and consent is unchanged.
 
 Use `TZ=UTC npx tsx scripts/run-meta-native.ts` for disposable PostgreSQL tests with simulated HighLevel responses.
+
+## Historical identity and pending email
+
+Older authenticated submissions with a true phoneProvided flag but no submittedPhone require a live Liberty HighLevel match on the original email and current normalized ten-digit phone. A conflicting stored link, duplicate CRM identity, missing provider result or explicit phone mismatch prevents this fallback. Local-only runs skip those legacy submissions. Original submissions are never rewritten.
+
+A sent outbound thread with exactly one matching pending outbound email adds an unconfirmed-attempt note to an eligible open review. The preview reports pendingAttempts and wouldAnnotateReview. No successful email event or last-contact date is recorded from pending evidence. A subsequent individual status replaces the provisional note. Already retained outcomes take precedence over stale pending responses.

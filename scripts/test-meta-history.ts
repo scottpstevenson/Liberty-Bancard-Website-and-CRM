@@ -40,6 +40,7 @@ export async function exerciseHistory(id: string) {
     userId: "staff",
     meta: { email: { to: [r.submitted_email] } },
   };
+  let single = false;
   const reader = (identity: Identity) =>
     readMetaHistory(identity, async (path) => {
       assert.equal(classifyGhlOperation("GET", path), "crm_read");
@@ -77,8 +78,11 @@ export async function exerciseHistory(id: string) {
               {
                 ...msg,
                 id: "group",
-                direction: undefined,
-                meta: { email: { messageIds: [msg.id, "reply"] } },
+                direction: single ? "outbound" : undefined,
+                status: "sent",
+                meta: {
+                  email: { messageIds: single ? [msg.id] : [msg.id, "reply"] },
+                },
               },
             ],
             nextPage: false,
@@ -115,6 +119,66 @@ export async function exerciseHistory(id: string) {
   );
   assert.deepEqual(await profile(), first);
   const original = await task();
+  await pool.query(
+    "UPDATE inbound_requests SET attribution_refs=attribution_refs-'submittedPhone' WHERE id=$1",
+    [id],
+  );
+  assert.equal(
+    (await reconcileMetaLead(id, true)).skip,
+    "legacy_identity_review",
+  );
+  assert.ok(
+    (
+      await reconcileMetaLead(id, true, async () => {
+        throw Error("offline");
+      })
+    ).skip,
+  );
+  await assert.rejects(
+    readMetaHistory(
+      {
+        email: r.submitted_email,
+        phone: "1234567890",
+        since: new Date(),
+        ghlId: null,
+      },
+      async () => ({
+        contact: {
+          id: remote,
+          locationId,
+          email: r.submitted_email,
+          phone: "5555555555",
+        },
+      }),
+    ),
+    /identity_review/,
+  );
+  assert.deepEqual(await profile(), first);
+  msg.status = "pending";
+  assert.equal(
+    (await reconcileMetaLead(id, false, reader)).pendingAttempts?.length,
+    0,
+  );
+  single = true;
+  const plan = await reconcileMetaLead(id, false, reader);
+  assert.equal(plan.pendingAttempts?.length, 1);
+  assert.equal(plan.identitySource, "highlevel_verified");
+  assert.equal(plan.wouldAnnotateReview, true);
+  assert.equal(plan.contactOwner, true);
+  assert.equal(plan.dealOwner, true);
+  assert.deepEqual(await profile(), first);
+  assert.deepEqual(await task(), original);
+  const attempt = await reconcileMetaLead(id, true, reader);
+  assert.equal(attempt.imported, 0);
+  assert.equal(attempt.reviewUpdated, true);
+  assert.equal((await profile()).last_contacted_at, first.last_contacted_at);
+  assert.match((await task()).description, /Delivery unconfirmed/);
+  assert.equal((await task()).status, original.status);
+  assert.equal(
+    (await reconcileMetaLead(id, true, reader)).reviewUpdated,
+    false,
+  );
+  msg.status = "sent";
   const results = await Promise.all([
     reconcileMetaLead(id, true, reader),
     reconcileMetaLead(id, true, reader),
@@ -129,8 +193,9 @@ export async function exerciseHistory(id: string) {
   assert.equal(updated.assigned_to, "scott@libertybancard.com");
   assert.ok(updated.last_contacted_at);
   assert.equal((await task()).status, original.status);
-  assert.equal((await task()).authority_fence, original.authority_fence + 1);
+  assert.equal((await task()).authority_fence, original.authority_fence + 2);
   assert.match((await task()).description, /HighLevel email/);
+  assert.doesNotMatch((await task()).description, /Delivery unconfirmed/);
   const events = await getContactCommunicationEvents(cid, 100, "meta-reviewer");
   assert.equal(events.filter((e) => e.ghlMessageId === msg.id).length, 1);
   assert.equal(
@@ -141,6 +206,16 @@ export async function exerciseHistory(id: string) {
     await getContactCommunicationEvents(cid, 100, "unknown"),
     [],
   );
+  msg.status = "pending";
+  assert.equal(
+    (await reconcileMetaLead(id, true, reader)).reviewUpdated,
+    false,
+  );
+  assert.equal(
+    (await reconcileMetaLead(id, false, reader)).pendingAttempts?.length,
+    0,
+  );
+  assert.doesNotMatch((await task()).description, /Delivery unconfirmed/);
   msg.status = "bounced";
   assert.equal((await reconcileMetaLead(id, true, reader)).refreshed, 1);
   assert.equal(

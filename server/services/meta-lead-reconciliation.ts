@@ -69,12 +69,15 @@ function facts(row: any) {
     !email ||
     row.submitted_email !== email ||
     !phone ||
-    phone !== phoneKey(refs.submittedPhone)
+    (Object.hasOwn(refs, "submittedPhone")
+      ? phone !== phoneKey(refs.submittedPhone)
+      : refs.phoneProvided !== true || !/^\d{10}$/.test(phone))
   )
     return;
   return {
     email,
     phone,
+    requiresProvider: !Object.hasOwn(refs, "submittedPhone"),
     ghlId: row.ghl_contact_id,
     since: row.source_received_at,
     volume: [...volumeLabels.values()].includes(match[2]) ? match[2] : null,
@@ -101,13 +104,17 @@ export async function reconcileMetaLead(
   }
   const tx = await pool.connect();
   try {
-    await tx.query("BEGIN");
+    await tx.query(
+      apply ? "BEGIN" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    );
     await tx.query("SET LOCAL lock_timeout='3s'");
-    await tx.query("SELECT pg_advisory_xact_lock($1::bigint)", [
-      communicationContactLockKey(snapshot.cid).toString(),
-    ]);
-    const row = (await tx.query(evidence + " FOR UPDATE OF r,c,d", [id]))
-      .rows[0];
+    if (apply)
+      await tx.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+        communicationContactLockKey(snapshot.cid).toString(),
+      ]);
+    const row = (
+      await tx.query(evidence + (apply ? " FOR UPDATE OF r,c,d" : ""), [id])
+    ).rows[0];
     if (
       !row ||
       row.cid !== snapshot.cid ||
@@ -128,6 +135,16 @@ export async function reconcileMetaLead(
       history = undefined;
       historyIssue = "conflicting_link";
     }
+    // Legacy phoneProvided alone is insufficient. The reader enforces the Liberty location,
+    // exact email and normalized phone, and any stored provider link. Never rewrite the original.
+    if (source.requiresProvider && !history) {
+      await tx.query("ROLLBACK");
+      return {
+        id,
+        skip: "legacy_identity_review",
+        historyIssue: historyIssue ?? "provider_required",
+      };
+    }
     const free = (v: string | null) => !v?.trim();
     const ownable = [row.assigned_to, row.owner].every(
       (v) => free(v) || v.trim().toLowerCase() === scott,
@@ -137,7 +154,8 @@ export async function reconcileMetaLead(
       !row.closed_at &&
       (
         await tx.query(
-          "SELECT id FROM users WHERE lower(trim(email))=$1 AND account_state='active' AND role IN ('admin','manager') FOR SHARE",
+          "SELECT id FROM users WHERE lower(trim(email))=$1 AND account_state='active' AND role IN ('admin','manager')" +
+            (apply ? " FOR SHARE" : ""),
           [scott],
         )
       ).rowCount === 1;
@@ -156,10 +174,12 @@ export async function reconcileMetaLead(
       const ids = [
         ...new Set(messages.flatMap((m) => [m.id, ...m.aliases])),
       ].sort();
-      for (const key of ids)
-        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          "meta-history:" + key,
-        ]);
+      if (apply)
+        for (const key of ids)
+          await tx.query(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+            ["meta-history:" + key],
+          );
       const conflict = await tx.query(
         `SELECT FROM communication_events WHERE provider='ghl'
         AND (external_message_id=ANY($1::text[]) OR ghl_message_id=ANY($1::text[]) OR metadata->'metaAliases' ?| $1::text[])
@@ -172,11 +192,49 @@ export async function reconcileMetaLead(
         historyIssue = "message_identity_conflict";
       }
     }
+    const confirmed = messages.filter((m) => m.status !== "pending");
+    const resolvedIds = new Set(confirmed.flatMap((m) => [m.id, ...m.aliases]));
+    const pending = [];
+    for (const m of messages) {
+      if (m.status !== "pending") continue;
+      const keys = [m.id, ...m.aliases];
+      if (keys.some((k) => resolvedIds.has(k))) continue;
+      const retained = await tx.query(
+        `SELECT FROM communication_events WHERE provider='ghl' AND contact_id=$1
+        AND (external_message_id=ANY($2::text[]) OR ghl_message_id=ANY($2::text[]) OR metadata->'metaAliases' ?| $2::text[]) LIMIT 1`,
+        [row.cid, keys],
+      );
+      if (!retained.rowCount) {
+        pending.push(m);
+        for (const k of keys) resolvedIds.add(k);
+      }
+    }
+    // Pending is not an allowed communication_events status. Keep evidence on the open
+    // review only until HighLevel supplies an individual disposition.
+    const pendingNote =
+      "HighLevel email attempt: thread marked sent, individual email pending. Delivery unconfirmed. Check HighLevel before following up.";
+    const resolvedNote =
+      "HighLevel email activity recorded. Check the contact timeline before reaching out. Check the current review status.";
+    const marker = pending.length ? pendingNote : resolvedNote;
+    const reviewWhere = `WHERE w.request_id=$1 AND w.task_id=t.id AND t.command_key='inbound:'||w.request_id::text||':task'
+          AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL AND t.authority_state IN ('open','in_progress')
+          AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
+          AND strpos(coalesce(t.description,''),$2)=0`;
+    const hasEvidence = !!(pending.length || confirmed.length);
+    const wouldAnnotateReview =
+      !apply &&
+      hasEvidence &&
+      !!(
+        await tx.query(
+          `SELECT FROM tasks t,inbound_request_work_links w ${reviewWhere} LIMIT 1`,
+          [id, marker],
+        )
+      ).rowCount;
     let imported = 0,
       refreshed = 0,
       reviewUpdated = false;
     if (apply) {
-      for (const message of messages) {
+      for (const message of confirmed) {
         const state = await retainMetaOutboundEmail(
           tx,
           row.cid,
@@ -188,7 +246,7 @@ export async function reconcileMetaLead(
       }
       // Recheck the retained status after deduplication. A stale response cannot undo a bounce.
       let touch: Date | null = null;
-      for (const message of messages) {
+      for (const message of confirmed) {
         if (
           ["failed", "bounced"].includes(message.status) ||
           (row.last_contacted_at && message.at <= row.last_contacted_at) ||
@@ -222,17 +280,12 @@ export async function reconcileMetaLead(
           [row.did, scott],
         );
       // Only annotate the exact management task. Do not expose message content, approve, reassign or complete it.
-      if (messages.length) {
-        const marker =
-          "HighLevel email activity recorded. Check the contact timeline before reaching out. Check the current review status.";
+      if (hasEvidence) {
         const changed = await tx.query(
-          `UPDATE tasks t SET description=concat_ws(E'\\n',nullif(t.description,''),$2::text),
+          `UPDATE tasks t SET description=CASE WHEN strpos(coalesce(t.description,''),$3)>0 THEN replace(t.description,$3,$2) ELSE concat_ws(E'\\n',nullif(t.description,''),$2::text) END,
           authority_fence=authority_fence+1 FROM inbound_request_work_links w
-          WHERE w.request_id=$1 AND w.task_id=t.id AND t.command_key='inbound:'||w.request_id::text||':task'
-          AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL AND t.authority_state IN ('open','in_progress')
-          AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
-          AND strpos(coalesce(t.description,''),$2)=0 RETURNING t.id,t.command_key,t.authority_fence,t.authority_state`,
-          [id, marker],
+          ${reviewWhere} RETURNING t.id,t.command_key,t.authority_fence,t.authority_state`,
+          [id, marker, pending.length ? resolvedNote : pendingNote],
         );
         for (const task of changed.rows)
           await tx.query(
@@ -245,7 +298,7 @@ export async function reconcileMetaLead(
               task.command_key,
               task.authority_fence,
               task.authority_state,
-              { requestId: id },
+              { requestId: id, pendingCount: pending.length },
             ],
           );
         reviewUpdated = !!changed.rowCount;
@@ -288,7 +341,12 @@ export async function reconcileMetaLead(
       contactOwner,
       dealOwner,
       ownerUnavailable: !active && free(row.assigned_to),
-      matchedEmails: messages.length,
+      matchedEmails: confirmed.length,
+      wouldAnnotateReview: apply ? reviewUpdated : wouldAnnotateReview,
+      pendingAttempts: pending.map((m) => m.at),
+      identitySource: source.requiresProvider
+        ? "highlevel_verified"
+        : "submitted_phone",
       imported,
       refreshed,
       reviewUpdated,
