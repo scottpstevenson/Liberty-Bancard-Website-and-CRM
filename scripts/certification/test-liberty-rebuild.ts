@@ -638,13 +638,15 @@ try{
             const failures:string[]=[];
             if (process.argv.includes("--tools")) for (const area of nav) for (const item of area.items.slice(1)) {
               await b.navigate(item.href);
-              let summary="";
-              for(let retry=0;retry<24;retry++){
+              // Wait for the same workspace mount as the top-level walk. The
+              // destination URL can change before either the shell or its tool renders.
+              let summary="", selected:string|undefined;
+              for(let retry=0;retry<80;retry++){
                 await new Promise(resolve=>setTimeout(resolve,200));
-                summary=await b.evaluate(content);
-                if(summary.length>5 && !/^loading/i.test(summary)) break;
+                ({summary,selected}=await b.evaluate(`({summary:${content},selected:document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()})`));
+                if(summary.length>5 && !/^loading/i.test(summary) &&
+                  (selected?.startsWith(area.name) || (item.href==="/assets" && summary.includes("Back to Resources")))) break;
               }
-              const selected=await b.evaluate('document.querySelector(".liberty-area[data-selected=true] a")?.innerText.trim()');
               const current=await b.evaluate('location.pathname+location.search');
               const error=summary.match(/.{0,65}(?:failed to load data|could not (?:be )?load|unexpected application error|fail-closed default).{0,70}/i);
               if(error){console.log("TOOL ERROR",item.label,error[0]);failures.push(item.label+" shows an error or internal status");}
