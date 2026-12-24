@@ -315,3 +315,34 @@ export async function recordOutboundSendInTx(
   if (!row) throw new Error("Canonical outbound communication event persistence returned no row");
   return Number(row.id);
 }
+
+/** Historical evidence only. Never enqueue sends, stop automation or infer consent. Caller locks the contact. */
+export async function retainMetaOutboundEmail(
+  tx: import("pg").PoolClient, contactId: number, locationId: string,
+  message: import("./meta-lead-history").History["messages"][number],
+) {
+  const receipt = communicationReceipt({ contactId, provider: "ghl", channel: "email",
+    direction: "outbound", ghlMessageId: message.id, metadata: { locationId } });
+  const result = await tx.query(`
+    INSERT INTO communication_events
+      (contact_id, direction, channel, provider, subject, status, sent_by, ghl_message_id,
+       external_message_id, metadata, created_at, receipt_key)
+    SELECT $1, 'outbound', 'email', 'ghl', 'HighLevel email', $2, $3, $4, $4,
+      $5::jsonb, $6::timestamptz AT TIME ZONE 'UTC', $7
+    WHERE NOT EXISTS (SELECT FROM communication_events WHERE provider='ghl'
+      AND (external_message_id=ANY($8::text[]) OR ghl_message_id=ANY($8::text[]) OR metadata->'metaAliases' ?| $8::text[]))
+    ON CONFLICT (receipt_key) DO NOTHING RETURNING id`,
+    [contactId, message.status, message.human ? "human" : "automation", message.id,
+     JSON.stringify({locationId, source:"meta_lead_history",metaAliases:message.aliases}), message.at, receipt, [message.id,...message.aliases]]);
+  if (result.rowCount) return "inserted";
+  // Only refine rows produced by this importer, never replace local send data or regress a terminal failure.
+  const changed = await tx.query(`
+    UPDATE communication_events SET status=$2, updated_at=now()
+    WHERE (receipt_key=$1 OR ghl_message_id=ANY($3::text[]) OR metadata->'metaAliases' ?| $3::text[])
+      AND contact_id=$4 AND provider='ghl' AND metadata->>'source'='meta_lead_history'
+      AND status NOT IN ('failed','bounced')
+      AND array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],status)
+        < array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],$2::text)`,
+    [receipt,message.status,[message.id,...message.aliases],contactId]);
+  return changed.rowCount ? "refreshed" : "unchanged";
+}

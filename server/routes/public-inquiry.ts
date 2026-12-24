@@ -242,6 +242,14 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
     });
 
     const accepted = await deps.acceptInbound(req, { contactId: contact.id, dealId: deal.id });
+    if (req.path === "/api/webhooks/liberty-meta-intake") {
+      // Never turn an accepted submission into an error. The backfill retries interrupted projections.
+      try {
+        await (await import("../services/meta-lead-reconciliation")).reconcileMetaLead(submissionId, true);
+      } catch {
+        console.warn("[Meta intake] Local reconciliation pending", submissionId);
+      }
+    }
     // Analytics only after durable acceptance, once per logical occurrence (a recovery re-entry resumes before this point).
     recordAnalyticsEvent({
       eventName: FORM_SUBMITTED, contactId: contact.id, dealId: deal.id, sourceCategory: "website_form", formId: mode,

@@ -1,0 +1,356 @@
+import { pool } from "../db";
+import { STAFF_TEST_LABEL_PATTERN } from "../../shared/staff-test-label";
+import { REVIEW_FALLBACK_OWNER_EMAIL as scott } from "./inbound-review-policy";
+import { communicationContactLockKey } from "./communication-contact-lock";
+import { retainMetaOutboundEmail } from "./communication-events";
+import {
+  fetchMetaHistory,
+  libertyLocation,
+  phoneKey,
+  type History,
+  type Identity,
+} from "./meta-lead-history";
+import { volumeLabels } from "../routes/meta-native";
+
+// The caller scope is set by authenticated middleware. UTM parameters and free text alone are untrusted.
+const eligible = `r.caller_scope='provider:liberty-meta' AND r.source_category='website_form'
+ AND r.source_type='general_inquiry' AND r.source_class='sales_request'
+ AND r.lifecycle_state IN ('review_required','completed','processing')
+ AND r.terminal_reason IS DISTINCT FROM 'INBOUND_HANDOFF_RECOVERABLE'
+ AND NOT EXISTS (SELECT FROM crm_intake_accountability removed WHERE removed.source_kind='forms'
+   AND removed.source_id=r.id::text AND removed.trashed_at IS NOT NULL)
+ AND r.contact_id IS NOT NULL AND r.deal_id IS NOT NULL`;
+const evidence = `SELECT r.id,r.source_received_at,r.submitted_email,r.attribution_refs,
+ c.id AS cid,c.email,c.phone,c.ghl_contact_id,c.monthly_volume,c.need_terminal,c.assigned_to,
+ d.id AS did,d.owner,d.closed_at,c.last_contacted_at AT TIME ZONE 'UTC' AS last_contacted_at,
+ EXISTS(SELECT FROM audit_logs a WHERE a.entity_type='contact' AND a.entity_id=c.id
+  AND (a.after_state ?| array['needTerminal','need_terminal'] OR a.before_state ?| array['needTerminal','need_terminal'])
+  AND a.action IN ('contact_updated','local_record_metadata_changed')
+  AND (a.after_state->'needTerminal' IS DISTINCT FROM a.before_state->'needTerminal'
+    OR a.after_state->'need_terminal' IS DISTINCT FROM a.before_state->'need_terminal')) AS terminal_edited,
+ NOT EXISTS(SELECT FROM inbound_requests newer JOIN deals nd ON nd.id=newer.deal_id
+    AND nd.contact_id=c.id AND nd.inbound_request_id=newer.id
+    WHERE newer.contact_id=c.id AND (newer.source_received_at,newer.id)>(r.source_received_at,r.id)
+    AND ${eligible.replace(/\br\./g, "newer.")} AND c.archived_at IS NULL AND nd.archived_at IS NULL
+ AND c.record_class IN ('production','unknown') AND nd.record_class IN ('production','unknown')
+ AND NOT EXISTS(SELECT FROM staff_test_records m WHERE
+   (m.source_kind='forms' AND m.source_id=newer.id::text) OR (m.source_kind='contacts' AND m.source_id=c.id::text))
+ AND NOT EXISTS(SELECT FROM inbound_request_work_links w JOIN tasks t ON t.id=w.task_id
+   WHERE w.request_id=newer.id AND (t.source='staff_test' OR t.deleted_at IS NOT NULL))) AS newest
+ FROM inbound_requests r JOIN contacts c ON c.id=r.contact_id
+ JOIN deals d ON d.id=r.deal_id AND d.contact_id=c.id AND d.inbound_request_id=r.id
+ WHERE r.id=$1 AND ${eligible} AND c.archived_at IS NULL AND d.archived_at IS NULL
+ AND c.record_class IN ('production','unknown') AND d.record_class IN ('production','unknown')
+ AND NOT EXISTS(SELECT FROM staff_test_records m WHERE
+   (m.source_kind='forms' AND m.source_id=r.id::text) OR (m.source_kind='contacts' AND m.source_id=c.id::text))
+ AND NOT EXISTS(SELECT FROM inbound_request_work_links w JOIN tasks t ON t.id=w.task_id
+   WHERE w.request_id=r.id AND (t.source='staff_test' OR t.deleted_at IS NOT NULL))`;
+
+function facts(row: any) {
+  const refs = row?.attribution_refs;
+  if (
+    refs?.schema !== "wc-inquiry-v1" ||
+    refs.mode !== "general_inquiry" ||
+    new RegExp(STAFF_TEST_LABEL_PATTERN, "i").test(refs.businessName ?? "")
+  )
+    return;
+  const note = String(refs.note ?? "");
+  const match = note.match(
+    /^Meta Instant Form • (?:PROCESSING|RESTAURANT|AUTO_REPAIR)\nBusiness: [^\n]+\nPayments: [^\n]+\nRequest: ([^\n]+)\n(?:Monthly card volume: ([^\n]+)\n)?Meta lead (\d+) \/ form (\d+)$/,
+  );
+  if (
+    !match ||
+    refs.attribution?.landingPage !== "meta:instant-form/" + match[4]
+  )
+    return;
+  const email = row.email?.trim().toLowerCase(),
+    phone = phoneKey(row.phone);
+  if (
+    !email ||
+    row.submitted_email !== email ||
+    !phone ||
+    phone !== phoneKey(refs.submittedPhone)
+  )
+    return;
+  return {
+    email,
+    phone,
+    ghlId: row.ghl_contact_id,
+    since: row.source_received_at,
+    volume: [...volumeLabels.values()].includes(match[2]) ? match[2] : null,
+    terminal: refs.intent === "equipment" && /terminal|\bpos\b/i.test(match[1]),
+  };
+}
+
+export type HistoryReader = (identity: Identity) => Promise<History>;
+export async function reconcileMetaLead(
+  id: string,
+  apply: boolean,
+  reader?: HistoryReader,
+) {
+  const snapshot = (await pool.query(evidence, [id])).rows[0];
+  const source = facts(snapshot);
+  if (!source) return { id, skip: "ineligible_or_identity_review" };
+  let history: History | undefined, historyIssue: string | undefined;
+  if (reader) {
+    try {
+      history = await reader(source);
+    } catch {
+      historyIssue = "history_unavailable_or_ambiguous";
+    }
+  }
+  const tx = await pool.connect();
+  try {
+    await tx.query("BEGIN");
+    await tx.query("SET LOCAL lock_timeout='3s'");
+    await tx.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+      communicationContactLockKey(snapshot.cid).toString(),
+    ]);
+    const row = (await tx.query(evidence + " FOR UPDATE OF r,c,d", [id]))
+      .rows[0];
+    if (
+      !row ||
+      row.cid !== snapshot.cid ||
+      row.did !== snapshot.did ||
+      JSON.stringify(facts(row)) !== JSON.stringify(source)
+    )
+      throw Error("lead_changed");
+    if (
+      history &&
+      (
+        await tx.query(
+          `SELECT id FROM contacts WHERE id<>$1 AND
+      (ghl_contact_id=$2 OR lower(trim(email))=$3) LIMIT 1`,
+          [row.cid, history.remoteId, source.email],
+        )
+      ).rowCount
+    ) {
+      history = undefined;
+      historyIssue = "conflicting_link";
+    }
+    const free = (v: string | null) => !v?.trim();
+    const ownable = [row.assigned_to, row.owner].every(
+      (v) => free(v) || v.trim().toLowerCase() === scott,
+    );
+    const active =
+      ownable &&
+      !row.closed_at &&
+      (
+        await tx.query(
+          "SELECT id FROM users WHERE lower(trim(email))=$1 AND account_state='active' AND role IN ('admin','manager') FOR SHARE",
+          [scott],
+        )
+      ).rowCount === 1;
+    const volume =
+      row.newest && free(row.monthly_volume) ? source.volume : null;
+    const terminal =
+      row.newest &&
+      source.terminal &&
+      !row.need_terminal &&
+      !row.terminal_edited;
+    const contactOwner = active && free(row.assigned_to),
+      dealOwner = active && free(row.owner);
+    if (history?.unresolvedRecipients) historyIssue = "recipient_review";
+    const messages = [...(history?.messages ?? [])];
+    if (messages.length) {
+      const ids = [
+        ...new Set(messages.flatMap((m) => [m.id, ...m.aliases])),
+      ].sort();
+      for (const key of ids)
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          "meta-history:" + key,
+        ]);
+      const conflict = await tx.query(
+        `SELECT FROM communication_events WHERE provider='ghl'
+        AND (external_message_id=ANY($1::text[]) OR ghl_message_id=ANY($1::text[]) OR metadata->'metaAliases' ?| $1::text[])
+        AND (contact_id IS DISTINCT FROM $2 OR direction<>'outbound' OR channel<>'email'
+          OR coalesce(metadata->>'locationId',$3)<>$3) LIMIT 1`,
+        [ids, row.cid, libertyLocation],
+      );
+      if (conflict.rowCount) {
+        messages.length = 0;
+        historyIssue = "message_identity_conflict";
+      }
+    }
+    let imported = 0,
+      refreshed = 0,
+      reviewUpdated = false;
+    if (apply) {
+      for (const message of messages) {
+        const state = await retainMetaOutboundEmail(
+          tx,
+          row.cid,
+          libertyLocation,
+          message,
+        );
+        if (state === "inserted") imported++;
+        if (state === "refreshed") refreshed++;
+      }
+      // Recheck the retained status after deduplication. A stale response cannot undo a bounce.
+      let touch: Date | null = null;
+      for (const message of messages) {
+        if (
+          ["failed", "bounced"].includes(message.status) ||
+          (row.last_contacted_at && message.at <= row.last_contacted_at) ||
+          (touch && message.at <= touch)
+        )
+          continue;
+        const retained = await tx.query(
+          `SELECT status FROM communication_events WHERE provider='ghl' AND contact_id=$1
+          AND (external_message_id=ANY($2::text[]) OR ghl_message_id=ANY($2::text[]) OR metadata->'metaAliases' ?| $2::text[])`,
+          [row.cid, [message.id, ...message.aliases]],
+        );
+        if (
+          retained.rowCount === 1 &&
+          ["sent", "delivered", "opened", "clicked"].includes(
+            retained.rows[0].status,
+          )
+        )
+          touch = message.at;
+      }
+      if (volume || terminal || contactOwner || touch)
+        await tx.query(
+          `UPDATE contacts SET
+        monthly_volume=coalesce($2,monthly_volume),need_terminal=CASE WHEN $3 THEN true ELSE need_terminal END,
+        assigned_to=CASE WHEN $4 THEN $5 ELSE assigned_to END,
+        last_contacted_at=coalesce($6::timestamptz AT TIME ZONE 'UTC',last_contacted_at), updated_at=now() WHERE id=$1`,
+          [row.cid, volume, terminal, contactOwner, scott, touch],
+        );
+      if (dealOwner)
+        await tx.query(
+          "UPDATE deals SET owner=$2,updated_at=now() WHERE id=$1",
+          [row.did, scott],
+        );
+      // Only annotate the exact management task. Do not expose message content, approve, reassign or complete it.
+      if (messages.length) {
+        const marker =
+          "HighLevel email activity recorded. Check the contact timeline before reaching out. Check the current review status.";
+        const changed = await tx.query(
+          `UPDATE tasks t SET description=concat_ws(E'\\n',nullif(t.description,''),$2::text),
+          authority_fence=authority_fence+1 FROM inbound_request_work_links w
+          WHERE w.request_id=$1 AND w.task_id=t.id AND t.command_key='inbound:'||w.request_id::text||':task'
+          AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL AND t.authority_state IN ('open','in_progress')
+          AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
+          AND strpos(coalesce(t.description,''),$2)=0 RETURNING t.id,t.command_key,t.authority_fence,t.authority_state`,
+          [id, marker],
+        );
+        for (const task of changed.rows)
+          await tx.query(
+            `INSERT INTO task_authority_events
+          (task_id,event_key,event_type,producer,command_key,fence,from_state,to_state,payload)
+          VALUES ($1,$2,'outreach_observed','inbound_request',$3,$4,$5,$5,$6)`,
+            [
+              task.id,
+              "meta-outreach:" + id + ":" + task.authority_fence,
+              task.command_key,
+              task.authority_fence,
+              task.authority_state,
+              { requestId: id },
+            ],
+          );
+        reviewUpdated = !!changed.rowCount;
+      }
+      if (
+        volume ||
+        terminal ||
+        contactOwner ||
+        dealOwner ||
+        touch ||
+        imported ||
+        refreshed ||
+        reviewUpdated
+      )
+        await tx.query(
+          `INSERT INTO audit_logs(action,actor_type,entity_type,entity_id,entity_key,details)
+          VALUES('meta_lead_reconciled','system','contact',$1,$2,$3)`,
+          [
+            row.cid,
+            id,
+            {
+              volume,
+              terminal,
+              contactOwner,
+              dealOwner,
+              dealId: row.did,
+              touch,
+              imported,
+              refreshed,
+              reviewUpdated,
+            },
+          ],
+        );
+    }
+    await tx.query("COMMIT");
+    return {
+      id,
+      volume,
+      terminal,
+      contactOwner,
+      dealOwner,
+      ownerUnavailable: !active && free(row.assigned_to),
+      matchedEmails: messages.length,
+      imported,
+      refreshed,
+      reviewUpdated,
+      historyIssue,
+    };
+  } catch (e) {
+    await tx.query("ROLLBACK");
+    throw e;
+  } finally {
+    tx.release();
+  }
+}
+
+export async function metaBatch(
+  cursor: string | null,
+  limit: number,
+  apply: boolean,
+  reader?: HistoryReader,
+) {
+  const { rows } = await pool.query(
+    `SELECT r.id FROM inbound_requests r WHERE ${eligible}
+    AND ($1::uuid IS NULL OR r.id>$1) ORDER BY r.id LIMIT $2`,
+    [cursor, limit],
+  );
+  const results = [];
+  for (const { id } of rows) {
+    try {
+      results.push(await reconcileMetaLead(id, apply, reader));
+    } catch {
+      results.push({ id, error: "reconciliation_failed" });
+    }
+  }
+  return {
+    results,
+    cursor: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
+}
+
+let running = false,
+  after: string | null = null,
+  next = 0;
+export function tickMetaHistory() {
+  if (
+    running ||
+    Date.now() < next ||
+    process.env.META_LEAD_HISTORY_ENABLED !== "true"
+  )
+    return;
+  running = true;
+  void metaBatch(after, 8, true, fetchMetaHistory)
+    .then((batch) => {
+      after = batch.cursor;
+      if (
+        batch.results.some(
+          (r) => "error" in r || ("historyIssue" in r && r.historyIssue),
+        )
+      )
+        console.warn("[Meta history] Some leads require reconciliation");
+    })
+    .catch(() => console.warn("[Meta history] Batch unavailable"))
+    .finally(() => {
+      next = Date.now() + (after ? 60_000 : 300_000);
+      running = false;
+    });
+}
