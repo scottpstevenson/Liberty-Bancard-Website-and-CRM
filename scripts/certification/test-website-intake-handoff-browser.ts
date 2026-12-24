@@ -183,7 +183,13 @@ try {
   await step("Lookup", async () => {
     await view(1280, "light");
     await b!.navigate("/dashboard/lead-ops?tab=pipeline");
-    await until(async () => await present('[data-testid="input-inbound-ref"]'), "lookup input");
+    // The two asynchronously loaded call cards mount above the lookup. Wait for
+    // their actual state and the initial list before aiming the real pointer.
+    for (const status of ["ghl-call-status", "google-voice-status"]) {
+      await until(async () => await present(`[data-testid="${status}"], [data-testid="${status}-unavailable"]`), status);
+    }
+    await until(async () => await present('[data-testid="input-inbound-ref"]') &&
+      await present(`[data-testid="inbound-row-${pdf.ref}"]`), "lookup input and initial request list");
     await b!.set('[data-testid="input-inbound-ref"]', "zz");
     await b!.click('[data-testid="button-inbound-ref-lookup"]');
     await until(async () => await present('[data-testid="text-inbound-ref-error"]'), "malformed reference message");
