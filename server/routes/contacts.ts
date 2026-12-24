@@ -3,7 +3,7 @@ import {assignContactOwners} from '../services/bulk-contact-ownership';
 import { registerDirectory } from "./crm-directory";
 import type { Express } from "express";
 import { coldLeadPredicate, requestColdReengagement } from "../services/cold-lead-authority";
-import { authorizeContactAccess } from "../services/crm-object-access";
+import { authorizeContactAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -415,8 +415,19 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
   app.post("/api/contacts", isDashboardUser, async (req, res) => {
     let committedContact: Awaited<ReturnType<typeof writeContact>> | undefined;
     let durableRequestId: string | undefined;
+    const agent = req.user?.role === "agent";
+    const visible = async (id: number) => {
+      const current = await storage.getContact(id);
+      return current && !current.archivedAt && canAccessOwner(req.user, current.assignedTo, true) ? current : undefined;
+    };
     try {
       const input = insertContactSchema.parse(req.body);
+      if (agent && (!req.user?.email?.trim() || (input.assignedTo != null && input.assignedTo !== req.user?.email))) {
+        return res.status(403).json({message:"Contact assignment is unavailable."});
+      }
+      // Keep ownership out of the idempotency payload for ordinary header
+      // submissions. Only a new row receives the authenticated agent's email.
+      const mutation = agent ? {...input, assignedTo:req.user!.email!} : input;
       const userId = (req.user as any)?.id ?? null;
       const idempotencyKey = req.header("Idempotency-Key");
       if (!idempotencyKey) {
@@ -439,34 +450,45 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       }
       durableRequestId = inboundClaim.request.id;
       if (inboundClaim.outcome === "replay" && inboundClaim.request.contactId) {
-        const existing = await storage.getContact(inboundClaim.request.contactId);
-        if (existing) {
-          if (!await authorizeContactAccess(req, res, existing.id)) return;
-          committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
-          const request = ["accepted", "completed"].includes(inboundClaim.request.lifecycleState)
-            ? inboundClaim.request
-            : await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: existing.id });
-          // Authoritative row: the open projection if one exists, otherwise the most recent closed one.
-          const projection = await pool.query<{ state: string; export_disposition: string }>(
-            `SELECT state, export_disposition FROM contact_provider_projections
-             WHERE contact_id=$1 AND provider='ghl' AND state <> 'superseded'
-             ORDER BY (state IN ('pending','retry','processing')) DESC, updated_at DESC, id DESC LIMIT 1`, [existing.id],
-          );
-          const projectionRow = projection.rows[0];
-          const exportable = projectionRow?.export_disposition === "current_intake" || projectionRow?.export_disposition === "linked_update";
-          const projectionState = !projectionRow ? "not_observed"
-            : !exportable && ["pending", "retry", "processing"].includes(projectionRow.state) ? `held:${projectionRow.export_disposition}`
-            : projectionRow.state;
-          const projectionPending = !!projectionRow && exportable && ["pending", "retry", "processing"].includes(projectionRow.state);
-          return res.status(!projectionPending && ["accepted", "completed"].includes(request.lifecycleState) ? 200 : 202)
-            .json({ ...existing, _ghlSyncPending: projectionPending,
-              _handoff: { requestId: request.id, state: request.lifecycleState, replay: true,
-                providerProjection: projectionState, providerDelivery: "not_observed" } });
-        }
+        const existing = await visible(inboundClaim.request.contactId);
+        if (!existing) return denyCrmObject(res);
+        committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
+        const request = ["accepted", "completed"].includes(inboundClaim.request.lifecycleState)
+          ? inboundClaim.request
+          : await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: existing.id });
+        // Authoritative row: the open projection if one exists, otherwise the most recent closed one.
+        const projection = await pool.query<{ state: string; export_disposition: string }>(
+          `SELECT state, export_disposition FROM contact_provider_projections
+           WHERE contact_id=$1 AND provider='ghl' AND state <> 'superseded'
+           ORDER BY (state IN ('pending','retry','processing')) DESC, updated_at DESC, id DESC LIMIT 1`, [existing.id],
+        );
+        const projectionRow = projection.rows[0];
+        const exportable = projectionRow?.export_disposition === "current_intake" || projectionRow?.export_disposition === "linked_update";
+        const projectionState = !projectionRow ? "not_observed"
+          : !exportable && ["pending", "retry", "processing"].includes(projectionRow.state) ? `held:${projectionRow.export_disposition}`
+          : projectionRow.state;
+        const projectionPending = !!projectionRow && exportable && ["pending", "retry", "processing"].includes(projectionRow.state);
+        const current = await visible(existing.id);
+        if (!current) return denyCrmObject(res);
+        return res.status(!projectionPending && ["accepted", "completed"].includes(request.lifecycleState) ? 200 : 202)
+          .json({ ...current, _ghlSyncPending: projectionPending,
+            _handoff: { requestId: request.id, state: request.lifecycleState, replay: true,
+              providerProjection: projectionState, providerDelivery: "not_observed" } });
       }
       const contact = await createLocalContact({
         mode: "local_first",
-        mutation: input as any,
+        mutation,
+        authorizeManualTarget: async (tx, existing) => {
+          const {pinActor}=await import("../services/company-authority");
+          const principal=await pinActor(tx,bindWorkActor(req.user));
+          if (principal.role !== req.user?.role || (agent && principal.email !== req.user?.email))
+            throw new Error("MANUAL_CONTACT_UNAVAILABLE");
+          if (!existing) return;
+          const [target]=await tx.select({owner:contactsTable.assignedTo}).from(contactsTable)
+            .where(and(eq(contactsTable.id,existing.id),isNull(contactsTable.archivedAt))).for("share");
+          if (!target || !canAccessOwner(principal,target.owner,true))
+            throw new Error("MANUAL_CONTACT_UNAVAILABLE");
+        },
         provenance: {
           sourceCategory: "manual_crm",
           sourceType: "dashboard",
@@ -481,9 +503,12 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // external effects remain held in its frozen manifest.
       const handoff = await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: contact.id });
 
+      const current = await visible(contact.id);
+      if (!current) return denyCrmObject(res);
       const statusCode = contact._ghlSyncPending || !["accepted", "completed"].includes(handoff.lifecycleState) ? 202 : 201;
-      res.status(statusCode).json({ ...contact, _handoff: { requestId: handoff.id, state: handoff.lifecycleState, replay: false } });
+      res.status(statusCode).json({ ...contact, ...current, _handoff: { requestId: handoff.id, state: handoff.lifecycleState, replay: false } });
     } catch (err: any) {
+      if (err?.message === "MANUAL_CONTACT_UNAVAILABLE" || err?.status === 404) return denyCrmObject(res);
       // A writer can commit before its caller observes a timeout. Recover only
       // this claimed occurrence's source-event identity, never an email guess.
       if (!committedContact && durableRequestId) {
@@ -493,13 +518,15 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         ).catch(() => undefined);
         const contactId = persisted?.rows[0]?.contact_id;
         if (contactId) {
-          const existing = await authorizeContactAccess(req, res, contactId);
-          if (!existing) return;
+          const existing = await visible(contactId);
+          if (!existing) return denyCrmObject(res);
           committedContact = existing as Awaited<ReturnType<typeof writeContact>>;
         }
       }
       if (committedContact) {
-        return res.status(202).json({ ...committedContact,
+        const current = await visible(committedContact.id);
+        if (!current) return denyCrmObject(res);
+        return res.status(202).json({ ...committedContact, ...current,
           _handoff: { requestId: durableRequestId, state: "degraded", retryable: true },
           message: "Contact saved locally. Handoff is incomplete; retry with the same Idempotency-Key." });
       }
@@ -510,7 +537,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         const existing = await storage.getContactByEmail(req.body?.email || "").catch(() => undefined);
         return res.status(409).json({
           message: "A contact with this email address already exists.",
-          existingContactId: existing?.id ?? null,
+          existingContactId: existing && await visible(existing.id) ? existing.id : null,
         });
       }
       serverError(res, err);

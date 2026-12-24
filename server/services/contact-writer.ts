@@ -168,6 +168,9 @@ export async function writeContact(args: {
   provenance: ProvenanceInput;
   actor: ActorCtx;
   hookPolicy?: ContactWriterHookPolicy;
+  /** Dashboard-only scope. A matched contact must be authorized before any
+   * source event, projection or audit is written, including concurrent retries. */
+  authorizeManualTarget?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], existing?: Contact) => Promise<void>;
   /** Caller-owned transaction for compound local-only mutations. All hooks
    * must be deferred, because they cannot run before the caller commits. */
   transaction?: any;
@@ -336,6 +339,7 @@ export async function writeContact(args: {
         ? await tx.select().from(contacts).where(and(eq(contacts.email, email), isNull(contacts.archivedAt)))
         : [];
     const existing = replayedSourceContact ? candidates[0] : selectMailboxContact(candidates, mutation);
+    await args.authorizeManualTarget?.(tx, existing);
     if (existing) {
       const sourceEventResult = await tx.execute(sql`
         INSERT INTO contact_source_events
