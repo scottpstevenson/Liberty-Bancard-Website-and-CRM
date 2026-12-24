@@ -272,6 +272,9 @@ try {
       await view(width, theme);
       inboxMode = "partial_failure";
       await b!.navigate("/dashboard/comms-hub");
+      const inbox = 'nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]';
+      await until(async () => await present(inbox), "CRM inbox tab");
+      await b!.click(inbox);
       const sources = "details.liberty-inbox-sources";
       await until(async () => await present(sources + " > summary"), "Inbox sources disclosure");
       if (!(await present(sources + "[open]"))) await b!.click(sources + " > summary");
